@@ -9,7 +9,8 @@ import { createZernioConnectionProvider } from "../../infrastructure/zernio/conn
 import { createConnectionContextCipher } from "../../infrastructure/zernio/connection-context"
 import { readZernioEnvironment } from "../../infrastructure/zernio/environment"
 import { createSocialConnectionHttp } from "../../infrastructure/web/social-connection-http"
-import { authenticateWorkRequest, getAuth } from "./auth"
+import { sandboxStore } from "../../lib/billing/orders"
+import { authenticateAccountRequest, getAuth } from "./auth"
 import { getDatabasePool } from "./database"
 import { rememberBrand } from "./active-brand"
 
@@ -23,5 +24,22 @@ function service() {
     new SocialProviderRegistry([["zernio", createZernioConnectionProvider(createZernioClient(env), env.applicationOrigin)]]),
     createConnectionContextCipher(env.connectionContextKey), env.applicationOrigin)
 }
-export const socialConnectionHttp = createSocialConnectionHttp({ authenticate: authenticateWorkRequest,
-  session: async (request) => { const session = await getAuth().api.getSession({ headers: request.headers }); return session && await hasSubscription(getDatabasePool(), session.user.id) ? session : null }, service, origin: authOrigin, rememberBrand })
+async function allowed(owner:string,disconnect=false) {
+  const pool=getDatabasePool()
+  if(!socialConnectionsAvailable())return false
+  if(disconnect)return true
+  if(process.env.BILLING_MODE!=="flitt-sandbox")return hasSubscription(pool,owner)
+  return !!(await sandboxStore(pool).account(owner)).current
+}
+export const socialConnectionHttp = createSocialConnectionHttp({
+  authenticate:async request=>{
+    const access=await authenticateAccountRequest(request)
+    if(access.error)return access
+    return await allowed(access.session.user.id,new URL(request.url).pathname==="/api/social/connections/disconnect")
+      ?access:{error:Response.json({message:"კავშირებზე წვდომა არ არის აქტიური."},{status:403})}
+  },
+  session:async request=>{
+    const s=await getAuth().api.getSession({headers:request.headers})
+    return s?.user.emailVerified&&await allowed(s.user.id)?s:null
+  },service,origin:authOrigin,rememberBrand
+})

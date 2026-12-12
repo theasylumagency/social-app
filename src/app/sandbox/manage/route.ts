@@ -6,6 +6,6 @@ export async function POST(request:Request){
   if(access.error)return access.error
   const data=await request.formData()
   const action=String(data.get("action")),id=String(data.get("id"))
-  const ok=await orders().simulate(access.session.user.id,id,action)
-  return back("/cabinet?tab=subscription"+(ok?"":"&issue=stale"))
+  const ok=await orders().simulate(access.session.user.id,id,action,{plan:String(data.get("plan")),period:String(data.get("period"))})
+  return back("/cabinet?tab=subscription"+(ok?"&saved=1":"&issue=stale"))
 }

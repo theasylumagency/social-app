@@ -1,0 +1,79 @@
+import Link from "next/link"
+import { SUBSCRIPTION_PLANS } from "../../application/subscriptions/policy"
+import { selection, upgradeAmount, type Membership, type Order, type Choice } from "../../lib/billing/orders"
+
+const when=(d:Date)=>d.toLocaleDateString("ka-GE",{day:"numeric",month:"long",year:"numeric",timeZone:"Asia/Tbilisi"})
+const fee=(period:string)=>period==="month"?"თვეში":"წელიწადში"
+export const manage="/cabinet?tab=subscription"
+export const checkout=(p:Choice)=>"/sandbox?plan="+p.plan+"&period="+p.period
+function Change({order,action,label,choice}:{order:Order;action:string;label:string;choice?:Choice}){
+  return <form method="post" action="/sandbox/manage">
+    <input type="hidden" name="id" value={order.id}/><input type="hidden" name="action" value={action}/>
+    {choice&&<><input type="hidden" name="plan" value={choice.plan}/><input type="hidden" name="period" value={choice.period}/></>}
+    <button className="cab-button">{label}</button>
+  </form>
+}
+type Props={readAt:number;current:Membership|null;pending:Order|null;last:Order|null;first:Order|null;count:number;
+  pick:ReturnType<typeof selection>;query:{period?:string;issue?:string;saved?:string}}
+export function Subscription({readAt,current:m,pending,last,first,count,pick,query}:Props){
+  const period=["month","year"].includes(query.period??"")?query.period!:m?.access_period??"month"
+  const active=m&&selection(m.access_plan,m.access_period)
+  const next=m&&selection(m.next_plan,m.next_period)
+  const deadline=first?.checked_at?new Date(first.checked_at.getTime()+30*86400000):null
+  return <>
+    <div><span className="cab-tag">UNDA Social</span><h1>გამოწერის მართვა</h1>
+      <p>გადახდა სატესტოა. თანხა არ ჩამოგეჭრება. ტარიფის ცვლილება შენს სამუშაო სივრცეზე აისახება.</p></div>
+    {query.issue==="stale"&&<p role="alert" className="cab-alert">ცვლილება ვერ შესრულდა. შეამოწმე მიმდინარე ტარიფი და შეკვეთის სტატუსი.</p>}
+    {query.saved==="1"&&<p role="status" className="cab-notice">გამოწერა განახლდა. შენახული მონაცემები შენთან რჩება.</p>}
+    {!m&&last?.demo_refund_at&&<p className="cab-notice">გამოწერა გაუქმდა. სატესტო თანხა დაბრუნებულად აღინიშნა.</p>}
+    {!m&&last?.demo_expired_at&&<p className="cab-notice">გამოწერის ვადა დასრულდა.</p>}
+    {m&&active?<section className="cab-focus">
+      <span>მიმდინარე ტარიფი · {active.brands}</span>
+      <h2>{active.name} · {active.price} ₾ {fee(active.period)}</h2>
+      <p>{m.demo_renew?"შემდეგი განახლება":"წვდომის ბოლო დღე"} · {when(m.cycle_end)}</p>
+      {next&&<p>შემდეგი პერიოდიდან იმოქმედებს <b>{next.name} · {next.price} ₾ {fee(next.period)}</b></p>}
+      <div className="cab-actions"><a className="cab-button" href="#plans">ტარიფის შეცვლა ↓</a>
+        {!pending&&next&&<Change order={m} action="undo" label="დაგეგმილი ცვლილების გაუქმება"/>}</div>
+    </section>:<section className="cab-panel"><span className="cab-tag">მიმდინარე ტარიფი</span><h2>უფასო ანგარიში</h2><p>პირადი კაბინეტი და შენახული კვლევები გამოწერის გარეშეც შენთან რჩება.</p></section>}
+    {pending&&<section className="cab-panel"><h2>დაუსრულებელი გადახდა</h2>
+      <p>{selection(pending.plan,pending.period)?.name} · {pending.amount/100} ₾. ახალი შეკვეთის შექმნამდე ვამოწმებთ წინა გადახდას.</p>
+      <Link className="cab-button" href="/sandbox?result=1" prefetch={false}>გადახდის ნახვა →</Link></section>}
+    <section id="plans">
+      <div className="plan-heading"><h2>ტარიფები</h2><nav aria-label="გადახდის პერიოდი">
+        {(["month","year"] as const).map(t=><Link key={t} aria-current={t===period?"true":undefined} href={manage+"&period="+t+"#plans"}>{t==="month"?"თვიური":"წლიური"}</Link>)}
+      </nav></div>
+      <p className="cab-help">{period==="year"?"წლიური ტარიფით 12 თვეს 10 თვის ფასად იღებ.":"ფასი მითითებულია ერთი თვისთვის."}</p>
+      <div className="plan-options">{Object.entries(SUBSCRIPTION_PLANS).map(([plan,details])=>{
+        const q=selection(plan,period)!
+        const same=active?.plan===plan&&active.period===period
+        const scheduled=next?.plan===plan&&next.period===period
+        const higher=active&&details.monthlyPriceGel>selection(active.plan,"month")!.price
+        const diff=m?upgradeAmount(m,q,readAt):null
+        return <article key={plan} className={"cab-panel"+(same||(!m&&pick?.plan===plan)?" is-selected":"")}>
+          <h3>{q.name}</h3><span>{q.brands}</span><div><strong>{q.price} ₾</strong><p className="cab-help">{fee(period)}</p></div>
+          {same?<b className="cab-tag">მიმდინარე ტარიფი</b>:scheduled?<b className="cab-tag">დაგეგმილია</b>:pending?<span>გადახდა მიმდინარეობს</span>:
+            count>details.brandLimit?<p className="cab-help">აქტიურია {count} ბრენდი. ჯერ გადაიტანე ზედმეტი ბრენდები <Link href="/cabinet?tab=brand">არქივში</Link>.</p>:
+            !m?<Link className="cab-button" href={checkout(q)} prefetch={false}>არჩევა →</Link>:higher?
+              diff?<><p className="cab-help">დარჩენილი პერიოდის სხვაობა <b>{(diff/100).toFixed(2)} ₾</b></p><Link className="cab-button" href={checkout(q)} prefetch={false}>გაზრდა →</Link></>:
+              <p className="cab-help">{m.access_period!==period?"ჯერ გაზარდე ტარიფი მიმდინარე პერიოდით, შემდეგ შეცვალე პერიოდი.":"გაზრდა შესაძლებელი იქნება განახლების შემდეგ."}</p>:
+              <details><summary>{plan===m.access_plan?"პერიოდის შეცვლა":"შემცირება"}</summary>
+                <p className="cab-help">{when(m.cycle_end)}-დან ჩაირთვება {q.name} · {q.price} ₾ {fee(period)}. ჩაირთვება ავტომატური განახლებაც. თანხა არ ჩამოგეჭრება.</p>
+                <Change order={m} action="schedule" label="დაგეგმვა" choice={q}/></details>}
+        </article>
+      })}</div>
+      {m&&<p className="cab-help plan-foot">გაზარდე ტარიფი გადახდის დადასტურებისთანავე. შემცირება და პერიოდის შეცვლა შემდეგი განახლებიდან იმოქმედებს. ბრენდები და მათი მონაცემები შენარჩუნდება.</p>}
+    </section>
+    {m&&!pending&&<section className="cab-panel"><h2>ავტომატური განახლება</h2>
+      <p>{m.demo_renew?"ჩართულია. გამორთვისას დაგეგმილი ცვლილებაც გაუქმდება.":"გამორთულია. ვადის გასვლისას ფასიანი ფუნქციები შეჩერდება."} სატესტო ბარათიდან თანხა არ ჩამოიჭრება.</p>
+      <Change order={m} action={m.demo_renew?"stop":"renew"} label={m.demo_renew?"განახლების გამორთვა":"განახლების ჩართვა"}/></section>}
+    <section className="cab-panel"><h2>გაუქმება და თანხის დაბრუნება</h2>
+      <p>პირველი რეალური გადახდიდან 30 დღის განმავლობაში შეგიძლია მოითხოვო გამოწერის საფასურის დაბრუნება. სატესტო გადახდა ამ ვადას არ იწყებს.</p>
+      {m&&!pending&&first&&deadline&&!first.demo_refund_at&&deadline.getTime()>=readAt&&m.cycle_start.getTime()===first.cycle_start?.getTime()&&
+        <details><summary>გამოწერის გაუქმება და თანხის დაბრუნება</summary>
+          <p>წვდომა ახლავე შეწყდება. შენახული მონაცემები დაგრჩება. თანხის დაბრუნება სატესტოა.</p>
+          <Change order={first} action="refund" label="გაუქმების დადასტურება"/>
+        </details>}
+      <Link href="/refunds">დაბრუნების წესები →</Link>
+    </section>
+  </>
+}

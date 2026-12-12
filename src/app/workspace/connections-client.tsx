@@ -7,14 +7,14 @@ import type { ConnectionAccountView } from "../../application/social-connections
 import type { PageChoice } from "../../application/social-connections/connection-flow"
 import { Icon } from "./icons"
 
-export function ConnectionsClient({ brandId, accounts, available, intentId, outcome }: {
-  brandId: string; accounts: ConnectionAccountView[]; available: boolean; intentId: string; outcome: string
+export function ConnectionsClient({ brandId, accounts, available, canStart=true, intentId, outcome }: {
+  brandId: string; accounts: ConnectionAccountView[]; available: boolean; canStart?:boolean; intentId: string; outcome: string
 }) {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
   const [disconnectingAccountId, setDisconnectingAccountId] = useState<string | null>(null)
   const [confirmingAccountId, setConfirmingAccountId] = useState<string | null>(null)
-  const [message, setMessage] = useState(outcome === "failed" ? "ანგარიშის დაკავშირება ვერ დასრულდა. სცადეთ თავიდან." : outcome === "connected" ? "ანგარიში დაკავშირებულია." : "")
+  const [message, setMessage] = useState(outcome === "failed" ? "ანგარიშის დაკავშირება ვერ დასრულდა. სცადეთ თავიდან." : outcome === "connected" && accounts.some(a=>a.connected) ? "ანგარიში დაკავშირებულია." : "")
   async function begin(channel: "facebook" | "instagram", accountId?: string) {
     setBusy(true); setMessage("")
     try {
@@ -23,7 +23,7 @@ export function ConnectionsClient({ brandId, accounts, available, intentId, outc
       const result = await response.json()
       if (!response.ok) throw new Error(result.message)
       window.location.assign(result.authUrl)
-    } catch { setMessage("დაკავშირება ვერ დაიწყო. მოგვიანებით სცადეთ."); setBusy(false) }
+    } catch { setMessage("დაკავშირება ვერ დაიწყო. გადაამოწმეთ გამოწერა ან სცადეთ მოგვიანებით."); setBusy(false) }
   }
   async function disconnect(accountId: string) {
     if (busy || disconnectingAccountId) return
@@ -44,7 +44,7 @@ export function ConnectionsClient({ brandId, accounts, available, intentId, outc
     {(["facebook", "instagram"] as const).map((channel) => <div key={channel}>
       <div className="ws-channel-row"><span className={`ws-channel-icon ws-${channel}`}><Icon name={channel} /></span>
         <div><h3>{channel === "facebook" ? "Facebook" : "Instagram"}</h3><p>{channel === "facebook" ? "აირჩიეთ თქვენი Facebook გვერდი" : "დააკავშირეთ პროფესიული Instagram ანგარიში"}</p></div>
-        <button type="button" className="ws-button ws-button-outline" disabled={!available || busy || disconnectingAccountId !== null || confirmingAccountId !== null} onClick={() => begin(channel)}>დაკავშირება</button>
+        <button type="button" className="ws-button ws-button-outline" disabled={!available || !canStart || busy || disconnectingAccountId !== null || confirmingAccountId !== null || accounts.some(a=>a.channel===channel&&a.connected)} onClick={() => begin(channel)}>{accounts.some(a=>a.channel===channel&&a.connected)?"დაკავშირებულია":"დაკავშირება"}</button>
       </div>
       {accounts.filter((a) => a.channel === channel).map((account) => <div className="ws-channel-row" key={account.id}>
         <div><h3>{account.name}</h3><p>{account.connected ? "დაკავშირებულია" : "კავშირი გაუქმებულია"}</p>
@@ -52,7 +52,7 @@ export function ConnectionsClient({ brandId, accounts, available, intentId, outc
         {account.connected ? <button type="button" className="ws-button ws-button-outline" disabled={!available || busy || disconnectingAccountId !== null || confirmingAccountId !== null} onClick={() => setConfirmingAccountId(account.id)}>კავშირის გაუქმება</button> : null}
       </div>)}
     </div>)}
-    {!available ? <p className="ws-connection-note">დაკავშირება ჯერ არ არის გააქტიურებული.</p> : null}
+    {!available ? <p className="ws-connection-note">სოციალური ანგარიშების დაკავშირება დროებით მიუწვდომელია.</p> : null}
     {intentId ? <FacebookPagePicker key={intentId} intentId={intentId} brandId={brandId} /> : null}
     <p className="ws-connection-note">ანგარიშის დაკავშირება პოსტებს არ აქვეყნებს. გამოქვეყნების ფუნქცია შემდეგ ეტაპზე დაემატება.</p>
     {confirmingAccountId ? <div className="ws-confirm-backdrop" role="presentation"><section className="ws-confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="disconnect-title" aria-describedby="disconnect-description">

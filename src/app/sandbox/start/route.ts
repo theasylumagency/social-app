@@ -6,7 +6,7 @@ export async function GET(request:Request) {
   if(!testingPayments()) return new Response(null,{status:404})
   const args=new URL(request.url).searchParams
   const q=selection(args.get("plan"),args.get("period"))
-  if(!q) return Response.redirect("https://unda.pro/social/#pricing",303)
+  if(!q) return back("/cabinet?tab=subscription")
   const next=`/cabinet?plan=${q.plan}&period=${q.period}`
   return back((await currentSession())?.user.emailVerified ? next : "/register?next="+encodeURIComponent(next))
 }

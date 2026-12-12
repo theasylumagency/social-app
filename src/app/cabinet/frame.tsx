@@ -7,7 +7,7 @@ export function Frame({name,tab,children,choice=""}:{name?:string;tab:string;chi
   const items=[["overview","მიმოხილვა"],["research","ჩემი კვლევები"],["brand","ბრენდი"],["strategy","სტრატეგია"],["week","კვირის გეგმა"],["content","პოსტები"],["results","შედეგები"],["connections","კავშირები"],["subscription","გამოწერა"] ] as const
   return <div className="cab">
     <header className="cab-top">
-      <a href="https://unda.pro/" aria-label="UNDA მთავარი გვერდი" className="unda-logo">UNDA</a>
+      <a href="/cabinet" aria-label="UNDA მთავარი გვერდი" className="unda-logo">UNDA</a>
       {name?<><Link href="/account" className="cab-profile">{name}</Link><SignOutButton/></>:<><Link href="/login?next=%2Fresearch">შესვლა</Link><Link href="/register?next=%2Fresearch">რეგისტრაცია</Link></>}
     </header>
     <div className={name?"cab-body":"cab-public"}>

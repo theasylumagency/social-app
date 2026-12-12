@@ -7,7 +7,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
   return (
     <main className="auth-shell">
       <aside className="auth-story">
-        <Link href="https://unda.pro/" className="brand-mark"><span className="brand-symbol" aria-hidden="true">U</span><span>UNDA</span></Link>
+        <Link href="/" className="brand-mark"><span className="brand-symbol" aria-hidden="true">U</span><span>UNDA</span></Link>
         <div className="auth-story-copy">
           <span className="eyebrow">UNDA Social</span>
           <h1>შენი სოციალური<br />მედიის AI გუნდი.</h1>

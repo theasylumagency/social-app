@@ -11,8 +11,8 @@ export async function POST(request: Request) {
   if(!q) return back("/sandbox")
   const retry=`/sandbox?plan=${q.plan}&period=${q.period}&issue=`
   try {
-    const target=await orders().begin(auth.session.user.id,q)
+    const target=await orders().begin(auth.session.user.id,q,{id:String(data.get("current")??""),amount:Number(data.get("amount"))})
     if(target==="limit") return back(retry+"limit")
-    return target ? Response.redirect(target,303) : back("/sandbox")
+    return target ? Response.redirect(target,303) : back("/cabinet?tab=subscription&issue=stale")
   } catch {return back(retry+"gateway")}
 }

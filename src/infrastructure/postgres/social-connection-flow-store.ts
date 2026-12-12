@@ -27,6 +27,8 @@ export class PostgresSocialConnectionFlowStore implements SocialConnectionFlowSt
       const access = await c.query(`SELECT b.id FROM brands b JOIN workspaces w ON w.id=b.workspace_id
         WHERE b.id=$1 AND w.owner_user_id=$2 FOR UPDATE OF b`, [brand, ownerId])
       if (!access.rowCount) throw new ConnectionFlowError("invalidFlow")
+      if (process.env.BILLING_MODE==="flitt-sandbox" && (await c.query(
+        "SELECT 1 FROM brand_profiles WHERE brand_id=$1 AND archived",[brand])).rowCount) throw new ConnectionFlowError("invalidFlow")
       const row = "intentId" in target ? (await c.query<IntentRow>("SELECT * FROM social_connection_intents WHERE id=$1 FOR UPDATE", [target.intentId])).rows[0] : null
       const intent: ConnectionIntent | null = row ? { id: row.id, provider: row.provider, profileRef: row.provider_profile_ref,
         channel: row.requested_channel, digest: row.state_digest, step: row.flow_step, pages: row.selection_options,

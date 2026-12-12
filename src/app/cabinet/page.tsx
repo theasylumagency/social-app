@@ -1,125 +1,117 @@
 import Link from "next/link"
+import { cookies } from "next/headers"
 import { verified,orders } from "../_server/sandbox"
 import { getDatabasePool } from "../_server/database"
 import { visitor } from "../_server/visitor"
-import { active,selection,type Order } from "../../lib/billing/orders"
+import { capacity,selection } from "../../lib/billing/orders"
+import { profiles } from "../../lib/billing/workspace"
 import { getPending,homeState } from "../../lib/preview/store"
-import { BrandDraft } from "../sandbox/_parts/controls"
 import { Frame } from "./frame"
+import { Subscription,manage,checkout } from "./subscription"
+import { ACTIVE_BRAND_COOKIE } from "../_server/active-brand"
+import { socialConnectionsAvailable } from "../_server/social-connections"
+import { PostgresSocialConnectionsStore } from "../../infrastructure/postgres/social-connections-store"
+import { readConnectionAccounts } from "../../application/social-connections/view"
+import { currentWeek } from "../../application/dashboard/model"
+import { ConnectionsClient } from "../workspace/connections-client"
+import "../workspace/workspace.css"
 
 export const metadata={title:"პირადი კაბინეტი — UNDA Social",robots:{index:false,follow:false}}
-const sections=[
-  {id:"brand",label:"ბრენდი",question:"ვისთვის ვმუშაობთ?",items:[
-    ["საქმე","„თიხა“ პატარა სახელოსნოა. ხელით ამზადებს ჭიქებს ყოველდღიური გამოყენებისთვის."],
-    ["მყიდველი","ხშირად წყვილ ჭიქას ეძებს და აინტერესებს, რით განსხვავდება ერთი მეორისგან."],
-    ["ხმა","ვეუბნებით, როგორ ვმუშაობთ. მასალასა და ფორმაზე თავად კერამიკოსი საუბრობს."]]},
-  {id:"strategy",label:"სტრატეგია",question:"რას ვუხსნით მყიდველს?",items:[
-    ["მიზანი","შეკვეთამდე დავანახოთ, რატომ არ არის ხელით გაკეთებული ორი ჭიქა ზუსტად ერთნაირი."],
-    ["მიდგომა","ერთ ფოტოზე გვერდიგვერდ ვაჩვენოთ ერთი სერიის ორი ჭიქა. მეორე კადრში გამოჩნდეს, როგორ იღებს ფორმას ჭიქის პირი."],
-    ["რის მიხედვით შევაფასებთ","კვირის ბოლოს გადავხედოთ, რა კითხვები დაგვისვეს და რომელი პოსტი შეინახეს."]]},
-  {id:"week",label:"კვირის გეგმა",question:"ერთი კვირა სახელოსნოში",items:[
-    ["ორშაბათი","ვარჩევთ კვირის კითხვას — რით განსხვავდება ორი ჭიქა?"],
-    ["ოთხშაბათი","Instagram · ხელით დამუშავებული კიდის ახლო კადრი და კერამიკოსის ჩანაწერი."],
-    ["პარასკევი","Facebook · ერთი სერია, ორი ჭიქა. წყვილის არჩევის მოკლე გზამკვლევი."],
-    ["კვირა","ვაჯამებთ გამოხმაურებას და ვარჩევთ მომდევნო თემას."]]},
-  {id:"content",label:"პოსტები",question:"ორი ჭიქა ერთი სერიიდან",items:[
-    ["Instagram · მონახაზი","„ჭიქის პირს ბოლოს თითებით ვაძლევ ფორმას. თუ ორ ჭიქას გვერდიგვერდ დადგამთ, შეამჩნევთ, რომ ერთი ოდნავ უფრო გაშლილია. ასე ვცნობ ჩემს ნამუშევარსაც.“"],
-    ["ვიზუალი","ორი ჭიქა გვერდიგვერდ. გვერდიდან გადაღებულ ფოტოზე კიდეების განსხვავება კარგად ჩანს."],
-    ["დამტკიცება","გამოქვეყნებამდე შეგიძლია შეცვალო ტექსტი და მიუთითო სასურველი დრო."]]},
-  {id:"results",label:"შედეგები",question:"რას ვაკვირდებით კვირის ბოლოს?",items:[
-    ["გამოქვეყნება","აქ ნახავ, რომელი პოსტები გამოქვეყნდა და რას სჭირდება ყურადღება."],
-    ["გამოხმაურება","შენახვები, გაზიარებები და სხვა მაჩვენებლები გამოჩნდება მხოლოდ სოციალური ქსელიდან მიღებული მონაცემების მიხედვით."],
-    ["შემდეგი ნაბიჯი","თუ ფორმის განსხვავებაზე კითხვები დარჩა, შემდეგ პოსტში ჭიქებს ერთი კუთხით გადავიღებთ."]]},
-  {id:"connections",label:"კავშირები",question:"სად გამოჩნდება მასალა?",items:[
-    ["Facebook","აირჩიე ბიზნესის გვერდი, რომლის მართვის უფლებაც გაქვს."],
-    ["Instagram","დაუკავშირე ბრენდს პროფესიული ანგარიში."],
-    ["ნებართვა","სატესტო სივრცეში სოციალური ქსელები არ უკავშირდება. რეალური პოსტი შენი წინასწარი ნებართვის გარეშე არ გამოქვეყნდება."]]},
-] as const
-
-function DemoAction({order,action,label}:{order:Order;action:string;label:string}){
-  return <form method="post" action="/sandbox/manage">
-    <input type="hidden" name="id" value={order.id}/><input type="hidden" name="action" value={action}/>
-    <button className="cab-button">{label}</button>
-  </form>
+const titles={brand:"ბრენდი",strategy:"სტრატეგია",week:"კვირის გეგმა",content:"პოსტები",results:"შედეგები",connections:"კავშირები",subscription:"გამოწერა",overview:"პირადი კაბინეტი"}
+const prompts={strategy:"ვის გინდა ესაუბრო და რას უნდა მიაღწიოს ბრენდმა?",week:"რას გეგმავ ამ კვირაში? ჩაინიშნე თემები, არხები და თარიღები.",content:"მოამზადე ამ კვირის პოსტების ტექსტები. ჩანაწერი მხოლოდ შენთვის ინახება."}
+const brandLink="/cabinet?tab=brand", connectLink="/cabinet?tab=connections"
+function Command({id,action,label,next="brand"}:{id:string;action:string;label:string;next?:string}){
+  return <form action="/cabinet/brand" method="post"><input type="hidden" name="id" value={id}/>
+    <input type="hidden" name="next" value={next}/><button name="action" value={action} className="cab-tool">{label}</button></form>
 }
-type Query={tab?:string;plan?:string;period?:string;issue?:string;use?:string}
+type Query={tab?:string;plan?:string;period?:string;issue?:string;use?:string;intent?:string;connection?:string;add?:string;saved?:string}
 export default async function Cabinet({searchParams}:{searchParams:Promise<Query>}){
   const query=await searchParams
   const pick=selection(query.plan,query.period)
   const choice=pick?"&plan="+pick.plan+"&period="+pick.period:""
   const research=choice?"/research?"+choice.slice(1):"/research"
-  const part=sections.find(v=>v.id===query.tab)
-  const tab=part?.id??(query.tab==="subscription"?"subscription":"overview")
+  const tab=typeof query.tab==="string"&&Object.hasOwn(titles,query.tab)?query.tab as keyof typeof titles:"overview"
   const user=await verified("/cabinet?tab="+tab+choice)
-  const pool=getDatabasePool()
-  const store=orders()
-  const [state,order,pending]=await Promise.all([homeState(pool,user.id),store.read(user.id),visitor().then(v=>getPending(pool,v.browser))])
-  const approved=order?.state==="approved"&&active(order)
-  const inFlight=order&&active(order)&&!approved
-  const current=order&&active(order)?selection(order.plan,order.period):pick
-  const payment=current?"/sandbox?plan="+current.plan+"&period="+current.period:"https://unda.pro/social/#pricing"
-  const manage="/cabinet?tab=subscription"+choice
-  const first=tab==="subscription"?await store.first(user.id):null
-  const firstDeadline=first?.checked_at?new Date(first.checked_at.getTime()+30*86400000):null
-  const showRefund=first&&firstDeadline&&!first.demo_refund_at&&firstDeadline.getTime()>=Date.now()
-  const selected=state.list.find(r=>r.id===query.use)
-  const description=current?current.name+" · "+current.price.toLocaleString("fr-FR")+" ₾ "+(current.period==="year"?"წელიწადში":"თვეში"):""
-  const status=approved?"სატესტო წვდომა":inFlight?"გადახდა დაუსრულებელია":"უფასო ანგარიში"
-  const planPanel=<section className="cab-panel">
-    <span className="cab-tag">{current&&!active(order)?"შენი არჩევანი":status}</span>
-    <h2>{description||"UNDA Social"}</h2>
-    <p>{approved?"სატესტო გადახდა დადასტურებულია. შეგიძლია შეინახო ბრენდის მონახაზი.":inFlight?"წინა შეკვეთის სტატუსს გადავამოწმებთ.":"პირადი კაბინეტი და შენახული კვლევები გამოწერის გარეშეც შენთან რჩება."}</p>
-    <div className="cab-actions">{approved?<Link href="/onboarding" className="cab-button">ბრენდის მონახაზი →</Link>:<a className="cab-button" href={payment}>{inFlight?"შეკვეთის ნახვა":current?"სატესტო გადახდაზე გადასვლა":"ტარიფების ნახვა"} ↗</a>}
-    {tab!=="subscription"?<Link href={manage}>გამოწერის მართვა</Link>:current&&!active(order)?<a href="https://unda.pro/social/#pricing">ტარიფის შეცვლა</a>:null}</div>
-    <p className="cab-help">Flitt-ის გადახდა სატესტოა. თანხა არ ჩამოგეჭრება და რეალური გამოწერა არ დაიწყება.</p>
-  </section>
+  const pool=getDatabasePool(),store=orders()
+  const [{readAt,current:m,pending,last},all,jar]=await Promise.all([store.account(user.id),profiles(pool,user.id),cookies()])
+  const list=all.filter(b=>!b.archived), archived=all.filter(b=>b.archived)
+  const brand=list.find(b=>b.id===jar.get(ACTIVE_BRAND_COOKIE)?.value)??list[0]
+  const limit=m?Math.min(capacity(m.access_plan),capacity(m.next_plan??m.access_plan)):0
+  const plan=m&&selection(m.access_plan,m.access_period)
+  const heading=<div><span className="cab-tag">UNDA Social{brand?" · "+brand.name:""}</span><h1>{titles[tab]}</h1></div>
+  const select=list.length>1&&<div className="cab-actions" aria-label="აქტიური ბრენდი">{list.map(b=>b.id===brand?.id?<b key={b.id}>{b.name}</b>:
+    <Command key={b.id} id={b.id} action="select" label={b.name} next={tab}/>)}</div>
+  const subscribe=<section className="cab-panel"><h2>{pending?"გადახდა არ დასრულებულა":pick?pick.name+" · "+pick.price+" ₾ "+(pick.period==="month"?"თვეში":"წელიწადში"):"აირჩიე ტარიფი"}</h2>
+    <p>ბრენდთან მუშაობისა და სოციალური ანგარიშების დასაკავშირებლად დაადასტურე სატესტო გადახდა. თანხა არ ჩამოგეჭრება.</p>
+    <div className="cab-actions">{(pending||pick)&&<Link href={pending?"/sandbox?result=1":checkout(pick!)} prefetch={false} className="cab-button">{pending?"შეკვეთის ნახვა":"გადახდაზე გადასვლა"} →</Link>}
+    <Link className={pending||pick?"":"cab-button"} href={manage+choice}>ტარიფების ნახვა →</Link></div></section>
+  const create=<section className="cab-focus"><span>პირველი ნაბიჯი</span><h2>{tab==="connections"?"რომელი ბრენდის ანგარიშები დავაკავშიროთ?":"დაამატე შენი ბრენდი"}</h2>
+    <p>დასაწყისისთვის სახელიც საკმარისია. შემდეგ აირჩიე Facebook გვერდი ან Instagram-ის პროფესიული ანგარიში.</p>
+    <Link className="cab-button" href={brandLink}>ბრენდის დამატება →</Link></section>
+  const dataNeeded=tab==="overview"||tab==="brand"
+  const state=dataNeeded?await homeState(pool,user.id):null
+  const guest=tab==="overview"?await getPending(pool,(await visitor()).browser):null
+  const selected=state?.list.find(r=>r.id===query.use)
+  const editing=query.add==="1"&&list.length<limit?undefined:brand
+  const draft=tab==="brand"&&m&&!all.length?await store.draft(user.id):null
+  const accounts=brand&&["connections","overview","results"].includes(tab)?
+    await readConnectionAccounts(new PostgresSocialConnectionsStore(pool),{ownerId:user.id,brandId:brand.id}):[]
+  const connected=accounts.filter(a=>a.connected)
+  const notes=brand&&Object.hasOwn(prompts,tab)?(await pool.query<{period:string;body:string}>(`SELECT n.period,n.body FROM brand_work_notes n JOIN brands b ON b.id=n.brand_id JOIN workspaces w ON w.id=b.workspace_id
+    WHERE w.owner_user_id=$1 AND n.brand_id=$2 AND n.section=$3 ORDER BY n.period DESC LIMIT 14`,[user.id,brand.id,tab])).rows:[]
+  const week=currentWeek(),period=tab==="strategy"?"all":week
+  const ready=socialConnectionsAvailable()
   return <Frame name={user.name||"ანგარიში"} tab={tab} choice={choice}>
-    {tab==="overview"?<>
-      <div><span className="cab-tag">UNDA Social</span><h1>პირადი კაბინეტი</h1><p>აქ შეგიძლია შეისწავლო ბიზნესი და ნახო, როგორ მუშაობს შენი სოციალური მედიის გუნდი.</p></div>
-      {pending&&<Link className="cab-notice" href={research}>ამ ბრაუზერში კვლევა გელოდება. გადახედე და შეინახე →</Link>}
-      <section className="cab-focus">
-        <span>ჩემი კვლევები</span>
-        <h2>{state.remaining?"შეისწავლე ბიზნესი უფასოდ":"შენი კვლევები ერთ სივრცეში"}</h2>
+    {tab!=="subscription"&&heading}
+    {tab!=="subscription"&&tab!=="overview"&&select}
+    {tab!=="subscription"&&query.saved==="1"&&<p role="status" className="cab-notice">ცვლილება შენახულია.</p>}
+    {query.issue==="brand"&&<p className="cab-alert" role="alert">ცვლილება ვერ შეინახა. შეამოწმე მონაცემები და ტარიფის ლიმიტი. არქივში გადატანამდე გათიშე აქტიური კავშირები და დაასრულე დაწყებული დაკავშირება.</p>}
+    {tab==="subscription"?<Subscription readAt={readAt} current={m} last={last} pending={pending} first={await store.first(user.id)} count={list.length} query={query} pick={pick}/>:
+     tab==="overview"?<>
+      {guest&&<Link className="cab-notice" href={research}>კვლევა გელოდება. გადახედე და შეინახე →</Link>}
+      {m&&plan?(brand?<><section className="cab-focus"><span>აქტიური ბრენდი · {plan.name}</span><h2>{brand.name}</h2>
+        <p>{connected.length?"დაკავშირებული ანგარიშები · "+connected.map(a=>a.name).join(", "):"დააკავშირე Facebook გვერდი ან Instagram-ის პროფესიული ანგარიში."}</p>
+        <Link href={connectLink} className="cab-button">{connected.length?"კავშირების მართვა":"ანგარიშის დაკავშირება"} →</Link></section>
+        <div className="cab-grid">{(["brand","strategy","week","content","results","subscription"] as const).map(s=><Link key={s} href={"/cabinet?tab="+s}><strong>{titles[s]} →</strong></Link>)}</div></>:create):null}
+      {state&&<section className={m?"cab-panel":"cab-focus"}><span>ჩემი კვლევები</span><h2>{state.remaining?"შეისწავლე ბიზნესი უფასოდ":"შენახული კვლევები"}</h2>
         <p>დამატებითი კვლევები დარჩა <b>{state.remaining} / 2</b> · შენახულია <b>{state.list.length}</b></p>
-        <Link href={research} className="cab-button">{state.remaining?"კვლევის დაწყება":"კვლევების ნახვა"} →</Link>
-      </section>
-      {planPanel}
-      <section><h2>დაათვალიერე სამუშაო სივრცე</h2><p>ნახე მაგალითები გამოგონილი სახელოსნოს „თიხას“ მონაცემებით.</p>
-        <div className="cab-grid">{sections.map(s=><Link key={s.id} href={"/cabinet?tab="+s.id+choice}><strong>{s.label} ↗</strong><span>{s.question}</span></Link>)}</div>
-      </section>
-    </>:tab==="subscription"?<>
-      <div><span className="cab-tag">UNDA Social</span><h1>გამოწერა</h1></div>
-      {query.issue==="stale"&&<p role="alert" className="cab-alert">მოქმედება ვერ შესრულდა. გადაამოწმე შეკვეთის სტატუსი და ვადა.</p>}
-      {order?.demo_refund_at&&<p className="cab-notice" role="status">დაბრუნების სიმულაცია დასრულდა. პირადი კაბინეტი და კვლევები შენარჩუნებულია.</p>}
-      {order?.demo_expired_at&&!order.demo_refund_at&&<p className="cab-notice">სატესტო პერიოდი დასრულდა.</p>}
-      {planPanel}
-      {approved&&order&&<section className="cab-panel">
-        <h2>განახლების სიმულაცია</h2>
-        <p>{order.demo_renew?"სატესტო არჩევანი ჩართულია.":"ავტომატური განახლება გამორთულია."} ამ რეჟიმში მხოლოდ არჩევანი ინახება. ახალი გადახდა არ შესრულდება.</p>
-        <DemoAction action={order.demo_renew?"stop":"renew"} order={order} label={order.demo_renew?"ავტომატური განახლების გამორთვა":"სატესტო განახლების ჩართვა"}/>
+        <Link href={research} className="cab-button">{state.remaining?"კვლევის დაწყება":"კვლევების ნახვა"} →</Link></section>}
+      {!m&&subscribe}
+    </>:tab==="brand"?<>
+      {m&&<section className="cab-panel">
+        <div className="cab-actions"><h2>{editing?"ბრენდის პროფილი":"ახალი ბრენდი"}</h2>
+        {editing&&list.length<limit&&<Link href={brandLink+"&add=1"}>+ ბრენდის დამატება</Link>}
+        {!editing&&brand&&<Link href={brandLink}>გაუქმება</Link>}</div>
+        {selected&&<p>კვლევის მონაცემები შევსებულია. შენახვამდე გადაამოწმე, რომ სწორ ბრენდს არედაქტირებ.</p>}
+        <form key={(editing?.id??"new")+(selected?.id??"")} className="cab-editor" method="post" action="/cabinet/brand">
+          <input name="id" type="hidden" value={editing?.id??""}/><input name="action" type="hidden" value="save"/>
+          <label>ბრენდის სახელი<input name="name" required maxLength={100} defaultValue={editing?.name??selected?.snapshot.name.slice(0,100)??""}/></label>
+          <label>ვებსაიტი · სურვილისამებრ<input name="website" type="url" maxLength={250} placeholder="https://example.com" defaultValue={selected?.snapshot.url??editing?.website??draft?.website??""}/></label>
+          <label>რას აკეთებს ბრენდი და ვისთვის? · სურვილისამებრ<textarea name="notes" rows={4} maxLength={1400} defaultValue={selected?[selected.snapshot.name,selected.snapshot.description,...selected.snapshot.topics].join("\n").slice(0,1400):editing?.notes??draft?.notes??""}/></label>
+          <div className="cab-actions"><button className="cab-button" name="next" value={editing?"brand":"connections"}>{editing?"შენახვა":"შენახვა და კავშირებზე გადასვლა →"}</button>
+          {editing&&<Link href={connectLink}>კავშირები →</Link>}</div>
+        </form>
+        {!!state?.list.length&&<Link href={research}>შენახული კვლევიდან შევსება →</Link>}
       </section>}
-      <section className="cab-panel"><h2>თანხის დაბრუნების 30-დღიანი გარანტია</h2>
-        <p>პირველი რეალური გადახდიდან 30 კალენდარული დღის განმავლობაში შეგიძლია მოითხოვო პირველი თვიური ან წლიური გამოწერის სრული საფასური. ცალკე შეძენილი გრაფიკული კრედიტები გარანტიაში არ შედის.</p>
-        {showRefund&&first&&firstDeadline&&<details><summary>გამოწერის გაუქმება და თანხის დაბრუნება</summary>
-          <p>ეს სატესტო მოქმედებაა. დასრულდება პირველი სატესტო შეკვეთის წვდომა. შენახული კვლევები დაგრჩება. სიმულაციის ვადა — {firstDeadline.toLocaleString("ka-GE",{timeZone:"Asia/Tbilisi"})}.</p>
-          <DemoAction order={first} action="refund" label="სატესტო დაბრუნების დადასტურება"/>
-        </details>}
-        <a href="https://unda.pro/refunds">გაუქმებისა და დაბრუნების წესები ↗</a>
-      </section>
-    </>:part?<>
-      <div><span className="cab-tag">სამუშაო სივრცე · {part.label}</span><h1>{part.question}</h1></div>
-      {part.id==="brand"&&selected&&<section className="cab-panel">
-        <span className="cab-tag">არჩეული კვლევა</span><h2>{selected.snapshot.name}</h2>
-        {approved?<><p>ქვემოთ მოცემული მონაცემები მხოლოდ შენახვისას შეცვლის ბრენდის არსებულ მონახაზს.</p>
-          <BrandDraft key={selected.id} website={selected.snapshot.url} notes={[selected.snapshot.name,selected.snapshot.description,...selected.snapshot.topics].join("\n")}/></>:<p>კვლევა შენახულია. ბრენდის მონახაზში მისი გადატანა შეგიძლია სატესტო გადახდის დადასტურების შემდეგ.</p>}
-      </section>}
-      <section className="cab-panel">
-        <span className="cab-tag">მაგალითი · კერამიკის სახელოსნო „თიხა“</span>
-        {part.items.map(([k,v])=><div key={k}><h3>{k}</h3><p>{v}</p></div>)}
-        {part.id==="content"&&<a href="https://unda.pro/social/#week">სცადე პოსტის დამტკიცება მაგალითზე ↗</a>}
-      </section>
-      {approved?<section className="cab-panel"><h2>სატესტო სივრცე</h2><p>სრული AI მუშაობა და გამოქვეყნება ჯერ გამორთულია. შეგიძლია მოამზადო ბრენდის მონახაზი.</p><Link href="/onboarding">მონახაზის გახსნა →</Link></section>:
-        <section className="cab-panel"><h2>საკუთარ ბრენდზე მუშაობა</h2><p>ეს ფუნქცია ფასიან პაკეტში შედის. ამ ეტაპზე შეგიძლია სცადო გადახდა და ბრენდის მონახაზის შენახვა რეალური ჩამოჭრის გარეშე.</p><Link href={manage}>პაკეტის არჩევა →</Link></section>}
-    </>:null}
+      {!m&&subscribe}
+      {!!all.length&&<section className="cab-panel"><h2>ჩემი ბრენდები · {list.length}{m?" / "+limit:""}</h2>
+        {list.map(b=><div className="cab-row" key={b.id}><strong>{b.name}</strong><details><summary>არქივში გადატანა</summary><p>მონაცემები შენარჩუნდება. აღდგენას თავისუფალი ადგილის შემთხვევაში შეძლებ.</p><Command id={b.id} action="archive" label="დადასტურება"/></details></div>)}
+        {archived.map(b=><div className="cab-row" key={b.id}><span>{b.name} · არქივი</span>{list.length<limit&&<Command id={b.id} action="restore" label="აღდგენა"/>}</div>)}
+        <Link href={manage}>ტარიფის მართვა →</Link></section>}
+    </>:tab==="connections"&&brand&&(m||connected.length>0)?<>
+      <p>აირჩიე ანგარიში ბრენდისთვის „{brand.name}“. ავტორიზაცია ხდება Zernio-ს მეშვეობით. დაკავშირებამდე გადაამოწმე მოთხოვნილი უფლებები. <Link href="/privacy">როგორ ვიყენებთ მონაცემებს</Link></p>
+      <ConnectionsClient key={brand.id+query.intent+query.connection} brandId={brand.id} accounts={accounts} available={ready} canStart={!!m} intentId={m&&typeof query.intent==="string"?query.intent:""} outcome={typeof query.connection==="string"?query.connection:""}/>
+      {!m&&subscribe}
+    </>:!m?subscribe:!brand?create:tab==="results"?<section className="cab-panel">
+      <h2>შედეგები ჯერ არ არის</h2><p>{connected.length?"დაკავშირებული ანგარიშები · "+connected.map(a=>a.name).join(", ")+". სტატისტიკის მიღება ჯერ არ ჩართულა.":"სტატისტიკის მისაღებად ჯერ სოციალური ანგარიში დააკავშირე."}</p>
+      <Link href={connectLink}>კავშირების მართვა →</Link></section>:tab!=="connections"?<section className="cab-panel">
+      <h2>{tab==="strategy"?brand.name:"კვირის დასაწყისი · "+week}</h2>
+      <form key={brand.id+tab} className="cab-editor" method="post" action="/cabinet/brand">
+        <input type="hidden" name="id" value={brand.id}/><input type="hidden" name="action" value={tab}/>
+        <label>{prompts[tab]}<textarea rows={8} name="body" maxLength={8000} required defaultValue={notes.find(n=>n.period===period)?.body??""}/></label>
+        <button className="cab-button">შენახვა</button>
+      </form>
+      {notes.filter(n=>n.period!==period).map(n=><details key={n.period}><summary>{n.period}</summary><p style={{whiteSpace:"pre-wrap"}}>{n.body}</p></details>)}
+    </section>:null}
   </Frame>
 }

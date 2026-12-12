@@ -1,0 +1,61 @@
+import type { Pool } from "pg"
+import { randomUUID } from "node:crypto"
+import { brandCount, capacity, membership, serialized, validWebsite } from "./orders"
+import { ensurePersonalWorkspace } from "../../infrastructure/postgres/workspace-store"
+import { currentWeek } from "../../application/dashboard/model"
+
+export type Profile = {id:string;name:string;notes:string;website:string;archived:boolean}
+export async function profiles(pool:Pool,owner:string) {
+  return (await pool.query<Profile>(`SELECT b.id,coalesce(p.name,'ახალი ბრენდი') AS name,
+    coalesce(p.website,'') AS website,coalesce(p.notes,'') AS notes,coalesce(p.archived,false) AS archived
+    FROM workspaces w JOIN brands b ON b.workspace_id=w.id LEFT JOIN brand_profiles p ON p.brand_id=b.id
+    WHERE w.owner_user_id=$1 ORDER BY b.created_at,b.id`,[owner])).rows
+}
+export async function editWorkspace(pool:Pool,owner:string,form:FormData){
+  const field=(key:string)=>String(form.get(key)??"").trim()
+  const {workspaceId}=await ensurePersonalWorkspace(pool,owner)
+  const id=field("id"), action=field("action")
+  return serialized(pool,workspaceId,async c=>{
+    const m=await membership(c,workspaceId)
+    const brand=id?(await c.query(`SELECT b.id,coalesce(p.archived,false) AS archived FROM brands b LEFT JOIN brand_profiles p ON b.id=p.brand_id
+      WHERE b.id=$1 AND b.workspace_id=$2 FOR UPDATE OF b`,[id,workspaceId])).rows[0]:null
+    if(id&&!brand)return null
+    if(process.env.BILLING_MODE!=="flitt-sandbox"&&process.env.NODE_ENV==="production")return null
+    if(action==="select")return brand&&!brand.archived?id:null
+    if(action==="archive"&&brand&&!brand.archived){
+      const busy=await c.query(`SELECT 1 FROM social_provider_account_bindings WHERE brand_id=$1 AND binding_status='active' AND connection_status='connected'
+        UNION ALL SELECT 1 FROM social_connection_intents WHERE brand_id=$1 AND consumed_at IS NULL AND expires_at>now()`,[id])
+      if(busy.rowCount)return null
+      return (await c.query("UPDATE brand_profiles SET archived=true WHERE brand_id=$1",[id])).rowCount?id:null
+    }
+    if(!m)return null
+    const max=Math.min(capacity(m.access_plan),capacity(m.next_plan??m.access_plan))
+    if((!brand||action==="restore")&&await brandCount(c,workspaceId)>=max)return null
+    if(action==="restore"&&brand?.archived){
+      await c.query("UPDATE brand_profiles SET archived=false WHERE brand_id=$1",[id])
+      return id
+    }
+    if(brand?.archived)return null
+    if(["strategy","week","content"].includes(action)&&brand){
+      const body=field("body")
+      if(!body||body.length>8000)return null
+      await c.query(`INSERT INTO brand_work_notes(brand_id,section,period,body) VALUES($1,$2,$3,$4)
+        ON CONFLICT(brand_id,section,period) DO UPDATE SET body=excluded.body,updated_at=now()`,
+        [id,action,action==="strategy"?"all":currentWeek(),body])
+      return id
+    }
+    if(action!=="save")return null
+    const name=field("name"), website=field("website"), notes=field("notes")
+    if(!name||name.length>100||website.length>250||notes.length>1400||!validWebsite(website))return null
+    const target=id||"brand:"+randomUUID()
+    if(!brand){
+      const {rows:[count]}=await c.query("SELECT count(*)::int AS n FROM brands WHERE workspace_id=$1",[workspaceId])
+      if(count.n>=50)return null
+      await c.query("INSERT INTO brands(id,created_at,workspace_id) VALUES($1,now(),$2)",[target,workspaceId])
+    }
+    await c.query(`INSERT INTO brand_profiles(brand_id,name,website,notes) VALUES($1,$2,$3,$4)
+      ON CONFLICT(brand_id) DO UPDATE SET name=excluded.name,website=excluded.website,notes=excluded.notes,updated_at=now()`,
+      [target,name,website,notes])
+    return target
+  })
+}

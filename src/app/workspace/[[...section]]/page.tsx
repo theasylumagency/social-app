@@ -41,6 +41,13 @@ export async function generateMetadata({ params }: Props) {
 export default async function WorkspacePage({ params, searchParams }: Props) {
   if (testingPayments()) {
     const tab=(await params).section?.[0]
+    if(tab==="connections"){
+      const q=await searchParams
+      const to=new URLSearchParams({tab:"connections"})
+      if(typeof q.intent==="string"&&/^[0-9a-f-]{36}$/i.test(q.intent))to.set("intent",q.intent)
+      if(q.connection==="connected"||q.connection==="failed")to.set("connection",q.connection)
+      redirect("/cabinet?"+to)
+    }
     redirect(tab==="settings"?"/account":tab && DASHBOARD_SECTIONS.some(s=>s===tab)?"/cabinet?tab="+tab:"/cabinet")
   }
   const [{ section: segments }, query, jar] = await Promise.all([params, searchParams, cookies()])

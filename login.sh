@@ -146,6 +146,9 @@ check register 'შენი სახელი'
 check forgot-password 'პაროლის აღდგენა'
 check api/auth/get-session 'null'
 check research 'კვლევის დაწყება'
+for page in terms privacy refunds;do check "$page" '436259576';done
+code=$(curl --resolve app.unda.pro:443:127.0.0.1 -sS --max-time 7 -X POST -H 'Origin: https://app.unda.pro' -o /dev/null -w '%{http_code}' 'https://app.unda.pro/api/social/connections/facebook')
+[[ "$code" == 401 ]] || die 'Unexpected social API guard'
 for path in '' social terms privacy refunds;do
     curl --resolve unda.pro:443:127.0.0.1 -fsS --max-time 8 "https://unda.pro/$path" -o "$backup/probe"
     cmp -s "$backup/probe" "$public_root/$path/index.html" || die "Public HTTPS /$path"
