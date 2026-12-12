@@ -2,6 +2,7 @@ import { authenticateAccountRequest } from "../../_server/auth"
 import { back } from "../../_server/sandbox"
 import { getDatabasePool } from "../../_server/database"
 import { rememberBrand } from "../../_server/active-brand"
+import { brandWebsite } from "../../../lib/brand/website"
 import { editWorkspace } from "../../../lib/billing/workspace"
 
 export async function POST(request:Request){
@@ -9,6 +10,8 @@ export async function POST(request:Request){
   if(auth.error)return auth.error
   const data=await request.formData()
   const action=String(data.get("action"))
+  if(action==="save"&&brandWebsite(String(data.get("website")??""))===null)
+    return back("/cabinet?tab=brand&issue=website"+(data.get("id")?"":"&add=1"))
   const tab=["week","strategy","content"].includes(action)?action:
     data.get("next")==="connections"?"connections":"brand"
   const id=await editWorkspace(getDatabasePool(),auth.session.user.id,data)

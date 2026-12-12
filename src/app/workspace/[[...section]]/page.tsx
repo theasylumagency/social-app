@@ -27,6 +27,7 @@ import { Overview } from "../overview"
 import { readDeliveryView } from "../../_server/delivery-view"
 import { DeliveryStatus } from "../delivery-status"
 import "../workspace.css"
+import "../connections.css"
 import "../weekly-planning.css"
 import "../weekly-posts.css"
 import "../briefing.css"
@@ -86,7 +87,7 @@ export default async function WorkspacePage({ params, searchParams }: Props) {
     {section === "content" ? <DeliveryStatus snapshot={delivery!} week={week} /> : null}
     {section === "results" ? <><ResultsClient results={analytics} /><details className="brief-details"><summary>ბიზნესკონტექსტის დამატება და წინა დაკვირვებები</summary><div className="brief-panel"><EvidenceClient key={brand.id} brandId={brand.id} initial={evidence} /></div></details></> : null}
     {section === "brand" ? <BrandView history={history} dossier={dossier ? { ...dossier, payload: publicDiscoveryPayload(dossier.payload) } : null} brand={brand} sources={sources} view={textParam("view")} /> : null}
-    {section === "connections" ? <ConnectionsView sources={sources} brandId={brand.id} accounts={accounts} available={socialConnectionsAvailable()} intentId={textParam("intent")} outcome={textParam("connection")} /> : null}
+    {section === "connections" ? <ConnectionsView brandName={brand.name} sources={sources} brandId={brand.id} accounts={accounts} available={socialConnectionsAvailable()} intentId={textParam("intent")} outcome={textParam("connection")} /> : null}
     {section === "settings" ? <SettingsView brand={brand} user={session.user} brandCount={brands.length} /> : null}
   </WorkspaceShell>
 }

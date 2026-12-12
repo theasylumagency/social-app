@@ -66,17 +66,9 @@
 .plan-options .cab-button{font-size:14px;padding:10px 16px;min-height:42px}
 .plan-options .cab-tag,.plan-options summary{font-size:14px}
 .plan-foot{max-width:68ch}
-.cab .ws-connection-card{--ws-line:#dce2eb;--ws-green:#1e3757;--ws-muted:#495969;border:1px solid var(--line);border-radius:18px;background:white;min-width:0}
-.cab .ws-connection-card .ws-card-heading h2{font-size:20px}
-.cab .ws-connection-card .ws-connection-note{background:#eef4fb;color:#344f71}
-.cab .ws-connection-card .ws-channel-row p{color:#47596f}
-.cab .ws-connection-card .ws-button{font-family:inherit;cursor:pointer;background:#172a42;color:white;border:0;padding:12px 18px;font-size:14px;border-radius:24px}
-.cab .ws-connection-card button:disabled{cursor:default;opacity:.6}
-.cab .ws-channel-row{flex-wrap:wrap}
-.cab .ws-channel-row>div{min-width:min(100%,160px)}
-.cab .ws-channel-icon svg{width:23px;height:23px}
-.cab .ws-connection-card .ws-page-picker{background:#f7faff}
+.cab-url-note{font-size:13px;color:var(--muted);font-weight:400}
+.cab-editor input[aria-invalid=true]{border-color:#af3226}
+.cab-editor input[aria-invalid=true]+.cab-url-note{color:#9a2921}
 @media(max-width:1020px){.plan-options{grid-template-columns:1fr}.plan-options .cab-panel{padding:24px;grid-template-columns:1fr auto}.plan-options .cab-panel>:nth-child(n+3){grid-column:1/-1}}
-@media(max-width:620px){.cab .ws-channel-row,.cab .ws-card-heading,.cab .ws-connection-card .ws-connection-note{padding:18px}.cab .ws-card-heading{flex-wrap:wrap}.cab .ws-channel-row .ws-button{width:100%}.cab .ws-connection-card .ws-page-picker{margin:6px;padding:14px}.cab .ws-connection-card .ws-card-heading h2{font-size:18px}.cab .ws-connection-card .ws-card-heading span{font-size:13px}}
 .checkout .test-renew{display:flex;align-items:flex-start;gap:12px;padding:14px;background:#f2f6fb;border-radius:12px;font-size:14px;line-height:1.6;margin-bottom:10px;cursor:pointer}
 .checkout .test-renew input[type=checkbox]{appearance:auto;flex:0 0 19px;width:19px;height:19px;margin-top:2px;accent-color:#162437}

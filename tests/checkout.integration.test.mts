@@ -91,10 +91,16 @@ test("status, idempotency, signed-in ownership, private drafts and no paid entit
   await store.notify(id)
   const m=(await store.account("b")).current!
   assert.equal(m.access_plan,"solo")
-  const created=await Promise.all([update("b",add),update("b",add)])
+  const profile={...add,website:"almostanother.com"}
+  const created=await Promise.all([update("b",profile),update("b",profile)])
   const brand=created.find(Boolean)!
   assert.ok(brand)
   assert.equal(created.filter(Boolean).length,1)
+  assert.equal((await profiles(pool,"b"))[0]?.website,"https://almostanother.com")
+  assert.equal(await update("b",{...add,id:brand,website:"javascript:alert(1)"}),null)
+  assert.equal((await profiles(pool,"b"))[0]?.website,"https://almostanother.com")
+  assert.equal(await update("b",{...add,id:brand,website:"www.almostanother.com/about"}),brand)
+  assert.equal((await profiles(pool,"b"))[0]?.website,"https://www.almostanother.com/about")
   assert.equal(await update("a",{...add,id:brand}),null)
   assert.equal(await update("b",{action:"strategy",id:brand,body:"own goals"}),brand)
   const higher={plan:"studio",period:"month"}

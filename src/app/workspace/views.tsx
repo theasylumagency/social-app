@@ -58,11 +58,11 @@ export function BrandView({ brand, sources, view, dossier, history = [] }: { bra
   </>
 }
 
-export function ConnectionsView({ sources, ...connections }: { sources: DashboardSource[]; brandId: string; accounts: ConnectionAccountView[]; available: boolean; intentId: string; outcome: string }) {
+export function ConnectionsView({ sources, ...connections }: { sources: DashboardSource[]; brandName: string; brandId: string; accounts: ConnectionAccountView[]; available: boolean; intentId: string; outcome: string }) {
   const websiteSources = sources.filter((source) => source.url)
   return <><PageHeading eyebrow="ბრენდის კავშირები" title="სოციალური ანგარიშები" description="სოციალური ანგარიშები და წვდომა თქვენს წყაროებზე." />
     <ConnectionsClient key={`${connections.brandId}:${connections.intentId}:${connections.outcome}`} {...connections} />
-    <section className="ws-card"><div className="ws-card-heading"><h2>ვებსაიტის წყაროები</h2><Link className="ws-text-link" href="/workspace/brand?view=sources">ყველა წყარო <Icon name="arrow" /></Link></div>{websiteSources.length ? <SourcesList sources={websiteSources} /> : <EmptyState icon="globe" title="ვებსაიტის წყარო ჯერ არ არის შენახული" compact><p>ბრენდის საფუძველი თქვენს მიერ შევსებულ ინფორმაციას ეყრდნობა.</p></EmptyState>}</section></>
+    {!connections.intentId&&<section className="ws-card"><div className="ws-card-heading"><h2>ვებსაიტის წყაროები</h2><Link className="ws-text-link" href="/workspace/brand?view=sources">ყველა წყარო <Icon name="arrow" /></Link></div>{websiteSources.length ? <SourcesList sources={websiteSources} /> : <EmptyState icon="globe" title="ვებსაიტის წყარო ჯერ არ არის შენახული" compact><p>ბრენდის საფუძველი თქვენს მიერ შევსებულ ინფორმაციას ეყრდნობა.</p></EmptyState>}</section>}</>
 }
 
 export function SettingsView({ brand, user, brandCount }: { brand: DashboardBrand; user: { name: string; email: string }; brandCount: number }) {

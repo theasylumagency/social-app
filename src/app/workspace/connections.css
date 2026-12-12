@@ -1,0 +1,69 @@
+/* Shared by the cabinet and the full workspace. Keep the page choice in the main reading order. */
+.social-flow{--social-border:#d9e2ec;--social-ink:#15263b;--social-muted:#485c71;display:grid;gap:18px;min-width:0;color:var(--social-ink);font-size:15px;line-height:1.7;overflow-wrap:anywhere}
+.social-flow :is(h2,h3,p,ol){margin:0}
+.social-flow button,.social-flow summary{cursor:pointer}
+.social-flow button:disabled{opacity:.58;cursor:default}
+.social-flow :is(button,summary,a,input):focus-visible{outline:3px solid #5287c4;outline-offset:4px}
+.social-flow .social-intro{font-size:16px;color:var(--social-muted)}
+.social-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:18px}
+.social-flow .social-card{min-width:0;display:flex;flex-direction:column;align-items:stretch;gap:22px;background:white;border:1px solid var(--social-border);border-radius:20px;padding:clamp(20px,2.2vw,30px);box-shadow:0 3px 7px #16293e04}
+.social-card header{display:flex;gap:14px;align-items:center}
+.social-card header>div{min-width:0}
+.social-flow .social-card h2{font-size:20px;font-weight:620;line-height:1.45;letter-spacing:-.02em}
+.social-flow .social-icon{width:46px;height:46px;display:inline-grid;place-items:center;flex:none;border-radius:14px}
+.social-icon svg{width:25px;height:25px;stroke-width:1.85}
+.social-facebook{background:#eaf2ff;color:#195ec6}
+.social-instagram{background:#fcecf2;color:#a02b60}
+.social-start ol{display:grid;gap:14px;padding:0;list-style:none;counter-reset:connection-step;margin-bottom:auto}
+.social-start li{display:grid;grid-template-columns:26px 1fr;gap:12px;align-items:start;counter-increment:connection-step;color:var(--social-muted)}
+.social-start li:before{content:counter(connection-step);display:grid;place-items:center;border-radius:50%;width:26px;height:26px;background:#eef2f7;color:#344c68;font-weight:600;font-size:13px}
+.social-flow .social-primary,.social-flow .social-danger{appearance:none;border:0;display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:46px;padding:10px 19px;border-radius:32px;font:inherit;font-size:14px;line-height:1.5;font-weight:580;text-align:center;transition:background .15s}
+.social-flow .social-primary{background:var(--social-ink);color:white}
+.social-flow .social-primary:not(:disabled):hover{background:#2d4968}
+.social-flow .social-primary span{font-size:19px;line-height:1}
+.social-grid .social-start:only-child{align-items:start}
+.social-flow .social-foot{display:flex;gap:10px;align-items:flex-start;max-width:74ch;font-size:13px}
+.social-foot>svg{flex-shrink:0;margin-top:2px;color:#486684;width:18px;height:18px}
+.social-flow .social-foot p{font-size:inherit;color:var(--social-muted)}
+.social-flow .social-foot a,.social-actions a{color:#234f7c;text-decoration:underline;text-underline-offset:3px}
+.social-flow .social-active{border-color:#bfdbcf;gap:16px}
+.social-active header{flex-wrap:wrap}
+.social-identity{flex:1 1 190px}
+.social-identity span,.social-kicker{font-size:13px;color:var(--social-muted)}
+.social-flow .social-identity h2{font-size:23px}
+.social-success{display:inline-flex;align-items:center;gap:7px;padding:7px 13px;font-size:14px;font-weight:600;border-radius:22px;color:#116044;background:#e5f6ef}
+.social-success svg{width:17px;height:17px;stroke-width:2.4}
+.social-flow summary{font-size:14px;font-weight:540;color:#365877;width:fit-content;padding:6px 0}
+.social-flow .social-manage,.social-flow .social-help{border-top:1px solid #e7ecf2;padding-top:10px}
+.social-settings{display:flex;justify-content:space-between;flex-wrap:wrap;gap:18px;align-items:center;margin-top:14px}
+.social-flow .social-settings h3{font-size:15px}
+.social-flow .social-settings p{font-size:14px}
+.social-flow .social-danger{color:#a52e26;background:#fff3f0}
+.social-flow .social-danger:not(:disabled):hover{background:#ffe7e2}
+.social-dialog{width:min(calc(100vw - 36px),460px);margin:auto;padding:26px;border:0;border-radius:18px;color:var(--social-ink);background:#fff}
+.social-dialog::backdrop{background:#0c1c31a1}
+.social-dialog .social-actions{margin-top:26px}
+.social-flow .social-dialog h3{font-size:20px}
+.social-actions{display:flex;align-items:center;flex-wrap:wrap;gap:14px 22px;font-size:14px}
+.social-flow .social-alert{border-radius:12px;background:#fff4e7;color:#833512;padding:16px 20px}
+.social-pages{display:grid;gap:10px;min-width:0;max-height:42vh;overflow-y:auto;overscroll-behavior:contain}
+.social-pages legend{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.social-page{display:flex;align-items:center;gap:12px;padding:16px 18px;border:1px solid var(--social-border);border-radius:14px;font-size:16px;font-weight:540;cursor:pointer}
+.social-page small{display:block;color:var(--social-muted)}
+.social-page input{appearance:auto;width:19px;height:19px;flex:none;accent-color:#1b5594}
+.social-page:has(input:checked){border-color:#396699;background:#edf5ff;box-shadow:inset 0 0 0 1px #396699}
+.social-page:has(input:focus-visible){outline:2px solid #225995;outline-offset:-3px}
+.social-page.social-only{font-size:19px;cursor:default;background:#f3f7fd;color:#162f4d}
+.social-flow .social-help p{font-size:14px;margin:10px 0 0}
+@media(max-width:560px){
+  .social-flow .social-card{gap:18px;padding:19px}
+  .social-flow .social-card h2{font-size:18px}
+  .social-flow .social-identity h2{font-size:20px}
+  .social-flow .social-icon{width:39px;height:39px;border-radius:11px}
+  .social-flow .social-start ol{font-size:14px}
+  .social-flow .social-primary,.social-flow .social-danger{width:100%;font-size:14px}
+  .social-actions{justify-content:center}
+  .social-flow .social-foot{font-size:13px}
+  .social-active .social-identity{flex-basis:calc(100% - 56px)}
+  .social-start li{gap:10px}
+}

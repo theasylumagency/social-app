@@ -1,6 +1,7 @@
 import type { Pool } from "pg"
 import { randomUUID } from "node:crypto"
-import { brandCount, capacity, membership, serialized, validWebsite } from "./orders"
+import { brandWebsite } from "../brand/website"
+import { brandCount, capacity, membership, serialized } from "./orders"
 import { ensurePersonalWorkspace } from "../../infrastructure/postgres/workspace-store"
 import { currentWeek } from "../../application/dashboard/model"
 
@@ -45,8 +46,8 @@ export async function editWorkspace(pool:Pool,owner:string,form:FormData){
       return id
     }
     if(action!=="save")return null
-    const name=field("name"), website=field("website"), notes=field("notes")
-    if(!name||name.length>100||website.length>250||notes.length>1400||!validWebsite(website))return null
+    const name=field("name"), website=brandWebsite(field("website")), notes=field("notes")
+    if(!name||name.length>100||website===null||notes.length>1400)return null
     const target=id||"brand:"+randomUUID()
     if(!brand){
       const {rows:[count]}=await c.query("SELECT count(*)::int AS n FROM brands WHERE workspace_id=$1",[workspaceId])
