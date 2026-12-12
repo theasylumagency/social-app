@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+[[ $EUID == 0 ]] || exit 1
+cd "$(systemctl show --value -p WorkingDirectory unda-accounts)"
+case "${1:-}" in
+ n) action=new;;
+ r) action=recurring;;
+ f) action=refund;;
+ *) action=status;;
+esac
+# Load secrets only into the service user's short-lived process.
+systemd-run --quiet --wait --pipe --collect --uid=unda --gid=unda --working-directory="$PWD" \
+  -p EnvironmentFile=/etc/unda-accounts.env -p EnvironmentFile=/etc/unda-flitt-test.env \
+  /usr/local/bin/node scripts/flitt/smoke.mjs "$action"

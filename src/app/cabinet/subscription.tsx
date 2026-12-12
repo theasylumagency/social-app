@@ -17,6 +17,9 @@ type Props={readAt:number;current:Membership|null;pending:Order|null;last:Order|
   pick:ReturnType<typeof selection>;query:{period?:string;issue?:string;saved?:string}}
 export function Subscription({readAt,current:m,pending,last,first,count,pick,query}:Props){
   const period=["month","year"].includes(query.period??"")?query.period!:m?.access_period??"month"
+  const legacy=m?.merchant_id==="1549901"
+  const canRenew=legacy||!!m?.token_box
+  const refundPending=!!m?.refund_requested_at&&!m?.demo_refund_at
   const active=m&&selection(m.access_plan,m.access_period)
   const next=m&&selection(m.next_plan,m.next_period)
   const deadline=first?.checked_at?new Date(first.checked_at.getTime()+30*86400000):null
@@ -25,7 +28,8 @@ export function Subscription({readAt,current:m,pending,last,first,count,pick,que
       <p>გადახდა სატესტოა. თანხა არ ჩამოგეჭრება. ტარიფის ცვლილება შენს სამუშაო სივრცეზე აისახება.</p></div>
     {query.issue==="stale"&&<p role="alert" className="cab-alert">ცვლილება ვერ შესრულდა. შეამოწმე მიმდინარე ტარიფი და შეკვეთის სტატუსი.</p>}
     {query.saved==="1"&&<p role="status" className="cab-notice">გამოწერა განახლდა. შენახული მონაცემები შენთან რჩება.</p>}
-    {!m&&last?.demo_refund_at&&<p className="cab-notice">გამოწერა გაუქმდა. სატესტო თანხა დაბრუნებულად აღინიშნა.</p>}
+    {refundPending&&<p role="status" className="cab-notice">დაბრუნების მოთხოვნა მიღებულია. განახლება შეჩერდა. ველოდებით Flitt-ის დასტურს.</p>}
+    {!m&&first?.demo_refund_at&&<p className="cab-notice">{first.merchant_id==="1549901"?"ძველი სატესტო გამოწერის გაუქმება დასრულდა.":"Flitt-მა პირველი სატესტო გადახდის დაბრუნება დაადასტურა."} შენახული მონაცემები შენთან რჩება.</p>}
     {!m&&last?.demo_expired_at&&<p className="cab-notice">გამოწერის ვადა დასრულდა.</p>}
     {m&&active?<section className="cab-focus">
       <span>მიმდინარე ტარიფი · {active.brands}</span>
@@ -51,11 +55,12 @@ export function Subscription({readAt,current:m,pending,last,first,count,pick,que
         const diff=m?upgradeAmount(m,q,readAt):null
         return <article key={plan} className={"cab-panel"+(same||(!m&&pick?.plan===plan)?" is-selected":"")}>
           <h3>{q.name}</h3><span>{q.brands}</span><div><strong>{q.price} ₾</strong><p className="cab-help">{fee(period)}</p></div>
-          {same?<b className="cab-tag">მიმდინარე ტარიფი</b>:scheduled?<b className="cab-tag">დაგეგმილია</b>:pending?<span>გადახდა მიმდინარეობს</span>:
+          {refundPending?<span>დაბრუნება მიმდინარეობს</span>:same?<b className="cab-tag">მიმდინარე ტარიფი</b>:scheduled?<b className="cab-tag">დაგეგმილია</b>:pending?<span>გადახდა მიმდინარეობს</span>:
             count>details.brandLimit?<p className="cab-help">აქტიურია {count} ბრენდი. ჯერ გადაიტანე ზედმეტი ბრენდები <Link href="/cabinet?tab=brand">არქივში</Link>.</p>:
             !m?<Link className="cab-button" href={checkout(q)} prefetch={false}>არჩევა →</Link>:higher?
               diff?<><p className="cab-help">დარჩენილი პერიოდის სხვაობა <b>{(diff/100).toFixed(2)} ₾</b></p><Link className="cab-button" href={checkout(q)} prefetch={false}>გაზრდა →</Link></>:
               <p className="cab-help">{m.access_period!==period?"ჯერ გაზარდე ტარიფი მიმდინარე პერიოდით, შემდეგ შეცვალე პერიოდი.":"გაზრდა შესაძლებელი იქნება განახლების შემდეგ."}</p>:
+              !canRenew?<p>შემდეგი პერიოდისთვის ტარიფის არჩევა ამ პაკეტის ვადის გასვლისთანავე შეგიძლია.</p>:
               <details><summary>{plan===m.access_plan?"პერიოდის შეცვლა":"შემცირება"}</summary>
                 <p className="cab-help">{when(m.cycle_end)}-დან ჩაირთვება {q.name} · {q.price} ₾ {fee(period)}. ჩაირთვება ავტომატური განახლებაც. თანხა არ ჩამოგეჭრება.</p>
                 <Change order={m} action="schedule" label="დაგეგმვა" choice={q}/></details>}
@@ -63,14 +68,16 @@ export function Subscription({readAt,current:m,pending,last,first,count,pick,que
       })}</div>
       {m&&<p className="cab-help plan-foot">გაზარდე ტარიფი გადახდის დადასტურებისთანავე. შემცირება და პერიოდის შეცვლა შემდეგი განახლებიდან იმოქმედებს. ბრენდები და მათი მონაცემები შენარჩუნდება.</p>}
     </section>
-    {m&&!pending&&<section className="cab-panel"><h2>ავტომატური განახლება</h2>
+    {m&&!pending&&!refundPending&&<section className="cab-panel"><h2>ავტომატური განახლება</h2>
+      {legacy&&<p>წინა სატესტო მერჩანტის შეკვეთაზე განახლება სიმულაციაა.</p>}
+      {!canRenew?<p>გადახდა ერთჯერადია. ავტომატური განახლება შეგიძლია აირჩიო მომდევნო გადახდისას.</p>:<>
       <p>{m.demo_renew?"ჩართულია. გამორთვისას დაგეგმილი ცვლილებაც გაუქმდება.":"გამორთულია. ვადის გასვლისას ფასიანი ფუნქციები შეჩერდება."} სატესტო ბარათიდან თანხა არ ჩამოიჭრება.</p>
-      <Change order={m} action={m.demo_renew?"stop":"renew"} label={m.demo_renew?"განახლების გამორთვა":"განახლების ჩართვა"}/></section>}
+      <Change order={m} action={m.demo_renew?"stop":"renew"} label={m.demo_renew?"განახლების გამორთვა":"განახლების ჩართვა"}/></>}</section>}
     <section className="cab-panel"><h2>გაუქმება და თანხის დაბრუნება</h2>
       <p>პირველი რეალური გადახდიდან 30 დღის განმავლობაში შეგიძლია მოითხოვო გამოწერის საფასურის დაბრუნება. სატესტო გადახდა ამ ვადას არ იწყებს.</p>
-      {m&&!pending&&first&&deadline&&!first.demo_refund_at&&deadline.getTime()>=readAt&&m.cycle_start.getTime()===first.cycle_start?.getTime()&&
+      {m&&!pending&&!refundPending&&first&&deadline&&!first.demo_refund_at&&deadline.getTime()>=readAt&&m.cycle_start.getTime()===first.cycle_start?.getTime()&&
         <details><summary>გამოწერის გაუქმება და თანხის დაბრუნება</summary>
-          <p>წვდომა ახლავე შეწყდება. შენახული მონაცემები დაგრჩება. თანხის დაბრუნება სატესტოა.</p>
+          <p>განახლება შეჩერდება. დაბრუნების დადასტურების შემდეგ პაკეტის მოქმედება დასრულდება. შენახული მონაცემები დაგრჩება. ოპერაცია სატესტოა.</p>
           <Change order={first} action="refund" label="გაუქმების დადასტურება"/>
         </details>}
       <Link href="/refunds">დაბრუნების წესები →</Link>

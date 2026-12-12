@@ -1,0 +1,25 @@
+# UNDA test payments
+[Unit]
+Description=UNDA test-only Flitt renewals, refunds and reconciliation
+After=network-online.target postgresql.service
+[Service]
+Type=oneshot
+User=unda
+Group=unda
+UMask=0077
+WorkingDirectory=RELEASE
+Environment=NODE_ENV=production
+EnvironmentFile=/etc/unda-accounts.env
+EnvironmentFile=/etc/unda-flitt-test.env
+ExecStart=/usr/local/bin/node --import tsx scripts/flitt/maintenance.mts
+TimeoutStartSec=400
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+CapabilityBoundingSet=
+LimitCORE=0

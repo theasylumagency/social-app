@@ -10,6 +10,7 @@ UMask=0077
 WorkingDirectory=RELEASE
 Environment=NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
 EnvironmentFile=/etc/unda-accounts.env
+EnvironmentFile=/etc/unda-flitt-test.env
 ExecStart=/usr/local/bin/node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3000
 Restart=on-failure
 RestartSec=4

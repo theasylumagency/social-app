@@ -19,6 +19,18 @@ site=/etc/nginx/sites-enabled/unda-sandbox
 unit=/etc/systemd/system/unda-accounts.service
 release=/srv/unda/releases/${commit:0:12}
 config=/etc/unda-accounts.env
+testenv=/etc/unda-flitt-test.env
+payments=unda-test-payments
+units=/etc/systemd/system
+for suffix in timer service; do
+  managed=$units/$payments.$suffix
+  [[ ! -L $managed ]] || die 'Unexpected payments unit'
+  if [[ -e "$managed" ]];then grep -Fxq '# UNDA test payments' "$managed" || die 'Unmanaged payments service';fi
+done
+[[ -f $testenv && ! -L $testenv && $(stat -c '%a:%U' "$testenv") = 600:root ]] || die 'Run sudo bash prepare.sh first'
+for key in FLITT_TEST_ID FLITT_TEST_KEY FLITT_VAULT_KEY; do
+  grep -q "^${key}=." "$testenv" || die 'Missing test configuration'
+done
 pub=/etc/nginx/sites-enabled/unda-public
 base=/var/www/unda-public/trial-0b251b1c3215
 public_root=/var/www/unda-public/cabinet-${commit:0:12}
@@ -56,6 +68,10 @@ if [[ ! -e "$release" ]];then
     mv -T "$tmp" "$release"
 fi
 cd "$release"
+# The running app and database remain intact if a test-only checkout cannot be proven.
+systemd-run --quiet --wait --pipe --collect --uid=unda --gid=unda --working-directory="$release" \
+  -p EnvironmentFile="$config" -p EnvironmentFile="$testenv" \
+  /usr/local/bin/node scripts/flitt/probe.mjs
 if [[ ! -e "$public_root" ]];then
     stage=$(mktemp -d /var/www/unda-public/.cabinet.XXXXXXXX)
     cp -a "$base/." "$stage/"
@@ -78,6 +94,11 @@ fi
 for key in GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET RESEND_API_KEY BETTER_AUTH_SECRET DATABASE_URL;do grep -q "^${key}=." "$config" || die "missing $key";done
 backup=$(mktemp -d /var/backups/unda-accounts.XXXXXXXX)
 echo "CHECKPOINT $backup"
+had_timer=0
+systemctl is-active --quiet "$payments.timer" && had_timer=1
+for suffix in timer service;do
+  if [[ -e "$units/$payments.$suffix" ]];then cp -a "$units/$payments.$suffix" "$backup/$payments.$suffix";fi
+done
 cp -a "$site" "$backup/site"
 cp -a "$pub" "$backup/public"
 awk -v root="$public_root" '
@@ -108,17 +129,27 @@ rollback(){
     if ((rc));then
         set +e
         echo "RESTORING $backup"
+        systemctl disable --now "$payments.timer" 2>/dev/null
+        for suffix in timer service;do
+          if [[ -e "$backup/$payments.$suffix" ]];then cp -a "$backup/$payments.$suffix" "$units/$payments.$suffix"
+          else rm -f -- "$units/$payments.$suffix";fi
+        done
         cp -a "$backup/site" "$site"
         cp -a "$backup/public" "$pub"
         if (( !old ));then systemctl disable --now "$name";fi
         if [[ -e "$backup/unit" ]]; then cp -a "$backup/unit" "$unit";else rm -f -- "$unit";fi
         systemctl daemon-reload
+        if ((had_timer));then systemctl enable --now "$payments.timer";fi
         if ((old));then systemctl restart "$name";else systemctl enable --now unda-sandbox;fi
         nginx -t && systemctl reload nginx
     fi
     exit "$rc"
 }
 trap rollback EXIT
+if ((had_timer));then systemctl stop "$payments.timer";fi
+sed "s|RELEASE|$release|g" scripts/flitt/unda-test-payments.service >"$backup/next-payments"
+install -m 0644 "$backup/next-payments" "$units/$payments.service"
+install -m 0644 scripts/flitt/unda-test-payments.timer "$units/$payments.timer"
 install -m 0644 "$backup/next-unit" "$unit"
 systemctl daemon-reload
 systemctl restart "$name"
@@ -158,5 +189,17 @@ url=$(curl -sS --resolve app.unda.pro:443:127.0.0.1 -o /dev/null -w '%{redirect_
 url=$(curl -sS --resolve app.unda.pro:443:127.0.0.1 -o /dev/null -w '%{redirect_url}' 'https://app.unda.pro/sandbox/start?plan=solo&period=month')
 [[ $url == https://app.unda.pro/register\?next=* ]] || die 'Unexpected start redirect'
 systemctl is-active --quiet "$name"
+for entry in callback subscription chargeback; do
+    code=$(curl --resolve app.unda.pro:443:127.0.0.1 -sS --max-time 7 -H 'Content-Type: application/json' -d '{}' -o /dev/null -w '%{http_code}' "https://app.unda.pro/payment/$entry")
+    [[ $code == 403 ]] || die "Unsigned $entry not rejected: $code"
+done
+for entry in success decline result; do
+    url=$(curl --resolve app.unda.pro:443:127.0.0.1 -sS --max-time 7 -X POST -o /dev/null -w '%{redirect_url}' "https://app.unda.pro/payment/$entry")
+    [[ $url == 'https://app.unda.pro/sandbox?result=1' ]] || die "Broken $entry"
+done
+systemctl enable --now "$payments.timer"
+systemctl start "$payments.service"
+systemctl is-active --quiet "$payments.timer"
 systemctl disable --now unda-sandbox
+echo "UNDA_FLITT_TEST_OK ${commit:0:12}"
 echo "UNDA_CABINET_OK ${commit:0:12}"

@@ -78,3 +78,5 @@
 .cab .ws-connection-card .ws-page-picker{background:#f7faff}
 @media(max-width:1020px){.plan-options{grid-template-columns:1fr}.plan-options .cab-panel{padding:24px;grid-template-columns:1fr auto}.plan-options .cab-panel>:nth-child(n+3){grid-column:1/-1}}
 @media(max-width:620px){.cab .ws-channel-row,.cab .ws-card-heading,.cab .ws-connection-card .ws-connection-note{padding:18px}.cab .ws-card-heading{flex-wrap:wrap}.cab .ws-channel-row .ws-button{width:100%}.cab .ws-connection-card .ws-page-picker{margin:6px;padding:14px}.cab .ws-connection-card .ws-card-heading h2{font-size:18px}.cab .ws-connection-card .ws-card-heading span{font-size:13px}}
+.checkout .test-renew{display:flex;align-items:flex-start;gap:12px;padding:14px;background:#f2f6fb;border-radius:12px;font-size:14px;line-height:1.6;margin-bottom:10px;cursor:pointer}
+.checkout .test-renew input[type=checkbox]{appearance:auto;flex:0 0 19px;width:19px;height:19px;margin-top:2px;accent-color:#162437}

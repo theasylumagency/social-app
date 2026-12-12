@@ -11,6 +11,7 @@ export default async function Checkout({searchParams}:{searchParams:Promise<Reco
   const chosen=selection(args.plan,args.period)
   const user=await verified(chosen?`/cabinet?plan=${chosen.plan}&period=${chosen.period}`:"/cabinet",!!chosen)
   const {current,pending:open,last:order}=await orders().account(user.id,args.result==="1")
+  if(current?.refund_requested_at)redirect("/cabinet?tab=subscription")
   const diff=current&&chosen?upgradeAmount(current,chosen):null
   const approved=current&&order?.id===current.id&&args.result==="1"
   const failed=order&&["declined","expired","reversed"].includes(order.state)
@@ -29,6 +30,7 @@ export default async function Checkout({searchParams}:{searchParams:Promise<Reco
     <div className="order-plan"><div><strong>{q.name}</strong><small>{q.brands}</small></div>
       <div><strong>{q.price.toLocaleString("fr-FR")} ₾</strong><small>{q.period==="year"?"წელიწადში":"თვეში"}</small></div></div>
     {approved?<><p>თანხა არ ჩამოგეჭრა. არჩეული ტარიფი უკვე მოქმედებს შენს სამუშაო სივრცეში.</p>
+      {current.save_card&&!current.token_box&&<p role="alert">ავტომატური განახლება ვერ ჩაირთო. შენს გადახდას ერთჯერადად ვთვლით.</p>}
       <Link className="auth-primary" href="/cabinet">სამუშაო სივრცეში შესვლა →</Link></>:
     failed&&current&&args.result==="1"?<><p>მოქმედი ტარიფი უცვლელია.</p><Link href="/cabinet?tab=subscription" className="auth-primary">გამოწერის მართვა →</Link></>:
     pending?<><p>Flitt-ის პასუხს ვამოწმებთ. ახალი შეკვეთა არ შეიქმნება.</p><CheckStatus/></>:
@@ -37,11 +39,16 @@ export default async function Checkout({searchParams}:{searchParams:Promise<Reco
       {resume?<p>შეგიძლია გააგრძელო იგივე შეკვეთა.</p>:<a className="auth-text-button" href="/cabinet?tab=subscription">ტარიფის შეცვლა</a>}
       <div className="test-card"><div><strong>სატესტო Visa</strong><CopyTestCard/></div>
         <b>4444 5555 1111 6666</b><div><span>ვადა 12/30</span><span>CVV 123</span></div></div>
-      <p>Flitt-ზე გამოიყენე მხოლოდ ეს სატესტო ბარათი. თანხა არ ჩამოგეჭრება.</p>
+      <p>გამოიყენე მხოლოდ ზემოთ მითითებული სატესტო ბარათი. პირადი ბარათის მონაცემები არ შეიყვანო.</p>
       <p className="auth-helper">პირველი რეალური გამოწერისას მოქმედებს <a href="/refunds">თანხის დაბრუნების 30-დღიანი გარანტია</a>. სატესტო გადახდა ამ ვადას არ იწყებს.</p>
       <form method="post" action="/sandbox/pay">
         <input type="hidden" name="plan" value={q.plan}/><input type="hidden" name="period" value={q.period}/>
         <input type="hidden" name="current" value={current?.id??""}/><input type="hidden" name="amount" value={amount}/>
+        {!resume?<label className="test-renew">
+          <input type="checkbox" name="renew" value="yes"/>
+          <span>მსურს სატესტო ავტომატური განახლება · {q.price} ₾ {q.period==="year"?"წელიწადში":"თვეში"}. ვეთანხმები Flitt-ის სატესტო ბარათის შენახვას. განახლების გამორთვა შემიძლია კაბინეტში.</span>
+        </label>:<p>{open?.save_card?"სატესტო ავტომატური განახლება არჩეულია.":"ეს გადახდა ერთჯერადია."}</p>}
+        {!resume&&<p className="auth-helper">თუ არ მონიშნავ, ეს პაკეტი ავტომატურად არ განახლდება. {current?.demo_renew?"გადახდის დადასტურებისას წინა პაკეტის განახლება შეწყდება.":""}</p>}
         <button className="auth-primary">{resume?"გადახდის გაგრძელება":"Flitt-ზე გადასვლა"} ↗</button>
       </form>
       {resume && <a href="/sandbox?result=1" className="auth-text-button">სტატუსის შემოწმება</a>}

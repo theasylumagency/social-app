@@ -1,0 +1,9 @@
+# UNDA test payments
+[Unit]
+Description=Check UNDA sandbox orders once per minute
+[Timer]
+OnActiveSec=15s
+OnUnitInactiveSec=60s
+AccuracySec=5s
+[Install]
+WantedBy=timers.target

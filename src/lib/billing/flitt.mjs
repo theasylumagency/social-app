@@ -122,6 +122,7 @@ export async function details(order) {
 export async function status(order){return (await details(order)).state}
 export async function checkout(id,q,options={}) {
   const mid=merchantId();
+  if(options.returnUrl&&!/^https:\/\/app\.unda\.pro\/payment\/check\/[a-f0-9-]{36}\?done=1$/.test(options.returnUrl))throw Error('return URL');
   const data=await call('/api/checkout/url',{
     order_id:id,order_desc:'UNDA Social / '+q.name+' / '+q.period+' / TEST',
     currency:'GEL',amount:q.amount,lang:'ka',lifetime:1800,delayed:'N',
