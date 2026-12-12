@@ -1,3 +1,4 @@
+import { testingPayments } from "../../_server/sandbox"
 import Link from "next/link"
 import { readStrategyView, readWeekEvidence } from "../../../infrastructure/postgres/social-strategy-store"
 import { StrategyClient } from "../strategy-client"
@@ -38,6 +39,7 @@ export async function generateMetadata({ params }: Props) {
 }
 
 export default async function WorkspacePage({ params, searchParams }: Props) {
+  if (testingPayments()) redirect("/onboarding")
   const [{ section: segments }, query, jar] = await Promise.all([params, searchParams, cookies()])
   // Keep bookmarked weekly URLs working while the workspace root becomes a briefing.
   if (!segments?.length && isWeek(query.week)) redirect(`/workspace/week?week=${query.week}`)

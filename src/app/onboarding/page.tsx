@@ -1,3 +1,5 @@
+import { testingPayments } from "../_server/sandbox"
+import { FirstBrand } from "../sandbox/_parts/shell"
 import Link from "next/link"
 import { notFound } from "next/navigation"
 import { DiscoveryClient } from "../discovery-client"
@@ -15,6 +17,7 @@ import "../discovery.css"
 export const metadata = { title: "ბრენდის გაცნობა — UNDA", robots: { index: false, follow: false } }
 
 export default async function OnboardingPage({ searchParams }: { searchParams: Promise<{ brand?: string }> }) {
+  if (testingPayments()) return <FirstBrand />
   const auth = await requireSession("/onboarding")
   const subscription = await currentSubscription(auth.user.id)
   const { brand: brandId } = await searchParams

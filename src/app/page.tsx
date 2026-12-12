@@ -1,3 +1,4 @@
+import { testingPayments,verified } from "./_server/sandbox"
 import { cookies } from "next/headers"
 import { redirect } from "next/navigation"
 import { selectBrand } from "../application/dashboard/model"
@@ -8,6 +9,7 @@ import { getDatabasePool } from "./_server/database"
 import { ACTIVE_BRAND_COOKIE } from "./_server/active-brand"
 
 export default async function Home() {
+  if (testingPayments()) { await verified("/"); redirect("/sandbox") }
   const session = await requireSession()
   const pool = getDatabasePool()
   await ensurePersonalWorkspace(pool, session.user.id)

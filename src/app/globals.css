@@ -1479,3 +1479,38 @@ a {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* UNDA public account and hosted test payment */
+.auth-shell, .account-shell, .checkout {
+  --accent:#101722; --accent-strong:#233d60; --ink:#101722; --paper:#fff;
+  --muted:#515e6c; --canvas:#f4f7fc; --line:#dce1ea; --accent-soft:#e2eefc;
+  color:var(--ink); font-family:Unda,"Noto Sans Georgian","Segoe UI",sans-serif;
+}
+.auth-story {background:#e8edf5}
+.auth-story .brand-symbol, .auth-trial-note>span {color:transparent;background:transparent url('/account-mark.svg') no-repeat center/contain;min-width:40px}
+.auth-content {padding-block:36px}
+.auth-form input,.auth-form textarea{font-size:16px}
+.auth-primary,.auth-provider {font-size:15px;border-radius:25px}
+.auth-card .auth-switch,.auth-card .auth-helper,.auth-form>label{font-size:14px}
+.auth-switch a,.auth-forgot,.checkout a:not(.auth-primary,.unda-logo){text-decoration:underline;text-underline-offset:4px}
+.auth-intro{margin-bottom:20px}
+.auth-selection,.test-badge{border-radius:10px;background:#e8f1fc;color:#1c4770;padding:12px 14px;font-size:13px;line-height:1.7;margin:0 0 20px}
+.checkout{background:#f4f7fc;min-height:100vh;padding:0 5vw 56px;font-size:15px}
+.checkout header,.order-plan,.checkout-meta,.test-card>div{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.checkout header{margin:auto;min-height:90px;max-width:1240px;font-size:14px}
+.unda-logo{background:url('/account-mark.svg') no-repeat left center/36px;padding-left:46px;margin-right:auto;font-size:23px;letter-spacing:-.04em;font-weight:720}
+.checkout-card{max-width:570px;margin:4vh auto 0;background:white;padding:clamp(20px,4vw,44px);border:1px solid var(--line);border-radius:20px;display:grid;gap:20px}
+.checkout-card>*{min-width:0;margin:0}
+.checkout-card h1{font-size:clamp(24px,3vw,32px);line-height:1.35;letter-spacing:-.04em;font-weight:630}
+.checkout-card p{line-height:1.75}
+.checkout-card [role=alert]{color:#8c3b1f}
+.checkout-meta{font-size:14px}.checkout-meta span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:56%;color:var(--muted)}
+.checkout-card .auth-text-button{justify-self:start}
+.order-plan{border-block:1px solid var(--line);padding-block:18px}
+.order-plan>div:last-child{text-align:right}
+.order-plan strong,.test-card>b{font-size:21px;font-weight:580}
+.order-plan small{display:block;color:var(--muted);font-size:14px;margin-top:4px}
+.test-card{display:grid;gap:14px;background:linear-gradient(115deg,#e4edfa,#f0f5fc);border-radius:15px;padding:20px 24px;font-size:14px;color:#173351}
+.test-card>b{letter-spacing:.06em;user-select:all}
+.checkout textarea{border:1px solid var(--line);width:100%;padding:13px 14px;border-radius:12px;resize:vertical;font-weight:400}
+@media(max-width:480px){.checkout{padding-inline:4vw}.checkout header{font-size:12px;gap:9px;min-height:74px}.checkout-card{margin-top:14px;gap:17px}.unda-logo{font-size:18px;background-size:28px;padding-left:34px}.test-card{padding:14px}.test-card>b{font-size:clamp(15px,4.5vw,20px)}.checkout-meta{font-size:12px}.checkout header .auth-text-button{font-size:12px}.checkout input,.checkout textarea{font-size:16px}.auth-content{padding-top:24px}}

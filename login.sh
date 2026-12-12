@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# Deploy a pinned checkout of the authenticated app next to the anonymous sandbox.
+set -Eeuo pipefail
+export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+umask 022
+die(){ echo "STOP $*" >&2; exit 1; }
+[[ $EUID -eq 0 && -n "${SUDO_USER:-}" && $SUDO_USER != root ]] || die 'Use sudo from the checkout owner'
+cd "$(dirname "$0")"
+repo="$PWD"
+source_git(){ sudo -Hu "$SUDO_USER" git -C "$repo" "$@"; }
+app(){ sudo -Hu unda env PATH="$PATH" NEXT_TELEMETRY_DISABLED=1 "$@"; }
+commit=$(source_git rev-parse --verify HEAD)
+[[ $commit =~ ^[0-9a-f]{40}$ ]] || die 'Missing commit'
+source_git diff --quiet HEAD -- || die 'Checkout contains local changes'
+exec 9>/run/lock/unda-public.lock
+flock -n 9 || die 'Another deployment is running'
+name=unda-accounts
+site=/etc/nginx/sites-enabled/unda-sandbox
+unit=/etc/systemd/system/unda-accounts.service
+release=/srv/unda/releases/${commit:0:12}
+config=/etc/unda-accounts.env
+test -x /usr/local/bin/node
+test -s /srv/unda/app/.env.local
+test -f "$site" && test ! -L "$site" || die 'Unexpected site'
+grep -Eq '^# UNDA (isolated trial|verified accounts)$' "$site" || die 'Unmanaged site'
+[[ ! -L "$unit" ]] || die 'Unexpected unit'
+if [[ -e "$unit" ]]; then grep -Fxq '# UNDA verified accounts' "$unit" || die 'Unmanaged service'; fi
+for item in unda-web unda-worker; do
+    if systemctl is-active --quiet "$item"; then die "$item already running"; fi
+done
+nginx -t
+if ! systemctl is-active --quiet "$name" && [[ -n $(ss -Hltn 'sport = :3000') ]]; then die 'Port 3000 in use'; fi
+echo "UNDA_ACCOUNTS_BUILD ${commit:0:12}"
+install -d -m 0755 /srv/unda/releases
+if [[ ! -e "$release" ]];then
+    tmp=$(mktemp -d /srv/unda/releases/build.XXXXXXXX)
+    chown unda:unda "$tmp"
+    source_git archive "$commit" | app tar -xf - -C "$tmp"
+    cd "$tmp"
+    app npm ci --no-fund --no-audit --loglevel=error
+    app npm run build
+    app mkdir -p .next/cache
+    chown -R root:unda "$tmp"
+    chmod -R g+rX,go-w "$tmp"
+    chown -R unda:unda "$tmp/.next/cache"
+    cd "$repo"
+    mv -T "$tmp" "$release"
+fi
+cd "$release"
+if [[ ! -e "$config" ]]; then
+    echo 'Configuring UNDA locally. Entries stay hidden. Empty input cancels.'
+    python3 -I "$repo/scripts/auth/settings.py"
+fi
+[[ -f "$config" && ! -L "$config" && $(stat -c '%a:%U' "$config") = 600:root ]] || die 'Unexpected settings permissions'
+for key in GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET RESEND_API_KEY BETTER_AUTH_SECRET DATABASE_URL;do grep -q "^${key}=." "$config" || die "missing $key";done
+backup=$(mktemp -d /var/backups/unda-accounts.XXXXXXXX)
+echo "CHECKPOINT $backup"
+cp -a "$site" "$backup/site"
+if [[ -e "$unit" ]]; then cp -a "$unit" "$backup/unit"; fi
+app pg_dump -Fc -d unda > "$backup/unda.dump"
+pg_restore -l "$backup/unda.dump" > "$backup/manifest"
+grep -q 'TABLE .*auth_user' "$backup/manifest" || die 'Unexpected backup'
+app node --env-file=/srv/unda/app/.env.local scripts/db/migrate.mjs
+sed "s|RELEASE|$release|g" scripts/auth/unda-accounts.service > "$backup/next-unit"
+old=0
+systemctl is-active --quiet "$name" && old=1
+rollback(){
+    rc=$?
+    trap - EXIT
+    if ((rc));then
+        set +e
+        echo "RESTORING $backup"
+        cp -a "$backup/site" "$site"
+        if (( !old ));then systemctl disable --now "$name";fi
+        if [[ -e "$backup/unit" ]]; then cp -a "$backup/unit" "$unit";else rm -f -- "$unit";fi
+        systemctl daemon-reload
+        if ((old));then systemctl restart "$name";else systemctl enable --now unda-sandbox;fi
+        nginx -t && systemctl reload nginx
+    fi
+    exit "$rc"
+}
+trap rollback EXIT
+install -m 0644 "$backup/next-unit" "$unit"
+systemctl daemon-reload
+systemctl restart "$name"
+local_test(){
+    curl -fs --max-time 7 -H 'Host: app.unda.pro' -H 'X-Forwarded-Proto: https' "http://127.0.0.1:3000/$1" -o "$backup/response" &&
+    grep -Fq "$2" "$backup/response"
+}
+for i in {1..12}; do local_test login 'Google-ით გაგრძელება' && break; sleep 1;done
+local_test login 'Google-ით გაგრძელება' || die 'Local authentication failed'
+local_test 'register?next=%2Fsandbox%3Fplan%3Dstudio%26period%3Dyear' '5990' || die 'Local plan failed'
+systemctl enable "$name"
+install -m 0644 scripts/auth/accounts.conf "$site"
+nginx -t
+systemctl reload nginx
+check(){
+    for i in {1..6};do
+        if curl --resolve app.unda.pro:443:127.0.0.1 -fs --max-time 6 "https://app.unda.pro/$1" -o "$backup/probe" && grep -Fq "$2" "$backup/probe";then return 0;fi
+        sleep 1
+    done
+    die "HTTPS $1"
+}
+check login 'Google-ით გაგრძელება'
+check register 'შენი სახელი'
+check forgot-password 'პაროლის აღდგენა'
+check api/auth/get-session 'null'
+url=$(curl -sS --resolve app.unda.pro:443:127.0.0.1 -o /dev/null -w '%{redirect_url}' 'https://app.unda.pro/sandbox/start?plan=solo&period=month')
+[[ $url == https://app.unda.pro/register\?next=* ]] || die 'Unexpected start redirect'
+systemctl is-active --quiet "$name"
+systemctl disable --now unda-sandbox
+echo "UNDA_ACCOUNTS_OK ${commit:0:12}"

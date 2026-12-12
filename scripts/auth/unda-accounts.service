@@ -1,0 +1,29 @@
+# UNDA verified accounts
+[Unit]
+Description=UNDA application with verified accounts and Flitt sandbox
+After=network-online.target postgresql.service
+
+[Service]
+User=unda
+Group=unda
+UMask=0077
+WorkingDirectory=RELEASE
+Environment=NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
+EnvironmentFile=/etc/unda-accounts.env
+ExecStart=/usr/local/bin/node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3000
+Restart=on-failure
+RestartSec=4
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ReadWritePaths=RELEASE/.next/cache
+CapabilityBoundingSet=
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

@@ -1,3 +1,5 @@
+import { redirect } from "next/navigation"
+import { testingPayments } from "../_server/sandbox"
 import Link from "next/link"
 import { displayDate } from "../../application/dashboard/model"
 import { SUBSCRIPTION_PLANS, type SubscriptionPlan } from "../../application/subscriptions/policy"
@@ -17,6 +19,7 @@ function planName(plan: string) {
 }
 
 export default async function SubscriptionPage() {
+  if (testingPayments()) redirect("/sandbox?summary=1")
   const session = await requireSession("/subscription")
   const pool = getDatabasePool()
   const workspace = await ensurePersonalWorkspace(pool, session.user.id)
