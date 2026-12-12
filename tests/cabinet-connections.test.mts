@@ -1,0 +1,121 @@
+import assert from "node:assert/strict"
+import test, { type TestContext } from "node:test"
+import { act, createElement } from "react"
+import { createRoot } from "react-dom/client"
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime"
+import { JSDOM } from "jsdom"
+import { brandWebsite } from "../src/lib/brand/website"
+import { BrandForm } from "../src/app/cabinet/brand-form"
+import { ConnectionsClient } from "../src/app/workspace/connections-client"
+
+test("brand URLs accept bare domains, preserve paths and explicit schemes, and reject unsafe or incomplete addresses",()=>{
+  for (const [source,expected] of [
+    ["",""], ["  almostanother.com ","https://almostanother.com"], ["www.example.ge/one?x=2#s","https://www.example.ge/one?x=2#s"],
+    ["https://almostanother.com","https://almostanother.com"], ["http://example.com:8080/about","http://example.com:8080/about"],
+    ["მაგალითი.გე","https://მაგალითი.გე"]
+  ] as const) assert.equal(brandWebsite(source),expected)
+  for (const source of ["almostanother","https://","https:////example.com","ftp://example.com","data:text/plain,example.com",
+      "example..com","javascript:alert(1)","a@almostanother.com","https://a:b@almostanother.com","a b.com","a.ge/"+"b".repeat(240)])
+    assert.equal(brandWebsite(source),null,source)
+})
+
+const old={id:"past",channel:"facebook" as const,name:"Old account",connected:false,canPublish:false,canFetchAnalytics:false}
+const base={brandId:"b",brandName:"თითქმის სხვა სამყარო",accounts:[old],available:true,intentId:"",outcome:"",home:"/cabinet?tab=connections"}
+const page={id:"p1",name:"Almost Another Universe"}
+
+function setup(t:TestContext){
+  const dom=new JSDOM("<!doctype html><div id='root'></div>",{url:"https://app.unda.pro/cabinet?tab=connections"})
+  const {window}=dom, doc=window.document
+  const posts:unknown[]=[]
+  let response:unknown={brandId:"b",pages:[page]}
+  const globals={window,document:doc,navigator:window.navigator,IS_REACT_ACT_ENVIRONMENT:true,self:window,
+    fetch:async (_url:string,input?:RequestInit)=>{
+      if(input?.method==="POST"){posts.push(JSON.parse(String(input.body)));return Response.json({code:"expired"},{status:422})}
+      return Response.json(response)
+    }}
+  const originals=Object.keys(globals).map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)] as const)
+  for(const [key,value] of Object.entries(globals))Object.defineProperty(globalThis,key,{configurable:true,value})
+  const root=createRoot(doc.getElementById("root")!)
+  t.after(async()=>{
+    await act(async()=>root.unmount());window.close()
+    for(const [key,descriptor] of originals)if(descriptor)Object.defineProperty(globalThis,key,descriptor);else Reflect.deleteProperty(globalThis,key)
+  })
+  const render=async (props:Parameters<typeof ConnectionsClient>[0])=>{
+    await act(async()=>root.render(createElement(AppRouterContext.Provider,{value:{refresh(){}} as never},createElement(ConnectionsClient,props))))
+  }
+  return {window,doc,root,render,posts,reply:(data:unknown)=>{response=data}}
+}
+
+test("website input accepts a bare domain and keeps the brand name on a local validation error",async t=>{
+  const {root,doc,window}=setup(t)
+  const formProps={website:"",children:createElement("input",{name:"name",defaultValue:"Brand"}),actions:null}
+  await act(async()=>root.render(createElement(BrandForm,formProps)))
+  const field=doc.querySelector<HTMLInputElement>("[name=website]")!
+  assert.equal(field.type,"text")
+  const submit=()=>doc.querySelector("form")!.dispatchEvent(new window.Event("submit",{bubbles:true,cancelable:true}))
+  field.value="bad URL"
+  await act(async()=>{assert.equal(submit(),false)})
+  assert.match(doc.querySelector('[role=alert]')!.textContent,/ვებსაიტის/)
+  assert.equal(doc.querySelector<HTMLInputElement>("[name=name]")!.value,"Brand")
+  field.value="almostanother.com"
+  await act(async()=>{assert.equal(submit(),true)})
+  assert.equal(field.value,"https://almostanother.com")
+})
+
+test("starting and connected states never mix history, authorisation and disconnection actions",async t=>{
+  const {doc,render,posts}=setup(t)
+  await render(base)
+  assert.match(doc.body.textContent,/Facebook-ის ავტორიზაციის გვერდზე/)
+  assert.match(doc.body.textContent,/მონიშნე შენი ბრენდის გვერდი/)
+  assert.match(doc.body.textContent,/UNDA-ში დაბრუნებისას/)
+  assert.doesNotMatch(doc.body.textContent,/Old account|კავშირი გაუქმებულია|0 დაკავშირებული/)
+  await render({...base,accounts:[old,{...old,id:"new",connected:true,name:page.name}],outcome:"connected"})
+  assert.doesNotMatch(doc.body.textContent,/Old account|Facebook-ზე გადასვლა/)
+  assert.equal(doc.querySelector(".social-active h2")?.textContent,page.name)
+  assert.equal(doc.querySelector(".social-success")?.textContent,"დაკავშირებულია")
+  assert.equal(doc.querySelector("details")?.open,false)
+  assert.ok(doc.querySelector("details .social-danger"))
+  assert.equal(doc.querySelector("dialog")?.open,false)
+  assert.equal(posts.length,0)
+})
+
+test("one Facebook page is named and requires confirmation with no redundant radio or background actions",async t=>{
+  const {doc,render,posts}=setup(t)
+  await render({...base,intentId:"one"})
+  assert.ok(doc.body.textContent.includes(page.name))
+  assert.doesNotMatch(doc.body.textContent,/Instagram|Old account|Facebook-ზე გადასვლა/)
+  assert.equal(doc.querySelectorAll("input,details button").length,0)
+  assert.equal(posts.length,0)
+  const button=doc.querySelector("button")!
+  assert.equal(button.disabled,false)
+  await act(async()=>button.click())
+  assert.deepEqual(posts,[{intentId:"one",pageId:page.id}])
+  assert.match(doc.querySelector("[role=alert]")!.textContent,/დრო ამოიწურა/)
+})
+
+test("multiple Facebook pages require explicit selection and only the chosen page is submitted",async t=>{
+  const {doc,render,posts,reply}=setup(t)
+  reply({brandId:"b",pages:[page,{id:"p2",name:"Studio"}]})
+  await render({...base,intentId:"multiple"})
+  const radios=doc.querySelectorAll<HTMLInputElement>('input[type="radio"]')
+  assert.equal(radios.length,2)
+  const button=doc.querySelector("button")!
+  assert.equal(button.disabled,true)
+  await act(async()=>radios[1]!.click())
+  assert.equal(button.disabled,false)
+  await act(async()=>button.click())
+  assert.deepEqual(posts,[{intentId:"multiple",pageId:"p2"}])
+})
+
+test("empty or cross-brand page lists never enable a confirmation or disclose page names",async t=>{
+  const {doc,render,posts,reply}=setup(t)
+  reply({brandId:"b",pages:[]})
+  await render({...base,intentId:"none"})
+  assert.match(doc.body.textContent,/გვერდები არ მიგვიღია/)
+  reply({brandId:"another",pages:[page]})
+  await render({...base,intentId:"other"})
+  assert.match(doc.body.textContent,/სხვა ბრენდი/)
+  assert.ok(!doc.body.textContent.includes(page.name))
+  assert.equal(doc.querySelectorAll("button").length,0)
+  assert.equal(posts.length,0)
+})

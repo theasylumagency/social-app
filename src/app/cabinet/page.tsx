@@ -14,7 +14,8 @@ import { PostgresSocialConnectionsStore } from "../../infrastructure/postgres/so
 import { readConnectionAccounts } from "../../application/social-connections/view"
 import { currentWeek } from "../../application/dashboard/model"
 import { ConnectionsClient } from "../workspace/connections-client"
-import "../workspace/workspace.css"
+import { BrandForm } from "./brand-form"
+import "../workspace/connections.css"
 
 export const metadata={title:"პირადი კაბინეტი — UNDA Social",robots:{index:false,follow:false}}
 const titles={brand:"ბრენდი",strategy:"სტრატეგია",week:"კვირის გეგმა",content:"პოსტები",results:"შედეგები",connections:"კავშირები",subscription:"გამოწერა",overview:"პირადი კაბინეტი"}
@@ -38,7 +39,8 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
   const brand=list.find(b=>b.id===jar.get(ACTIVE_BRAND_COOKIE)?.value)??list[0]
   const limit=m?Math.min(capacity(m.access_plan),capacity(m.next_plan??m.access_plan)):0
   const plan=m&&selection(m.access_plan,m.access_period)
-  const heading=<div><span className="cab-tag">UNDA Social{brand?" · "+brand.name:""}</span><h1>{titles[tab]}</h1></div>
+  const choosingPage=tab==="connections"&&!!m&&!!brand&&typeof query.intent==="string"&&!!query.intent
+  const heading=<div><span className="cab-tag">UNDA Social{brand?" · "+brand.name:""}</span><h1>{choosingPage?"Facebook გვერდის არჩევა":titles[tab]}</h1></div>
   const select=list.length>1&&<div className="cab-actions" aria-label="აქტიური ბრენდი">{list.map(b=>b.id===brand?.id?<b key={b.id}>{b.name}</b>:
     <Command key={b.id} id={b.id} action="select" label={b.name} next={tab}/>)}</div>
   const subscribe=<section className="cab-panel"><h2>{pending?"გადახდა არ დასრულებულა":pick?pick.name+" · "+pick.price+" ₾ "+(pick.period==="month"?"თვეში":"წელიწადში"):"აირჩიე ტარიფი"}</h2>
@@ -63,8 +65,9 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
   const ready=socialConnectionsAvailable()
   return <Frame name={user.name||"ანგარიში"} tab={tab} choice={choice}>
     {tab!=="subscription"&&heading}
-    {tab!=="subscription"&&tab!=="overview"&&select}
+    {tab!=="subscription"&&tab!=="overview"&&!choosingPage&&select}
     {tab!=="subscription"&&query.saved==="1"&&<p role="status" className="cab-notice">ცვლილება შენახულია.</p>}
+    {query.issue==="website"&&<p role="alert" className="cab-alert">შეამოწმე ვებსაიტის მისამართი. შეგიძლია მიუთითო მხოლოდ დომენი, მაგალითად example.com.</p>}
     {query.issue==="brand"&&<p className="cab-alert" role="alert">ცვლილება ვერ შეინახა. შეამოწმე მონაცემები და ტარიფის ლიმიტი. არქივში გადატანამდე გათიშე აქტიური კავშირები და დაასრულე დაწყებული დაკავშირება.</p>}
     {tab==="subscription"?<Subscription readAt={readAt} current={m} last={last} pending={pending} first={await store.first(user.id)} count={list.length} query={query} pick={pick}/>:
      tab==="overview"?<>
@@ -83,14 +86,15 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
         {editing&&list.length<limit&&<Link href={brandLink+"&add=1"}>+ ბრენდის დამატება</Link>}
         {!editing&&brand&&<Link href={brandLink}>გაუქმება</Link>}</div>
         {selected&&<p>კვლევის მონაცემები შევსებულია. შენახვამდე გადაამოწმე, რომ სწორ ბრენდს არედაქტირებ.</p>}
-        <form key={(editing?.id??"new")+(selected?.id??"")} className="cab-editor" method="post" action="/cabinet/brand">
-          <input name="id" type="hidden" value={editing?.id??""}/><input name="action" type="hidden" value="save"/>
-          <label>ბრენდის სახელი<input name="name" required maxLength={100} defaultValue={editing?.name??selected?.snapshot.name.slice(0,100)??""}/></label>
-          <label>ვებსაიტი · სურვილისამებრ<input name="website" type="url" maxLength={250} placeholder="https://example.com" defaultValue={selected?.snapshot.url??editing?.website??draft?.website??""}/></label>
+        <BrandForm key={(editing?.id??"new")+(selected?.id??"")} website={selected?.snapshot.url??editing?.website??draft?.website??""}
+          actions={<>
           <label>რას აკეთებს ბრენდი და ვისთვის? · სურვილისამებრ<textarea name="notes" rows={4} maxLength={1400} defaultValue={selected?[selected.snapshot.name,selected.snapshot.description,...selected.snapshot.topics].join("\n").slice(0,1400):editing?.notes??draft?.notes??""}/></label>
           <div className="cab-actions"><button className="cab-button" name="next" value={editing?"brand":"connections"}>{editing?"შენახვა":"შენახვა და კავშირებზე გადასვლა →"}</button>
           {editing&&<Link href={connectLink}>კავშირები →</Link>}</div>
-        </form>
+          </>}>
+          <input name="id" type="hidden" value={editing?.id??""}/><input name="action" type="hidden" value="save"/>
+          <label>ბრენდის სახელი<input name="name" required maxLength={100} defaultValue={editing?.name??selected?.snapshot.name.slice(0,100)??""}/></label>
+        </BrandForm>
         {!!state?.list.length&&<Link href={research}>შენახული კვლევიდან შევსება →</Link>}
       </section>}
       {!m&&subscribe}
@@ -99,8 +103,7 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
         {archived.map(b=><div className="cab-row" key={b.id}><span>{b.name} · არქივი</span>{list.length<limit&&<Command id={b.id} action="restore" label="აღდგენა"/>}</div>)}
         <Link href={manage}>ტარიფის მართვა →</Link></section>}
     </>:tab==="connections"&&brand&&(m||connected.length>0)?<>
-      <p>აირჩიე ანგარიში ბრენდისთვის „{brand.name}“. ავტორიზაცია ხდება Zernio-ს მეშვეობით. დაკავშირებამდე გადაამოწმე მოთხოვნილი უფლებები. <Link href="/privacy">როგორ ვიყენებთ მონაცემებს</Link></p>
-      <ConnectionsClient key={brand.id+query.intent+query.connection} brandId={brand.id} accounts={accounts} available={ready} canStart={!!m} intentId={m&&typeof query.intent==="string"?query.intent:""} outcome={typeof query.connection==="string"?query.connection:""}/>
+      <ConnectionsClient key={brand.id+query.intent+query.connection} brandId={brand.id} brandName={brand.name} home={connectLink} accounts={connected} available={ready} canStart={!!m} intentId={m&&typeof query.intent==="string"?query.intent:""} outcome={typeof query.connection==="string"?query.connection:""}/>
       {!m&&subscribe}
     </>:!m?subscribe:!brand?create:tab==="results"?<section className="cab-panel">
       <h2>შედეგები ჯერ არ არის</h2><p>{connected.length?"დაკავშირებული ანგარიშები · "+connected.map(a=>a.name).join(", ")+". სტატისტიკის მიღება ჯერ არ ჩართულა.":"სტატისტიკის მისაღებად ჯერ სოციალური ანგარიში დააკავშირე."}</p>

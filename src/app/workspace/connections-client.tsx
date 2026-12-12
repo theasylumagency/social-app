@@ -1,103 +1,237 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import type { ConnectionAccountView } from "../../application/social-connections/view"
 import type { PageChoice } from "../../application/social-connections/connection-flow"
 import { Icon } from "./icons"
 
-export function ConnectionsClient({ brandId, accounts, available, canStart=true, intentId, outcome }: {
-  brandId: string; accounts: ConnectionAccountView[]; available: boolean; canStart?:boolean; intentId: string; outcome: string
+type Channel = ConnectionAccountView["channel"]
+const networks = ["facebook", "instagram"] as const
+const networkTitle = { facebook: "Facebook გვერდი", instagram: "Instagram ანგარიში" }
+type Props = {
+  brandId: string
+  brandName?: string
+  home?: string
+  accounts: ConnectionAccountView[]
+  available: boolean
+  canStart?: boolean
+  intentId: string
+  outcome: string
+}
+
+function NetworkIcon({ channel }: { channel: Channel }) {
+  return <span className={"social-icon social-" + channel}><Icon name={channel}/></span>
+}
+
+function StartCard({ channel, busy, disabled, onStart }: {
+  channel: Channel; busy: boolean; disabled: boolean; onStart: () => void
 }) {
-  const router = useRouter()
-  const [busy, setBusy] = useState(false)
-  const [disconnectingAccountId, setDisconnectingAccountId] = useState<string | null>(null)
-  const [confirmingAccountId, setConfirmingAccountId] = useState<string | null>(null)
-  const [message, setMessage] = useState(outcome === "failed" ? "ანგარიშის დაკავშირება ვერ დასრულდა. სცადეთ თავიდან." : outcome === "connected" && accounts.some(a=>a.connected) ? "ანგარიში დაკავშირებულია." : "")
-  async function begin(channel: "facebook" | "instagram", accountId?: string) {
-    setBusy(true); setMessage("")
-    try {
-      const response = await fetch(`/api/social/connections/${channel}`, { method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ brandId, ...(accountId ? { accountId } : {}) }) })
-      const result = await response.json()
-      if (!response.ok) throw new Error(result.message)
-      window.location.assign(result.authUrl)
-    } catch { setMessage("დაკავშირება ვერ დაიწყო. გადაამოწმეთ გამოწერა ან სცადეთ მოგვიანებით."); setBusy(false) }
-  }
-  async function disconnect(accountId: string) {
-    if (busy || disconnectingAccountId) return
-    setDisconnectingAccountId(accountId); setMessage("")
-    try {
-      const response = await fetch("/api/social/connections/disconnect", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ brandId, accountId }) })
-      const result = await response.json()
-      if (!response.ok) throw new Error(result.message)
-      setMessage("კავშირი გაუქმებულია. არსებული ისტორია შენარჩუნებულია.")
-      setConfirmingAccountId(null)
-      router.refresh()
-    } catch { setMessage("კავშირის გაუქმება ვერ დასრულდა. სცადეთ მოგვიანებით."); setConfirmingAccountId(null) }
-    finally { setDisconnectingAccountId(null) }
-  }
-  return <section className="ws-card ws-connection-card">
-    <div className="ws-card-heading"><h2>სოციალური ანგარიშები</h2><span>{accounts.filter((a) => a.connected).length} დაკავშირებული</span></div>
-    {message ? <p role="status" className="ws-connection-note">{message}</p> : null}
-    {(["facebook", "instagram"] as const).map((channel) => <div key={channel}>
-      <div className="ws-channel-row"><span className={`ws-channel-icon ws-${channel}`}><Icon name={channel} /></span>
-        <div><h3>{channel === "facebook" ? "Facebook" : "Instagram"}</h3><p>{channel === "facebook" ? "აირჩიეთ თქვენი Facebook გვერდი" : "დააკავშირეთ პროფესიული Instagram ანგარიში"}</p></div>
-        <button type="button" className="ws-button ws-button-outline" disabled={!available || !canStart || busy || disconnectingAccountId !== null || confirmingAccountId !== null || accounts.some(a=>a.channel===channel&&a.connected)} onClick={() => begin(channel)}>{accounts.some(a=>a.channel===channel&&a.connected)?"დაკავშირებულია":"დაკავშირება"}</button>
-      </div>
-      {accounts.filter((a) => a.channel === channel).map((account) => <div className="ws-channel-row" key={account.id}>
-        <div><h3>{account.name}</h3><p>{account.connected ? "დაკავშირებულია" : "კავშირი გაუქმებულია"}</p>
-          {account.connected ? <small>გამოქვეყნების წვდომა: {account.canPublish ? "არის" : "არ არის"} · შედეგების წვდომა: {account.canFetchAnalytics ? "არის" : "არ არის"}</small> : null}</div>
-        {account.connected ? <button type="button" className="ws-button ws-button-outline" disabled={!available || busy || disconnectingAccountId !== null || confirmingAccountId !== null} onClick={() => setConfirmingAccountId(account.id)}>კავშირის გაუქმება</button> : null}
-      </div>)}
-    </div>)}
-    {!available ? <p className="ws-connection-note">სოციალური ანგარიშების დაკავშირება დროებით მიუწვდომელია.</p> : null}
-    {intentId ? <FacebookPagePicker key={intentId} intentId={intentId} brandId={brandId} /> : null}
-    <p className="ws-connection-note">ანგარიშის დაკავშირება პოსტებს არ აქვეყნებს. გამოქვეყნების ფუნქცია შემდეგ ეტაპზე დაემატება.</p>
-    {confirmingAccountId ? <div className="ws-confirm-backdrop" role="presentation"><section className="ws-confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="disconnect-title" aria-describedby="disconnect-description">
-      <h3 id="disconnect-title">გსურთ კავშირის გაუქმება?</h3>
-      <p id="disconnect-description">კავშირის გაუქმების შემდეგ UNDA ვეღარ გამოაქვეყნებს პოსტებს და ვეღარ მიიღებს ახალ მონაცემებს ამ ანგარიშიდან. არსებული ისტორია შენარჩუნდება.</p>
-      <div><button type="button" className="ws-button ws-button-outline" disabled={disconnectingAccountId !== null} onClick={() => setConfirmingAccountId(null)}>გაუქმება</button><button type="button" className="ws-button ws-button-green" disabled={disconnectingAccountId !== null} onClick={() => void disconnect(confirmingAccountId)}>{disconnectingAccountId ? "ითიშება…" : "კავშირის გაუქმება"}</button></div>
-    </section></div> : null}
+  const facebook = channel === "facebook"
+  return <section className="social-card social-start">
+    <header><NetworkIcon channel={channel}/><h2>{networkTitle[channel]}</h2></header>
+    {facebook ? <ol>
+      <li>გადახვალ Facebook-ის ავტორიზაციის გვერდზე. შედი იმ პროფილით, რომლითაც გვერდს მართავ.</li>
+      <li>მონიშნე შენი ბრენდის გვერდი და მიეცი Zernio-ს მასზე წვდომა.</li>
+      <li>UNDA-ში დაბრუნებისას დაადასტურე, რომელი გვერდი დავაკავშიროთ.</li>
+    </ol> : <ol>
+      <li>გადახვალ Instagram-ის ავტორიზაციის გვერდზე. შედი ბრენდის პროფესიული ანგარიშით.</li>
+      <li>გადაამოწმე ანგარიშის სახელი და მიეცი Zernio-ს წვდომა.</li>
+      <li>UNDA-ში დაბრუნებისას ნახავ კავშირის სტატუსს.</li>
+    </ol>}
+    <button className="social-primary" type="button" onClick={onStart} disabled={disabled} aria-busy={busy}>
+      {busy ? "გადაგიყვანთ…" : facebook ? "Facebook-ზე გადასვლა" : "Instagram-ზე გადასვლა"}
+      {!busy&&<span aria-hidden="true">↗</span>}
+    </button>
   </section>
 }
 
-function FacebookPagePicker({ intentId, brandId }: { intentId: string; brandId: string }) {
+function ActiveCard({ account, brandName, disabled, busy, onDisconnect }: {
+  account: ConnectionAccountView; brandName?: string | undefined; disabled: boolean; busy: boolean; onDisconnect: () => void
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const title = "disconnect-" + account.id
+  return <section className="social-card social-active">
+    <header>
+      <NetworkIcon channel={account.channel}/>
+      <div className="social-identity">
+        <span>{networkTitle[account.channel]}</span>
+        <h2>{account.name}</h2>
+      </div>
+      <span className="social-success"><Icon name="check"/>დაკავშირებულია</span>
+    </header>
+    <p>{brandName ? <>ბრენდი „{brandName}“</> : "შენი ბრენდი"} ამ {account.channel==="facebook"?"გვერდს":"ანგარიშს"} უკვე დაუკავშირდა. დამატებითი დადასტურება აღარ გჭირდება.</p>
+    <details className="social-manage">
+      <summary>კავშირის მართვა</summary>
+      <div className="social-settings">
+        <div><h3>მინიჭებული ნებართვები</h3>
+          <p>პოსტების გამოქვეყნება · {account.canPublish?"ნებადართულია":"წვდომა არ არის"}</p>
+          <p>სტატისტიკის ნახვა · {account.canFetchAnalytics?"ნებადართულია":"წვდომა არ არის"}</p>
+        </div>
+        <button type="button" className="social-danger" disabled={disabled} onClick={()=>dialog.current?.showModal()}>
+          {busy?"ითიშება…":"კავშირის გათიშვა"}
+        </button>
+      </div>
+    </details>
+    <dialog ref={dialog} className="social-dialog" aria-labelledby={title} aria-describedby={title+"-copy"}>
+      <h3 id={title}>გავთიშოთ „{account.name}“?</h3>
+      <p id={title+"-copy"}>UNDA დაკარგავს ამ ანგარიშზე წვდომას. შენახული ჩანაწერები და კავშირის ისტორია შენთან დარჩება.</p>
+      <div className="social-actions">
+        <button type="button" className="social-primary" onClick={()=>dialog.current?.close()}>კავშირის დატოვება</button>
+        <button type="button" className="social-danger" disabled={disabled} onClick={()=>{dialog.current?.close();onDisconnect()}}>დიახ, გათიშე</button>
+      </div>
+    </dialog>
+  </section>
+}
+
+export function ConnectionsClient({ brandId, brandName, accounts, available, canStart=true, intentId, outcome, home="/workspace/connections" }: Props) {
   const router = useRouter()
-  const [pages, setPages] = useState<PageChoice[] | null>(null)
-  const [selected, setSelected] = useState("")
-  const [busy, setBusy] = useState(false)
-  const [message, setMessage] = useState("")
-  useEffect(() => {
-    const controller = new AbortController()
-    void fetch(`/api/social/connections/facebook/pages?intent=${encodeURIComponent(intentId)}`, { signal: controller.signal, cache: "no-store" })
-      .then(async (response) => {
-        const data = await response.json()
-        if (!response.ok || data.brandId !== brandId) throw Error()
-        setPages(data.pages)
-      }).catch(() => { if (!controller.signal.aborted) setMessage("გვერდების სია ვერ ჩაიტვირთა ან კავშირის დრო ამოიწურა. დაიწყეთ თავიდან.") })
-    return () => controller.abort()
-  }, [intentId, brandId])
-  async function confirm() {
-    if (!selected || busy) return
-    setBusy(true); setMessage("")
+  const [starting, setStarting] = useState<Channel|null>(null)
+  const [disconnecting, setDisconnecting] = useState<string|null>(null)
+  const [message, setMessage] = useState(outcome==="failed"?"კავშირი ვერ დადასტურდა. სცადე თავიდან და გადაამოწმე, რომელ ანგარიშს აძლევ წვდომას.":"")
+  const active = accounts.filter(a=>a.connected)
+  const choices = networks.filter(c=>!active.some(a=>a.channel===c))
+  const disabled = !available || !!starting || !!disconnecting
+  useEffect(()=>{
+    // Coming back with the browser Back button may restore the pre-redirect UI.
+    const resume = (event: PageTransitionEvent) => { if(event.persisted) {setStarting(null);router.refresh()} }
+    window.addEventListener("pageshow",resume)
+    return ()=>window.removeEventListener("pageshow",resume)
+  },[router])
+
+  async function start(channel:Channel) {
+    if(disabled||!canStart)return
+    setStarting(channel)
+    setMessage("")
     try {
-      const response = await fetch("/api/social/connections/facebook/select-page", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ intentId, pageId: selected }) })
-      if (!response.ok) throw Error()
-      router.replace("/workspace/connections?connection=connected")
-      router.refresh()
-    } catch { setMessage("გვერდი ვერ დაკავშირდა. დაიწყეთ დაკავშირება თავიდან."); setBusy(false) }
+      const response=await fetch("/api/social/connections/"+channel,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({brandId})})
+      const result=await response.json()
+      if(!response.ok || !result.authUrl) {
+        setStarting(null)
+        setMessage(response.status===429?"ბევრი მცდელობა იყო. სცადე ცოტა მოგვიანებით.":
+          response.status===401?"სესია დასრულდა. ხელახლა შედი UNDA-ში.":
+          response.status===403?"შეამოწმე, აქტიურია თუ არა შენი გამოწერა.":"ავტორიზაციის გვერდი ვერ გაიხსნა. სცადე თავიდან.")
+        return
+      }
+      window.location.assign(result.authUrl)
+    } catch { setStarting(null);setMessage("ავტორიზაციის გვერდი ვერ გაიხსნა. შეამოწმე ინტერნეტკავშირი და სცადე თავიდან.") }
   }
-  return <section className="ws-page-picker" aria-label="Facebook გვერდის არჩევა">
-    <h3>რომელი გვერდი დავაკავშიროთ?</h3>
-    {message ? <p role="alert">{message}</p> : null}
-    {pages === null && !message ? <p role="status">გვერდები იტვირთება…</p> : null}
-    {pages?.length === 0 ? <p>ხელმისაწვდომი გვერდები ვერ მოიძებნა. შეამოწმეთ Facebook-ზე გვერდის მართვის უფლება.</p> : null}
-    {pages?.length ? <fieldset disabled={busy}><legend>აირჩიეთ ერთი გვერდი</legend>
-      {pages.map((page) => <label key={page.id}><input type="radio" name="facebook-page" value={page.id} checked={selected === page.id} onChange={() => setSelected(page.id)} /> {page.name}</label>)}
-    </fieldset> : null}
-    <button type="button" className="ws-button ws-button-green" disabled={!selected || busy} onClick={confirm}>{busy ? "უკავშირდება…" : "არჩეული გვერდის დაკავშირება"}</button>
-    <Link className="ws-text-link" href="/workspace/connections" replace prefetch={false}>გაუქმება</Link>
+
+  async function disconnect(account:ConnectionAccountView) {
+    if(disabled)return
+    setDisconnecting(account.id)
+    setMessage("")
+    try {
+      const response=await fetch("/api/social/connections/disconnect",{method:"POST",headers:{"content-type":"application/json"},
+        body:JSON.stringify({brandId,accountId:account.id})})
+      if(!response.ok)throw Error()
+      // Drop a previous success URL and reload the current server state together.
+      window.location.replace(home)
+    } catch {
+      setMessage("გათიშვა ვერ დადასტურდა. გადაამოწმე კავშირის სტატუსი და სცადე თავიდან.")
+      setDisconnecting(null)
+      router.refresh()
+    }
+  }
+
+  if(intentId) return <div className="social-flow">
+    <FacebookPagePicker key={intentId} intentId={intentId} brandId={brandId} brandName={brandName} home={home}/>
+  </div>
+  return <div className="social-flow">
+    {message&&<p role="alert" className="social-alert">{message}</p>}
+    {active.map(a=><ActiveCard key={a.id} account={a} brandName={brandName} disabled={disabled} busy={disconnecting===a.id} onDisconnect={()=>void disconnect(a)}/>)}
+    {!available&&<p className="social-alert" role="status">კავშირების მართვა დროებით მიუწვდომელია. სცადე მოგვიანებით.</p>}
+    {canStart&&choices.length>0&&<>
+      {!active.length&&<p className="social-intro">აირჩიე, რომელი ქსელით დაიწყებ. მეორის დამატება მოგვიანებითაც შეგიძლია.</p>}
+      <div className="social-grid">
+        {choices.map(channel=><StartCard key={channel} channel={channel} disabled={disabled} busy={starting===channel} onStart={()=>void start(channel)}/>)}
+      </div>
+    </>}
+    <div className="social-foot"><Icon name="info"/><p>ანგარიშებს Zernio-ს მეშვეობით ვაკავშირებთ. დაკავშირებისას არაფერი გამოქვეყნდება. <Link href="/privacy">როგორ ვიყენებთ მონაცემებს</Link></p></div>
+  </div>
+}
+
+type PickerState = {kind:"loading"|"expired"|"error"|"missing"|"session"|"mismatch"} | {kind:"ready";pages:PageChoice[]}
+function FacebookPagePicker({ intentId, brandId, brandName, home }: {
+  intentId:string;brandId:string;brandName:string|undefined;home:string
+}) {
+  const [state,setState]=useState<PickerState>({kind:"loading"})
+  const [selected,setSelected]=useState("")
+  const [busy,setBusy]=useState(false)
+  const [retry,setRetry]=useState(0)
+  useEffect(()=>{
+    const controller=new AbortController()
+    async function load(){
+      try {
+        const res=await fetch("/api/social/connections/facebook/pages?intent="+encodeURIComponent(intentId),{signal:controller.signal,cache:"no-store"})
+        const data=await res.json()
+        if(controller.signal.aborted)return
+        if(res.status===401)setState({kind:"session"})
+        else if(data.code==="expired"||data.code==="invalidFlow")setState({kind:"expired"})
+        else if(!res.ok||!Array.isArray(data.pages))setState({kind:"error"})
+        else if(data.brandId!==brandId)setState({kind:"mismatch"})
+        else if(!data.pages.length)setState({kind:"missing"})
+        else setState({kind:"ready",pages:data.pages})
+      } catch { if(!controller.signal.aborted)setState({kind:"error"}) }
+    }
+    void load()
+    return ()=>controller.abort()
+  },[brandId,intentId,retry])
+
+  const pages=state.kind==="ready"?state.pages:[]
+  const names=new Map<string,number>()
+  for(const p of pages)names.set(p.name,(names.get(p.name)??0)+1)
+  const single=pages.length===1
+  const page=single?pages[0]:pages.find(p=>p.id===selected)
+  async function confirm(){
+    if(!page||busy)return
+    setBusy(true)
+    try {
+      const res=await fetch("/api/social/connections/facebook/select-page",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({intentId,pageId:page.id})})
+      if(!res.ok){
+        const data=await res.json()
+        setState({kind:res.status===401?"session":data.code==="expired"||data.code==="invalidFlow"?"expired":"error"})
+        setBusy(false)
+        return
+      }
+      window.location.replace(home+(home.includes("?")?"&":"?")+"connection=connected")
+    } catch { setState({kind:"error"});setBusy(false) }
+  }
+
+  return <section className="social-card social-picker" aria-label="Facebook გვერდის დაკავშირება">
+    <header><NetworkIcon channel="facebook"/><div><span className="social-kicker">Facebook · ბოლო ნაბიჯი</span>
+      <h2>{state.kind==="ready"?(single?"დავაკავშიროთ ეს გვერდი?":"რომელი გვერდი დავაკავშიროთ?"):"გვერდის დადასტურება"}</h2>
+    </div></header>
+    {state.kind==="loading"&&<p role="status">Facebook-ის გვერდები იტვირთება…</p>}
+    {state.kind==="ready"?<>
+      <p>Facebook-ზე წვდომა უკვე მოგვეცი. {single?"დაადასტურე გვერდი":"აირჩიე ერთი გვერდი"}{brandName?<> ბრენდისთვის „{brandName}“</>:null}.</p>
+      {single?<div className="social-page social-only"><b>{page?.name}</b></div>:
+        <fieldset disabled={busy} className="social-pages"><legend>აირჩიე ერთი გვერდი</legend>
+          {pages.map(p=><label key={p.id} className="social-page">
+            <input type="radio" name="facebook-page" value={p.id} checked={p.id===selected} onChange={()=>setSelected(p.id)}/>
+            <span>{p.name}{(names.get(p.name)??0)>1&&<small>გვერდის ID · {p.id}</small>}</span>
+          </label>)}
+        </fieldset>}
+      <div className="social-actions">
+        <button className="social-primary" type="button" disabled={!page||busy} onClick={()=>void confirm()}>{busy?"ვაკავშირებთ…":single?"დიახ, დააკავშირე":"არჩეული გვერდის დაკავშირება"}</button>
+        {!busy&&<Link href={home} replace prefetch={false}>უკან დაბრუნება</Link>}
+      </div>
+      <details className="social-help"><summary>საჭირო გვერდს ვერ ხედავ?</summary>
+        <p>დაბრუნდი კავშირებში და ხელახლა გადადი Facebook-ზე. შედი გვერდის მართვის უფლების მქონე პროფილით და მონიშნე სასურველი გვერდი.</p>
+      </details>
+    </>:<>
+      {state.kind!=="loading"&&<p className="social-alert" role="alert">
+        {state.kind==="session"?"სესია დასრულდა. ხელახლა შედი UNDA-ში და დაიწყე დაკავშირება.":
+          state.kind==="expired"?"არჩევის დრო ამოიწურა ან ეს ნაბიჯი უკვე დასრულდა. დაუბრუნდი კავშირებს და გადაამოწმე სტატუსი.":
+          state.kind==="missing"?"Facebook-იდან გვერდები არ მიგვიღია. გადაამოწმე, რომ გვერდის მართვის უფლება გაქვს და ავტორიზაციისას მონიშნე სასურველი გვერდი.":
+          state.kind==="mismatch"?"ამჟამად სხვა ბრენდი გაქვს არჩეული. დაბრუნდი კავშირებში და აირჩიე სწორი ბრენდი.":
+          "კავშირის სტატუსი ვერ გადავამოწმეთ. სცადე გვერდების ხელახლა ჩატვირთვა ან შეამოწმე კავშირები."}
+      </p>}
+      <div className="social-actions">
+        {state.kind==="error"&&<button type="button" className="social-primary" onClick={()=>{setSelected("");setState({kind:"loading"});setRetry(n=>n+1)}}>ხელახლა ჩატვირთვა</button>}
+        <Link href={home} replace prefetch={false}>კავშირებზე დაბრუნება</Link>
+      </div>
+    </>}
   </section>
 }
