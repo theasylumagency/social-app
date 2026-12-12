@@ -8,6 +8,7 @@ export type Order = Choice & {
   id: string; workspace_id: string; amount: number; pid: string; url: string | null
   state: "created" | "processing" | "approved" | "declined" | "expired" | "reversed"
   checked_at: Date | null
+  demo_expired_at: Date|null; demo_refund_at: Date|null; demo_renew: boolean
 }
 
 export function selection(plan: unknown, period: unknown) {
@@ -17,7 +18,7 @@ export function selection(plan: unknown, period: unknown) {
 }
 
 export function active(order?: Order | null) {
-  return !!order && ["created","processing","approved"].includes(order.state)
+  return !!order && !order.demo_refund_at && !order.demo_expired_at && ["created","processing","approved"].includes(order.state)
 }
 
 async function serialized<T>(pool: Pool, workspace: string, fn: (db: PoolClient) => Promise<T>) {
@@ -40,7 +41,12 @@ export function sandboxStore(pool: Pool, api: Gateway = flitt) {
   async function last(c: PoolClient, workspace: string, force: boolean) {
     const { rows: [order] } = await c.query<Order>(
       "SELECT * FROM sandbox_checkouts WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 1", [workspace])
-    if (!order || order.state === "approved" || !active(order)) return order ?? null
+    if (order?.state==="approved" && active(order)) {
+      const ended=await c.query<Order>(`UPDATE sandbox_checkouts SET demo_expired_at=now(),demo_renew=false WHERE id=$1
+        AND checked_at + CASE WHEN period='year' THEN interval '1 year' ELSE interval '1 month' END <= now() RETURNING *`,[order.id])
+      return ended.rows[0]??order
+    }
+    if (!order || !active(order)) return order ?? null
     if (!force && order.checked_at && Date.now()-order.checked_at.getTime()<3000) return order
     // Only status fetched directly from Flitt and checked against this exact order counts.
     let state: Order["state"]
@@ -56,6 +62,29 @@ export function sandboxStore(pool: Pool, api: Gateway = flitt) {
     async read(owner: string) {
       const {workspaceId} = await ensurePersonalWorkspace(pool, owner)
       return serialized(pool, workspaceId, c => last(c, workspaceId, false))
+    },
+    async first(owner:string){
+      const {rows}=await pool.query<Order>(`SELECT s.* FROM sandbox_checkouts s JOIN workspaces w ON s.workspace_id=w.id
+        WHERE w.owner_user_id=$1 AND s.state='approved' ORDER BY s.checked_at,s.id LIMIT 1`,[owner])
+      return rows[0]??null
+    },
+    // UI rehearsal only: never contact a provider or write a paid entitlement.
+    async simulate(owner:string,id:string,action:string){
+      const {workspaceId}=await ensurePersonalWorkspace(pool,owner)
+      return serialized(pool,workspaceId,async c=>{
+        if(action==="refund"){
+          const r=await c.query(`UPDATE sandbox_checkouts SET demo_refund_at=now(),demo_renew=false
+            WHERE id=$1 AND workspace_id=$2 AND demo_refund_at IS NULL
+            AND checked_at + interval '720 hours' >= now() AND id=(
+              SELECT id FROM sandbox_checkouts WHERE workspace_id=$2 AND state='approved' ORDER BY checked_at,id LIMIT 1)`,[id,workspaceId])
+          return r.rowCount===1
+        }
+        if(action!=="stop"&&action!=="renew")return false
+        const r=await c.query(`UPDATE sandbox_checkouts SET demo_renew=$3 WHERE id=$1 AND workspace_id=$2
+          AND state='approved' AND demo_refund_at IS NULL AND demo_expired_at IS NULL AND
+          checked_at+CASE WHEN period='year' THEN interval '1 year' ELSE interval '1 month' END>now()`,[id,workspaceId,action==="renew"])
+        return r.rowCount===1
+      })
     },
     async notify(id: string) {
       const {rows:[found]} = await pool.query<{workspace_id:string}>(
@@ -85,7 +114,7 @@ export function sandboxStore(pool: Pool, api: Gateway = flitt) {
     async draft(owner: string) {
       const {rows} = await pool.query<{website:string;notes:string}>(`SELECT d.website,d.notes FROM sandbox_drafts d
         JOIN workspaces w ON w.id=d.workspace_id JOIN sandbox_checkouts s ON s.workspace_id=w.id
-        WHERE w.owner_user_id=$1 AND s.state='approved'`,[owner])
+        WHERE w.owner_user_id=$1 AND s.state='approved' AND s.demo_refund_at IS NULL AND s.demo_expired_at IS NULL AND s.checked_at + CASE WHEN s.period='year' THEN interval '1 year' ELSE interval '1 month' END>now()`,[owner])
       return rows[0] ?? {website:"",notes:""}
     },
     async save(owner: string, website: string, notes: string) {
@@ -98,7 +127,7 @@ export function sandboxStore(pool: Pool, api: Gateway = flitt) {
       }
       const saved = await pool.query(`INSERT INTO sandbox_drafts(workspace_id,website,notes)
         SELECT w.id,$2,$3 FROM workspaces w JOIN sandbox_checkouts s ON w.id=s.workspace_id
-        WHERE w.owner_user_id=$1 AND s.state='approved'
+        WHERE w.owner_user_id=$1 AND s.state='approved' AND s.demo_refund_at IS NULL AND s.demo_expired_at IS NULL AND s.checked_at + CASE WHEN s.period='year' THEN interval '1 year' ELSE interval '1 month' END>now()
         ON CONFLICT(workspace_id) DO UPDATE SET website=excluded.website,notes=excluded.notes,updated_at=now()`,
       [owner,website,notes])
       return saved.rowCount===1

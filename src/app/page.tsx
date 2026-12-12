@@ -9,7 +9,7 @@ import { getDatabasePool } from "./_server/database"
 import { ACTIVE_BRAND_COOKIE } from "./_server/active-brand"
 
 export default async function Home() {
-  if (testingPayments()) { await verified("/"); redirect("/sandbox") }
+  if (testingPayments()) { await verified("/"); redirect("/cabinet") }
   const session = await requireSession()
   const pool = getDatabasePool()
   await ensurePersonalWorkspace(pool, session.user.id)

@@ -1,0 +1,28 @@
+.policies{display:flex;flex-wrap:wrap;gap:.8rem 2rem;font-size:.885rem;color:#d1d8e6;margin-top:3.2rem}
+.policies+.baseline{margin-top:1.8rem}
+.policies a:hover,.explain,.policy a{text-decoration:underline;text-underline-offset:4px}
+.try-free{background:#e6eefb;color:var(--ink);padding-block:clamp(3.5rem,7vw,8rem)}
+.try-free>.shell{display:grid;grid-template-columns:1fr 1fr;align-items:start;gap:7%}
+.try-free span{color:#385477;font-size:.95rem}
+.try-free h2{font-size:clamp(2rem,3.6vw,4rem);margin-top:1.15rem;max-width:15em}
+.try-free p,.guarantee p{font-size:clamp(1rem,1.24vw,1.25rem);max-width:42em;line-height:1.8}
+.try-free p+p{margin-top:.85rem}
+.try-free .actions{margin-top:1.7rem}
+.guarantee{background:#101b2d;color:white;padding-block:clamp(3rem,5vw,6rem)}
+.guarantee h2,.policy h2{font-size:clamp(1.4rem,2vw,2.2rem);line-height:1.42;letter-spacing:-.028em}
+.guarantee p{color:#cedaeb;margin:1.2rem 0}
+.policy{padding-block:clamp(8rem,12vw,13rem) var(--pad);overflow-wrap:anywhere}
+.policy h1{font-size:clamp(2.1rem,4.45vw,5rem);line-height:1.22;margin:1.2rem 0 1.5rem;max-width:18em}
+.policy-head{padding-bottom:clamp(2.4rem,5vw,5rem);border-bottom:1px solid #cdd3df}
+.policy-head p{font-size:clamp(1.08rem,1.55vw,1.55rem);line-height:1.65;max-width:38em;color:#3e4855}
+.policy-grid{display:grid;grid-template-columns:27% 1fr;gap:8%;margin-top:clamp(2.4rem,5vw,5rem)}
+.policy-nav{position:sticky;top:35px;display:grid;gap:1rem;font-size:.95rem;color:#344667}
+.policy-nav a{width:fit-content;text-decoration:none}
+.policy-nav a:hover{text-decoration:underline}
+.policy article{max-width:780px;font-size:clamp(1rem,1.14vw,1.2rem);line-height:1.92}
+.policy article section{margin-top:3rem}
+.policy article p{color:#303948;margin:1rem 0}
+.policy article .live-note{margin:0;padding:1.3rem 1.7rem;color:#203d62;background:#e6eefb;border-radius:14px;font-size:1rem}
+.policy article .policy-date{font-size:.93rem;border-top:1px solid #cdd3df;padding-top:1.6rem;margin-top:3rem}
+@media(max-width:840px){.try-free>.shell,.policy-grid{grid-template-columns:minmax(0,1fr);gap:2rem}.policy-grid aside{display:none}.policies{flex-direction:column}.try-free .actions{gap:1.1rem}.policy h1{font-size:clamp(1.28rem,6.55vw,3.4rem)}}
+@media print{.header,.foot,.policy-grid aside,.skip{display:none}.policy{width:100%;padding:0}.policy-grid{display:block}.policy h1{font-size:24pt}.policy h2{break-after:avoid;font-size:15pt}.policy article{font-size:11pt}}

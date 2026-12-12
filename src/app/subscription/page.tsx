@@ -19,7 +19,7 @@ function planName(plan: string) {
 }
 
 export default async function SubscriptionPage() {
-  if (testingPayments()) redirect("/sandbox?summary=1")
+  if (testingPayments()) redirect("/cabinet?tab=subscription")
   const session = await requireSession("/subscription")
   const pool = getDatabasePool()
   const workspace = await ensurePersonalWorkspace(pool, session.user.id)

@@ -1,6 +1,7 @@
 "use client"
 
 import Link from "next/link"
+import { Policies } from "../policy-links"
 import { useRouter } from "next/navigation"
 import { useState, type FormEvent } from "react"
 import { SUBSCRIPTION_PLANS } from "../../application/subscriptions/policy"
@@ -19,8 +20,8 @@ type Props = {
 }
 
 const copy: Record<Mode, { title: string; intro: string; action: string }> = {
-  login: { title: "კეთილი დაბრუნება", intro: "შედი ანგარიშში და გააგრძელე შენს ბრენდთან მუშაობა.", action: "შესვლა" },
-  register: { title: "დაიწყე UNDA-სთან ერთად", intro: "შექმენი პირადი ანგარიში. ელფოსტით რეგისტრაციისას გამოგიგზავნით დადასტურების ბმულს.", action: "ანგარიშის შექმნა" },
+  login: { title: "კეთილი დაბრუნება", intro: "შედი პირად კაბინეტში. კვლევების სანახავად გამოწერა არ გჭირდება.", action: "შესვლა" },
+  register: { title: "დაიწყე UNDA-სთან ერთად", intro: "შექმენი უფასო ანგარიში ბარათის გარეშე. ელფოსტის დადასტურებით კიდევ ორ ბიზნესს უფასოდ შეისწავლი.", action: "ანგარიშის შექმნა" },
   forgot: { title: "პაროლის აღდგენა", intro: "მოგწერთ ბმულს, რომლითაც ახალ პაროლს დააყენებ.", action: "ბმულის გამოგზავნა" },
   reset: { title: "დააყენე ახალი პაროლი", intro: "ეს პაროლი იმავე UNDA ანგარიშში შესასვლელად გამოგადგება.", action: "პაროლის შენახვა" },
 }
@@ -29,7 +30,7 @@ export function AuthForm({ mode, next = "/", google = false, github = false, tok
   const destination = new URL(next, "https://app.unda.pro")
   const plan = destination.searchParams.get("plan")
   const yearly = destination.searchParams.get("period") === "year"
-  const picked = destination.pathname === "/sandbox" && (plan === "solo" || plan === "studio" || plan === "agency") ? SUBSCRIPTION_PLANS[plan] : null
+  const picked = ["/cabinet","/sandbox"].includes(destination.pathname) && (plan === "solo" || plan === "studio" || plan === "agency") ? SUBSCRIPTION_PLANS[plan] : null
   const router = useRouter()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(initialError ? authErrorMessage(initialError) : "")
@@ -108,7 +109,7 @@ export function AuthForm({ mode, next = "/", google = false, github = false, tok
       <span className="eyebrow">UNDA ანგარიში</span>
       <h2>{details.title}</h2>
       <p className="auth-intro">{details.intro}</p>
-      {picked && isEntry ? <p className="auth-selection">UNDA Social · {picked.name} · {yearly ? picked.annualPriceGel : picked.monthlyPriceGel} ₾ {yearly ? "წელიწადში" : "თვეში"}<br/>გადახდა სატესტოა, თანხა არ ჩამოგეჭრება.</p> : null}
+      {picked && isEntry ? <p className="auth-selection">UNDA Social · {picked.name} · {yearly ? picked.annualPriceGel : picked.monthlyPriceGel} ₾ {yearly ? "წელიწადში" : "თვეში"}<br/>არჩევანი კაბინეტში დაგხვდება. გადახდა სავალდებულო არ არის.</p> : null}
       {verified && !error ? <p className="auth-message success" role="status">ელფოსტა დადასტურებულია. ახლა შეგიძლია შეხვიდე.</p> : null}
       {error ? <p className="auth-message error" role="alert">{error}</p> : null}
       {success ? <p className="auth-message success" role="status">{success}</p> : null}
@@ -132,6 +133,7 @@ export function AuthForm({ mode, next = "/", google = false, github = false, tok
       </form> : null}
       {needsVerification && email ? <button className="auth-text-button" type="button" onClick={resend} disabled={busy}>დადასტურების წერილის ხელახლა გამოგზავნა</button> : null}
       {invalidReset ? <Link className="auth-primary auth-button-link" href={`/forgot-password?next=${encodeURIComponent(next)}`}>ახალი ბმულის მოთხოვნა</Link> : null}
+      <Policies/>
       <p className="auth-switch">{mode === "login" ? <>ჯერ არ გაქვს ანგარიში? <Link href={`/register?next=${encodeURIComponent(next)}`}>რეგისტრაცია</Link></> : <>უკვე გაქვს ანგარიში? <Link href={`/login?next=${encodeURIComponent(next)}`}>შესვლა</Link></>}</p>
     </div>
   )

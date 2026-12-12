@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deploy a pinned checkout of the authenticated app next to the anonymous sandbox.
+# Deploy the verified accounts app and its matching public pages as one release.
 set -Eeuo pipefail
 export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 umask 022
@@ -19,6 +19,15 @@ site=/etc/nginx/sites-enabled/unda-sandbox
 unit=/etc/systemd/system/unda-accounts.service
 release=/srv/unda/releases/${commit:0:12}
 config=/etc/unda-accounts.env
+pub=/etc/nginx/sites-enabled/unda-public
+base=/var/www/unda-public/trial-0b251b1c3215
+public_root=/var/www/unda-public/cabinet-${commit:0:12}
+[[ -d "$base" && ! -L "$base" && -f "$pub" && ! -L "$pub" ]] || die 'Unexpected landing site'
+grep -Fxq '# UNDA public pages. Managed release 993b1c6.' "$pub" || die 'Unmanaged public site'
+grep -Eq '^    root /var/www/unda-public/(trial-0b251b1c3215|cabinet-[a-f0-9]{12});$' "$pub" || die 'Unexpected public root'
+current=$(systemctl show -p WorkingDirectory --value "$name")
+[[ "$current" =~ ^/srv/unda/releases/([a-f0-9]{12})$ ]] || die 'Unexpected current app'
+source_git merge-base --is-ancestor "${BASH_REMATCH[1]}" "$commit" || die 'Unexpected deployment history'
 test -x /usr/local/bin/node
 test -s /srv/unda/app/.env.local
 test -f "$site" && test ! -L "$site" || die 'Unexpected site'
@@ -37,7 +46,7 @@ if [[ ! -e "$release" ]];then
     chown unda:unda "$tmp"
     source_git archive "$commit" | app tar -xf - -C "$tmp"
     cd "$tmp"
-    app npm ci --no-fund --no-audit --loglevel=error
+    app npm ci --prefer-offline --no-fund --no-audit --loglevel=error
     app npm run build
     app mkdir -p .next/cache
     chown -R root:unda "$tmp"
@@ -47,6 +56,20 @@ if [[ ! -e "$release" ]];then
     mv -T "$tmp" "$release"
 fi
 cd "$release"
+if [[ ! -e "$public_root" ]];then
+    stage=$(mktemp -d /var/www/unda-public/.cabinet.XXXXXXXX)
+    cp -a "$base/." "$stage/"
+    chown -R unda:unda "$stage"
+    app node scripts/public/update.mjs "$stage"
+    chown -R root:root "$stage"
+    chmod -R a+rX,go-w "$stage"
+    mv -T "$stage" "$public_root"
+fi
+for page in terms privacy refunds; do
+    grep -Fq '436259576' "$public_root/$page/index.html" || die "Invalid $page"
+done
+grep -Fq 'https://app.unda.pro/research' "$public_root/index.html" || die 'Missing free preview'
+grep -Fq 'კაბინეტში გაგრძელება' "$public_root/social/index.html" || die 'Missing checkout'
 if [[ ! -e "$config" ]]; then
     echo 'Configuring UNDA locally. Entries stay hidden. Empty input cancels.'
     python3 -I "$repo/scripts/auth/settings.py"
@@ -56,6 +79,21 @@ for key in GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET RESEND_API_KEY BETTER_AUTH_SECR
 backup=$(mktemp -d /var/backups/unda-accounts.XXXXXXXX)
 echo "CHECKPOINT $backup"
 cp -a "$site" "$backup/site"
+cp -a "$pub" "$backup/public"
+awk -v root="$public_root" '
+    /^    location = \x2f(terms|privacy|refunds)\x2f? / {next}
+    /^    root \/var\/www\/unda-public\// {
+        print "    root "root";"
+        split("terms privacy refunds", paths, " ")
+        for(i=1;i<=3;i++){
+            page=paths[i]
+            print "    location = /"page" { try_files /"page"/index.html =404; }"
+            print "    location = /"page"/ { try_files /"page"/index.html =404; }"
+        }
+        next
+    }
+    {print}
+' "$pub" > "$backup/next-public"
 if [[ -e "$unit" ]]; then cp -a "$unit" "$backup/unit"; fi
 app pg_dump -Fc -d unda > "$backup/unda.dump"
 pg_restore -l "$backup/unda.dump" > "$backup/manifest"
@@ -71,6 +109,7 @@ rollback(){
         set +e
         echo "RESTORING $backup"
         cp -a "$backup/site" "$site"
+        cp -a "$backup/public" "$pub"
         if (( !old ));then systemctl disable --now "$name";fi
         if [[ -e "$backup/unit" ]]; then cp -a "$backup/unit" "$unit";else rm -f -- "$unit";fi
         systemctl daemon-reload
@@ -92,6 +131,7 @@ local_test login 'Google-ით გაგრძელება' || die 'Local au
 local_test 'register?next=%2Fsandbox%3Fplan%3Dstudio%26period%3Dyear' '5990' || die 'Local plan failed'
 systemctl enable "$name"
 install -m 0644 scripts/auth/accounts.conf "$site"
+install -m 0644 "$backup/next-public" "$pub"
 nginx -t
 systemctl reload nginx
 check(){
@@ -105,8 +145,15 @@ check login 'Google-ით გაგრძელება'
 check register 'შენი სახელი'
 check forgot-password 'პაროლის აღდგენა'
 check api/auth/get-session 'null'
+check research 'კვლევის დაწყება'
+for path in '' social terms privacy refunds;do
+    curl --resolve unda.pro:443:127.0.0.1 -fsS --max-time 8 "https://unda.pro/$path" -o "$backup/probe"
+    cmp -s "$backup/probe" "$public_root/$path/index.html" || die "Public HTTPS /$path"
+done
+url=$(curl -sS --resolve app.unda.pro:443:127.0.0.1 -o /dev/null -w '%{redirect_url}' 'https://app.unda.pro/cabinet')
+[[ $url == https://app.unda.pro/login\?next=* ]] || die 'Unexpected cabinet redirect'
 url=$(curl -sS --resolve app.unda.pro:443:127.0.0.1 -o /dev/null -w '%{redirect_url}' 'https://app.unda.pro/sandbox/start?plan=solo&period=month')
 [[ $url == https://app.unda.pro/register\?next=* ]] || die 'Unexpected start redirect'
 systemctl is-active --quiet "$name"
 systemctl disable --now unda-sandbox
-echo "UNDA_ACCOUNTS_OK ${commit:0:12}"
+echo "UNDA_CABINET_OK ${commit:0:12}"

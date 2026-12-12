@@ -35,6 +35,7 @@ test("status, idempotency, signed-in ownership, private drafts and no paid entit
     CREATE TABLE workspaces (id text primary key, owner_user_id text unique references auth_user(id));
     INSERT INTO auth_user VALUES ('a'),('b')`)
   await pool.query(await readFile(new URL("../db/migrations/0020_authenticated_sandbox.sql",import.meta.url),"utf8"))
+  await pool.query(await readFile(new URL("../db/migrations/0021_account_previews.sql",import.meta.url),"utf8"))
   let count=0,state="created",id=""
   const store=sandboxStore(pool,{
     checkout:async (key:string)=>{count++;id=key;return {url:"https://pay.flitt.com/merchants/test?token="+key,pid:"2"}},
@@ -61,4 +62,16 @@ test("status, idempotency, signed-in ownership, private drafts and no paid entit
   assert.equal(await store.save("b","","blocked"),false)
   assert.equal((await store.draft("a")).notes,"draft")
   assert.equal((await store.draft("b")).notes,"")
+  assert.equal(await store.simulate("b",id,"refund"),false)
+  assert.equal(await store.simulate("a",id,"renew"),true)
+  assert.equal((await store.read("a"))?.demo_renew,true)
+  assert.equal(await store.simulate("a",id,"stop"),true)
+  assert.equal((await store.draft("a")).notes,"draft")
+  assert.equal(await store.simulate("a",id,"refund"),true)
+  assert.equal(await store.simulate("a",id,"refund"),false)
+  assert.equal(await store.save("a","","blocked"),false)
+  await store.begin("a",choice)
+  await store.notify(id)
+  assert.equal(await store.simulate("a",id,"refund"),false)
+  assert.equal((await store.draft("a")).notes,"draft")
 })

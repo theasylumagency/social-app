@@ -39,7 +39,10 @@ export async function generateMetadata({ params }: Props) {
 }
 
 export default async function WorkspacePage({ params, searchParams }: Props) {
-  if (testingPayments()) redirect("/onboarding")
+  if (testingPayments()) {
+    const tab=(await params).section?.[0]
+    redirect(tab==="settings"?"/account":tab && DASHBOARD_SECTIONS.some(s=>s===tab)?"/cabinet?tab="+tab:"/cabinet")
+  }
   const [{ section: segments }, query, jar] = await Promise.all([params, searchParams, cookies()])
   // Keep bookmarked weekly URLs working while the workspace root becomes a briefing.
   if (!segments?.length && isWeek(query.week)) redirect(`/workspace/week?week=${query.week}`)

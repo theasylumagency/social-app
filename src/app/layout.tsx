@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 
 import "./globals.css"
+import "./cabinet/cabinet.css"
 
 export const metadata: Metadata = {
   title: "UNDA Social",

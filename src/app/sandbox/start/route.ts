@@ -7,6 +7,6 @@ export async function GET(request:Request) {
   const args=new URL(request.url).searchParams
   const q=selection(args.get("plan"),args.get("period"))
   if(!q) return Response.redirect("https://unda.pro/social/#pricing",303)
-  const next=`/sandbox?plan=${q.plan}&period=${q.period}`
+  const next=`/cabinet?plan=${q.plan}&period=${q.period}`
   return back((await currentSession())?.user.emailVerified ? next : "/register?next="+encodeURIComponent(next))
 }
