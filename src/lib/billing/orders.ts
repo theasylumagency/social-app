@@ -79,6 +79,17 @@ export async function membership(c:PoolClient,workspace:string):Promise<Membersh
 type Gateway = Pick<typeof flitt, "checkout" | "status"> & Partial<Pick<typeof flitt,"merchantId"|"details"|"reverse"|"recur">>
 export function sandboxStore(pool: Pool, api: Gateway = flitt) {
   const targetMerchant=()=>api.merchantId?api.merchantId():flitt.legacyId
+  // Issuing a test token does not establish permission to charge it. Require
+  // a completed, reversed QA renewal and its verified subscription callback.
+  async function renewalReady(db:Pool|PoolClient=pool) {
+    const mid=targetMerchant()
+    if(mid===flitt.legacyId)return false
+    const proof=await db.query(`SELECT 1 FROM flitt_test_checks q
+      JOIN flitt_test_events e ON e.merchant_id=q.merchant_id AND e.order_id=q.id
+      WHERE q.merchant_id=$1 AND q.scenario='rebill' AND q.receipt='reversed' AND q.callback_seen
+        AND e.category='subscription' AND e.processed_at IS NOT NULL LIMIT 1`,[mid])
+    return !!proof.rowCount
+  }
   async function inspect(c:PoolClient,workspace:string,force:boolean){
     let current=await membership(c,workspace)
     const {rows:[recent]}=await c.query<Order>(
@@ -128,6 +139,7 @@ export function sandboxStore(pool: Pool, api: Gateway = flitt) {
   }
   return {
     account,
+    renewalReady,
     async read(owner:string){ const a=await account(owner);return a.current??a.last },
     async first(owner:string){
       const {rows}=await pool.query<Order>(`SELECT s.* FROM sandbox_checkouts s JOIN workspaces w ON s.workspace_id=w.id
@@ -139,7 +151,8 @@ export function sandboxStore(pool: Pool, api: Gateway = flitt) {
       return serialized(pool,workspaceId,async c=>{
         const {current,pending}=await inspect(c,workspaceId,false)
         if(!current||pending||current.refund_requested_at)return false
-        if(current.merchant_id!==flitt.legacyId&&["renew","schedule"].includes(action)&&!current.token_box)return false
+        if(current.merchant_id!==flitt.legacyId&&["renew","schedule"].includes(action)
+          &&(!current.token_box||!await renewalReady(c)))return false
         if(action==="refund"){
           // Record the request before a network call. The worker can safely resume it.
           const result=await c.query(`WITH RECURSIVE chain AS (
@@ -187,7 +200,7 @@ export function sandboxStore(pool: Pool, api: Gateway = flitt) {
       return false
     },
     async renewDue(workspace:string){
-      if(!api.recur)return false
+      if(!api.recur||!await renewalReady())return false
       const task=await serialized(pool,workspace,async c=>{
         const {rows:[source]}=await c.query<Order>(`SELECT * FROM sandbox_checkouts WHERE workspace_id=$1 AND state='approved'
           AND merchant_id=$2 AND demo_renew AND cycle_end<=now() AND demo_expired_at IS NULL AND demo_refund_at IS NULL
@@ -222,8 +235,10 @@ export function sandboxStore(pool: Pool, api: Gateway = flitt) {
       if(!q)throw Error("Invalid plan")
       const {workspaceId}=await ensurePersonalWorkspace(pool,owner)
       return serialized(pool,workspaceId,async c=>{
+        if(expected?.save&&!await renewalReady(c))return null
         const {pending,current}=await inspect(c,workspaceId,true)
         if(pending){
+          if(pending.save_card&&(!expected?.save||!await renewalReady(c)))return null
           if(pending.state==="created"&&pending.url&&pending.plan===q.plan&&pending.period===q.period&&(!expected||(pending.amount===expected.amount&&(pending.replaces??"")===expected.id)))return flitt.checkedUrl(pending.url)
           return null
         }

@@ -98,6 +98,18 @@ test("merchant switch, signed callbacks, consent, disputes, renewal race and ref
   assert.equal((await store.account("a")).current,null)
   assert.equal(requests.filter(r=>r.url.endsWith("/reverse/order_id")).length,1)
   assert.equal(await store.manage("a",a.id,"refund"),false)
+  // Token issuance alone is insufficient. A verified QA cycle unlocks consent.
+  assert.equal(await store.renewalReady(),false)
+  const before=requests.length
+  assert.equal(await store.begin("b",{plan:"solo",period:"month"},{id:"",amount:24900,save:true}),null)
+  assert.equal(requests.length,before)
+  const qa="unda-qa-"+randomUUID()
+  await pool.query(`INSERT INTO flitt_test_checks(id,merchant_id,amount,scenario,receipt,callback_seen,batch_id)
+    VALUES ($1,$2,100,'rebill','reversed',true,$3)`,[qa,mid,randomUUID()])
+  assert.equal(await store.renewalReady(),false)
+  await pool.query(`INSERT INTO flitt_test_events(event_digest,category,merchant_id,order_id,event_status,processed_at)
+    VALUES ('test','subscription',$1,$2,'approved',now())`,[mid,qa])
+  assert.equal(await store.renewalReady(),true)
   const b=await pay("b",true)
   assert.equal(await store.manage("b",b.id,"stop"),true)
   assert.equal(await store.manage("b",b.id,"renew"),true)

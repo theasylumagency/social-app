@@ -70,7 +70,7 @@ export function Subscription({readAt,current:m,pending,last,first,count,pick,que
     </section>
     {m&&!pending&&!refundPending&&<section className="cab-panel"><h2>ავტომატური განახლება</h2>
       {legacy&&<p>წინა სატესტო მერჩანტის შეკვეთაზე განახლება სიმულაციაა.</p>}
-      {!canRenew?<p>გადახდა ერთჯერადია. ავტომატური განახლება შეგიძლია აირჩიო მომდევნო გადახდისას.</p>:<>
+      {!canRenew?<p>გადახდა ერთჯერადია. ვადის გასვლის შემდეგ შეგიძლია ხელახლა აირჩიო ტარიფი.</p>:<>
       <p>{m.demo_renew?"ჩართულია. გამორთვისას დაგეგმილი ცვლილებაც გაუქმდება.":"გამორთულია. ვადის გასვლისას ფასიანი ფუნქციები შეჩერდება."} სატესტო ბარათიდან თანხა არ ჩამოიჭრება.</p>
       <Change order={m} action={m.demo_renew?"stop":"renew"} label={m.demo_renew?"განახლების გამორთვა":"განახლების ჩართვა"}/></>}</section>}
     <section className="cab-panel"><h2>გაუქმება და თანხის დაბრუნება</h2>

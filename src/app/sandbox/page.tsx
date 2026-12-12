@@ -19,6 +19,7 @@ export default async function Checkout({searchParams}:{searchParams:Promise<Reco
   const saved=order&&selection(order.plan,order.period)
   const q=((open||args.result==="1")?saved:chosen??saved)??selection("solo","month")!
   const pending=open?.state==="processing",resume=open?.state==="created"
+  const canRenew=await orders().renewalReady()
   const amount=open?.amount??diff??q.amount
   const title=approved?"გადახდა დადასტურდა":pending?"ველოდებით დასტურს":resume?"გადახდა არ დასრულებულა":current?"ტარიფის გაზრდა":"ბარათით გადახდა"
   return <Shell name={user.name}>
@@ -44,11 +45,13 @@ export default async function Checkout({searchParams}:{searchParams:Promise<Reco
       <form method="post" action="/sandbox/pay">
         <input type="hidden" name="plan" value={q.plan}/><input type="hidden" name="period" value={q.period}/>
         <input type="hidden" name="current" value={current?.id??""}/><input type="hidden" name="amount" value={amount}/>
-        {!resume?<label className="test-renew">
+        {resume&&open?.save_card&&canRenew&&<input type="hidden" name="renew" value="yes"/>}
+        {!canRenew?<p>სატესტო გადახდა ერთჯერადია. ავტომატური განახლება ჯერ ხელმისაწვდომი არ არის.</p>:!resume?<label className="test-renew">
           <input type="checkbox" name="renew" value="yes"/>
           <span>მსურს სატესტო ავტომატური განახლება · {q.price} ₾ {q.period==="year"?"წელიწადში":"თვეში"}. ვეთანხმები Flitt-ის სატესტო ბარათის შენახვას. განახლების გამორთვა შემიძლია კაბინეტში.</span>
         </label>:<p>{open?.save_card?"სატესტო ავტომატური განახლება არჩეულია.":"ეს გადახდა ერთჯერადია."}</p>}
-        {!resume&&<p className="auth-helper">თუ არ მონიშნავ, ეს პაკეტი ავტომატურად არ განახლდება. {current?.demo_renew?"გადახდის დადასტურებისას წინა პაკეტის განახლება შეწყდება.":""}</p>}
+        {canRenew&&!resume&&<p className="auth-helper">თუ არ მონიშნავ, ეს პაკეტი ავტომატურად არ განახლდება.</p>}
+        {current?.demo_renew&&<p className="auth-helper">გადახდის დადასტურებისას წინა პაკეტის განახლება შეწყდება.</p>}
         <button className="auth-primary">{resume?"გადახდის გაგრძელება":"Flitt-ზე გადასვლა"} ↗</button>
       </form>
       {resume && <a href="/sandbox?result=1" className="auth-text-button">სტატუსის შემოწმება</a>}

@@ -38,12 +38,23 @@ async function run(){
     await recur({...child,plan:'QA',period:'check',renewal_of:source.id},{...source,save_card:true,token_box:payment.token})
   }
   if(payment.state==='approved'&&!payment.token)console.log("TEST no card token in signed status")
-  const again=child?await check(child):null
+  let again=null
+  if(child){
+    try{again=await check(child)}catch(error){
+      // A merchant permission denial (1059) can leave no Flitt order for this ID.
+      // Never retry the charge or infer success. Refund the independent approval.
+      if(error?.message!=='gateway error 1018')throw error
+      console.log('TEST renewal not found at gateway, no retry')
+    }
+  }
   if(process.argv[2]==='refund'){
     if(again?.state==='approved')console.log("TEST renewal refund",await reverse(child))
     if(payment.state==='approved')console.log("TEST initial refund",await reverse(source))
   }
-  if(failed.state==='declined'&&again?.state==='reversed'&&payment.state==='reversed'&&rows.every(r=>r.callback_seen))console.log('UNDA_FLITT_TESTS_OK')
+  if(failed.state==='declined'&&payment.state==='reversed'&&source.callback_seen&&rows.find(r=>r.scenario==='decline')?.callback_seen){
+    console.log('UNDA_FLITT_ONE_TIME_OK')
+    if(again?.state==='reversed'&&child.callback_seen)console.log('UNDA_FLITT_TESTS_OK')
+  }
 }
 try{await run()}catch(e){
   const reason=String(e?.message)

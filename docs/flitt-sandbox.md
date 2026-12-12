@@ -26,6 +26,8 @@ Run `sudo bash qa n` to issue two expiring links to the Flitt hosted page. These
 
 Run `sudo bash qa r` for one additional 1 GEL test using the encrypted test token. A unique batch constraint prevents duplicate submission. Run `sudo bash qa f` to reverse the approved test operations. Recheck with `sudo bash qa`. Expect a decline, two full reversals, and signed receipts. The script reports UNDA_FLITT_TESTS_OK only when all three have verified callbacks and final status. Test-mode probes without card entry will expire.
 
+If Flitt rejects the renewal with 1059, the merchant lacks permission for rectoken transactions. The subsequent status check can return 1018 for the absent order. Do not resubmit it. Run the refund and status checks for the initial payment. UNDA_FLITT_ONE_TIME_OK confirms the separate one-time flow. A new test batch after authorization must complete a reversed renewal with its processed subscription callback before UNDA will offer or accept renewal consent for this merchant.
+
 ## Operations
 
 - A checkbox enables token-based renewal at the selected monthly or annual amount. UNDA controls the schedule via unda-test-payments.timer and the Flitt recurring API. Never enable a second schedule for the same order in Flitt. No token means no automatic renewal. Failed or uncertain orders never extend access. Reconcile by the existing order ID before considering another attempt.
