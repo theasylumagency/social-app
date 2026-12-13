@@ -90,3 +90,28 @@ if not existing:
         os.replace(dst.name,loc)
         print("Saved. Checkpoint",backup)
 print("UNDA_ANALYTICS_OK")
+
+# Optional on-host health check, only schemas and availability, never raw responses.
+if existing and len(sys.argv)>1 and sys.argv[1]=='check':
+    def shape(record):
+        return ','.join(k for k in record if re.fullmatch('[A-Za-z_]{1,36}',k)) if isinstance(record,dict) else '-'
+    window = dict(accountId=account,fromDate=str(today-dt.timedelta(days=61)),toDate=str(today-dt.timedelta(days=1)))
+    for endpoint,options in [
+        ("analytics/facebook/page-insights",dict(window,metrics="page_media_view,page_post_engagements,page_follows",metricType="time_series")),
+        ("analytics/daily-metrics",dict(window,source="all",attribution="publish")),
+        ("accounts/follower-stats",dict(accountIds=account,fromDate=window['fromDate'])),
+    ]:
+        try:
+            data=get_data(endpoint,options)
+            print(endpoint,shape(data))
+            for name,statistic in data.get('metrics',{}).items():
+                if name in ('page_media_view','page_post_engagements','page_follows'):
+                    points=statistic.get('values',[])
+                    print(name,len(points),points[0]['date'] if points else '-',points[-1]['date'] if points else '-')
+            if 'dailyData' in data:
+                print('published days',len(data['dailyData']),'none',data.get('totals',{}).get('postCount')==0)
+            for item in data.get('accounts',[]):
+                print('account fields',shape(item))
+                print('stats fields',shape(data.get('stats',{}).get(account)))
+        except (SystemExit,Exception) as exc:
+            print(endpoint, str(exc) if isinstance(exc,SystemExit) else 'schema mismatch')
