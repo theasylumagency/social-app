@@ -25,6 +25,8 @@
 .social-flow .social-foot{display:flex;gap:10px;align-items:flex-start;max-width:74ch;font-size:13px}
 .social-foot>svg{flex-shrink:0;margin-top:2px;color:#486684;width:18px;height:18px}
 .social-flow .social-foot p{font-size:inherit;color:var(--social-muted)}
+.social-flow .social-provider summary{cursor:pointer;display:list-item;padding:10px 0;color:#234f7c;font-weight:550}
+.social-flow .social-provider p{max-width:64ch;line-height:1.75}
 .social-flow .social-foot a,.social-actions a{color:#234f7c;text-decoration:underline;text-underline-offset:3px}
 .social-flow .social-active{border-color:#bfdbcf;gap:16px}
 .social-active header{flex-wrap:wrap}

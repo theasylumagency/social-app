@@ -16,16 +16,20 @@ import { currentWeek } from "../../application/dashboard/model"
 import { ConnectionsClient } from "../workspace/connections-client"
 import { BrandForm } from "./brand-form"
 import "../workspace/connections.css"
+import { Overview } from "./overview"
+import { CurrentActions } from "./actions"
+import { shift,utcDate,validPeriod } from "../../application/analytics/brand-overview"
+import "./overview.css"
 
 export const metadata={title:"პირადი კაბინეტი — UNDA Social",robots:{index:false,follow:false}}
-const titles={brand:"ბრენდი",strategy:"სტრატეგია",week:"კვირის გეგმა",content:"პოსტები",results:"შედეგები",connections:"კავშირები",subscription:"გამოწერა",overview:"პირადი კაბინეტი"}
+const titles={brand:"ბრენდი",strategy:"სტრატეგია",week:"კვირის გეგმა",content:"პოსტები",results:"შედეგები",connections:"კავშირები",subscription:"გამოწერა",overview:"მიმოხილვა"}
 const prompts={strategy:"ვის გინდა ესაუბრო და რას უნდა მიაღწიოს ბრენდმა?",week:"რას გეგმავ ამ კვირაში? ჩაინიშნე თემები, არხები და თარიღები.",content:"მოამზადე ამ კვირის პოსტების ტექსტები. ჩანაწერი მხოლოდ შენთვის ინახება."}
 const brandLink="/cabinet?tab=brand", connectLink="/cabinet?tab=connections"
 function Command({id,action,label,next="brand"}:{id:string;action:string;label:string;next?:string}){
   return <form action="/cabinet/brand" method="post"><input type="hidden" name="id" value={id}/>
     <input type="hidden" name="next" value={next}/><button name="action" value={action} className="cab-tool">{label}</button></form>
 }
-type Query={tab?:string;plan?:string;period?:string;issue?:string;use?:string;intent?:string;connection?:string;add?:string;saved?:string}
+type Query={tab?:string;from?:string;to?:string;plan?:string;period?:string;issue?:string;use?:string;intent?:string;connection?:string;add?:string;saved?:string}
 export default async function Cabinet({searchParams}:{searchParams:Promise<Query>}){
   const query=await searchParams
   const pick=selection(query.plan,query.period)
@@ -38,7 +42,10 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
   const list=all.filter(b=>!b.archived), archived=all.filter(b=>b.archived)
   const brand=list.find(b=>b.id===jar.get(ACTIVE_BRAND_COOKIE)?.value)??list[0]
   const limit=m?Math.min(capacity(m.access_plan),capacity(m.next_plan??m.access_plan)):0
-  const plan=m&&selection(m.access_plan,m.access_period)
+  const dashboard=!!m&&(tab==="overview"||(tab==="results"&&!!brand))
+  const lastDay=shift(utcDate(readAt),-1)
+  const range=typeof query.from==="string"&&typeof query.to==="string"&&validPeriod(query.from,query.to,lastDay)
+    ?{from:query.from,to:query.to}:{from:shift(lastDay,-6),to:lastDay}
   const choosingPage=tab==="connections"&&!!m&&!!brand&&typeof query.intent==="string"&&!!query.intent
   const heading=<div><span className="cab-tag">UNDA Social{brand?" · "+brand.name:""}</span><h1>{choosingPage?"Facebook გვერდის არჩევა":titles[tab]}</h1></div>
   const select=list.length>1&&<div className="cab-actions" aria-label="აქტიური ბრენდი">{list.map(b=>b.id===brand?.id?<b key={b.id}>{b.name}</b>:
@@ -50,9 +57,9 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
   const create=<section className="cab-focus"><span>პირველი ნაბიჯი</span><h2>{tab==="connections"?"რომელი ბრენდის ანგარიშები დავაკავშიროთ?":"დაამატე შენი ბრენდი"}</h2>
     <p>დასაწყისისთვის სახელიც საკმარისია. შემდეგ აირჩიე Facebook გვერდი ან Instagram-ის პროფესიული ანგარიში.</p>
     <Link className="cab-button" href={brandLink}>ბრენდის დამატება →</Link></section>
-  const dataNeeded=tab==="overview"||tab==="brand"
+  const dataNeeded=tab==="brand"
   const state=dataNeeded?await homeState(pool,user.id):null
-  const guest=tab==="overview"?await getPending(pool,(await visitor()).browser):null
+  const guest=tab==="overview"&&!m?await getPending(pool,(await visitor()).browser):null
   const selected=state?.list.find(r=>r.id===query.use)
   const editing=query.add==="1"&&list.length<limit?undefined:brand
   const draft=tab==="brand"&&m&&!all.length?await store.draft(user.id):null
@@ -64,22 +71,20 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
   const week=currentWeek(),period=tab==="strategy"?"all":week
   const ready=socialConnectionsAvailable()
   return <Frame name={user.name||"ანგარიში"} tab={tab} choice={choice}>
-    {tab!=="subscription"&&heading}
-    {tab!=="subscription"&&tab!=="overview"&&!choosingPage&&select}
+    {tab!=="subscription"&&!dashboard&&heading}
+    {tab!=="subscription"&&!dashboard&&tab!=="overview"&&!choosingPage&&select}
     {tab!=="subscription"&&query.saved==="1"&&<p role="status" className="cab-notice">ცვლილება შენახულია.</p>}
     {query.issue==="website"&&<p role="alert" className="cab-alert">შეამოწმე ვებსაიტის მისამართი. შეგიძლია მიუთითო მხოლოდ დომენი, მაგალითად example.com.</p>}
     {query.issue==="brand"&&<p className="cab-alert" role="alert">ცვლილება ვერ შეინახა. შეამოწმე მონაცემები და ტარიფის ლიმიტი. არქივში გადატანამდე გათიშე აქტიური კავშირები და დაასრულე დაწყებული დაკავშირება.</p>}
     {tab==="subscription"?<Subscription readAt={readAt} current={m} last={last} pending={pending} first={await store.first(user.id)} count={list.length} query={query} pick={pick}/>:
+     dashboard?<Overview key={[brand?.id,tab,range.from,range.to].join("/")} brandId={brand?.id??""} brandName={brand?.name??""}
+       accounts={connected.map(a=>a.channel)} last={lastDay} initial={range} details={tab==="results"}>
+       {select}
+       {tab==="overview"&&brand&&<CurrentActions owner={user.id} brand={brand.id} week={week}/>}
+     </Overview>:
      tab==="overview"?<>
       {guest&&<Link className="cab-notice" href={research}>კვლევა გელოდება. გადახედე და შეინახე →</Link>}
-      {m&&plan?(brand?<><section className="cab-focus"><span>აქტიური ბრენდი · {plan.name}</span><h2>{brand.name}</h2>
-        <p>{connected.length?"დაკავშირებული ანგარიშები · "+connected.map(a=>a.name).join(", "):"დააკავშირე Facebook გვერდი ან Instagram-ის პროფესიული ანგარიში."}</p>
-        <Link href={connectLink} className="cab-button">{connected.length?"კავშირების მართვა":"ანგარიშის დაკავშირება"} →</Link></section>
-        <div className="cab-grid">{(["brand","strategy","week","content","results","subscription"] as const).map(s=><Link key={s} href={"/cabinet?tab="+s}><strong>{titles[s]} →</strong></Link>)}</div></>:create):null}
-      {state&&<section className={m?"cab-panel":"cab-focus"}><span>ჩემი კვლევები</span><h2>{state.remaining?"შეისწავლე ბიზნესი უფასოდ":"შენახული კვლევები"}</h2>
-        <p>დამატებითი კვლევები დარჩა <b>{state.remaining} / 2</b> · შენახულია <b>{state.list.length}</b></p>
-        <Link href={research} className="cab-button">{state.remaining?"კვლევის დაწყება":"კვლევების ნახვა"} →</Link></section>}
-      {!m&&subscribe}
+      {subscribe}
     </>:tab==="brand"?<>
       {m&&<section className="cab-panel">
         <div className="cab-actions"><h2>{editing?"ბრენდის პროფილი":"ახალი ბრენდი"}</h2>
@@ -105,9 +110,7 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
     </>:tab==="connections"&&brand&&(m||connected.length>0)?<>
       <ConnectionsClient key={brand.id+query.intent+query.connection} brandId={brand.id} brandName={brand.name} home={connectLink} accounts={connected} available={ready} canStart={!!m} intentId={m&&typeof query.intent==="string"?query.intent:""} outcome={typeof query.connection==="string"?query.connection:""}/>
       {!m&&subscribe}
-    </>:!m?subscribe:!brand?create:tab==="results"?<section className="cab-panel">
-      <h2>შედეგები ჯერ არ არის</h2><p>{connected.length?"დაკავშირებული ანგარიშები · "+connected.map(a=>a.name).join(", ")+". სტატისტიკის მიღება ჯერ არ ჩართულა.":"სტატისტიკის მისაღებად ჯერ სოციალური ანგარიში დააკავშირე."}</p>
-      <Link href={connectLink}>კავშირების მართვა →</Link></section>:tab!=="connections"?<section className="cab-panel">
+    </>:!m?subscribe:!brand?create:tab!=="connections"&&tab!=="results"?<section className="cab-panel">
       <h2>{tab==="strategy"?brand.name:"კვირის დასაწყისი · "+week}</h2>
       <form key={brand.id+tab} className="cab-editor" method="post" action="/cabinet/brand">
         <input type="hidden" name="id" value={brand.id}/><input type="hidden" name="action" value={tab}/>

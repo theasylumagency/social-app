@@ -12,8 +12,9 @@ export async function POST(request:Request){
   const action=String(data.get("action"))
   if(action==="save"&&brandWebsite(String(data.get("website")??""))===null)
     return back("/cabinet?tab=brand&issue=website"+(data.get("id")?"":"&add=1"))
+  const next=data.get("next")
   const tab=["week","strategy","content"].includes(action)?action:
-    data.get("next")==="connections"?"connections":"brand"
+    next==="connections"||next==="overview"||next==="results"?next:"brand"
   const id=await editWorkspace(getDatabasePool(),auth.session.user.id,data)
   if(id&&action!=="archive")await rememberBrand(id)
   return back("/cabinet?tab="+tab+(id?action==="select"?"":"&saved=1":"&issue=brand"))

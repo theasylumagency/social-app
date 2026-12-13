@@ -33,11 +33,11 @@ function StartCard({ channel, busy, disabled, onStart }: {
     <header><NetworkIcon channel={channel}/><h2>{networkTitle[channel]}</h2></header>
     {facebook ? <ol>
       <li>გადახვალ Facebook-ის ავტორიზაციის გვერდზე. შედი იმ პროფილით, რომლითაც გვერდს მართავ.</li>
-      <li>მონიშნე შენი ბრენდის გვერდი და მიეცი Zernio-ს მასზე წვდომა.</li>
+      <li>მონიშნე შენი ბრენდის გვერდი, გაეცანი მოთხოვნილ ნებართვებს და დაადასტურე წვდომა.</li>
       <li>UNDA-ში დაბრუნებისას დაადასტურე, რომელი გვერდი დავაკავშიროთ.</li>
     </ol> : <ol>
       <li>გადახვალ Instagram-ის ავტორიზაციის გვერდზე. შედი ბრენდის პროფესიული ანგარიშით.</li>
-      <li>გადაამოწმე ანგარიშის სახელი და მიეცი Zernio-ს წვდომა.</li>
+      <li>გადაამოწმე ანგარიშის სახელი, გაეცანი მოთხოვნილ ნებართვებს და დაადასტურე წვდომა.</li>
       <li>UNDA-ში დაბრუნებისას ნახავ კავშირის სტატუსს.</li>
     </ol>}
     <button className="social-primary" type="button" onClick={onStart} disabled={disabled} aria-busy={busy}>
@@ -148,7 +148,13 @@ export function ConnectionsClient({ brandId, brandName, accounts, available, can
         {choices.map(channel=><StartCard key={channel} channel={channel} disabled={disabled} busy={starting===channel} onStart={()=>void start(channel)}/>)}
       </div>
     </>}
-    <div className="social-foot"><Icon name="info"/><p>ანგარიშებს Zernio-ს მეშვეობით ვაკავშირებთ. დაკავშირებისას არაფერი გამოქვეყნდება. <Link href="/privacy">როგორ ვიყენებთ მონაცემებს</Link></p></div>
+    <div className="social-foot"><Icon name="info"/><div>
+      <p>დაკავშირებისას არაფერი გამოქვეყნდება. <Link href="/privacy">როგორ ვიყენებთ მონაცემებს</Link></p>
+      {canStart&&choices.length>0&&<details className="social-provider">
+        <summary>რატომ შეიძლება გამოჩნდეს სხვა სახელი ავტორიზაციისას?</summary>
+        <p>UNDA სოციალური ანგარიშების დასაკავშირებლად იყენებს სერვისს სახელად Zernio. ამიტომ Facebook-მა ან Instagram-მა შეიძლება ნებართვა ამ სახელით მოგთხოვოს. სანამ წვდომას დაადასტურებ, გადაამოწმე არჩეული ანგარიში და ნებართვები.</p>
+      </details>}
+    </div></div>
   </div>
 }
 

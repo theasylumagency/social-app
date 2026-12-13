@@ -67,6 +67,11 @@ test("starting and connected states never mix history, authorisation and disconn
   await render(base)
   assert.match(doc.body.textContent,/Facebook-ის ავტორიზაციის გვერდზე/)
   assert.match(doc.body.textContent,/მონიშნე შენი ბრენდის გვერდი/)
+  assert.doesNotMatch(doc.querySelector(".social-grid")!.textContent,/Zernio/)
+  const provider=doc.querySelector<HTMLDetailsElement>(".social-provider")!
+  assert.equal(provider.open,false)
+  assert.match(provider.querySelector("p")!.textContent,/Zernio/)
+  assert.equal(doc.querySelector(".social-foot a")?.getAttribute("href"),"/privacy")
   assert.match(doc.body.textContent,/UNDA-ში დაბრუნებისას/)
   assert.doesNotMatch(doc.body.textContent,/Old account|კავშირი გაუქმებულია|0 დაკავშირებული/)
   await render({...base,accounts:[old,{...old,id:"new",connected:true,name:page.name}],outcome:"connected"})
