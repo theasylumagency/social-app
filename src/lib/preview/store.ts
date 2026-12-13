@@ -1,3 +1,4 @@
+import { subscribed } from "../brand/access"
 import { randomUUID } from "node:crypto"
 import type { Pool,PoolClient } from "pg"
 import { ensurePersonalWorkspace } from "../../infrastructure/postgres/workspace-store"
@@ -43,6 +44,7 @@ export async function preview(pool:Pool,user:string|null,visitor:Visitor,input:s
   const workspace=user?(await ensurePersonalWorkspace(pool,user)).workspaceId:null
   return locked(pool,workspace?[workspace]:[visitor.browser,visitor.network],async db=>{
     if(workspace){
+      if(user&&await subscribed(db,user))throw Error("quota")
       const docs=await db.query<DocumentRow>("SELECT * FROM business_previews WHERE workspace_id=$1",[workspace])
       const existing=docs.rows.find(x=>x.domain===host)
       if(existing)return existing.id

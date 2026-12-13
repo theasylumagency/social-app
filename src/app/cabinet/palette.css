@@ -1,0 +1,61 @@
+/* A single theme boundary for all cabinet screens, including React portals rendered as dialogs. */
+.cab[data-theme]{
+ color-scheme:light dark;
+ --canvas:light-dark(#f5f7fa,#111922);--paper:light-dark(#fff,#1a2531);
+ --ink:light-dark(#152538,#edf3fa);--muted:light-dark(#536679,#acbfd1);
+ --line:light-dark(#dae1ea,#364554);--tint:light-dark(#edf2f8,#233240);
+ --accent:light-dark(#162639,#d7e8fb);--accent-strong:light-dark(#304d6c,#b9d7f9);
+ --on-accent:light-dark(white,#101c29);--blue:light-dark(#275c9d,#97c6ff);
+ --green:light-dark(#126a61,#6ed9be);--gold:light-dark(#92500a,#fac070);
+ --danger:light-dark(#9c352d,#ffa799);--danger-soft:light-dark(#fff1ec,#472923);
+ --accent-soft:light-dark(#e3effd,#20374d);background:var(--canvas);
+}
+.cab[data-theme=dark]{color-scheme:dark}
+.cab[data-theme=light]{color-scheme:light}
+.cab .cab-theme{display:flex;align-items:center;gap:2px;border:1px solid var(--line);border-radius:12px;background:var(--paper);padding:3px}
+.cab .cab-theme button{display:grid;place-items:center;width:34px;height:32px;border-radius:8px;color:var(--muted);cursor:pointer}
+.cab .cab-theme button:hover{background:var(--tint)}
+.cab .cab-theme button[aria-pressed=true],.cab .cab-menu a[aria-current=page],.cab .cab-button,.cab .ov-dates button[aria-pressed=true],.cab .auth-primary,.cab .social-flow .social-primary{background:var(--accent);color:var(--on-accent)}
+.cab .cab-theme svg{width:17px;height:17px}
+.cab .cab-button:hover,.cab .social-primary:not(:disabled):hover,.cab .auth-primary:not(:disabled):hover{background:var(--accent-strong)}
+.cab .cab-focus .cab-button{color:#162639;background:white}
+.cab .unda-logo{position:relative;background:none}
+.cab .unda-logo:before{content:'';position:absolute;left:0;top:50%;width:36px;height:36px;transform:translateY(-50%);background:url('/account-mark.svg') center/contain no-repeat;filter:invert(var(--undainv,0))}
+.cab[data-theme=dark]{--undainv:1}
+@media(prefers-color-scheme:dark){.cab[data-theme=auto]{--undainv:1}}
+.cab .cab-menu a:hover,.cab .cab-grid a:hover,.cab .plan-heading nav,.cab .ov-empty,.cab .ov-dates button:hover:not([aria-pressed=true]),.cab .social-start li:before{background:var(--tint);color:var(--ink)}
+.cab :is(.cab-panel,.cab-grid a,.cab-url input,.cab-editor input,.cab-editor textarea,.cab-main textarea,.plan-heading nav a[aria-current],.ov-custom input,.social-flow .social-card,.social-dialog){background:var(--paper);color:var(--ink)}
+.cab :is(.cab-tool,.cab-tag,.ov .ov-heading p,.account-card .auth-text-button,.ov-empty a,.ov-empty svg,.social-provider summary,.social-flow summary,.social-foot a,.social-foot>svg,.social-actions a,.auth-message.success){color:var(--blue)}
+.cab :is(.policy-links,.plan-options .cab-panel>span,.cab-top .auth-text-button){color:var(--muted)}
+.cab :is(.cab-url input,.cab-editor input,.cab-editor textarea,.ov-custom input){border-color:color-mix(in srgb,var(--line),var(--muted) 35%)}
+.cab :is(.cab-notice,.plan-options .is-selected,.social-page.social-only,.social-page:has(input:checked)){background:var(--accent-soft);color:var(--ink)}
+.cab .plan-options .is-selected,.cab .social-page:has(input:checked){border-color:var(--blue);box-shadow:inset 0 0 0 1px var(--blue)}
+.cab .cab-main .cab-alert,.cab .social-flow .social-alert,.cab .social-flow .social-danger{background:var(--danger-soft);color:var(--danger)}
+.cab .social-flow .social-danger:not(:disabled):hover{background:color-mix(in srgb,var(--danger) 10%,var(--danger-soft))}
+.cab .cab-editor input[aria-invalid=true]+.cab-url-note,.cab .ov-custom [role=alert]{color:var(--danger)}
+.cab .account-card{margin:0}
+.cab .social-flow{--social-border:var(--line);--social-muted:var(--muted);--social-ink:var(--ink)}
+.cab .social-flow :is(.social-manage,.social-help){border-color:var(--line)}
+.cab .social-flow .social-active{border-color:color-mix(in srgb,var(--green) 32%,var(--line))}
+.cab .social-flow .social-success{color:var(--green);background:color-mix(in srgb,var(--green) 11%,var(--paper))}
+.cab .ov{--ov-blue:light-dark(#304f76,#9cc6fa);--ov-old:light-dark(#cbd6e5,#52677c);--ov-rule:var(--line)}
+.cab .ov-up{color:var(--green)}.cab .ov-down{color:var(--gold)}
+.cab .ov-bin:is(:hover,:focus-visible,[aria-pressed=true]){background:color-mix(in srgb,var(--blue) 7%,transparent)}
+.cab .ov-attention summary .ov-now{color:var(--gold);background:color-mix(in srgb,var(--gold) 10%,var(--paper))}
+.cab .cab-main{grid-template-columns:minmax(0,1fr)}
+@media(max-width:850px){
+ .cab .unda-logo:before{width:28px;height:28px}
+ .cab .cab-menu a{background:var(--tint)}
+ .cab .cab-profile{max-width:min(25vw,160px)}
+}
+@media(max-width:600px){
+ .cab .cab-top{gap:4px 10px;min-height:65px;padding:9px 0}
+ .cab .cab-profile{display:none}
+ .cab .cab-theme button{width:32px;height:35px}
+ .cab .cab-theme{gap:0}
+ .cab .cab-top .unda-logo{font-size:16px;padding-left:31px}
+ .cab .cab-top .unda-logo:before{width:25px;height:25px}
+ .cab .cab-top .auth-text-button{font-size:12px}
+ .cab .account-section{padding:20px}
+}
+@media(max-width:365px){.cab[data-theme]{padding-inline:12px}.cab .cab-top{column-gap:6px}}

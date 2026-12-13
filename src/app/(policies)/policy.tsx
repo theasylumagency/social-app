@@ -6,7 +6,7 @@ import { Frame } from "../cabinet/frame"
 export async function Policy({slug}:{slug:keyof typeof pages}){
   const page=pages[slug],s=await currentSession()
   const user=s?.user.emailVerified?s.user:null
-  return <Frame tab="" {...(user?{name:user.name||"ანგარიში"}:{})}>
+  return <Frame tab="" {...(user?{owner:user.id,name:user.name||"ანგარიში"}:{})}>
     <div><span className="cab-tag">UNDA Social</span><h1>{page.title}</h1><p>{page.intro}</p></div>
     <p className="cab-notice">გადახდა ამჟამად სატესტოა. თანხა არ ჩამოგეჭრება. რეალური გადახდის პირობები ამოქმედდება რეალური გადახდების ჩართვის შემდეგ.</p>
     {page.sections.map(([title,...body])=><section key={title} className="cab-panel"><h2>{title}</h2>

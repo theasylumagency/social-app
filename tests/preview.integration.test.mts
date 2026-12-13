@@ -22,7 +22,8 @@ test("guest handoff, one-week cooldown, no double spend, two lifetime credits an
   const pool=new Pool({connectionString:process.env.DATABASE_URL,options:"-c search_path="+schema})
   t.after(async()=>{await pool.end();await admin.query("DROP SCHEMA "+schema+" CASCADE");await admin.end()})
   await pool.query("CREATE TABLE workspaces(id text primary key,owner_user_id text unique)")
-  for(const file of ["0020_authenticated_sandbox","0021_account_previews"])await pool.query(await readFile(new URL("../db/migrations/"+file+".sql",import.meta.url),"utf8"))
+  await pool.query("CREATE TABLE brands(id text primary key,workspace_id text references workspaces(id))")
+  for(const file of ["0020_authenticated_sandbox","0021_account_previews","0022_workspace_access"])await pool.query(await readFile(new URL("../db/migrations/"+file+".sql",import.meta.url),"utf8"))
   let calls=0
   const reader=async (name:string)=>{calls++;return {name,url:"https://"+name,description:"sample",topics:[],contact:false}}
   const v={browser:"own",network:"one"}
@@ -52,4 +53,8 @@ test("guest handoff, one-week cooldown, no double spend, two lifetime credits an
   assert.equal((await pool.query("SELECT * FROM preview_visits")).rowCount,0)
   assert.equal((await pool.query("SELECT * FROM business_previews WHERE workspace_id IS NULL")).rowCount,0)
   assert.equal((await homeState(pool,"me")).list.length,3)
+  await pool.query("INSERT INTO sandbox_checkouts(id,workspace_id,plan,period,amount,state,cycle_end) SELECT 'paid',id,'solo','month',1,'approved',now()+interval '1 day' FROM workspaces WHERE owner_user_id='other'")
+  const before=calls
+  await assert.rejects(run("paid.ge","other"),/quota/)
+  assert.equal(calls,before)
 })

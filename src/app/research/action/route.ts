@@ -1,3 +1,4 @@
+import { subscribed } from "../../../lib/brand/access"
 import { authOrigin } from "../../../lib/auth/environment"
 import { preview,claim } from "../../../lib/preview/store"
 import { currentSession } from "../../_server/auth"
@@ -21,11 +22,14 @@ export async function POST(request:Request){
   const choice=plan?"&plan="+plan.plan+"&period="+plan.period:""
   const v=await visitor(!user)
   const pool=getDatabasePool()
+  if(user&&!save&&await subscribed(pool,user))return back("/cabinet?tab=brand&library=1#research")
   try{
     const id=user&&typeof save==="string"?await claim(pool,user,v.browser,save):
       await preview(pool,user,v,String(data.get("website")??""))
+    if(user&&save&&await subscribed(pool,user))return back("/cabinet?tab=brand&library=1#research")
     return back(user?"/research?view="+id+choice:"/research")
   }catch(e){
+    if(user&&await subscribed(pool,user))return back("/cabinet?tab=brand&library=1&issue=claim#research")
     const reason=e instanceof Error&&["quota","stale","invalid","insufficient","busy"].includes(e.message)?e.message:"unavailable"
     return back("/research?issue="+reason+choice)
   }

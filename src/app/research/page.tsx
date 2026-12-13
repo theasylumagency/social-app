@@ -1,5 +1,6 @@
 import Link from "next/link"
-import { notFound } from "next/navigation"
+import { subscribed } from "../../lib/brand/access"
+import { notFound,redirect } from "next/navigation"
 import { currentSession } from "../_server/auth"
 import { testingPayments } from "../_server/sandbox"
 import { getDatabasePool } from "../_server/database"
@@ -38,6 +39,7 @@ export default async function Research({searchParams}:{searchParams:Promise<{vie
   const choice=plan?"&plan="+plan.plan+"&period="+plan.period:""
   const fields=plan?<><input type="hidden" name="plan" value={plan.plan}/><input type="hidden" name="period" value={plan.period}/></>:null
   const db=getDatabasePool()
+  if(user&&await subscribed(db,user.id))redirect("/cabinet?tab=brand&library=1"+choice+"#research")
   const pending=await getPending(db,(await visitor()).browser)
   const state=user?await homeState(db,user.id):null
   const selected=state?.list.find(r=>r.id===args.view)

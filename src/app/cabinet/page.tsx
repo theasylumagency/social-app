@@ -1,3 +1,7 @@
+import { after } from "next/server"
+import { portrait,observeSite } from "../../infrastructure/postgres/portrait-store"
+import { Portrait } from "./portrait"
+import { ResearchArchive } from "./research-archive"
 import Link from "next/link"
 import { cookies } from "next/headers"
 import { verified,orders } from "../_server/sandbox"
@@ -20,6 +24,7 @@ import { Overview } from "./overview"
 import { CurrentActions } from "./actions"
 import { shift,utcDate,validPeriod } from "../../application/analytics/brand-overview"
 import "./overview.css"
+import "./portrait.css"
 
 export const metadata={title:"პირადი კაბინეტი — UNDA Social",robots:{index:false,follow:false}}
 const titles={brand:"ბრენდი",strategy:"სტრატეგია",week:"კვირის გეგმა",content:"პოსტები",results:"შედეგები",connections:"კავშირები",subscription:"გამოწერა",overview:"მიმოხილვა"}
@@ -29,7 +34,7 @@ function Command({id,action,label,next="brand"}:{id:string;action:string;label:s
   return <form action="/cabinet/brand" method="post"><input type="hidden" name="id" value={id}/>
     <input type="hidden" name="next" value={next}/><button name="action" value={action} className="cab-tool">{label}</button></form>
 }
-type Query={tab?:string;from?:string;to?:string;plan?:string;period?:string;issue?:string;use?:string;intent?:string;connection?:string;add?:string;saved?:string}
+type Query={library?:string;tab?:string;from?:string;to?:string;plan?:string;period?:string;issue?:string;use?:string;intent?:string;connection?:string;add?:string;saved?:string}
 export default async function Cabinet({searchParams}:{searchParams:Promise<Query>}){
   const query=await searchParams
   const pick=selection(query.plan,query.period)
@@ -57,11 +62,13 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
   const create=<section className="cab-focus"><span>პირველი ნაბიჯი</span><h2>{tab==="connections"?"რომელი ბრენდის ანგარიშები დავაკავშიროთ?":"დაამატე შენი ბრენდი"}</h2>
     <p>დასაწყისისთვის სახელიც საკმარისია. შემდეგ აირჩიე Facebook გვერდი ან Instagram-ის პროფესიული ანგარიში.</p>
     <Link className="cab-button" href={brandLink}>ბრენდის დამატება →</Link></section>
-  const dataNeeded=tab==="brand"
+  const dataNeeded=tab==="brand"&&!!m
   const state=dataNeeded?await homeState(pool,user.id):null
-  const guest=tab==="overview"&&!m?await getPending(pool,(await visitor()).browser):null
+  const guest=(tab==="overview"&&!m)||dataNeeded?await getPending(pool,(await visitor()).browser):null
   const selected=state?.list.find(r=>r.id===query.use)
   const editing=query.add==="1"&&list.length<limit?undefined:brand
+  const report=dataNeeded&&editing?await portrait(pool,user.id,editing.id,state?.list??[]):null
+  if(report?.due&&editing)after(()=>observeSite(pool,user.id,editing.id).catch(()=>console.warn("Brand site check deferred")))
   const draft=tab==="brand"&&m&&!all.length?await store.draft(user.id):null
   const accounts=brand&&["connections","overview","results"].includes(tab)?
     await readConnectionAccounts(new PostgresSocialConnectionsStore(pool),{ownerId:user.id,brandId:brand.id}):[]
@@ -70,8 +77,8 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
     WHERE w.owner_user_id=$1 AND n.brand_id=$2 AND n.section=$3 ORDER BY n.period DESC LIMIT 14`,[user.id,brand.id,tab])).rows:[]
   const week=currentWeek(),period=tab==="strategy"?"all":week
   const ready=socialConnectionsAvailable()
-  return <Frame name={user.name||"ანგარიში"} tab={tab} choice={choice}>
-    {tab!=="subscription"&&!dashboard&&heading}
+  return <Frame name={user.name||"ანგარიში"} tab={tab} choice={choice} paid={!!m}>
+    {tab!=="subscription"&&!dashboard&&!report&&heading}
     {tab!=="subscription"&&!dashboard&&tab!=="overview"&&!choosingPage&&select}
     {tab!=="subscription"&&query.saved==="1"&&<p role="status" className="cab-notice">ცვლილება შენახულია.</p>}
     {query.issue==="website"&&<p role="alert" className="cab-alert">შეამოწმე ვებსაიტის მისამართი. შეგიძლია მიუთითო მხოლოდ დომენი, მაგალითად example.com.</p>}
@@ -86,11 +93,16 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
       {guest&&<Link className="cab-notice" href={research}>კვლევა გელოდება. გადახედე და შეინახე →</Link>}
       {subscribe}
     </>:tab==="brand"?<>
-      {m&&<section className="cab-panel">
+      {report&&editing&&<Portrait key={editing.id+report.evidence.observed} brandId={editing.id} name={editing.name} notes={editing.notes}
+        evidence={report.evidence} refresh={report.due||report.evidence.status==="checking"}/>}
+
+      {m&&<details key={(editing?.id??"new")+(selected?.id??"")} className="portrait-fold" id="profile" open={!report||!!selected||!!query.issue}>
+        <summary>{editing?"პროფილის რედაქტირება":"ახალი ბრენდი"}</summary>
+        <section className="cab-panel">
         <div className="cab-actions"><h2>{editing?"ბრენდის პროფილი":"ახალი ბრენდი"}</h2>
         {editing&&list.length<limit&&<Link href={brandLink+"&add=1"}>+ ბრენდის დამატება</Link>}
         {!editing&&brand&&<Link href={brandLink}>გაუქმება</Link>}</div>
-        {selected&&<p>კვლევის მონაცემები შევსებულია. შენახვამდე გადაამოწმე, რომ სწორ ბრენდს არედაქტირებ.</p>}
+        {selected&&<p>კვლევის მონაცემები შევსებულია. შენახვამდე გადაამოწმე ბრენდი. შენახვისას პროფილში არსებული სახელი, ვებსაიტი და აღწერა ამ მონაცემებით შეიცვლება.</p>}
         <BrandForm key={(editing?.id??"new")+(selected?.id??"")} website={selected?.snapshot.url??editing?.website??draft?.website??""}
           actions={<>
           <label>რას აკეთებს ბრენდი და ვისთვის? · სურვილისამებრ<textarea name="notes" rows={4} maxLength={1400} defaultValue={selected?[selected.snapshot.name,selected.snapshot.description,...selected.snapshot.topics].join("\n").slice(0,1400):editing?.notes??draft?.notes??""}/></label>
@@ -100,13 +112,15 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
           <input name="id" type="hidden" value={editing?.id??""}/><input name="action" type="hidden" value="save"/>
           <label>ბრენდის სახელი<input name="name" required maxLength={100} defaultValue={editing?.name??selected?.snapshot.name.slice(0,100)??""}/></label>
         </BrandForm>
-        {!!state?.list.length&&<Link href={research}>შენახული კვლევიდან შევსება →</Link>}
-      </section>}
+        {!!state?.list.length&&<Link href={brandLink+"&library=1"+(!editing?"&add=1":"")+"#research"}>შენახული კვლევიდან შევსება →</Link>}
+      </section></details>}
+      {m&&state&&<ResearchArchive list={state.list} guest={guest??undefined} open={query.library==="1"} add={!editing} error={query.issue==="claim"}/>}
       {!m&&subscribe}
-      {!!all.length&&<section className="cab-panel"><h2>ჩემი ბრენდები · {list.length}{m?" / "+limit:""}</h2>
+      {!!all.length&&<details className="portrait-fold" open={!m}><summary>ჩემი ბრენდები · {list.length}{m?" / "+limit:""}</summary><section className="cab-panel">
+        {m&&list.length<limit&&<Link href={brandLink+"&add=1"}>+ ბრენდის დამატება</Link>}
         {list.map(b=><div className="cab-row" key={b.id}><strong>{b.name}</strong><details><summary>არქივში გადატანა</summary><p>მონაცემები შენარჩუნდება. აღდგენას თავისუფალი ადგილის შემთხვევაში შეძლებ.</p><Command id={b.id} action="archive" label="დადასტურება"/></details></div>)}
         {archived.map(b=><div className="cab-row" key={b.id}><span>{b.name} · არქივი</span>{list.length<limit&&<Command id={b.id} action="restore" label="აღდგენა"/>}</div>)}
-        <Link href={manage}>ტარიფის მართვა →</Link></section>}
+        <Link href={manage}>ტარიფის მართვა →</Link></section></details>}
     </>:tab==="connections"&&brand&&(m||connected.length>0)?<>
       <ConnectionsClient key={brand.id+query.intent+query.connection} brandId={brand.id} brandName={brand.name} home={connectLink} accounts={connected} available={ready} canStart={!!m} intentId={m&&typeof query.intent==="string"?query.intent:""} outcome={typeof query.connection==="string"?query.connection:""}/>
       {!m&&subscribe}
