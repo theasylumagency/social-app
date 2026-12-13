@@ -103,3 +103,6 @@
   .ov-plot{margin-left:52px;margin-right:7px}
   .ov-custom .cab-button{width:100%}
 }
+.ov-plot{margin-right:14px}
+.ov-stats button strong{max-width:100%;overflow-wrap:anywhere}
+.ov-move b{white-space:normal}

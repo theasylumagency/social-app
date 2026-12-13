@@ -12,7 +12,7 @@ export type Metric = typeof keys[number]
 export type Amount = number | null
 export type Point = Record<Metric, Amount> & { date: string }
 export type Channel = "facebook" | "instagram"
-export type Series = {channel: Channel; points: Point[]}
+export type Series = {channel: Channel; points: Point[]; currentFollowers?: Amount}
 export type Report = {status: "ready"; series: Series[]} | {status: "pending" | "access" | "unavailable" | "limit"}
 export const emptyPoint = (date: string): Point => ({date,posts:null,views:null,engagement:null,followers:null})
 export function sum(values: Amount[]): Amount {

@@ -22,8 +22,8 @@ try{
     const accounts=await overviewAccounts(pool,scope.owner,scope.brand)
     const first=accounts.find(a=>a.allowed)
     if(first){
-      const s=await readSeries(client,first,shift(last,-89),last)
-      console.log("UNDA_METRICS_OK",...keys.map(k=>k+"Days="+s.points.filter(p=>p[k]!==null).length))
+      const s=await readSeries(client,first,shift(last,-59),last)
+      console.log("UNDA_METRICS_OK", "currentFollowers="+(s.currentFollowers!=null),...keys.map(k=>k+"Days="+s.points.filter(p=>p[k]!==null).length))
     }else console.log("No eligible connection")
   }
   console.log("UNDA_OVERVIEW_PREFLIGHT_OK")

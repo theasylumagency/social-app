@@ -9,14 +9,20 @@ import { readSeries, brandReport } from "../src/infrastructure/zernio/brand-over
 import { ZernioClientError } from "../src/infrastructure/zernio/client"
 
 const last="2026-12-12"
-const scope={id:"binding",account:"a1",profile:"p1",channel:"facebook" as const,allowed:true}
+const scope={id:"binding",account:"a1",profile:"p1",channel:"instagram" as const,allowed:true}
 const client:Parameters<typeof readSeries>[0]={async request({query:q,path,method}){
+  if(path==="accounts/follower-stats")return {status:200,data:{accounts:[{_id:"a1",platform:"instagram",isActive:true,currentFollowers:15}]}}
+  if(path==="analytics/daily-metrics"){
+    assert.equal(q?.source,"all")
+    assert.equal(q?.attribution,"publish")
+    return {status:200,data:{dailyData:[{date:shift(last,-1),postCount:1},{date:last,postCount:2}].filter(r=>r.date>=q!.fromDate!)}}
+  }
   assert.equal(path,"metrics/accounts")
   assert.equal(method,"GET")
   assert.equal(q?.accountId,"a1")
   assert.ok(!q?.source)
   const data=Array.from({length:3},(_,i)=>({
-    date:shift(last,i-2),accountId:"a1",platform:"facebook",profileId:"p1",
+    date:shift(last,i-2),accountId:"a1",platform:"instagram",profileId:"p1",
     metrics:q?.attribution==="received"?{views:i===1?0:45,likes:4,comments:0,shares:1,followers:[15,12,13][i],postCount:99}:
       {postCount:i,views:2000,likes:50,comments:2,shares:8}
   }))
@@ -34,9 +40,10 @@ test("calendar guards, UTC leap days, and equal comparison windows",()=>{
 })
 test("published vs received, explicit zero and net negative followers",async()=>{
   const s=await readSeries(client,scope,shift(last,-1),last)
+  assert.equal(s.currentFollowers,15)
   assert.deepEqual(s.points[0],{date:"2026-12-11",posts:1,views:0,engagement:5,followers:-3})
   assert.deepEqual(s.points[1],{date:last,posts:2,views:45,engagement:5,followers:1})
-  const report=windowData([s,{...s,channel:"instagram"}],last,last)
+  const report=windowData([s,{...s,channel:"facebook"}],last,last)
   assert.equal(report.total.posts,4)
   assert.equal(report.total.views,90)
   assert.equal(report.before.views,0)
@@ -111,4 +118,22 @@ test("real component: periods, date picker, metric selection, pending work and e
   assert.equal(value(),"—")
   assert.equal(doc.querySelector(".ov-empty a")?.getAttribute("href"),"/cabinet?tab=connections")
   assert.equal(requests,2)
+})
+
+test("Facebook Page history remains available without imported posts; only verified zero totals fill sparse publication days",async()=>{
+  const scopeFB={...scope,channel:"facebook" as const}
+  const points=(values:number[])=>({values:values.map((value,i)=>({date:shift(last,i-2),value}))})
+  const api:typeof client={async request({path,query}){
+    if(path==="accounts/follower-stats")return {status:200,data:{accounts:[{_id:"a1",platform:"facebook",isActive:true,currentFollowers:210}]}}
+    if(path==="analytics/daily-metrics")return {status:200,data:{dailyData:[],totals:{postCount:0}}}
+    assert.equal(path,"analytics/facebook/page-insights")
+    assert.equal(query!.accountId,"a1")
+    return {status:200,data:{success:true,platform:"facebook",accountId:"a1",metricType:"time_series",metrics:{
+      page_media_view:points([12,27,0]),page_post_engagements:points([0,4,2]),page_follows:points([211,208,210])}}}
+  }}
+  const data=await readSeries(api,scopeFB,shift(last,-1),last)
+  assert.equal(data.currentFollowers,210)
+  assert.deepEqual(data.points[0],{date:shift(last,-1),posts:0,views:27,engagement:4,followers:-3})
+  assert.deepEqual(data.points[1],{date:last,posts:0,views:0,engagement:2,followers:2})
+  await assert.rejects(readSeries(api,{...scopeFB,account:"different"},shift(last,-1),last))
 })

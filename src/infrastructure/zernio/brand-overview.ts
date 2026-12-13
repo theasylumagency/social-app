@@ -12,37 +12,97 @@ function count(value:unknown):Amount {
   return typeof value==="number"&&Number.isSafeInteger(value)&&value>=0?value:null
 }
 
-// Received metrics include activity on older posts. Count publications separately,
-// on the actual publication day, never from the number of posts receiving traffic.
-async function seriesFor(client:Client, scope:AccountScope, from:string, to:string, attribution:"received"|"publish") {
-  const result=new Map<string,Row>()
-  const first=shift(from,-1)
-  for(let start=first;start<=to;start=shift(start,92)){
+// A completed publication report can omit quiet days. Fill those only if the
+// daily counts reconcile with the provider's explicit all-source total.
+async function publications(client:Client,scope:AccountScope,from:string,to:string) {
+  const response=await client.request({method:"GET",path:"analytics/daily-metrics",
+    query:{accountId:scope.account,platform:scope.channel,fromDate:from,toDate:to,source:"all",attribution:"publish"}})
+  const data=object(response.data), result=new Map<string,Amount>()
+  if(response.status!==200||!Array.isArray(data.dailyData))return result
+  for(const raw of data.dailyData){
+    const row=object(raw)
+    if(typeof row.date!=="string"||row.date<from||row.date>to||result.has(row.date))throw Error("Unexpected publication day")
+    result.set(row.date,count(row.postCount))
+  }
+  const total=data.totals?count(object(data.totals).postCount):null
+  if(total!==null&&total===(result.size?sum([...result.values()]):0)){
+    for(let date=from;date<=to;date=shift(date,1))if(!result.has(date))result.set(date,0)
+  }
+  return result
+}
+
+// A current count is not evidence of past follower growth.
+async function audience(client:Client,scope:AccountScope){
+  const {data}=await client.request({method:"GET",path:"accounts/follower-stats",query:{accountIds:scope.account}})
+  const rows=object(data).accounts
+  if(!Array.isArray(rows)||rows.length!==1)return null
+  const row=object(rows[0])
+  if(row._id!==scope.account||row.platform!==scope.channel||row.isActive!==true)return null
+  return count(row.currentFollowers)
+}
+
+// Native Page activity can be available long before any imported post history.
+// Never combine it with post-level counts for the same account and day.
+async function facebook(client:Client,scope:AccountScope,from:string,to:string) {
+  const view=new Map<string,Amount>(),engagement=new Map<string,Amount>(),followers=new Map<string,Amount>()
+  const metrics={page_media_view:view,page_post_engagements:engagement,page_follows:followers}
+  for(let start=shift(from,-1);start<=to;start=shift(start,88)){
+    const end=shift(start,87)<to?shift(start,87):to
+    const response=await client.request({method:"GET",path:"analytics/facebook/page-insights",
+      query:{accountId:scope.account,fromDate:start,toDate:end,metricType:"time_series",metrics:Object.keys(metrics).join(",")}})
+    const data=object(response.data)
+    if(response.status!==200||data.success!==true||data.accountId!==scope.account||data.platform!=="facebook"||
+        data.metricType!=="time_series")throw Error("Invalid page scope")
+    const returned=object(data.metrics)
+    for(const [name,map] of Object.entries(metrics)){
+      if(!returned[name])continue
+      const points=object(returned[name]).values
+      if(!Array.isArray(points))continue
+      for(const p of points){
+        const row=object(p)
+        if(typeof row.date!=="string"||row.date<start||row.date>end||map.has(row.date))throw Error("Unexpected Page day")
+        map.set(row.date,count(row.value))
+      }
+    }
+  }
+  return {view,engagement,followers}
+}
+
+// Instagram account insights don't report views or interactions as a time series.
+// Read the actual day of each interaction, including those on older posts.
+async function instagram(client:Client,scope:AccountScope,from:string,to:string) {
+  const view=new Map<string,Amount>(),engagement=new Map<string,Amount>(),followers=new Map<string,Amount>()
+  for(let start=shift(from,-1);start<=to;start=shift(start,92)){
     const end=shift(start,91)<to?shift(start,91):to
-    const query={accountId:scope.account,fromDate:start,toDate:end,granularity:"day",groupBy:"account",attribution,limit:"100"}
+    const query={accountId:scope.account,fromDate:start,toDate:end,granularity:"day",groupBy:"account",attribution:"received",limit:"100"}
     const response=await client.request({method:"GET",path:"metrics/accounts",query})
     const data=object(response.data)
     if(response.status!==200||!Array.isArray(data.data)||object(data.pagination).hasMore!==false)throw Error("Incomplete response")
     for(const raw of data.data){
       const row=object(raw)
       if(row.accountId!==scope.account||row.platform!==scope.channel||row.profileId!==scope.profile||
-          typeof row.date!=="string"||row.date<start||row.date>end||result.has(row.date))throw Error("Metrics outside scope")
-      result.set(row.date,object(row.metrics))
+          typeof row.date!=="string"||row.date<start||row.date>end||view.has(row.date))throw Error("Metrics outside scope")
+      const m=object(row.metrics)
+      view.set(row.date,count(m.views))
+      engagement.set(row.date,sum([count(m.likes),count(m.comments),count(m.shares)]))
+      followers.set(row.date,count(m.followers))
     }
   }
-  return result
+  return {view,engagement,followers}
 }
 
 export async function readSeries(client:Client, scope:AccountScope, from:string, to:string):Promise<Series>{
-  const [received,published]=await Promise.all([seriesFor(client,scope,from,to,"received"),seriesFor(client,scope,from,to,"publish")])
+  const read=scope.channel==="facebook"?facebook:instagram
+  const [metrics,published,currentFollowers]=await Promise.all([
+    read(client,scope,from,to),publications(client,scope,from,to).catch(()=>new Map<string,Amount>()),
+    audience(client,scope).catch(()=>null)
+  ])
   const points=Array.from({length:days(from,to)},(_,i):Point=>{
-    const date=shift(from,i),row=received.get(date)
-    const current=count(row?.followers),previous=count(received.get(shift(date,-1))?.followers)
-    return {date,posts:count(published.get(date)?.postCount),views:count(row?.views),
-      engagement:sum([count(row?.likes),count(row?.comments),count(row?.shares)]),
-      followers:current!==null&&previous!==null?current-previous:null}
+    const date=shift(from,i),current=metrics.followers.get(date),previous=metrics.followers.get(shift(date,-1))
+    return {date,posts:published.get(date)??null,views:metrics.view.get(date)??null,engagement:metrics.engagement.get(date)??null,
+      followers:current!=null&&previous!=null?current-previous:null}
   })
-  return {channel:scope.channel,points}
+  return {channel:scope.channel,points,currentFollowers}
 }
 
 // Short-lived, bounded, in-process cache. A new binding or disconnection cannot reuse an old result.

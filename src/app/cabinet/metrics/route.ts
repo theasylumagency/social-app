@@ -23,7 +23,7 @@ export async function POST(request:Request){
   if(!apiKey)return respond({status:"pending"})
   const client=createZernioClient({...readZernioEnvironment(),apiKey},{timeoutMs:6500})
   // All presets share a single window. Custom periods include a full, equal-length comparison.
-  const initial=to===last&&days(from,to)<=45
-  const first=initial?shift(last,-89):shift(from,-days(from,to))
+  const initial=to===last&&days(from,to)<=30
+  const first=initial?shift(last,-59):shift(from,-days(from,to))
   return respond(await brandReport(client,owner,brand,scopes,first,to))
 }

@@ -12,7 +12,7 @@ const titles={...labels,posts:"გამოქვეყნებული პო
 const notes={
   posts:"თითოეულ ქსელში გამოქვეყნებული პოსტი ცალ-ცალკე ითვლება.",
   views:"ერთი ადამიანის რამდენიმე ნახვაც ითვლება.",
-  engagement:"რეაქციების, კომენტარებისა და გაზიარებების ჯამი.",
+  engagement:"რეაქციები, კომენტარები, გაზიარებები და ქსელის მიერ აღრიცხული სხვა მოქმედებები.",
   followers:"რამდენით შეიცვალა გამომწერთა რაოდენობა."
 }
 const networks={facebook:"Facebook",instagram:"Instagram"}
@@ -31,7 +31,8 @@ function amount(n:Amount,k:Metric){
   return (k==="followers"&&n>0?"+":"")+number(n)+(k==="posts"?" პოსტი":"")
 }
 function Delta({now,before,k}:{now:Amount;before:Amount;k:Metric}){
-  if(now===null||before===null)return <span className="ov-move">შედარება მიუწვდომელია</span>
+  if(now===null)return <span className="ov-move">{({posts:"პოსტების რაოდენობა",views:"კონტენტის ნახვები",engagement:"აუდიტორიის აქტივობა",followers:"პერიოდის ცვლილება"})[k]}</span>
+  if(before===null)return <span className="ov-move">წინა პერიოდი · —</span>
   const diff=now-before
   const percent=before>0&&(k==="views"||k==="engagement")
   const value=percent?number(100*Math.abs(diff)/before)+"%":number(Math.abs(diff))
@@ -50,7 +51,7 @@ function Chart({k,current,previous,empty,retry}:{k:Metric;current:Point[];previo
     ob.observe(node)
     return ()=>ob.disconnect()
   },[])
-  const cols=Math.max(5,Math.min(30,Math.floor(width/30)))
+  const cols=Math.max(4,Math.min(30,Math.floor((width-65)/30)))
   const stride=Math.ceil(current.length/cols)
   const gather=(set:Point[],i:number)=>{
     const group=set.slice(i,i+stride)
@@ -69,14 +70,14 @@ function Chart({k,current,previous,empty,retry}:{k:Metric;current:Point[];previo
   const low=Math.floor(min/step)*step
   const high=max===0&&min===0?1:Math.ceil(max/step)*step
   const percent=(v:number)=>100*(v-low)/(high-low)
-  const every=Math.max(1,Math.ceil(bins.length*61/width))
+  const every=Math.max(1,Math.ceil(bins.length*62/Math.max(110,width-70)))
   const reading=(b:typeof bins[number])=>b.a.date+" · "+amount(b.a.value,k)+"   /   "+b.b.date+" · "+amount(b.b.value,k)
   const active=selected===null?null:bins[selected]
   const peak=current.reduce<Point|undefined>((best,p)=>p[k]!==null&&(!best||p[k]>best[k]!)?p:best,undefined)
   const missing=current.some(p=>p[k]===null)
   const caption=missing?"ზოგიერთი დღის მონაცემი ჯერ მიუწვდომელია.":current.length===1?reading(bins[0]!):
-    k==="posts"?("პოსტი გამოქვეყნდა "+current.filter(p=>p.posts!>0).length+" დღეს."):
-    peak&&peak[k]!==0?"ყველაზე მაღალი მაჩვენებელი · "+label(peak.date)+" · "+amount(peak[k],k):"ამ პერიოდში ზრდა არ დაფიქსირდა."
+    k==="posts"?(current.some(p=>p.posts!>0)?"პოსტი გამოქვეყნდა "+current.filter(p=>p.posts!>0).length+" დღეს.":"ამ პერიოდში პოსტი არ გამოქვეყნებულა."):
+    peak&&current.some(p=>p[k]!==0)?"ყველაზე მაღალი მაჩვენებელი · "+label(peak.date)+" · "+amount(peak[k],k):"ამ პერიოდში მაჩვენებელი ყოველდღე 0 იყო."
   return <section className="ov-report" ref={ref}>
     <div className="ov-line">
       <div><h2>{titles[k]}{current.length===1?"":stride===1?" დღეების მიხედვით":" · "+stride+"-დღიანი მონაკვეთები"}</h2>
@@ -113,7 +114,7 @@ export function Overview({brandId,brandName,accounts,last,initial,details,childr
   const [loaded,setLoaded]=useState<{id:string;report:Report}>()
   const size=days(from,to)
   const preset=to===last&&[1,7,30].includes(size)?size:null
-  const params=new URLSearchParams({brand:brandId,from:to===last&&size<=45?shift(last,-6):from,to})
+  const params=new URLSearchParams({brand:brandId,from:to===last&&size<=30?shift(last,-6):from,to})
   const request=accounts.length?"/cabinet/metrics?"+params.toString():""
   const id=request+"#"+attempt
   useEffect(()=>{
@@ -135,6 +136,7 @@ export function Overview({brandId,brandName,accounts,last,initial,details,childr
   const report=loaded?.id===id?loaded.report:undefined
   const series=report?.status==="ready"?report.series:[]
   const totals=windowData(series,from,to)
+  const followers=sum(series.map(s=>s.currentFollowers??null))
   const have=totals.current.some(p=>p[k]!==null)
   const available=totals.current.some(p=>keys.some(field=>p[field]!==null))
   const issue=!brandId?<><strong>დაამატე შენი ბრენდი</strong><Link href="/cabinet?tab=brand">ბრენდის დამატება →</Link></>:
@@ -178,8 +180,12 @@ export function Overview({brandId,brandName,accounts,last,initial,details,childr
         <span>შედარება · {period(shift(from,-size),shift(from,-1))}</span></div>
       <div className="ov-stats" role="group" aria-label="გრაფიკზე საჩვენებელი მაჩვენებელი">
         {keys.map(m=><button type="button" key={m} aria-pressed={m===k} onClick={()=>setKey(m)}>
-          <span>{labels[m]}</span><strong>{amount(totals.total[m],m)}</strong>
-          <Delta now={totals.total[m]} before={totals.before[m]} k={m}/>
+          <span>{labels[m]}</span>
+          {m==="followers"&&followers!==null?<><strong>{totals.total[m]===null?number(followers):amount(totals.total[m],m)}</strong>
+            <span className="ov-move">{totals.total[m]===null?<span>მიმდინარე რაოდენობა</span>:<>
+              <b>ახლა · {number(followers)}</b><span>წინა · {amount(totals.before[m],m)}</span></>}</span></>:
+            <><strong>{amount(totals.total[m],m)}</strong>
+              <Delta now={totals.total[m]} before={totals.before[m]} k={m}/></>}
         </button>)}
       </div>
     </div>
@@ -194,7 +200,7 @@ export function Overview({brandId,brandName,accounts,last,initial,details,childr
         </details>
       })}
     </section>}
-    <div className="ov-line ov-bottom"><span>სრული დღეები · UTC{!have||totals.total[k]===null||totals.before[k]===null?" · — მონაცემი არ გვაქვს":""}</span>
+    <div className="ov-line ov-bottom"><span>სრული დღეები · UTC{keys.some(m=>totals.total[m]===null)?" · „—“ მონაცემი ჯერ არ გვაქვს":""}</span>
       {brandId&&<Link href={"/cabinet?tab="+(details?"overview":"results")+"&from="+from+"&to="+to}>
         {details?"მიმოხილვა":"დეტალური შედეგები"} →</Link>}</div>
   </div>

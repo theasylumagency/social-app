@@ -1,7 +1,6 @@
 import assert from "node:assert/strict"
 import test, { type TestContext } from "node:test"
 import { act, createElement } from "react"
-import { createRoot } from "react-dom/client"
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime"
 import { JSDOM } from "jsdom"
 import { brandWebsite } from "../src/lib/brand/website"
@@ -23,7 +22,7 @@ const old={id:"past",channel:"facebook" as const,name:"Old account",connected:fa
 const base={brandId:"b",brandName:"თითქმის სხვა სამყარო",accounts:[old],available:true,intentId:"",outcome:"",home:"/cabinet?tab=connections"}
 const page={id:"p1",name:"Almost Another Universe"}
 
-function setup(t:TestContext){
+async function setup(t:TestContext){
   const dom=new JSDOM("<!doctype html><div id='root'></div>",{url:"https://app.unda.pro/cabinet?tab=connections"})
   const {window}=dom, doc=window.document
   const posts:unknown[]=[]
@@ -35,6 +34,8 @@ function setup(t:TestContext){
     }}
   const originals=Object.keys(globals).map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)] as const)
   for(const [key,value] of Object.entries(globals))Object.defineProperty(globalThis,key,{configurable:true,value})
+  // React detects native input support when the DOM client is first imported.
+  const {createRoot}=await import("react-dom/client")
   const root=createRoot(doc.getElementById("root")!)
   t.after(async()=>{
     await act(async()=>root.unmount());window.close()
@@ -47,7 +48,7 @@ function setup(t:TestContext){
 }
 
 test("website input accepts a bare domain and keeps the brand name on a local validation error",async t=>{
-  const {root,doc,window}=setup(t)
+  const {root,doc,window}=await setup(t)
   const formProps={website:"",children:createElement("input",{name:"name",defaultValue:"Brand"}),actions:null}
   await act(async()=>root.render(createElement(BrandForm,formProps)))
   const field=doc.querySelector<HTMLInputElement>("[name=website]")!
@@ -63,7 +64,7 @@ test("website input accepts a bare domain and keeps the brand name on a local va
 })
 
 test("starting and connected states never mix history, authorisation and disconnection actions",async t=>{
-  const {doc,render,posts}=setup(t)
+  const {doc,render,posts}=await setup(t)
   await render(base)
   assert.match(doc.body.textContent,/Facebook-ის ავტორიზაციის გვერდზე/)
   assert.match(doc.body.textContent,/მონიშნე შენი ბრენდის გვერდი/)
@@ -85,7 +86,7 @@ test("starting and connected states never mix history, authorisation and disconn
 })
 
 test("one Facebook page is named and requires confirmation with no redundant radio or background actions",async t=>{
-  const {doc,render,posts}=setup(t)
+  const {doc,render,posts}=await setup(t)
   await render({...base,intentId:"one"})
   assert.ok(doc.body.textContent.includes(page.name))
   assert.doesNotMatch(doc.body.textContent,/Instagram|Old account|Facebook-ზე გადასვლა/)
@@ -99,7 +100,7 @@ test("one Facebook page is named and requires confirmation with no redundant rad
 })
 
 test("multiple Facebook pages require explicit selection and only the chosen page is submitted",async t=>{
-  const {doc,render,posts,reply}=setup(t)
+  const {doc,render,posts,reply}=await setup(t)
   reply({brandId:"b",pages:[page,{id:"p2",name:"Studio"}]})
   await render({...base,intentId:"multiple"})
   const radios=doc.querySelectorAll<HTMLInputElement>('input[type="radio"]')
@@ -113,7 +114,7 @@ test("multiple Facebook pages require explicit selection and only the chosen pag
 })
 
 test("empty or cross-brand page lists never enable a confirmation or disclose page names",async t=>{
-  const {doc,render,posts,reply}=setup(t)
+  const {doc,render,posts,reply}=await setup(t)
   reply({brandId:"b",pages:[]})
   await render({...base,intentId:"none"})
   assert.match(doc.body.textContent,/გვერდები არ მიგვიღია/)
