@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deploy weekly plans with a single additive migration. Do not change billing or the public sites.
+# Deploy the weekly plan layout fix on the migrated release. Do not change billing or the public sites.
 set -Eeuo pipefail
 export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 umask 022
@@ -16,11 +16,11 @@ unit=/etc/systemd/system/$name.service
 site=/etc/nginx/sites-enabled/unda-sandbox
 previous=$(systemctl show -p WorkingDirectory --value "$name")
 [[ $previous =~ ^/srv/unda/releases/([a-f0-9]{12})$ ]]
-base=f01b9f1a8df7b65e40424df943d828ade91069cc
+base=6ff35a19a9de217f1615dbca50b87e8505bbb784
 # The live app is the Social checkout plus UNDA-accounting@990fe6822554d155385d8fd45bcf8d338bcf524b.
 # Retain the exact verified overlay, including service selection. No accounting
 # files or configuration are fetched from an unpinned branch during deploy.
-[[ $previous == /srv/unda/releases/f01b9f1a8df7 ]]
+[[ $previous == /srv/unda/releases/${base:0:12} ]]
 overlay=(src/app/accounting src/lib/accounting scripts/accounting
   db/migrations/0025_accounting.sql db/migrations/0026_ledger_accounts.sql
   scripts/auth/accounts.conf src/app/cabinet/frame.tsx src/app/cabinet/palette.css src/app/page.tsx
@@ -54,7 +54,7 @@ release=/srv/unda/releases/${head:0:12}
 [[ "$previous" != "$release" && ! -e "$release" && -f $unit && ! -L $unit && -f $site && ! -L $site ]]
 source_git merge-base --is-ancestor "$base" "$head"
 source_git diff --quiet HEAD --
-source_git diff --quiet "$base" "$head" -- db ':(exclude)db/migrations/0028_cabinet_weeks.sql' scripts/flitt src/lib/billing src/app/sandbox src/app/payment package.json package-lock.json scripts/auth/unda-accounts.service
+source_git diff --quiet "$base" "$head" -- db scripts/flitt src/lib/billing src/app/sandbox src/app/payment package.json package-lock.json scripts/auth/unda-accounts.service
 cmp "$previous/scripts/auth/accounts.conf" "$site"
 systemctl is-active --quiet unda-bank-v2.socket
 sed "s|RELEASE|$previous|g" scripts/auth/unda-accounts.service | cmp - "$unit"
@@ -95,11 +95,6 @@ grep -q 'TABLE .*brand_profiles ' "$backup/manifest"
 grep -q 'TABLE .*auth_user ' "$backup/manifest"
 sql -c "SELECT name FROM schema_migrations ORDER BY name" > "$backup/applied"
 find "$release/db/migrations" -name '*.sql' -printf '%f\n' | LC_ALL=C sort > "$backup/expected"
-if ! cmp -s "$backup/applied" "$backup/expected"; then
-  grep -v '^0028_cabinet_weeks.sql$' "$backup/expected" | cmp - "$backup/applied"
-  sql --single-transaction -c "SET LOCAL lock_timeout='5s'" -f "$release/db/migrations/0028_cabinet_weeks.sql" \
-    -c "INSERT INTO schema_migrations(name) VALUES ('0028_cabinet_weeks.sql')"
-fi
 sql -c "SELECT name FROM schema_migrations ORDER BY name" | cmp - "$backup/expected"
 sql -c "SELECT owner_id,week_start,source,body FROM cabinet_week_versions LIMIT 0"
 echo UNDA_WEEK_SCHEMA_OK
