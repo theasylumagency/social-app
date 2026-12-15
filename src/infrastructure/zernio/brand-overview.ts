@@ -18,17 +18,14 @@ async function publications(client:Client,scope:AccountScope,from:string,to:stri
   const response=await client.request({method:"GET",path:"analytics/daily-metrics",
     query:{accountId:scope.account,platform:scope.channel,fromDate:from,toDate:to,source:"all",attribution:"publish"}})
   const data=object(response.data), result=new Map<string,Amount>()
-  if(response.status!==200||!Array.isArray(data.dailyData))return result
+  if(response.status!==200||!Array.isArray(data.dailyData))return {result,complete:false}
   for(const raw of data.dailyData){
     const row=object(raw)
     if(typeof row.date!=="string"||row.date<from||row.date>to||result.has(row.date))throw Error("Unexpected publication day")
     result.set(row.date,count(row.postCount))
   }
   const total=data.totals?count(object(data.totals).postCount):null
-  if(total!==null&&total===(result.size?sum([...result.values()]):0)){
-    for(let date=from;date<=to;date=shift(date,1))if(!result.has(date))result.set(date,0)
-  }
-  return result
+  return {result,complete:total!==null&&total===(result.size?sum([...result.values()]):0)}
 }
 
 // A current count is not evidence of past follower growth.
@@ -94,12 +91,16 @@ async function instagram(client:Client,scope:AccountScope,from:string,to:string)
 export async function readSeries(client:Client, scope:AccountScope, from:string, to:string):Promise<Series>{
   const read=scope.channel==="facebook"?facebook:instagram
   const [metrics,published,currentFollowers]=await Promise.all([
-    read(client,scope,from,to),publications(client,scope,from,to).catch(()=>new Map<string,Amount>()),
+    read(client,scope,from,to),publications(client,scope,from,to).catch(()=>({result:new Map<string,Amount>(),complete:false})),
     audience(client,scope).catch(()=>null)
   ])
   const points=Array.from({length:days(from,to)},(_,i):Point=>{
     const date=shift(from,i),current=metrics.followers.get(date),previous=metrics.followers.get(shift(date,-1))
-    return {date,posts:published.get(date)??null,views:metrics.view.get(date)??null,engagement:metrics.engagement.get(date)??null,
+    // A period total alone cannot establish that a page already existed on
+    // a missing day. An explicit zero in dailyData always survives.
+    const posts=published.result.get(date)
+    const covered=metrics.view.get(date)!=null||metrics.engagement.get(date)!=null||current!=null
+    return {date,posts:posts===undefined&&covered&&published.complete?0:posts??null,views:metrics.view.get(date)??null,engagement:metrics.engagement.get(date)??null,
       followers:current!=null&&previous!=null?current-previous:null}
   })
   return {channel:scope.channel,points,currentFollowers}

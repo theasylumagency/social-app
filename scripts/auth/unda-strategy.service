@@ -1,0 +1,25 @@
+[Unit]
+Description=UNDA weekly strategy assessment
+After=network-online.target postgresql.service
+ConditionPathExists=RELEASE/scripts/strategy-review.mts
+
+[Service]
+Type=oneshot
+User=unda
+Group=unda
+WorkingDirectory=RELEASE
+Environment=NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
+EnvironmentFile=/etc/unda-accounts.env
+ExecStart=/usr/local/bin/node --import tsx scripts/strategy-review.mts
+TimeoutStartSec=45min
+UMask=0077
+NoNewPrivileges=true
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+CapabilityBoundingSet=
+LimitCORE=0

@@ -1,5 +1,7 @@
 import { after } from "next/server"
 import { portrait,observeSite } from "../../infrastructure/postgres/portrait-store"
+import { Strategy } from "./strategy"
+import "./strategy.css"
 import { Portrait } from "./portrait"
 import { ResearchArchive } from "./research-archive"
 import Link from "next/link"
@@ -28,7 +30,7 @@ import "./portrait.css"
 
 export const metadata={title:"პირადი კაბინეტი — UNDA Social",robots:{index:false,follow:false}}
 const titles={brand:"ბრენდი",strategy:"სტრატეგია",week:"კვირის გეგმა",content:"პოსტები",results:"შედეგები",connections:"კავშირები",subscription:"გამოწერა",overview:"მიმოხილვა"}
-const prompts={strategy:"ვის გინდა ესაუბრო და რას უნდა მიაღწიოს ბრენდმა?",week:"რას გეგმავ ამ კვირაში? ჩაინიშნე თემები, არხები და თარიღები.",content:"მოამზადე ამ კვირის პოსტების ტექსტები. ჩანაწერი მხოლოდ შენთვის ინახება."}
+const prompts={week:"რას გეგმავ ამ კვირაში? ჩაინიშნე თემები, არხები და თარიღები.",content:"მოამზადე ამ კვირის პოსტების ტექსტები. ჩანაწერი მხოლოდ შენთვის ინახება."}
 const brandLink="/cabinet?tab=brand", connectLink="/cabinet?tab=connections"
 function Command({id,action,label,next="brand"}:{id:string;action:string;label:string;next?:string}){
   return <form action="/cabinet/brand" method="post"><input type="hidden" name="id" value={id}/>
@@ -75,10 +77,10 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
   const connected=accounts.filter(a=>a.connected)
   const notes=brand&&Object.hasOwn(prompts,tab)?(await pool.query<{period:string;body:string}>(`SELECT n.period,n.body FROM brand_work_notes n JOIN brands b ON b.id=n.brand_id JOIN workspaces w ON w.id=b.workspace_id
     WHERE w.owner_user_id=$1 AND n.brand_id=$2 AND n.section=$3 ORDER BY n.period DESC LIMIT 14`,[user.id,brand.id,tab])).rows:[]
-  const week=currentWeek(),period=tab==="strategy"?"all":week
+  const week=currentWeek(),period=week
   const ready=socialConnectionsAvailable()
   return <Frame name={user.name||"ანგარიში"} tab={tab} choice={choice} paid={!!m}>
-    {tab!=="subscription"&&!dashboard&&!report&&heading}
+    {tab!=="subscription"&&!dashboard&&!report&&!(tab==="strategy"&&m&&brand)&&heading}
     {tab!=="subscription"&&!dashboard&&tab!=="overview"&&!choosingPage&&select}
     {tab!=="subscription"&&query.saved==="1"&&<p role="status" className="cab-notice">ცვლილება შენახულია.</p>}
     {query.issue==="website"&&<p role="alert" className="cab-alert">შეამოწმე ვებსაიტის მისამართი. შეგიძლია მიუთითო მხოლოდ დომენი, მაგალითად example.com.</p>}
@@ -124,8 +126,8 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
     </>:tab==="connections"&&brand&&(m||connected.length>0)?<>
       <ConnectionsClient key={brand.id+query.intent+query.connection} brandId={brand.id} brandName={brand.name} home={connectLink} accounts={connected} available={ready} canStart={!!m} intentId={m&&typeof query.intent==="string"?query.intent:""} outcome={typeof query.connection==="string"?query.connection:""}/>
       {!m&&subscribe}
-    </>:!m?subscribe:!brand?create:tab!=="connections"&&tab!=="results"?<section className="cab-panel">
-      <h2>{tab==="strategy"?brand.name:"კვირის დასაწყისი · "+week}</h2>
+    </>:!m?subscribe:!brand?create:tab==="strategy"?<Strategy key={brand.id} brandId={brand.id} name={brand.name}/>:tab!=="connections"&&tab!=="results"?<section className="cab-panel">
+      <h2>კვირის დასაწყისი · {week}</h2>
       <form key={brand.id+tab} className="cab-editor" method="post" action="/cabinet/brand">
         <input type="hidden" name="id" value={brand.id}/><input type="hidden" name="action" value={tab}/>
         <label>{prompts[tab]}<textarea rows={8} name="body" maxLength={8000} required defaultValue={notes.find(n=>n.period===period)?.body??""}/></label>

@@ -1,3 +1,4 @@
+import { cabinetStrategy, parseStrategy, StrategyConflict } from "../../../infrastructure/postgres/cabinet-strategy-store"
 import { after } from "next/server"
 import { answerPortrait,observeSite,portrait } from "../../../infrastructure/postgres/portrait-store"
 import { homeState } from "../../../lib/preview/store"
@@ -13,6 +14,19 @@ export async function POST(request:Request){
   if(auth.error)return auth.error
   const data=await request.formData()
   const action=String(data.get("action"))
+  if(action.startsWith("strategy.")){
+    if(!testingPayments())return new Response(null,{status:403})
+    const cmd=parseStrategy(data)
+    if(!cmd)return new Response(null,{status:400})
+    try {
+      const view=await cabinetStrategy(getDatabasePool(),auth.session.user.id,String(data.get("id")??""),cmd)
+      if(!view)return new Response(null,{status:403})
+      return Response.json(view,{headers:{"Cache-Control":"private, no-store"}})
+    }catch(error){
+      if(error instanceof StrategyConflict)return new Response(null,{status:409})
+      throw error
+    }
+  }
   if(action==="answer"){
     if(!testingPayments())return new Response(null,{status:403})
     const owner=auth.session.user.id,pool=getDatabasePool()

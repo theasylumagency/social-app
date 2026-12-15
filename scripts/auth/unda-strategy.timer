@@ -1,0 +1,10 @@
+[Unit]
+Description=Check completed UNDA weeks, retry missing data on Tuesday
+
+[Timer]
+OnCalendar=Mon,Tue *-*-* 09:30:00 UTC
+RandomizedDelaySec=5m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

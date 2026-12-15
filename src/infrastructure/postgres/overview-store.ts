@@ -1,10 +1,10 @@
-import type { Pool } from "pg"
+import type { Pool, PoolClient } from "pg"
 import type { Channel } from "../../application/analytics/brand-overview"
 
 export type AccountScope = { id:string; profile:string; account:string; channel:Channel; allowed:boolean }
 
 /** Provider identifiers stay on the server. Authorize before looking in the metrics cache. */
-export async function overviewAccounts(pool: Pool, owner: string, brand: string) {
+export async function overviewAccounts(pool: Pool | PoolClient, owner: string, brand: string) {
   return (await pool.query<AccountScope>(`
     SELECT a.id, a.provider_account_ref AS account, a.provider_profile_ref AS profile, a.channel,
            (a.can_fetch_analytics AND p.status='active') AS allowed
