@@ -1,3 +1,4 @@
+import {converse,discussion,reviseOutline,DiscussionConflict} from "./cabinet-discussion-store"
 import {createHash} from "node:crypto"
 import type {Pool} from "pg"
 import {currentWeek} from "../../application/dashboard/model"
@@ -14,7 +15,7 @@ export async function cabinetWeek(pool:Pool,owner:string,brand:string,start:stri
   getStrategy:(...args:Parameters<typeof cabinetStrategy>)=>Promise<StrategyScreen|null>=cabinetStrategy):Promise<WeekScreen|null>{
   if(!permittedWeek(start,now))throw new WeekInputError()
   const thisWeek=currentWeek(now),today=localDate(now),past=start<thisWeek
-  const strategy=await getStrategy(pool,owner,brand,{action:"read"},undefined,now)
+  const strategy=await getStrategy(pool,owner,brand,{action:cmd.action==="discuss"?"inspect":"read"},undefined,now)
   if(!strategy)return null
   const db=await pool.connect()
   try{
@@ -30,7 +31,7 @@ export async function cabinetWeek(pool:Pool,owner:string,brand:string,start:stri
     const accounts=await overviewAccounts(db,owner,brand)
     const available=[...new Set(accounts.map(a=>a.channel))]
     if(last?.id!==strategy.archive[0]?.id||hash(available)!==hash(strategy.frame.channels))throw new StrategyConflict()
-    const revisions=async()=>(await db.query<Revision>(`SELECT id::text,reason,body,source,created_at AS date
+    const revisions=async()=>(await db.query<Revision>(`SELECT id::text,reason,body,source,accepted,created_at AS date
       FROM cabinet_week_versions WHERE owner_id=$1 AND brand_id=$2 AND week_start=$3::date
       ORDER BY cabinet_week_versions.id DESC LIMIT 40`,args)).rows
     let changes=await revisions()
@@ -70,16 +71,29 @@ export async function cabinetWeek(pool:Pool,owner:string,brand:string,start:stri
     const proposal=past?null:recommend(strategy,start,today,live.name,previous)
     const saved=()=>changes[0]?.body??legacy
     const proposalKey=()=>hash([owner,brand,start,today,changes[0]?.id,proposal,strategy.version,accounts,old?.objective])
-    const append=async(source:Revision["source"],body:Outline,reason:string)=>{
-      await db.query(`INSERT INTO cabinet_week_versions(owner_id,brand_id,week_start,source,body,reason)
-        VALUES($1,$2,$3,$4,$5,$6)`,[...args,source,body,reason])
+    const append=async(source:Revision["source"],body:Outline,reason:string,accepted=false)=>{
+      await db.query(`INSERT INTO cabinet_week_versions(owner_id,brand_id,week_start,source,body,reason,accepted)
+        VALUES($1,$2,$3,$4,$5,$6,$7)`,[...args,source,body,reason,accepted])
       changes=await revisions()
     }
     // Persist a working outline only for a current approved strategy. Never
     // backfill old weeks or turn a preview into evidence of publication.
     if(cmd.action==="read"&&start===thisWeek&&proposal?.strategy&&!saved()&&available.length)
       await append("suggested",proposal,"მოქმედი სტრატეგიის მიხედვით მომზადებული მონახაზი")
-    if(cmd.action!=="read"){
+    if(cmd.action==="discuss"){
+      const plan=saved()??proposal
+      if(!plan||past||!proposal)throw new DiscussionConflict()
+      const editable=!!plan.goal&&!!available.length&&plan.strategy===proposal.strategy&&
+        (plan.strategy!==null||plan.goal===proposal.goal)&&!plan.items.some(p=>p.date>=today&&!available.includes(p.channel))
+      const update=await converse(db,[owner,brand,start],proposalKey(),cmd,{
+        kind:"week",plan,start,today,item:null,editable,canAccept:editable&&!!plan.strategy&&!changes[0]?.accepted
+      })
+      if(update){
+        if(!editable)throw new DiscussionConflict()
+        const changed=reviseOutline(plan,update)
+        await append("edited",changed,update.reason,update.change.kind==="acceptWeek")
+      }
+    }else if(cmd.action!=="read"){
       if(cmd.version!==proposalKey())throw new StrategyConflict()
       const plan=saved()??proposal
       if(!plan)throw new WeekInputError()
@@ -104,8 +118,9 @@ export async function cabinetWeek(pool:Pool,owner:string,brand:string,start:stri
     const measurement=(review?.frame??strategy.frame).weeks.find(w=>w.date===shift(start,6))??null
     const prior=[...new Set([...history,...notes.map(n=>n.period),...strategy.frame.weeks.filter(w=>w.posts!==null||w.views!==null||w.engagement!==null).map(w=>shift(w.date,-6))])]
       .filter(d=>permittedWeek(d,now)&&d<thisWeek).sort().reverse()
+    const historyOfDiscussion=await discussion(db,[owner,brand,start],plan)
     await db.query("COMMIT")
-    return {start,today,thisWeek,available,published,version:proposalKey(),plan,proposal,changes,legacy:!!old&&!plan?.goal,
+    return {discussion:historyOfDiscussion,accepted:!!changes[0]?.accepted,start,today,thisWeek,available,published,version:proposalKey(),plan,proposal,changes,legacy:!!old&&!plan?.goal,
       notes:[brief?.objective,notes.find(n=>n.period===start)?.body].filter(Boolean).join("\n\n"),
       conclusion:changes.find(r=>r.source==="reviewed")?.reason??"",measurement,assessment:review?.assessment?.why??"",prior,
       otherStrategy:!!proposal&&!!plan&&(proposal.strategy!==plan.strategy||(!plan.strategy&&plan.goal!==proposal.goal)||plan.items.some(i=>i.date>=today&&!available.includes(i.channel))||(!plan.items.length&&!!plan.deferred.length&&!!available.length)),

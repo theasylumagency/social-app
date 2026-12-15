@@ -1,3 +1,4 @@
+import {parseDiscussion,type Discussion,type Discuss} from "./discussion"
 import {days,shift,type Channel} from "../../application/analytics/brand-overview"
 import {currentWeek,isWeek} from "../../application/dashboard/model"
 import {type Plan,type Week,type StrategyScreen,networks,measures,fmt,shortDate} from "./strategy"
@@ -8,14 +9,15 @@ export const stages={
   demand:["საჭიროების ამოცნობა","შეთავაზების შეფასება","შემდეგი ნაბიჯი"]
 }
 export const formats={text:"ტექსტი",image:"ფოტო და ტექსტი",carousel:"კარუსელი",story:"სთორი",reel:"მოკლე ვიდეო"}
-export type Placement={title:string;channel:Channel;date:string;format:keyof typeof formats;why:string}
+export type Placement={thread?:string;title:string;channel:Channel;date:string;format:keyof typeof formats;why:string}
 export type Outline={
   strategy:string|null;goal:string;priority:Plan["priority"];signal:Plan["signal"];brief:string
   stage:number;focus:string;basis:string;watch:string;items:Placement[];deferred:string[]
   context?:string;comparison?:string;preparation?:string
 }
-export type Revision={id:string;source:"edited"|"suggested"|"reviewed";reason:string;body:Outline;date:string}
+export type Revision={accepted?:boolean;id:string;source:"edited"|"suggested"|"reviewed";reason:string;body:Outline;date:string}
 export type WeekScreen={
+  discussion?:Discussion;accepted?:boolean
   start:string;today:string;thisWeek:string;version:string;available:Channel[];plan:Outline|null;proposal:Outline|null
   changes:Revision[];notes:string;conclusion:string;measurement:Week|null;assessment:string
   published?:{title:string;channel:Channel;date:string}[]
@@ -97,11 +99,12 @@ export function recommend(screen:StrategyScreen,start:string,today:string,name:s
 }
 
 export type WeekEdit={focus:string;items:Placement[];stage:number}
-export type WeekAction={action:"read"}|{action:"edit";version:string;reason:string;edit:WeekEdit}|{action:"review"|"refresh";version:string;reason:string}
+export type WeekAction=Discuss|{action:"read"}|{action:"edit";version:string;reason:string;edit:WeekEdit}|{action:"review"|"refresh";version:string;reason:string}
 const bounded=(x:unknown,n:number):x is string=>typeof x==="string"&&x.trim().length>0&&x.length<=n&&!x.includes(String.fromCharCode(0))
 export function parseWeek(form:FormData,start:string,now:Date):WeekAction|null{
   if(!permittedWeek(start,now))return null
   const action=form.get("action"),reason=form.get("reason"),version=form.get("version")
+  if(action==="weekly.discuss")return parseDiscussion(form,true)
   if(action==="weekly.read")return {action:"read"}
   if(typeof version!=="string"||!/^([0-9a-f]{64})$/.test(version)||!bounded(reason,1200))return null
   if(action==="weekly.review"&&start<currentWeek(now))return {action:"review",version,reason}

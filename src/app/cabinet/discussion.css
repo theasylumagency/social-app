@@ -1,0 +1,45 @@
+.cab .dc{display:grid;gap:12px;grid-template-columns:minmax(0,1fr);width:100%;min-width:0}
+.cab .dc-actions,.cab .dc-ok{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap}
+.cab .dc-actions .st-link{font-size:13px}
+.cab .dc-actions button,.cab .dc-ok{display:inline-flex;align-items:center;gap:8px;justify-content:center;max-width:100%;overflow-wrap:anywhere}
+.cab .dc button:is(.dc-open,.dc-option,.dc-voice){font:550 13px/1.5 Unda,sans-serif;border-radius:10px;cursor:pointer;padding:10px 15px;background:var(--paper);border:1px solid var(--line);color:var(--ink)}
+.cab .dc button.dc-voice{background:transparent;border:0;color:var(--blue);padding-inline:0}
+.cab .dc button:is(.dc-open,.dc-option):is(:hover,[aria-expanded=true]){background:var(--accent-soft);border-color:var(--blue)}
+.cab .dc-actions svg{width:18px;height:18px;flex:none}
+.cab .dc-ok{color:var(--green);font-weight:600}
+.cab .dc-panel{min-width:0;background:var(--tint);border:1px solid var(--line);border-radius:14px;padding:clamp(13px,2.3cqi,22px);display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+.cab .dc-panel>.dc-head{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:13px}
+.cab .dc-head:before{content:"";width:3px;height:16px;background:var(--blue);border-radius:4px;flex:none}
+.cab .dc-panel>div:empty{display:none}
+.cab .dc-panel form{display:grid;gap:9px;grid-template-columns:minmax(0,1fr);width:100%;padding:0;margin:0}
+.cab .dc-panel form .dc-actions{justify-content:space-between}
+.cab .dc-panel label{font-size:15px;font-weight:600}
+.cab .dc-panel textarea{width:100%;min-height:85px;resize:vertical;line-height:1.65;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:12px;font:400 15px/1.6 Unda,sans-serif;box-sizing:border-box}
+.cab .dc-panel textarea::placeholder{color:var(--muted)}
+.cab .dc-panel .cab-button{font-size:14px;min-height:40px;padding:8px 17px;cursor:pointer}
+.cab .dc-panel button[aria-pressed=true],.cab .dc [role=alert]{color:var(--danger)}
+.cab .dc :disabled{opacity:.6;cursor:default}
+.cab .dc-entry{display:grid;gap:8px;min-width:0;grid-template-columns:minmax(0,1fr);padding:8px 0}
+.cab .dc small,.cab .dc-history small{color:var(--muted);font-size:12.5px;line-height:1.6}
+.cab .dc-entry .dc-said{background:var(--paper);border:1px solid var(--line);border-radius:12px 12px 3px 12px;justify-self:end;padding:10px 14px;max-width:92%;white-space:pre-wrap}
+.cab .dc-reply strong{color:var(--blue);font-size:12px;letter-spacing:.04em}
+.cab .dc .dc-reply p,.cab .dc-history .dc-reply p{margin:2px 0 0;white-space:pre-line;color:var(--ink)}
+.cab .dc-history{padding:16px 20px;border:1px solid var(--line);background:var(--paper);border-radius:14px}
+.cab .dc-history .dc-entry{border-top:1px solid var(--line);margin-top:10px}
+.cab .dc-history .dc-said{background:var(--tint)}
+.cab .dc-panel details[open],.cab .dc-history[open]{max-height:440px;overflow:auto}
+.cab .dc :is(button,textarea):focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+#unda-week .dc-placement{padding-bottom:12px;border-bottom:1px solid var(--line)}
+#unda-week .dc-placement .wk-event{border:0;padding-bottom:3px}
+#unda-week .dc-placement .dc-open{padding:4px 0;color:var(--blue);border:0;background:transparent}
+#unda-week .dc-placement .dc-open:hover{text-decoration:underline}
+#unda-week .dc-placement .dc>.dc-actions{padding-left:56px}
+#unda-week .dc+.wk-line{padding-top:16px;border-top:1px solid var(--line)}
+@container wk (max-width:560px){#unda-week .dc-placement .dc>.dc-actions{padding-left:0}}
+#unda-strategy .st-summary>.dc{margin-top:18px}
+#unda-strategy .dc-panel details{padding:0;border:0;margin:0}
+#unda-week .dc button,#unda-strategy .dc button{font-size:13px;font-weight:560;line-height:1.55}
+#unda-week .dc button.cab-button,#unda-strategy .dc button.cab-button{font-size:14px}
+#unda-week .dc-panel form textarea,#unda-strategy .dc-panel form textarea{font-size:16px}
+@container wk (max-width:500px){#unda-week .dc-panel .dc-actions{gap:8px}#unda-week .dc .dc-actions button{padding:9px 11px}}
+@media(max-width:500px){.cab .dc-panel form .dc-actions button{padding-inline:9px}.cab .dc-panel form .dc-actions{gap:6px}}

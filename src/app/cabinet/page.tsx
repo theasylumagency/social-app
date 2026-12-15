@@ -3,6 +3,7 @@ import { portrait,observeSite } from "../../infrastructure/postgres/portrait-sto
 import { WeekBoard } from "./week"
 import { permittedWeek } from "../../lib/brand/week"
 import "./week.css"
+import "./discussion.css"
 import { Strategy } from "./strategy"
 import "./strategy.css"
 import { Portrait } from "./portrait"

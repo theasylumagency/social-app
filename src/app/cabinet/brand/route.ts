@@ -1,3 +1,4 @@
+import {DiscussionConflict} from "../../../infrastructure/postgres/cabinet-discussion-store"
 import { cabinetWeek, WeekInputError } from "../../../infrastructure/postgres/cabinet-week-store"
 import { parseWeek } from "../../../lib/brand/week"
 import { cabinetStrategy, parseStrategy, StrategyConflict } from "../../../infrastructure/postgres/cabinet-strategy-store"
@@ -26,7 +27,7 @@ export async function POST(request:Request){
       if(!view)return new Response(null,{status:403})
       return Response.json(view,{headers:{"Cache-Control":"private, no-store"}})
     }catch(error){
-      if(error instanceof StrategyConflict)return new Response(null,{status:409})
+      if(error instanceof StrategyConflict||error instanceof DiscussionConflict)return new Response(null,{status:409})
       if(error instanceof WeekInputError)return new Response(null,{status:400})
       throw error
     }
@@ -40,7 +41,7 @@ export async function POST(request:Request){
       if(!view)return new Response(null,{status:403})
       return Response.json(view,{headers:{"Cache-Control":"private, no-store"}})
     }catch(error){
-      if(error instanceof StrategyConflict)return new Response(null,{status:409})
+      if(error instanceof StrategyConflict||error instanceof DiscussionConflict)return new Response(null,{status:409})
       throw error
     }
   }

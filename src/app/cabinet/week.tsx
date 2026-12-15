@@ -4,6 +4,8 @@ import {shift} from "../../application/analytics/brand-overview"
 import {displayDate,weekLabel} from "../../application/dashboard/model"
 import {fmt,measures,networks,shortDate} from "../../lib/brand/strategy"
 import {formats,stages,type Placement,type Outline,type WeekScreen,type WeekEdit} from "../../lib/brand/week"
+import {DiscussionPanel,ConversationHistory} from "./discussion"
+import type {ConversationEntry} from "../../lib/brand/discussion"
 import {Icon} from "../workspace/icons"
 
 const days=["ორშ","სამ","ოთხ","ხუთ","პარ","შაბ","კვი"]
@@ -36,8 +38,11 @@ function OutlineList({plan}:{plan:Outline}){
     {plan.items.map((p,i)=><p key={i}>{shortDate(p.date)} · {networks[p.channel]} · {p.title}<br/><small>{p.why}</small></p>)}
     {plan.deferred.map((d,i)=><small key={i}>{d}</small>)}</div>
 }
-function Calendar({view,plan}:{view:WeekScreen;plan:Outline}){
-  const [filter,select]=useState("")
+type Binding={brandId:string;locked:boolean;lock:(state:boolean)=>void;onUpdate:(view:WeekScreen,entry?:ConversationEntry)=>void}
+function Calendar({view,plan,bind}:{view:WeekScreen;plan:Outline;bind:Binding}){
+  const [selected,setSelected]=useState({date:"",version:view.version})
+  const filter=selected.version===view.version?selected.date:""
+  const select=(date:string)=>setSelected({date,version:view.version})
   const {start,thisWeek,today}=view
   const visible=plan.items.map((p,i)=>({p,i})).filter(({p})=>!filter||p.date===filter)
   return <>
@@ -51,14 +56,16 @@ function Calendar({view,plan}:{view:WeekScreen;plan:Outline}){
         <span>{items.slice(0,2).map((p,k)=><i key={k} data-net={p.channel}/>)}{items.length>2?"+"+(items.length-2):""}</span>
       </button>
     })}</div>
-    {visible.map(({p,i})=><details key={i} className="wk-event">
+    {visible.map(({p,i})=><div key={view.discussion?.targets[i]??i} className="dc-placement"><details className="wk-event">
       <summary><span className="wk-net" data-net={p.channel}><Icon name={p.channel}/></span>
         <span><small>{shortDate(p.date)} · {networks[p.channel]} · {formats[p.format]}</small><strong>{p.title}</strong></span>
         <span className="wk-why">რატომ ახლა? <Icon name="down"/></span>
       </summary>
       <div><p>{p.why}</p>
-        {start===thisWeek&&<a href={"/cabinet?tab=content&week="+start+"&item="+i+"&revision="+view.version.slice(0,16)}>პოსტებში გახსნა →</a>}</div>
-    </details>)}
+        {start===thisWeek&&<a href={"/cabinet?tab=content&week="+start+"&item="+i+"&revision="+view.version.slice(0,16)}>პოსტებში გახსნა →</a>}</div></details>
+        {start>=thisWeek&&view.discussion?.targets[i]&&<DiscussionPanel<WeekScreen> {...bind} week={start} screen={view}
+          target={view.discussion.targets[i]} subject={p.title+" · "+shortDate(p.date)}/>}
+    </div>)}
     {!visible.length&&<p className="wk-quiet">{filter?"ამ დღეს პუბლიკაცია გეგმაში არ არის.":"ამ გეგმაში გამოქვეყნების თარიღები მითითებული არ არის."}</p>}
   </>
 }
@@ -130,6 +137,7 @@ function Results({view}:{view:WeekScreen}){
 }
 export function WeekBoard({brandId,name,start,note,item,revision}:Props){
   const [view,setView]=useState<WeekScreen|null>(null),[error,setError]=useState("")
+  const [locked,lock]=useState(false),[reply,announce]=useState("")
   const [mode,setMode]=useState<Mode|null>(null),[saved,setSaved]=useState(false)
   useEffect(()=>{
     const abort=new AbortController()
@@ -146,10 +154,14 @@ export function WeekBoard({brandId,name,start,note,item,revision}:Props){
       {p?<><h3>{p.title}</h3><small>{shortDate(p.date)} · {networks[p.channel]} · {formats[p.format]}</small><p>{p.why}</p></>:<p>მონაცემები განახლდა. ხელახლა აირჩიე პუბლიკაცია.</p>}
     </div>}</div>
   }
-  const edit=(m:Mode)=>{setSaved(false);setMode(m)}
+  const edit=(m:Mode)=>{setSaved(false);announce("");setMode(m)}
+  const bind:Binding={brandId,locked,lock,onUpdate:(fresh,entry)=>{
+    setSaved(false);setView(fresh)
+    announce(!entry?"გეგმა განახლდა. გადახედე უახლეს ვერსიას.":entry.version!==fresh.version?entry.reply:"")
+  }}
   const editor=view&&mode&&<Editor key={mode} view={view} brandId={brandId} mode={mode} onClose={()=>setMode(null)} onSave={v=>{setView(v);setSaved(true);setMode(null)}}/>
-  const changed=view?.changes.find(c=>c.source!=="reviewed")?.source==="edited"
-  const status=past?"არქივი":changed?"შენახული გეგმა":plan?.strategy?"სამუშაო გეგმა":"წინასწარი გეგმა"
+  const changed=view?.changes.find(c=>c.source!=="reviewed"&&!c.accepted)?.source==="edited"
+  const status=past?"არქივი":view?.accepted?"დამტკიცებული გეგმა":changed?"შენახული გეგმა":plan?.strategy?"სამუშაო გეგმა":"წინასწარი გეგმა"
   const count=plan?.items.length??0
   const why=changed||view?.legacy?plan?.basis:!count?"დასაგეგმი ნაბიჯები ცალკე გვაქვს ჩამოთვლილი.":
     count===1?(plan?.deferred.length?"ჯერ პირველ საკითხზე ვკონცენტრირდებით.":"მთავარ სათქმელს ერთ პუბლიკაციაში ვაერთიანებთ, რომ მკითხველს გაგრძელების ლოდინი არ დასჭირდეს."):
@@ -165,6 +177,7 @@ export function WeekBoard({brandId,name,start,note,item,revision}:Props){
       </nav>{view&&!current&&<a href={link(view.thisWeek)}>მიმდინარე კვირა</a>}</div>
     </header>
     {!view?pending:<>
+      {reply&&<p role="status" className="wk-good">{reply}</p>}
       {saved&&<p role="status" className="wk-good">ცვლილება შენახულია.</p>}
       {plan?<section className="wk-panel wk-intro">
         <div className="wk-line"><span className="wk-label"><Icon name="target"/>კვირის ამოცანა</span><small>{status}</small></div>
@@ -174,7 +187,7 @@ export function WeekBoard({brandId,name,start,note,item,revision}:Props){
           {plan.brief&&<p>{plan.brief}</p>}
           <div className="wk-road" aria-label="სტრატეგიის ეტაპები">{stages[plan.priority].map((s,i)=>
             <div key={s} aria-current={i===plan.stage?"step":undefined}><i/>{s}</div>)}</div>
-          <div className="wk-line"><small>{changed?"შენ მიერ შერჩეული ეტაპი":"ეტაპი · სამუშაო ვარაუდი"}</small><a href="/cabinet?tab=strategy">სტრატეგია →</a></div>
+          <div className="wk-line"><small>{changed?"გეგმაში შერჩეული ეტაპი":"ეტაპი · სამუშაო ვარაუდი"}</small><a href="/cabinet?tab=strategy">სტრატეგია →</a></div>
           {!changed&&<p>{plan.basis}</p>}
           {plan.context&&<small>{plan.context}</small>}
         </>}
@@ -197,20 +210,24 @@ export function WeekBoard({brandId,name,start,note,item,revision}:Props){
         {plan.preparation&&!past&&<details><summary>რა უნდა მოვამზადოთ?</summary><p>{plan.preparation}</p>
           {plan.items.some(p=>p.format!=="text")&&<p>მოვამზადოთ შესაბამისი ვიზუალური მასალა და შევამოწმოთ გამოყენების უფლება.</p>}</details>}
         {plan.deferred.length>0&&<div className="wk-sub"><strong>გეგმის მიღმა დარჩა</strong>{plan.deferred.map((s,i)=><p key={i}>{s}</p>)}</div>}
-        {!past&&!mode&&!!view.available.length&&<div className="wk-actions">
-          {!view.otherStrategy&&!view.legacy&&<button className="wk-btn" onClick={()=>edit("edit")}><Icon name="edit"/>გეგმის შეცვლა</button>}
-          {(view.otherStrategy||changed||view.legacy)&&<button className="wk-link" onClick={()=>edit("refresh")}>რეკომენდაციის ნახვა →</button>}
-        </div>}
+        {!past&&!mode&&<DiscussionPanel<WeekScreen> {...bind} screen={view} week={start} subject={"კვირის გეგმა · "+weekLabel(start)}
+          acceptWeek={!!plan.strategy&&!view.otherStrategy&&!!view.available.length} accepted={!!view.accepted}>
+          {!!view.available.length&&<div className="wk-actions">
+          {!view.otherStrategy&&!view.legacy&&<button className="wk-btn" disabled={locked} onClick={()=>edit("edit")}><Icon name="edit"/>გეგმის შეცვლა</button>}
+          {(view.otherStrategy||changed||view.legacy)&&<button className="wk-link" disabled={locked} onClick={()=>edit("refresh")}>რეკომენდაციის ნახვა →</button>}
+          </div>}
+        </DiscussionPanel>}
         {mode&&mode!=="review"&&editor}
-        {!mode&&<Calendar key={view.version} view={view} plan={plan}/>}
+        {!mode&&<Calendar view={view} plan={plan} bind={bind}/>}
         {!past&&<small>გეგმის შენახვა პოსტებს ავტომატურად არ აქვეყნებს.</small>}
       </section>}
       {plan?.watch&&<section className="wk-panel"><span className="wk-label"><Icon name="results"/>{past?"რას ვაკვირდებოდით":"რას დავაკვირდებით"}</span><p>{plan.watch}</p></section>}
       {past&&<section className="wk-panel wk-stack"><Results view={view}/>
         {plan&&(mode==="review"?editor:<button className="wk-btn" onClick={()=>edit("review")}>{view.conclusion?"დასკვნის განახლება":"დასკვნის დამატება"}</button>)}
       </section>}
+      <ConversationHistory data={view.discussion}/>
       {!!view.changes.length&&<details className="wk-panel"><summary>გეგმის ისტორია · {view.changes.length}</summary>
-        {view.changes.map((r,i)=><details className="wk-revision" key={r.id}><summary>{stamp(r.date)} · {r.source==="reviewed"?"დასკვნა":i===view.changes.length-1?"პირველი ვერსია":"ცვლილება"}</summary><p>{r.reason}</p>
+        {view.changes.map((r,i)=><details className="wk-revision" key={r.id}><summary>{stamp(r.date)} · {r.source==="reviewed"?"დასკვნა":r.accepted?"დამტკიცება":i===view.changes.length-1?"პირველი ვერსია":"ცვლილება"}</summary><p>{r.reason}</p>
           {r.source!=="reviewed"&&<OutlineList plan={r.body}/>}</details>)}</details>}
       {(current||view.notes)&&<details className="wk-panel"><summary>კვირის ჩანაწერები</summary>
         {current?<form className="wk-stack" action="/cabinet/brand" method="post">

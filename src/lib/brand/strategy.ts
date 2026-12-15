@@ -1,3 +1,4 @@
+import type { Discussion } from "./discussion"
 import { shift, sum, utcDate, windowData, type Amount, type Channel, type Point, type Report } from "../../application/analytics/brand-overview"
 import { findings, type Evidence } from "./portrait"
 
@@ -48,6 +49,7 @@ export type Entry = {
 }
 export type PriorRecord = { date:string; label:string; body:string }
 export type StrategyScreen = {
+  discussion?:Discussion
   version:string
   current:Entry|null
   draft:Plan|null

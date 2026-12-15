@@ -1,3 +1,5 @@
+import {parseDiscussion,type Discuss} from "../../lib/brand/discussion"
+import {converse,discussion} from "./cabinet-discussion-store"
 import {createHash} from "node:crypto"
 import type {Pool,PoolClient} from "pg"
 import {shift, type Report} from "../../application/analytics/brand-overview"
@@ -21,7 +23,7 @@ const scope=`SELECT b.id,coalesce(bp.name,'ბრენდი') AS name,bp.updat
 type DbEntry=Entry&{account_set:string}
 const fields="id::text,kind,recorded_at AS date,account_set,reason,plan,frame,assessment"
 const clean=(r:DbEntry):Entry=>({id:r.id,date:r.date,kind:r.kind,reason:r.reason,plan:r.plan,frame:r.frame,assessment:r.assessment})
-export type StrategyCommand=
+export type StrategyCommand=Discuss|{action:"inspect"}
   |{action:"read"}
   |{action:"approve";version:string}
   |{action:"keep";version:string;reason:string}
@@ -30,6 +32,7 @@ export type StrategyCommand=
 export function parseStrategy(form:FormData):StrategyCommand|null {
   const get=(k:string)=>String(form.get(k)??"").trim()
   const action=get("action").slice("strategy.".length),version=get("version")
+  if(action==="discuss")return parseDiscussion(form,false)
   if(action==="read")return {action}
   if(!/^[0-9a-f]{64}$/.test(version))return null
   if(action==="approve")return {action,version}
@@ -136,7 +139,17 @@ export async function cabinetStrategy(pool:Pool,owner:string,brand:string,cmd:St
       return {current:active?clean(active):null,draft,frame,previous,warning,version,archive:rows.map(clean)}
     }
     const before=view()
-    if(cmd.action!=="read"){
+    if(cmd.action==="discuss"){
+      const plan=before.draft??before.current!.plan
+      const result=await converse(db,[owner,brand,"strategy"],before.version,cmd,{
+        kind:"strategy",plan,frame,review:before.archive.find(r=>r.kind==="review")?.assessment?.why??""
+      })
+      if(result?.change.kind==="strategy"){
+        const {priority,format}=result.change
+        const brief=[plan.brief,result.reason].filter(Boolean).join("\n").slice(-1200)
+        await append("proposal",propose(live.name,e,frame,priority,brief,format),result.reason)
+      }
+    }else if(cmd.action!=="read"&&cmd.action!=="inspect"){
       if(cmd.version!==before.version)throw new StrategyConflict()
       if(cmd.action==="approve"&&before.draft){
         const why=before.warning||before.draft.rationale
@@ -148,7 +161,9 @@ export async function cabinetStrategy(pool:Pool,owner:string,brand:string,cmd:St
         await append("kept",before.current.plan,cmd.reason)
       }else throw new StrategyConflict()
     }
+    const result=view()
+    if(cmd.action!=="inspect")result.discussion=await discussion(db,[owner,brand,"strategy"])
     await db.query("COMMIT")
-    return view()
+    return result
   }catch(error){await db.query("ROLLBACK");throw error}finally{db.release()}
 }

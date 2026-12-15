@@ -1,4 +1,5 @@
 "use client"
+import {DiscussionPanel,ConversationHistory} from "./discussion"
 import Link from "next/link"
 import { useEffect, useState, type FormEvent } from "react"
 import { shift } from "../../application/analytics/brand-overview"
@@ -187,11 +188,13 @@ export function Strategy({brandId,name}:{brandId:string;name:string}){
         <Icon name="target"/><span>{measures[plan.signal]} · {limit===null?"ზღვარს სრული მონაცემების დაგროვების შემდეგ განვსაზღვრავთ.":"გადახედვის ზღვარი კვირაში — "+fmt(limit)+". გადახედვა სამი სუსტი კვირის შემდეგ, თუ სამივეში გამოქვეყნდა პოსტი."}</span>
       </div>}
       <div className="st-actions" aria-busy={busy}>
-        {!mode?<>{draft&&<button type="button" className="cab-button" disabled={busy} onClick={()=>void act("approve")}>ვეთანხმები <Icon name="check"/></button>}
-          <button type="button" disabled={busy} className="st-button" onClick={()=>edit("revise")}>{draft?"მაქვს შენიშვნა":"პრიორიტეტის შეცვლა"}</button>
+        {!mode?<DiscussionPanel<StrategyScreen> brandId={brandId} screen={data} subject={draft?"სტრატეგიის წინადადება":"მოქმედი სტრატეგია"}
+          locked={busy} lock={setBusy} onUpdate={(fresh,row)=>{setData(fresh);setNotice(row?"":"სტრატეგია განახლდა. გადახედე მოქმედ ვერსიას.");setError("")}}
+          primary={draft&&<button type="button" className="cab-button" disabled={busy} onClick={()=>void act("approve")}>ვეთანხმები <Icon name="check"/></button>}>
+          <button type="button" disabled={busy} className="st-button" onClick={()=>edit("revise")}>ხელით შეცვლა</button>
           {current&&<Link href="/cabinet?tab=week" className="st-link">კვირის გეგმა →</Link>}
           {draft&&current&&<button className="st-link" disabled={busy} onClick={()=>edit("keep")}>მოქმედი დავტოვოთ</button>}
-        </>:<form key={mode} onSubmit={submit}>
+        </DiscussionPanel>:<form key={mode} onSubmit={submit}>
           {mode==="revise"&&<div className="st-pair">
             <label>რა არის ახლა მთავარი კომპანიისთვის?
               <select name="priority" defaultValue={plan.priority}>{Object.entries(priorities).map(([k,n])=><option key={k} value={k}>{n}</option>)}</select>
@@ -215,6 +218,7 @@ export function Strategy({brandId,name}:{brandId:string;name:string}){
       {!draft&&frame.status==="ready"&&<h2 className="st-fact">{historyFact(frame)}</h2>}
       <Graph key={plan.signal+version} frame={frame} plan={plan} limit={limit}/>
     </div>
+    <ConversationHistory data={data.discussion}/>
     {archive.length>0&&<Ledger entries={archive} key={archive[0]!.id}/>}
     {previous.length>0&&<details className="st-block"><summary>ადრინდელი ჩანაწერები · {previous.length}</summary>
       {previous.map((p,i)=><div className="st-prior" key={i}><div className="st-row"><strong>{p.label}</strong><time>{stamp(p.date)}</time></div><p>{p.body}</p></div>)}
