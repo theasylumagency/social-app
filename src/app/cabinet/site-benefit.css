@@ -1,0 +1,34 @@
+.site-benefit{
+  container:site-benefit / inline-size;
+  background:var(--paper);border:1px solid var(--line);border-radius:15px;
+  font-size:14px;line-height:1.65;overflow-wrap:anywhere;color:var(--ink);
+}
+.cab .site-benefit{margin-top:15px}
+.checkout .site-plan-note{font-size:13px;color:var(--muted)}
+.site-benefit summary{
+  display:grid;align-items:center;grid-template-columns:auto minmax(0,1fr) auto;
+  gap:5px 13px;cursor:pointer;list-style:none;padding:14px 18px;
+}
+.site-benefit summary::-webkit-details-marker{display:none}
+.site-benefit summary:focus-visible{outline:3px solid #579ce7;outline-offset:3px;border-radius:14px}
+.site-benefit summary>svg,.site-benefit summary>span:last-child{color:var(--blue,#275c9d)}
+.site-benefit summary strong{font-weight:600}
+.site-benefit summary>span>span{display:block;color:var(--muted);font-weight:400;font-size:13px;margin-top:3px}
+.site-benefit summary>span:last-child{display:flex;align-items:center;gap:3px;font-size:13px;font-weight:550}
+.site-benefit summary>span svg{width:17px;height:17px}
+.site-benefit[open] summary>span svg{transform:rotate(180deg)}
+.site-benefit>div{padding:0 18px 16px;display:grid;gap:12px}
+.site-benefit table{width:100%;border-collapse:collapse;color:var(--muted);font-size:13px}
+.site-benefit :is(th,td){border-block:1px solid var(--line);padding:9px 7px;text-align:center}
+.site-benefit th{font-weight:400}
+.site-benefit th:first-child{text-align:left;padding-left:0}
+.site-benefit thead th,.site-benefit tbody td:last-child{font-weight:600;color:var(--ink)}
+.site-benefit[data-period=year] tr>:last-child,.site-benefit[data-period=month] tr>:nth-child(2){background:var(--accent-soft);color:var(--ink)}
+.cab-main .site-benefit p,.checkout .site-benefit p{margin:0;color:var(--muted);font-size:13px}
+@container site-benefit (max-width:540px){
+  .site-benefit summary{grid-template-columns:auto minmax(0,1fr);padding:13px;align-items:start;column-gap:9px}
+  .site-benefit summary>svg{margin-top:2px}
+  .site-benefit summary>span:last-child{grid-column:2}
+  .site-benefit>div{padding-inline:13px}
+  .site-benefit :is(th,td){padding-inline:4px;font-size:12px}
+}

@@ -1,0 +1,29 @@
+.cab .web-choices{display:grid;min-width:0;padding:0;margin:0;border:0;width:100%;gap:10px}
+.cab .web-choices legend{font-size:15px;font-weight:600;margin-bottom:9px}
+.cab .web-choices legend span,.cab .web-panel small{color:var(--muted);font-weight:400}
+.cab .web-choices div{display:flex;flex-wrap:wrap;gap:8px}
+.cab .web-choices label{display:flex;align-items:center;gap:8px;border:1px solid var(--line);width:auto;cursor:pointer;border-radius:12px;padding:11px 14px;font-size:14px}
+.cab .web-choices label:has(:checked){background:var(--accent-soft);border-color:var(--blue)}
+.cab .web-choices input[type=radio]{appearance:auto;width:16px;height:16px;accent-color:var(--blue);padding:0;margin:0}
+.cab .web-panel,.cab .web-note,#profile{scroll-margin-top:24px;overflow-wrap:anywhere}
+.cab .web-panel > header,.cab .web-live>strong,.cab .web-panel button{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.cab .web-panel svg{width:18px;height:18px;flex:none}
+.cab .web-logo{display:grid;place-items:center;background:var(--accent-soft);color:var(--blue);border-radius:13px;width:44px;height:44px}
+.cab .web-logo svg{width:23px;height:23px}
+.cab .web-panel > header p,.cab .web-panel small{font-size:13px;line-height:1.7;display:block}
+.cab .web-panel > header h2,.cab .web-note h2{font-size:20px;line-height:1.45}
+.cab .web-panel h3{font-size:17px}
+.cab .web-panel :is(.web-start,.web-live){display:grid;grid-template-columns:minmax(0,1fr);width:100%;justify-items:start;align-content:start;gap:11px}
+.cab .web-panel .web-live>strong{color:var(--green)}
+.cab .web-panel summary{cursor:pointer;color:var(--blue);font-size:14px}
+.cab .web-panel .web-guide,.cab .web-panel .web-start details,.cab .web-live>details{width:100%}
+.cab .web-panel details[open]>:is(form,p,ol){margin-block:14px}
+.cab .web-guide ol{padding-left:20px;list-style:decimal;display:grid;gap:8px;font-size:14px;line-height:1.7}
+.cab .web-panel .web-match{justify-content:space-between;border-radius:14px;background:var(--tint);border:1px solid var(--line);padding:16px;width:100%;cursor:pointer;text-align:left;font-size:14px}
+.cab .web-match:hover{border-color:var(--blue)}
+.cab .web-match>b{color:var(--blue)}
+.cab .web-note{gap:10px}
+.cab .web-panel .cab-button{flex-wrap:nowrap;line-height:1.5}
+.cab .web-panel :is(p,li),.cab .web-note p{font-size:15px;line-height:1.75}
+.cab .web-live>details>form+form{padding-top:14px;border-top:1px solid var(--line)}
+@media(max-width:560px){.cab .web-choices label,.cab .web-panel .cab-button{width:100%;font-size:14px}.cab .web-logo{width:36px;height:36px}.cab .web-panel > header{flex-wrap:nowrap}.cab .web-panel > header>div{min-width:0}.cab .web-panel > header h2{font-size:17px}}

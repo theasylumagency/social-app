@@ -4,6 +4,8 @@ import { orders,verified } from "../_server/sandbox"
 import { selection,upgradeAmount } from "../../lib/billing/orders"
 import { CheckStatus,CopyTestCard } from "./_parts/controls"
 import { Shell } from "./_parts/shell"
+import { SiteBenefit } from "../cabinet/site-benefit"
+import "../cabinet/site-benefit.css"
 
 export const metadata={title:"სატესტო გადახდა · UNDA Social",robots:{index:false,follow:false}}
 export default async function Checkout({searchParams}:{searchParams:Promise<Record<string,string|string[]|undefined>>}){
@@ -30,6 +32,7 @@ export default async function Checkout({searchParams}:{searchParams:Promise<Reco
       order?.demo_refund_at?<p>წინა გამოწერა გაუქმებულია. თანხა არ ჩამოგჭრია.</p>:failed?<p role="alert">{order.state==="declined"?"გადახდა უარყოფილია.":"წინა შეკვეთა გაუქმდა ან ვადა გაუვიდა."} შეგიძლია ხელახლა სცადო.</p>:null}
     <div className="order-plan"><div><strong>{q.name}</strong><small>{q.brands}</small></div>
       <div><strong>{q.price.toLocaleString("fr-FR")} ₾</strong><small>{q.period==="year"?"წელიწადში":"თვეში"}</small></div></div>
+    {!(failed&&current&&args.result==="1")&&<SiteBenefit period={q.period} checkoutPlan={q.plan}/>}
     {approved?<><p>თანხა არ ჩამოგეჭრა. არჩეული ტარიფი უკვე მოქმედებს შენს სამუშაო სივრცეში.</p>
       {current.save_card&&!current.token_box&&<p role="alert">ავტომატური განახლება ვერ ჩაირთო. შენს გადახდას ერთჯერადად ვთვლით.</p>}
       <Link className="auth-primary" href="/cabinet">სამუშაო სივრცეში შესვლა →</Link></>:
@@ -37,7 +40,7 @@ export default async function Checkout({searchParams}:{searchParams:Promise<Reco
     pending?<><p>Flitt-ის პასუხს ვამოწმებთ. ახალი შეკვეთა არ შეიქმნება.</p><CheckStatus/></>:
     <>
       {current&&<p>დარჩენილი დღეებისთვის გადასახდელი სხვაობაა <b>{(amount/100).toFixed(2)} ₾</b>. მიმდინარე პერიოდის დასრულების თარიღი უცვლელია. დაგეგმილი ცვლილება გაუქმდება.</p>}
-      {resume?<p>შეგიძლია გააგრძელო იგივე შეკვეთა.</p>:<a className="auth-text-button" href="/cabinet?tab=subscription">ტარიფის შეცვლა</a>}
+      {resume?<p>შეგიძლია გააგრძელო იგივე შეკვეთა.</p>:<a className="auth-text-button" href={"/cabinet?tab=subscription&plan="+q.plan+"&period="+q.period+"#plans"}>ტარიფის შეცვლა</a>}
       <div className="test-card"><div><strong>სატესტო Visa</strong><CopyTestCard/></div>
         <b>4444 5555 1111 6666</b><div><span>ვადა 12/30</span><span>CVV 123</span></div></div>
       <p>გამოიყენე მხოლოდ ზემოთ მითითებული სატესტო ბარათი. პირადი ბარათის მონაცემები არ შეიყვანო.</p>

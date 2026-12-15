@@ -20,7 +20,7 @@ const sources:Source[]=["web","social","team"]
 const colors={idea:"var(--blue)",confirmed:"var(--green)",open:"var(--gold)"}
 const status={idea:"ჩვენი დასკვნა",confirmed:"შენ დაადასტურე",open:"დასაზუსტებელია"}
 type Tab=Source|Finding["key"]|"analysis"
-type Props={brandId:string;name:string;notes:string;evidence:Evidence;refresh:boolean}
+type Props={siteState?:import("../../lib/brand/website").SiteState;brandId:string;name:string;notes:string;evidence:Evidence;refresh:boolean}
 function Flow({selected,items,e,move}:{selected:Tab;items:Finding[];e:Evidence;move:number}){
   const insight=items.find(f=>f.key===selected)
   const all=selected==="analysis"
@@ -62,7 +62,7 @@ function SourceDetail({selected,info,choose,items}:{selected:Tab;info:Props;choo
       {site&&<><p className="up-hint">{e.saved?"შენახული კვლევა":"მთავარი გვერდი"} · {e.observed}</p>
         <h3>{site.name}</h3><p>{site.description}</p>{site.topics.length>0&&<ul>{site.topics.map(t=><li key={t}>{t}</li>)}</ul>}
         <a className="cab-tool" href={site.url} target="_blank" rel="noopener noreferrer">წყაროს ნახვა ↗</a></>}
-      {e.status!=="ready"&&<p className="up-note">{e.status==="absent"?"პროფილში ვებსაიტის მისამართი ჯერ არ არის.":e.status==="checking"||e.status==="waiting"?
+      {e.status!=="ready"&&<p className="up-note">{e.status==="absent"?(info.siteState==="building"?"ვებსაიტი მზადდება. მისამართს პროფილში დაამატებ.":info.siteState==="none"?"ბრენდს ვებსაიტი ჯერ არ აქვს. სოციალურ ქსელებში შედეგებს ახლაც დავაკვირდებით.":"პროფილში ვებსაიტის მისამართი ჯერ არ არის."):e.status==="checking"||e.status==="waiting"?
         "განახლებული ინფორმაცია მთავარი გვერდის შემოწმების შემდეგ გამოჩნდება.":e.status==="deferred"?"პროფილის მისამართი შეიცვალა. ახალ გვერდს შემდეგი გეგმური შემოწმებისას წავიკითხავთ.":e.status==="insufficient"?"მთავარ გვერდზე საკმარისი ტექსტი ვერ ვიპოვეთ.":"მთავარი გვერდის წაკითხვა ვერ მოხერხდა."}</p>}
       {!site&&<a className="cab-tool" href="#profile" onClick={()=>document.getElementById("profile")?.setAttribute("open","")}>პროფილის ნახვა →</a>}
     </>:selected==="social"?<>
@@ -130,7 +130,7 @@ export function Portrait(props:Props){
     return ()=>clearTimeout(timer)
   },[props.refresh,router])
   const replies=Number(!!e.answers.voice)+Number(!!e.answers.topic)
-  const names=[["ვებსაიტი",e.site?"მთავარი გვერდი":e.status==="absent"?"არ არის":e.status==="deferred"?"დაგეგმილია":e.status==="waiting"||e.status==="checking"?"მოწმდება":"ვერ წავიკითხეთ"],
+  const names=[["ვებსაიტი",e.site?"მთავარი გვერდი":e.status==="absent"?(props.siteState==="building"?"მზადდება":props.siteState==="none"?"ჯერ არ აქვს":"მისამართი უცნობია"):e.status==="deferred"?"დაგეგმილია":e.status==="waiting"||e.status==="checking"?"მოწმდება":"ვერ წავიკითხეთ"],
     [e.accounts.length===1?e.accounts[0]!.channel:"სოციალური",e.accounts.length?e.accounts.length+" ანგარიში":"კავშირი არ არის"],
     ["გუნდი",replies?replies+" პასუხი":"პროფილი"]]
   return <div id="unda-portrait" style={{"--up-tone":colors[f?.state??"idea"]} as CSSProperties}>

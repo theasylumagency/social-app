@@ -31,6 +31,13 @@ import { CurrentActions } from "./actions"
 import { shift,utcDate,validPeriod } from "../../application/analytics/brand-overview"
 import "./overview.css"
 import "./portrait.css"
+import "./site-benefit.css"
+import "./site-requests.css"
+import "./website.css"
+import "./ga-report.css"
+import { Website, WebsiteNote } from "./website"
+import { currentSession } from "../_server/auth"
+import { gaView } from "../../lib/brand/ga-link"
 
 export const metadata={title:"პირადი კაბინეტი — UNDA Social",robots:{index:false,follow:false}}
 const titles={brand:"ბრენდი",strategy:"სტრატეგია",week:"კვირის გეგმა",content:"პოსტები",results:"შედეგები",connections:"კავშირები",subscription:"გამოწერა",overview:"მიმოხილვა"}
@@ -40,14 +47,14 @@ function Command({id,action,label,next="brand"}:{id:string;action:string;label:s
   return <form action="/cabinet/brand" method="post"><input type="hidden" name="id" value={id}/>
     <input type="hidden" name="next" value={next}/><button name="action" value={action} className="cab-tool">{label}</button></form>
 }
-type Query={revision?:string;week?:string;item?:string;library?:string;tab?:string;from?:string;to?:string;plan?:string;period?:string;issue?:string;use?:string;intent?:string;connection?:string;add?:string;saved?:string}
+type Query={edit?:string;ga?:string;revision?:string;week?:string;item?:string;library?:string;tab?:string;from?:string;to?:string;plan?:string;period?:string;issue?:string;use?:string;intent?:string;connection?:string;add?:string;saved?:string}
 export default async function Cabinet({searchParams}:{searchParams:Promise<Query>}){
   const query=await searchParams
   const pick=selection(query.plan,query.period)
   const choice=pick?"&plan="+pick.plan+"&period="+pick.period:""
   const research=choice?"/research?"+choice.slice(1):"/research"
   const tab=typeof query.tab==="string"&&Object.hasOwn(titles,query.tab)?query.tab as keyof typeof titles:"overview"
-  const user=await verified("/cabinet?tab="+tab+choice)
+  const user=await verified("/cabinet?tab="+tab+choice+(tab==="connections"?"#website":""))
   const pool=getDatabasePool(),store=orders()
   const [{readAt,current:m,pending,last},all,jar]=await Promise.all([store.account(user.id),profiles(pool,user.id),cookies()])
   const list=all.filter(b=>!b.archived), archived=all.filter(b=>b.archived)
@@ -84,6 +91,9 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
   const now=new Date(),week=currentWeek(now),period=week
   const start=typeof query.week==="string"&&permittedWeek(query.week,now)?query.week:week
   const ready=socialConnectionsAvailable()
+  const ga=brand?.website&&(dashboard||tab==="brand"||tab==="connections")?
+    await gaView(pool,{owner:user.id,session:(await currentSession())?.session.id??""},brand.id,brand.website,
+      tab==="connections"&&!!m&&jar.has("unda-ga-pick")):{link:null,pending:null}
   return <Frame name={user.name||"ანგარიში"} tab={tab} choice={choice} paid={!!m}>
     {tab!=="subscription"&&!dashboard&&!report&&!((tab==="strategy"||tab==="week")&&m&&brand)&&heading}
     {tab!=="subscription"&&!dashboard&&tab!=="overview"&&!choosingPage&&select}
@@ -91,7 +101,7 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
     {query.issue==="website"&&<p role="alert" className="cab-alert">შეამოწმე ვებსაიტის მისამართი. შეგიძლია მიუთითო მხოლოდ დომენი, მაგალითად example.com.</p>}
     {query.issue==="brand"&&<p className="cab-alert" role="alert">ცვლილება ვერ შეინახა. შეამოწმე მონაცემები და ტარიფის ლიმიტი. არქივში გადატანამდე გათიშე აქტიური კავშირები და დაასრულე დაწყებული დაკავშირება.</p>}
     {tab==="subscription"?<Subscription readAt={readAt} current={m} last={last} pending={pending} first={await store.first(user.id)} count={list.length} query={query} pick={pick}/>:
-     dashboard?<Overview key={[brand?.id,tab,range.from,range.to].join("/")} brandId={brand?.id??""} brandName={brand?.name??""}
+     dashboard?<Overview gaHost={ga.link?.host??""} key={[brand?.id,tab,range.from,range.to].join("/")} brandId={brand?.id??""} brandName={brand?.name??""}
        accounts={connected.map(a=>a.channel)} last={lastDay} initial={range} details={tab==="results"}>
        {select}
        {tab==="overview"&&brand&&<CurrentActions owner={user.id} brand={brand.id} week={week}/>}
@@ -100,17 +110,18 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
       {guest&&<Link className="cab-notice" href={research}>კვლევა გელოდება. გადახედე და შეინახე →</Link>}
       {subscribe}
     </>:tab==="brand"?<>
-      {report&&editing&&<Portrait key={editing.id+report.evidence.observed} brandId={editing.id} name={editing.name} notes={editing.notes}
+      {report&&editing&&<Portrait key={editing.id+report.evidence.observed} brandId={editing.id} siteState={editing.site_state} name={editing.name} notes={editing.notes}
         evidence={report.evidence} refresh={report.due||report.evidence.status==="checking"}/>}
 
-      {m&&<details key={(editing?.id??"new")+(selected?.id??"")} className="portrait-fold" id="profile" open={!report||!!selected||!!query.issue}>
+      {m&&editing&&!selected&&<WebsiteNote brand={editing} m={m} linked={!!ga.link}/>}
+      {m&&<details key={(editing?.id??"new")+(selected?.id??"")} className="portrait-fold" id="profile" open={!report||!!selected||!!query.issue||query.edit==="1"}>
         <summary>{editing?"პროფილის რედაქტირება":"ახალი ბრენდი"}</summary>
         <section className="cab-panel">
         <div className="cab-actions"><h2>{editing?"ბრენდის პროფილი":"ახალი ბრენდი"}</h2>
         {editing&&list.length<limit&&<Link href={brandLink+"&add=1"}>+ ბრენდის დამატება</Link>}
         {!editing&&brand&&<Link href={brandLink}>გაუქმება</Link>}</div>
         {selected&&<p>კვლევის მონაცემები შევსებულია. შენახვამდე გადაამოწმე ბრენდი. შენახვისას პროფილში არსებული სახელი, ვებსაიტი და აღწერა ამ მონაცემებით შეიცვლება.</p>}
-        <BrandForm key={(editing?.id??"new")+(selected?.id??"")} website={selected?.snapshot.url??editing?.website??draft?.website??""}
+        <BrandForm initialState={editing?.site_state??"unknown"} key={(editing?.id??"new")+(selected?.id??"")} website={selected?.snapshot.url??editing?.website??draft?.website??""}
           actions={<>
           <label>რას აკეთებს ბრენდი და ვისთვის? · სურვილისამებრ<textarea name="notes" rows={4} maxLength={1400} defaultValue={selected?[selected.snapshot.name,selected.snapshot.description,...selected.snapshot.topics].join("\n").slice(0,1400):editing?.notes??draft?.notes??""}/></label>
           <div className="cab-actions"><button className="cab-button" name="next" value={editing?"brand":"connections"}>{editing?"შენახვა":"შენახვა და კავშირებზე გადასვლა →"}</button>
@@ -128,8 +139,10 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
         {list.map(b=><div className="cab-row" key={b.id}><strong>{b.name}</strong><details><summary>არქივში გადატანა</summary><p>მონაცემები შენარჩუნდება. აღდგენას თავისუფალი ადგილის შემთხვევაში შეძლებ.</p><Command id={b.id} action="archive" label="დადასტურება"/></details></div>)}
         {archived.map(b=><div className="cab-row" key={b.id}><span>{b.name} · არქივი</span>{list.length<limit&&<Command id={b.id} action="restore" label="აღდგენა"/>}</div>)}
         <Link href={manage}>ტარიფის მართვა →</Link></section></details>}
-    </>:tab==="connections"&&brand&&(m||connected.length>0)?<>
+    </>:tab==="connections"&&brand&&(m||connected.length>0||ga.link)?<>
       <ConnectionsClient key={brand.id+query.intent+query.connection} brandId={brand.id} brandName={brand.name} home={connectLink} accounts={connected} available={ready} canStart={!!m} intentId={m&&typeof query.intent==="string"?query.intent:""} outcome={typeof query.connection==="string"?query.connection:""}/>
+      {!choosingPage&&(m||ga.link)&&<Website pool={pool} owner={user.id} brand={brand} m={m} access={ga}
+        result={typeof query.ga==="string"?query.ga:""} siteError={query.issue==="site"} last={lastDay}/>}
       {!m&&subscribe}
     </>:!m?subscribe:!brand?create:tab==="strategy"?<Strategy key={brand.id} brandId={brand.id} name={brand.name}/>:
      tab==="week"?<WeekBoard key={brand.id+start} brandId={brand.id} name={brand.name} start={start} note={notes.find(n=>n.period===week)?.body??""}/>:

@@ -1,5 +1,6 @@
 "use client"
 
+import {GAReport} from "./ga-report"
 import Link from "next/link"
 import { useEffect, useState, useRef, type ReactNode } from "react"
 import { days, shift, validPeriod, keys, sum, windowData, type Metric, type Amount,
@@ -103,8 +104,8 @@ function Chart({k,current,previous,empty,retry}:{k:Metric;current:Point[];previo
   </section>
 }
 
-type OverviewProps={brandId:string;brandName:string;accounts:Channel[];last:string;initial:Period;children?:ReactNode;details:boolean}
-export function Overview({brandId,brandName,accounts,last,initial,details,children}:OverviewProps){
+type OverviewProps={gaHost?:string;brandId:string;brandName:string;accounts:Channel[];last:string;initial:Period;children?:ReactNode;details:boolean}
+export function Overview({gaHost,brandId,brandName,accounts,last,initial,details,children}:OverviewProps){
   const [range,setRange]=useState(initial)
   const {from,to}=range
   const [k,setKey]=useState<Metric>("views")
@@ -191,6 +192,7 @@ export function Overview({brandId,brandName,accounts,last,initial,details,childr
     </div>
     <Chart key={k+from+to} k={k} current={totals.current} previous={totals.previous} empty={issue}
       retry={report?.status==="unavailable"&&<button type="button" className="cab-tool" onClick={()=>setAttempt(attempt+1)}>სცადე თავიდან</button>}/>
+    {gaHost&&<GAReport host={gaHost} brandId={brandId} from={from} to={to}/>}
     {details&&series.length>0&&<section className="ov-breakdown"><h2>ქსელების მიხედვით</h2>
       {series.map((s,i)=>{
         const data=windowData([s],from,to)

@@ -1,0 +1,61 @@
+/* Keep the existing fonts, grid and checkout. No inline styles under the public CSP. */
+.home .try-free > .shell {row-gap: 2rem}
+.try-free .website-note {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.25rem 6%;
+  border-top: 1px solid #b5c8e2;
+  padding-top: 1.8rem;
+  margin-top: 1.5rem;
+  color: #1a365b;
+}
+.try-free .website-note p {font-size: 1rem; max-width: 54em}
+.website-note a {flex-shrink: 0}
+.website-note a, .website-offer a, .website-price a {
+  text-decoration: underline;
+  text-underline-offset: .26em;
+  font-weight: 530;
+}
+.website-note a:hover, .website-offer a:hover, .website-price a:hover {color: #164e9a}
+.website-offer {
+  background: white;
+  color: var(--ink);
+  padding-block: clamp(3.5rem, 6.5vw, 7.5rem);
+  overflow-wrap: anywhere;
+}
+.website-offer .shell {display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7%}
+.website-offer .overline {color: #385477; font-weight: 500}
+.website-offer h2 {
+  font-size: clamp(2rem, 3.6vw, 4rem);
+  margin-top: 1.15rem;
+  max-width: 13em;
+  text-wrap: balance;
+}
+.website-offer p {font-size: clamp(1rem, 1.16vw, 1.16rem); line-height: 1.8; max-width: 41em; color: #3e4855}
+.website-offer header p {margin-block: 1.45rem; max-width: 33em}
+.website-offer article p {margin-top: .8rem}
+.website-offer article + article {border-top: 1px solid #cdd3df; margin-top: 1.8rem; padding-top: 1.8rem}
+.website-offer .website-terms {
+  font-size: .94rem;
+  margin-top: 1.1rem;
+  border-left: 2px solid #aac5ed;
+  padding-left: 1rem;
+  color: #244267;
+}
+.price .website-price {color: #334b6b; margin-top: 1rem; font-size: .94rem; line-height: 1.7}
+.website-price :is(.website-year, .website-multi) {display: none}
+.calculator:has(input[value=solo]:checked):has(input[value=year]:checked) .website-year {
+  display: inline;
+  font-weight: 530;
+}
+.calculator:has(input[value=year]:checked) .website-month,
+.calculator:has(input[name=brands]:not([value=solo]):checked) .website-month {display: none}
+.calculator:has(input[name=brands]:not([value=solo]):checked) .website-multi {display: inline}
+@media (max-width: 840px) {
+  .try-free .website-note {margin: 0; flex-direction: column; align-items: start; gap: .8rem}
+  .website-offer .shell {grid-template-columns: minmax(0, 1fr); gap: 2.25rem}
+  .website-offer h2 {font-size: clamp(1.875rem, 7.6vw, 3rem)}
+  .website-offer header p {max-width: 41em; margin-block: 1rem}
+}

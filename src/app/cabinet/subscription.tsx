@@ -1,6 +1,7 @@
 import Link from "next/link"
 import { SUBSCRIPTION_PLANS } from "../../application/subscriptions/policy"
 import { selection, upgradeAmount, type Membership, type Order, type Choice } from "../../lib/billing/orders"
+import { SiteBenefit } from "./site-benefit"
 
 const when=(d:Date)=>d.toLocaleDateString("ka-GE",{day:"numeric",month:"long",year:"numeric",timeZone:"Asia/Tbilisi"})
 const fee=(period:string)=>period==="month"?"თვეში":"წელიწადში"
@@ -37,6 +38,9 @@ export function Subscription({readAt,current:m,pending,last,first,count,pick,que
       <p>{m.demo_renew?"შემდეგი განახლება":"წვდომის ბოლო დღე"} · {when(m.cycle_end)}</p>
       {next&&<p>შემდეგი პერიოდიდან იმოქმედებს <b>{next.name} · {next.price} ₾ {fee(next.period)}</b></p>}
       <div className="cab-actions"><a className="cab-button" href="#plans">ტარიფის შეცვლა ↓</a>
+        {active.plan==="solo"&&active.period==="year"&&!refundPending&&<Link prefetch={false} href={count?"/cabinet?tab=connections#website":"/cabinet?tab=brand#profile"}>
+          {count?"ვებსაიტი და ანალიტიკა →":"ვებსაიტის მოსათხოვად დაამატე ბრენდი →"}
+        </Link>}
         {!pending&&next&&<Change order={m} action="undo" label="დაგეგმილი ცვლილების გაუქმება"/>}</div>
     </section>:<section className="cab-panel"><span className="cab-tag">მიმდინარე ტარიფი</span><h2>უფასო ანგარიში</h2><p>პირადი კაბინეტი და შენახული კვლევები გამოწერის გარეშეც შენთან რჩება.</p></section>}
     {pending&&<section className="cab-panel"><h2>დაუსრულებელი გადახდა</h2>
@@ -47,6 +51,7 @@ export function Subscription({readAt,current:m,pending,last,first,count,pick,que
         {(["month","year"] as const).map(t=><Link key={t} aria-current={t===period?"true":undefined} href={manage+"&period="+t+"#plans"}>{t==="month"?"თვიური":"წლიური"}</Link>)}
       </nav></div>
       <p className="cab-help">{period==="year"?"წლიური ტარიფით 12 თვეს 10 თვის ფასად იღებ.":"ფასი მითითებულია ერთი თვისთვის."}</p>
+      <SiteBenefit period={period}/>
       <div className="plan-options">{Object.entries(SUBSCRIPTION_PLANS).map(([plan,details])=>{
         const q=selection(plan,period)!
         const same=active?.plan===plan&&active.period===period
@@ -55,6 +60,7 @@ export function Subscription({readAt,current:m,pending,last,first,count,pick,que
         const diff=m?upgradeAmount(m,q,readAt):null
         return <article key={plan} className={"cab-panel"+(same||(!m&&pick?.plan===plan)?" is-selected":"")}>
           <h3>{q.name}</h3><span>{q.brands}</span><div><strong>{q.price} ₾</strong><p className="cab-help">{fee(period)}</p></div>
+          {period==="year"&&<p className="cab-help">{plan==="solo"?"საინფორმაციო საიტი და ჰოსტინგი შედის ფასში.":"ვებსაიტის შექმნა ცალკე შეთანხმებით."}</p>}
           {refundPending?<span>დაბრუნება მიმდინარეობს</span>:same?<b className="cab-tag">მიმდინარე ტარიფი</b>:scheduled?<b className="cab-tag">დაგეგმილია</b>:pending?<span>გადახდა მიმდინარეობს</span>:
             count>details.brandLimit?<p className="cab-help">აქტიურია {count} ბრენდი. ჯერ გადაიტანე ზედმეტი ბრენდები <Link href="/cabinet?tab=brand">არქივში</Link>.</p>:
             !m?<Link className="cab-button" href={checkout(q)} prefetch={false}>არჩევა →</Link>:higher?

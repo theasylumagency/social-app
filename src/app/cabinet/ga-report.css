@@ -1,0 +1,31 @@
+.cab .ga-report{
+  container:ga-report / inline-size;width:100%;min-width:0;box-sizing:border-box;
+  border:1px solid var(--line);border-radius:16px;background:var(--paper);
+  padding:clamp(16px,3vw,25px);color:var(--ink);font-variant-numeric:tabular-nums;
+  overflow-wrap:anywhere
+}
+.cab .ga-report header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:7px 16px}
+.cab .ga-report h2{font-size:19px;margin-bottom:3px}
+.cab .ga-report header span,.cab .ga-report p{font-size:13px;line-height:1.65;color:var(--muted)}
+.cab .ga-report .ga-body{display:grid;grid-template-columns:minmax(0,1fr);gap:13px;margin-top:16px}
+.cab .ga-report .ga-values{display:grid;grid-template-columns:minmax(0,1.38fr) repeat(4,minmax(0,1fr));margin:0;gap:6px}
+.cab .ga-values>div{display:grid;grid-template-rows:1fr auto;gap:9px;padding:14px 11px;border-radius:11px;background:var(--tint)}
+.cab .ga-values dt{font-size:13px;line-height:1.5;color:var(--muted);font-weight:500;text-wrap:balance}
+.cab .ga-values dd{margin:0;line-height:1.25;font-weight:610;font-size:clamp(19px,3cqw,29px);letter-spacing:-.035em}
+.cab .ga-values>div:first-child{background:var(--accent-soft)}
+.cab .ga-values>div:first-child :is(dt,dd){color:var(--blue)}
+.cab .ga-report .ga-notes{display:grid;gap:4px}
+.cab .ga-report details{border-top:1px solid var(--line);padding-top:12px}
+.cab .ga-report details p{margin-top:8px}
+.cab .ga-report summary,.cab .ga-report .cab-tool,.cab .ga-report a{font-size:13px;font-weight:550;color:var(--blue);cursor:pointer}
+@container ga-report (max-width:710px){
+  .cab .ga-report .ga-values{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cab .ga-values>div:first-child{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:14px}
+  .cab .ga-values dd{font-size:23px}
+}
+@container ga-report (max-width:320px){
+  .cab .ga-values>div{padding:11px 8px}
+  .cab .ga-values dt{font-size:12px}
+  .cab .ga-values dd{font-size:20px}
+  .cab .ga-report h2{font-size:17px}
+}

@@ -1,14 +1,14 @@
 import type { Pool } from "pg"
 import { randomUUID } from "node:crypto"
-import { brandWebsite } from "../brand/website"
+import { brandWebsite, siteState, type SiteState } from "../brand/website"
 import { brandCount, capacity, membership, serialized } from "./orders"
 import { ensurePersonalWorkspace } from "../../infrastructure/postgres/workspace-store"
 import { currentWeek } from "../../application/dashboard/model"
 
-export type Profile = {id:string;name:string;notes:string;website:string;archived:boolean}
+export type Profile = {id:string;name:string;notes:string;website:string;site_state:SiteState;archived:boolean}
 export async function profiles(pool:Pool,owner:string) {
   return (await pool.query<Profile>(`SELECT b.id,coalesce(p.name,'ახალი ბრენდი') AS name,
-    coalesce(p.website,'') AS website,coalesce(p.notes,'') AS notes,coalesce(p.archived,false) AS archived
+    coalesce(p.website,'') AS website,CASE WHEN p.website<>'' THEN 'existing' ELSE coalesce(p.site_state,'unknown') END AS site_state,coalesce(p.notes,'') AS notes,coalesce(p.archived,false) AS archived
     FROM workspaces w JOIN brands b ON b.workspace_id=w.id LEFT JOIN brand_profiles p ON p.brand_id=b.id
     WHERE w.owner_user_id=$1 ORDER BY b.created_at,b.id`,[owner])).rows
 }
@@ -48,15 +48,17 @@ export async function editWorkspace(pool:Pool,owner:string,form:FormData){
     if(action!=="save")return null
     const name=field("name"), website=brandWebsite(field("website")), notes=field("notes")
     if(!name||name.length>100||website===null||notes.length>1400)return null
+    const state=siteState(field("site_state"),website)
+    if(!state)return null
     const target=id||"brand:"+randomUUID()
     if(!brand){
       const {rows:[count]}=await c.query("SELECT count(*)::int AS n FROM brands WHERE workspace_id=$1",[workspaceId])
       if(count.n>=50)return null
       await c.query("INSERT INTO brands(id,created_at,workspace_id) VALUES($1,now(),$2)",[target,workspaceId])
     }
-    await c.query(`INSERT INTO brand_profiles(brand_id,name,website,notes) VALUES($1,$2,$3,$4)
-      ON CONFLICT(brand_id) DO UPDATE SET name=excluded.name,website=excluded.website,notes=excluded.notes,updated_at=now()`,
-      [target,name,website,notes])
+    await c.query(`INSERT INTO brand_profiles(brand_id,name,website,notes,site_state) VALUES($1,$2,$3,$4,$5)
+      ON CONFLICT(brand_id) DO UPDATE SET name=excluded.name,website=excluded.website,site_state=excluded.site_state,notes=excluded.notes,updated_at=now()`,
+      [target,name,website,notes,state])
     return target
   })
 }

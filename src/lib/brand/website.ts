@@ -15,3 +15,15 @@ export function brandWebsite(input: string): string | null {
     return address
   } catch { return null }
 }
+
+export type SiteState="unknown"|"existing"|"none"|"building"
+export function siteState(choice:string,website:string):SiteState|null {
+  if(website)return choice&&choice!=="existing"&&choice!=="unknown"?null:"existing"
+  if(!choice||choice==="unknown")return "unknown"
+  return choice==="existing"||choice==="building"||choice==="none"?choice:null
+}
+
+export function siteHost(website:string) {
+  const url=brandWebsite(website)
+  return url?new URL(url).hostname.replace(/^www\./,""):""
+}

@@ -1,3 +1,4 @@
+import {callback,handleSite} from "./analytics"
 import {DiscussionConflict} from "../../../infrastructure/postgres/cabinet-discussion-store"
 import { cabinetWeek, WeekInputError } from "../../../infrastructure/postgres/cabinet-week-store"
 import { parseWeek } from "../../../lib/brand/week"
@@ -12,11 +13,15 @@ import { rememberBrand } from "../../_server/active-brand"
 import { brandWebsite } from "../../../lib/brand/website"
 import { editWorkspace } from "../../../lib/billing/workspace"
 
+export async function GET(request:Request){return callback(request)}
+
 export async function POST(request:Request){
   const auth=await authenticateAccountRequest(request)
   if(auth.error)return auth.error
   const data=await request.formData()
   const action=String(data.get("action"))
+  if(action.startsWith("ga.")||action.startsWith("site."))
+    return handleSite({owner:auth.session.user.id,session:auth.session.session.id},data,action)
   if(action.startsWith("weekly.")){
     if(!testingPayments())return new Response(null,{status:403})
     const start=String(data.get("week")??""),now=new Date()
