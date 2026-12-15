@@ -15,7 +15,19 @@ unit=/etc/systemd/system/$name.service
 site=/etc/nginx/sites-enabled/unda-sandbox
 previous=$(systemctl show -p WorkingDirectory --value "$name")
 [[ $previous =~ ^/srv/unda/releases/([a-f0-9]{12})$ ]]
-base=$(source_git rev-parse --verify "${previous##*/}^{commit}")
+base=0ed2ce12c03237d5a8932da608ad42912db9a718
+# Compare deployed sources as well as Git refs. A production release can
+# contain changes from a separate deployment. Do not overwrite those.
+check_base(){
+  local dir rc=0
+  dir=$(mktemp -d)
+  source_git archive "$base" | tar -xf - -C "$dir"
+  (cd "$dir" && diff -qr --no-dereference -x .next -x node_modules -x next-env.d.ts -x tsconfig.tsbuildinfo . "$previous") || rc=$?
+  rm -rf -- "$dir"
+  return "$rc"
+}
+echo "CHECK_SOURCES $previous"
+check_base
 head=$(source_git rev-parse --verify HEAD)
 release=/srv/unda/releases/${head:0:12}
 [[ "$previous" != "$release" && ! -e "$release" && -f $unit && ! -L $unit && -f $site && ! -L $site ]]
