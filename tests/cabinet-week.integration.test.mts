@@ -43,6 +43,16 @@ test("weekly outlines: ownership, versioned edits, archive and review",{skip:!pr
   assert.equal(before.plan,null)
   assert.equal(before.measurement?.views,0)
   assert.equal(before.notes,"old note")
+  const runId=randomUUID()
+  await pool.query("INSERT INTO weekly_planning_runs(id,owner_user_id,brand_id,week_start,version,status,step,payload) VALUES($1,'u','a','2026-11-30',1,'approved','ready',$2)",
+    [runId,{objective:{objective:"earlier goal"}}])
+  await pool.query("INSERT INTO weekly_post_batches(run_id,status,step,payload) VALUES($1,'ready','ready',$2)",
+    [runId,{outline:{cadenceReason:"one topic",posts:[{title:"story",format:"text",channels:[{channel:"facebook"}],dayOffset:2,why:"share"}]}}])
+  const old=(await run(undefined,"2026-11-30"))!
+  assert.equal(old.plan?.items[0]?.date,"2026-12-02")
+  assert.equal(old.plan?.basis,"one topic")
+  assert.deepEqual(old.published,[])
+  assert.ok(old.legacy)
   const initial=(await strategy({action:"read"}))!
   const active=(await strategy({action:"approve",version:initial.version}))!
   const [a,b]=await Promise.all([run(),run()])

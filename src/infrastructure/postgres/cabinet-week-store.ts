@@ -50,9 +50,23 @@ export async function cabinetWeek(pool:Pool,owner:string,brand:string,start:stri
       WHERE r.owner_user_id=$1 AND r.brand_id=$2 AND r.week_start=$3 AND r.status IN ('approved','ready')
       ORDER BY (r.status='approved') DESC,r.version DESC LIMIT 1`,args)).rows[0]
     const legacy:Outline|null=old?{strategy:null,goal:"",priority:"awareness",signal:"views",brief:"",stage:0,focus:old.objective||"კვირის ჩანაწერი",
-      basis:old.rationale||"",watch:"",deferred:[],items:(old.outline?.posts??[]).flatMap(post=>post.channels.map(c=>({
+      basis:old.outline?.cadenceReason||old.rationale||"",watch:"",deferred:[],items:(old.outline?.posts??[]).flatMap(post=>post.channels.map(c=>({
         date:shift(start,post.dayOffset),title:post.title,channel:c.channel,format:post.format,why:post.why||c.reason
       }))).filter(p=>Object.hasOwn(formats,p.format))}:null
+    // Only attribute publication when the exact run, placement and channel
+    // have a positive delivery result. Aggregate metrics are never proof.
+    const published=past?(await db.query<NonNullable<WeekScreen["published"]>[number]>(`SELECT DISTINCT ON (i.id)
+        t.payload #>> ARRAY['outline','posts',(substring(i.post_key from 2)::int-1)::text,'title'] AS title,
+        i.channel,coalesce(r.published_at,c.published_at) AS date
+      FROM weekly_planning_runs w JOIN weekly_post_batches t ON t.run_id=w.id
+      JOIN social_publication_inputs i ON i.source_weekly_run_id=w.id AND i.brand_id=w.brand_id
+      JOIN social_content_schedules s ON s.publication_input_id=i.id AND s.channel=i.channel AND s.brand_id=i.brand_id
+      JOIN social_publish_attempts a ON a.schedule_id=s.id AND a.channel=i.channel
+      JOIN social_publish_results r ON r.attempt_id=a.id
+      LEFT JOIN social_publish_reconciliations c ON c.attempt_id=a.id AND c.status='publicationFound'
+      WHERE w.owner_user_id=$1 AND w.brand_id=$2 AND w.week_start=$3
+        AND (r.status='published' OR c.id IS NOT NULL) AND coalesce(r.published_at,c.published_at) IS NOT NULL
+      ORDER BY i.id,date`,args)).rows:[]
     const proposal=past?null:recommend(strategy,start,today,live.name,previous)
     const saved=()=>changes[0]?.body??legacy
     const proposalKey=()=>hash([owner,brand,start,today,changes[0]?.id,proposal,strategy.version,accounts,old?.objective])
@@ -91,7 +105,7 @@ export async function cabinetWeek(pool:Pool,owner:string,brand:string,start:stri
     const prior=[...new Set([...history,...notes.map(n=>n.period),...strategy.frame.weeks.filter(w=>w.posts!==null||w.views!==null||w.engagement!==null).map(w=>shift(w.date,-6))])]
       .filter(d=>permittedWeek(d,now)&&d<thisWeek).sort().reverse()
     await db.query("COMMIT")
-    return {start,today,thisWeek,available,version:proposalKey(),plan,proposal,changes,legacy:!!old&&!plan?.goal,
+    return {start,today,thisWeek,available,published,version:proposalKey(),plan,proposal,changes,legacy:!!old&&!plan?.goal,
       notes:[brief?.objective,notes.find(n=>n.period===start)?.body].filter(Boolean).join("\n\n"),
       conclusion:changes.find(r=>r.source==="reviewed")?.reason??"",measurement,assessment:review?.assessment?.why??"",prior,
       otherStrategy:!!proposal&&!!plan&&(proposal.strategy!==plan.strategy||(!plan.strategy&&plan.goal!==proposal.goal)||plan.items.some(i=>i.date>=today&&!available.includes(i.channel))||(!plan.items.length&&!!plan.deferred.length&&!!available.length)),

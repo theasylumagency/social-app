@@ -9,7 +9,7 @@ import {Icon} from "../workspace/icons"
 const days=["ორშ","სამ","ოთხ","ხუთ","პარ","შაბ","კვი"]
 const link=(date:string)=>"/cabinet?tab=week&week="+date
 const dates=(start:string)=>days.map((_,i)=>shift(start,i))
-type Props={brandId:string;name:string;start:string;note?:string;item?:number}
+type Props={brandId:string;name:string;start:string;note?:string;item?:number;revision?:string}
 type Mode="edit"|"refresh"|"review"
 const stamp=(s:string)=>displayDate(s,{year:"numeric"})
 async function request(id:string,start:string,action:Mode|"read",version="",reason="",edit?:WeekEdit,signal?:AbortSignal){
@@ -57,7 +57,7 @@ function Calendar({view,plan}:{view:WeekScreen;plan:Outline}){
         <span className="wk-why">რატომ ახლა? <Icon name="down"/></span>
       </summary>
       <div><p>{p.why}</p>
-        {start===thisWeek&&<a href={"/cabinet?tab=content&week="+start+"&item="+i}>პოსტებში გახსნა →</a>}</div>
+        {start===thisWeek&&<a href={"/cabinet?tab=content&week="+start+"&item="+i+"&revision="+view.version.slice(0,16)}>პოსტებში გახსნა →</a>}</div>
     </details>)}
     {!visible.length&&<p className="wk-quiet">{filter?"ამ დღეს პუბლიკაცია გეგმაში არ არის.":"ამ გეგმაში გამოქვეყნების თარიღები მითითებული არ არის."}</p>}
   </>
@@ -121,10 +121,14 @@ function Results({view}:{view:WeekScreen}){
       return <div key={k} className="wk-sub"><small>{measures[k]}</small><strong>{n==null?"—":fmt(n)}</strong></div>
     })}</div>
     <small>დაკავშირებული არხების ჯამი · UTC. ტირე არასრულ მონაცემს აღნიშნავს. ამ ჯამით ცალკეული პოსტის გამოქვეყნებას ვერ დავადასტურებთ.</small>
+    {view.published?.length?<div className="wk-sub">
+      <h3>გამოქვეყნება დადასტურებულია</h3>
+      {view.published.map((p,i)=><p key={i}>{stamp(p.date)} · {networks[p.channel]} · {p.title||"პუბლიკაცია"}</p>)}
+    </div>:view.plan&&!!view.plan.items.length&&<small>გეგმის ცალკეული პუბლიკაციების შესრულების დადასტურება არ გვაქვს.</small>}
     {view.assessment&&<p>{view.assessment}</p>}{view.conclusion&&<div><h3>კვირის დასკვნა</h3><p>{view.conclusion}</p></div>}
   </div>
 }
-export function WeekBoard({brandId,name,start,note,item}:Props){
+export function WeekBoard({brandId,name,start,note,item,revision}:Props){
   const [view,setView]=useState<WeekScreen|null>(null),[error,setError]=useState("")
   const [mode,setMode]=useState<Mode|null>(null),[saved,setSaved]=useState(false)
   useEffect(()=>{
@@ -136,10 +140,10 @@ export function WeekBoard({brandId,name,start,note,item}:Props){
   const plan=view?.plan,current=start===view?.thisWeek,past=!!view&&start<view.thisWeek
   const pending=error?<p role="alert">{error} <a href={link(start)}>ხელახლა ცდა</a></p>:<p role="status">კვირის გეგმა იტვირთება…</p>
   if(item!==undefined){
-    const p=plan?.items[item]
+    const p=revision===view?.version.slice(0,16)?plan?.items[item]:null
     return <div id="unda-week">{!view?pending:<div className="wk-sub">
       <a href={link(start)}>← კვირის გეგმა</a>
-      {p?<><h3>{p.title}</h3><small>{shortDate(p.date)} · {networks[p.channel]} · {formats[p.format]}</small><p>{p.why}</p></>:<p>გეგმა შეიცვალა. ხელახლა აირჩიე პუბლიკაცია.</p>}
+      {p?<><h3>{p.title}</h3><small>{shortDate(p.date)} · {networks[p.channel]} · {formats[p.format]}</small><p>{p.why}</p></>:<p>მონაცემები განახლდა. ხელახლა აირჩიე პუბლიკაცია.</p>}
     </div>}</div>
   }
   const edit=(m:Mode)=>{setSaved(false);setMode(m)}
@@ -177,7 +181,7 @@ export function WeekBoard({brandId,name,start,note,item}:Props){
         {!past&&<div className="wk-tasks">
           {!view.available.length&&<p>თარიღების შესარჩევად <a href="/cabinet?tab=connections">დააკავშირე სოციალური ანგარიში →</a></p>}
           {!view.proposal?.strategy&&<p>გეგმა წინასწარია. <a href="/cabinet?tab=strategy">გადახედე და დაამტკიცე სტრატეგია →</a></p>}
-          {view.pendingChange&&<p>სტრატეგიის ცვლილება განხილვის ეტაპზეა. გეგმა მოქმედ სტრატეგიას ეყრდნობა.</p>}
+          {view.pendingChange&&!view.otherStrategy&&<p>სტრატეგიის ცვლილება განხილვის ეტაპზეა. გეგმა მოქმედ სტრატეგიას ეყრდნობა.</p>}
           {view.otherStrategy&&!!view.available.length&&<p>სტრატეგია ან არხები შეიცვალა. გადახედე ახალ რეკომენდაციას. შენახული გეგმა უცვლელია.</p>}
         </div>}
       </section>:<section className="wk-panel"><h2>ამ კვირის გეგმა არ ინახება</h2><p>ქვემოთ შეგიძლია ნახო ხელმისაწვდომი შედეგები და ჩანაწერები.</p></section>}
@@ -185,13 +189,16 @@ export function WeekBoard({brandId,name,start,note,item}:Props){
         <div className="wk-line"><h2>{count?"რატომ "+count+" პუბლიკაცია?":"პუბლიკაციები"}</h2><Count items={plan.items}/></div>
         {why&&<p>{why}</p>}
         {plan.comparison&&<small>{plan.comparison}</small>}
-        {view.available.length>1&&!past&&<div className="wk-actions">{view.available.map(ch=>
-          <small key={ch}>{networks[ch]} · {plan.items.filter(p=>p.channel===ch).length}</small>)}</div>}
+        {view.available.length>1&&!past&&<div className="wk-actions">{view.available.map(ch=>{
+          const n=plan.items.filter(p=>p.channel===ch).length
+          return <small key={ch}>{networks[ch]} · {n}{!n&&!changed&&!view.legacy&&!plan.deferred.length&&
+            (ch==="facebook"?" · ამჯერად იდეას ვიზუალურად ვაჩვენებთ.":" · თემას ერთი ტექსტით ვხსნით.")}</small>
+        })}</div>}
         {plan.preparation&&!past&&<details><summary>რა უნდა მოვამზადოთ?</summary><p>{plan.preparation}</p>
           {plan.items.some(p=>p.format!=="text")&&<p>მოვამზადოთ შესაბამისი ვიზუალური მასალა და შევამოწმოთ გამოყენების უფლება.</p>}</details>}
         {plan.deferred.length>0&&<div className="wk-sub"><strong>გეგმის მიღმა დარჩა</strong>{plan.deferred.map((s,i)=><p key={i}>{s}</p>)}</div>}
         {!past&&!mode&&!!view.available.length&&<div className="wk-actions">
-          {!view.otherStrategy&&<button className="wk-btn" onClick={()=>edit("edit")}><Icon name="edit"/>გეგმის შეცვლა</button>}
+          {!view.otherStrategy&&!view.legacy&&<button className="wk-btn" onClick={()=>edit("edit")}><Icon name="edit"/>გეგმის შეცვლა</button>}
           {(view.otherStrategy||changed||view.legacy)&&<button className="wk-link" onClick={()=>edit("refresh")}>რეკომენდაციის ნახვა →</button>}
         </div>}
         {mode&&mode!=="review"&&editor}

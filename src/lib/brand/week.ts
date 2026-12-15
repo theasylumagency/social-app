@@ -18,6 +18,7 @@ export type Revision={id:string;source:"edited"|"suggested"|"reviewed";reason:st
 export type WeekScreen={
   start:string;today:string;thisWeek:string;version:string;available:Channel[];plan:Outline|null;proposal:Outline|null
   changes:Revision[];notes:string;conclusion:string;measurement:Week|null;assessment:string
+  published?:{title:string;channel:Channel;date:string}[]
   prior:string[];legacy:boolean;otherStrategy:boolean;pendingChange:boolean
 }
 export function localDate(now:Date){

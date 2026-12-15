@@ -39,7 +39,7 @@ function Command({id,action,label,next="brand"}:{id:string;action:string;label:s
   return <form action="/cabinet/brand" method="post"><input type="hidden" name="id" value={id}/>
     <input type="hidden" name="next" value={next}/><button name="action" value={action} className="cab-tool">{label}</button></form>
 }
-type Query={week?:string;item?:string;library?:string;tab?:string;from?:string;to?:string;plan?:string;period?:string;issue?:string;use?:string;intent?:string;connection?:string;add?:string;saved?:string}
+type Query={revision?:string;week?:string;item?:string;library?:string;tab?:string;from?:string;to?:string;plan?:string;period?:string;issue?:string;use?:string;intent?:string;connection?:string;add?:string;saved?:string}
 export default async function Cabinet({searchParams}:{searchParams:Promise<Query>}){
   const query=await searchParams
   const pick=selection(query.plan,query.period)
@@ -133,7 +133,7 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
     </>:!m?subscribe:!brand?create:tab==="strategy"?<Strategy key={brand.id} brandId={brand.id} name={brand.name}/>:
      tab==="week"?<WeekBoard key={brand.id+start} brandId={brand.id} name={brand.name} start={start} note={notes.find(n=>n.period===week)?.body??""}/>:
      tab==="content"?<section className="cab-panel">
-      {query.week===week&&typeof query.item==="string"&&/^[0-9]$/.test(query.item)&&<WeekBoard key={brand.id+week+query.item} brandId={brand.id} name={brand.name} start={week} item={Number(query.item)}/>}
+      {query.week===week&&typeof query.item==="string"&&/^[0-9]$/.test(query.item)&&<WeekBoard key={brand.id+week+query.item} revision={typeof query.revision==="string"?query.revision:""} brandId={brand.id} name={brand.name} start={week} item={Number(query.item)}/>}
       <h2>კვირის დასაწყისი · {week}</h2>
       <form key={brand.id+tab} className="cab-editor" method="post" action="/cabinet/brand">
         <input type="hidden" name="id" value={brand.id}/><input type="hidden" name="action" value={tab}/>

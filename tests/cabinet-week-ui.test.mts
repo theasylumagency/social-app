@@ -43,7 +43,7 @@ test("weekly goal, calendar, reasons, draft editor, history and truthful totals"
   assert.equal(doc.querySelectorAll(".wk-days button").length,7)
   assert.match(doc.querySelector(".wk-intro")!.textContent,/დაამტკიცე სტრატეგია/)
   assert.ok(doc.querySelector(".wk-event")!.textContent.includes(outline.items[0]!.why))
-  assert.equal(doc.querySelector(".wk-event a")!.getAttribute("href"),"/cabinet?tab=content&week="+start+"&item=0")
+  assert.equal(doc.querySelector(".wk-event a")!.getAttribute("href"),"/cabinet?tab=content&week="+start+"&item=0&revision="+week.version.slice(0,16))
   await press(".wk-days button:last-child")
   assert.equal(doc.querySelectorAll(".wk-event").length,0)
   await press(".wk-days button:last-child")
