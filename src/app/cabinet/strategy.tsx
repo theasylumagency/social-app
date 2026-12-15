@@ -189,6 +189,7 @@ export function Strategy({brandId,name}:{brandId:string;name:string}){
       <div className="st-actions" aria-busy={busy}>
         {!mode?<>{draft&&<button type="button" className="cab-button" disabled={busy} onClick={()=>void act("approve")}>ვეთანხმები <Icon name="check"/></button>}
           <button type="button" disabled={busy} className="st-button" onClick={()=>edit("revise")}>{draft?"მაქვს შენიშვნა":"პრიორიტეტის შეცვლა"}</button>
+          {current&&<Link href="/cabinet?tab=week" className="st-link">კვირის გეგმა →</Link>}
           {draft&&current&&<button className="st-link" disabled={busy} onClick={()=>edit("keep")}>მოქმედი დავტოვოთ</button>}
         </>:<form key={mode} onSubmit={submit}>
           {mode==="revise"&&<div className="st-pair">

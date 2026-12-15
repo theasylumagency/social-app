@@ -1,0 +1,100 @@
+import {createHash} from "node:crypto"
+import type {Pool} from "pg"
+import {currentWeek} from "../../application/dashboard/model"
+import {shift} from "../../application/analytics/brand-overview"
+import {type StrategyScreen} from "../../lib/brand/strategy"
+import {formats,localDate,permittedWeek,recommend,type WeekAction,type Outline,type Revision,type WeekScreen} from "../../lib/brand/week"
+import {cabinetStrategy,StrategyConflict} from "./cabinet-strategy-store"
+import {overviewAccounts} from "./overview-store"
+import type {PostSchedule} from "../../blueprints/social/weekly-planning/posts"
+
+const hash=(x:unknown)=>createHash("sha256").update(JSON.stringify(x)).digest("hex")
+export class WeekInputError extends Error {}
+export async function cabinetWeek(pool:Pool,owner:string,brand:string,start:string,cmd:WeekAction,now=new Date(),
+  getStrategy:(...args:Parameters<typeof cabinetStrategy>)=>Promise<StrategyScreen|null>=cabinetStrategy):Promise<WeekScreen|null>{
+  if(!permittedWeek(start,now))throw new WeekInputError()
+  const thisWeek=currentWeek(now),today=localDate(now),past=start<thisWeek
+  const strategy=await getStrategy(pool,owner,brand,{action:"read"},undefined,now)
+  if(!strategy)return null
+  const db=await pool.connect()
+  try{
+    await db.query("BEGIN")
+    const args=[owner,brand,start]
+    const live=(await db.query<{name:string}>(`SELECT coalesce(p.name,'ბრენდი') name
+      FROM brands b JOIN workspaces w ON w.id=b.workspace_id LEFT JOIN brand_profiles p ON p.brand_id=b.id
+      JOIN sandbox_checkouts c ON c.workspace_id=w.id AND c.state='approved'
+        AND c.demo_expired_at IS NULL AND c.demo_refund_at IS NULL AND c.cycle_end>now()
+      WHERE w.owner_user_id=$1 AND b.id=$2 AND NOT coalesce(p.archived,false) FOR UPDATE OF b,c`,[owner,brand])).rows[0]
+    if(!live){await db.query("ROLLBACK");return null}
+    const last=(await db.query(`SELECT id::text FROM cabinet_strategy_events WHERE actor_id=$1 AND brand_id=$2 ORDER BY cabinet_strategy_events.id DESC LIMIT 1`,[owner,brand])).rows[0]
+    const accounts=await overviewAccounts(db,owner,brand)
+    const available=[...new Set(accounts.map(a=>a.channel))]
+    if(last?.id!==strategy.archive[0]?.id||hash(available)!==hash(strategy.frame.channels))throw new StrategyConflict()
+    const revisions=async()=>(await db.query<Revision>(`SELECT id::text,reason,body,source,created_at AS date
+      FROM cabinet_week_versions WHERE owner_id=$1 AND brand_id=$2 AND week_start=$3::date
+      ORDER BY cabinet_week_versions.id DESC LIMIT 40`,args)).rows
+    let changes=await revisions()
+    const previous=(await db.query<{body:Outline}>(`SELECT body FROM cabinet_week_versions
+      WHERE owner_id=$1 AND brand_id=$2 AND week_start=$3::date-7 ORDER BY id DESC LIMIT 1`,args)).rows[0]?.body
+    const history=(await db.query<{date:string}>(`SELECT DISTINCT week_start::text AS date FROM (
+      SELECT week_start FROM cabinet_week_versions WHERE owner_id=$1 AND brand_id=$2
+      UNION SELECT week_start FROM weekly_planning_runs WHERE owner_user_id=$1 AND brand_id=$2 AND status IN ('ready','approved')
+      UNION SELECT week_start FROM weekly_briefs WHERE updated_by=$1 AND brand_id=$2
+      ) t ORDER BY date DESC`,[owner,brand])).rows.map(r=>r.date)
+    const notes=(await db.query<{period:string;body:string}>(`SELECT period,body FROM brand_work_notes
+      WHERE brand_id=$1 AND section='week' ORDER BY period DESC`,[brand])).rows
+    const brief=(await db.query(`SELECT objective FROM weekly_briefs WHERE updated_by=$1 AND brand_id=$2 AND week_start=$3`,args)).rows[0]
+    const old=(await db.query<{objective:string;rationale:string;outline:PostSchedule|null}>(`
+      SELECT r.payload#>>'{objective,objective}' AS objective,r.payload#>>'{objective,rationale}' AS rationale,
+      t.payload->'outline' AS outline FROM weekly_planning_runs r LEFT JOIN weekly_post_batches t ON t.run_id=r.id AND t.status='ready'
+      WHERE r.owner_user_id=$1 AND r.brand_id=$2 AND r.week_start=$3 AND r.status IN ('approved','ready')
+      ORDER BY (r.status='approved') DESC,r.version DESC LIMIT 1`,args)).rows[0]
+    const legacy:Outline|null=old?{strategy:null,goal:"",priority:"awareness",signal:"views",brief:"",stage:0,focus:old.objective||"კვირის ჩანაწერი",
+      basis:old.rationale||"",watch:"",deferred:[],items:(old.outline?.posts??[]).flatMap(post=>post.channels.map(c=>({
+        date:shift(start,post.dayOffset),title:post.title,channel:c.channel,format:post.format,why:post.why||c.reason
+      }))).filter(p=>Object.hasOwn(formats,p.format))}:null
+    const proposal=past?null:recommend(strategy,start,today,live.name,previous)
+    const saved=()=>changes[0]?.body??legacy
+    const proposalKey=()=>hash([owner,brand,start,today,changes[0]?.id,proposal,strategy.version,accounts,old?.objective])
+    const append=async(source:Revision["source"],body:Outline,reason:string)=>{
+      await db.query(`INSERT INTO cabinet_week_versions(owner_id,brand_id,week_start,source,body,reason)
+        VALUES($1,$2,$3,$4,$5,$6)`,[...args,source,body,reason])
+      changes=await revisions()
+    }
+    // Persist a working outline only for a current approved strategy. Never
+    // backfill old weeks or turn a preview into evidence of publication.
+    if(cmd.action==="read"&&start===thisWeek&&proposal?.strategy&&!saved()&&available.length)
+      await append("suggested",proposal,"მოქმედი სტრატეგიის მიხედვით მომზადებული მონახაზი")
+    if(cmd.action!=="read"){
+      if(cmd.version!==proposalKey())throw new StrategyConflict()
+      const plan=saved()??proposal
+      if(!plan)throw new WeekInputError()
+      if(cmd.action==="review"&&past)await append("reviewed",plan,cmd.reason)
+      else if(cmd.action==="refresh"&&proposal){
+        const items=[...plan.items.filter(p=>p.date<today),...proposal.items]
+        if(["facebook","instagram"].some(ch=>items.filter(p=>p.channel===ch).length>5))throw new WeekInputError()
+        await append("edited",{...proposal,items,basis:cmd.reason,comparison:""},cmd.reason)
+      }
+      else if(cmd.action==="edit"&&proposal){
+        const items=cmd.edit.items
+        if(plan.strategy!==proposal.strategy||!plan.goal)throw new StrategyConflict()
+        if(items.some(p=>p.date>=today&&!available.includes(p.channel))||["facebook","instagram"].some(ch=>items.filter(p=>p.channel===ch).length>5))
+          throw new WeekInputError()
+        const frozen=(list:Outline["items"])=>list.filter(p=>p.date<today).map(p=>[p.date,p.channel,p.title,p.format,p.why])
+        if(hash(frozen(items))!==hash(frozen(plan.items)))throw new WeekInputError()
+        await append("edited",{...plan,...cmd.edit,basis:cmd.reason,deferred:[],comparison:"",preparation:""},cmd.reason)
+      }else throw new WeekInputError()
+    }
+    const plan=saved()??proposal
+    const review=strategy.archive.find(r=>r.kind==="review"&&r.frame.weeks.at(-1)?.date===shift(start,6))
+    const measurement=(review?.frame??strategy.frame).weeks.find(w=>w.date===shift(start,6))??null
+    const prior=[...new Set([...history,...notes.map(n=>n.period),...strategy.frame.weeks.filter(w=>w.posts!==null||w.views!==null||w.engagement!==null).map(w=>shift(w.date,-6))])]
+      .filter(d=>permittedWeek(d,now)&&d<thisWeek).sort().reverse()
+    await db.query("COMMIT")
+    return {start,today,thisWeek,available,version:proposalKey(),plan,proposal,changes,legacy:!!old&&!plan?.goal,
+      notes:[brief?.objective,notes.find(n=>n.period===start)?.body].filter(Boolean).join("\n\n"),
+      conclusion:changes.find(r=>r.source==="reviewed")?.reason??"",measurement,assessment:review?.assessment?.why??"",prior,
+      otherStrategy:!!proposal&&!!plan&&(proposal.strategy!==plan.strategy||(!plan.strategy&&plan.goal!==proposal.goal)||plan.items.some(i=>i.date>=today&&!available.includes(i.channel))||(!plan.items.length&&!!plan.deferred.length&&!!available.length)),
+      pendingChange:!!strategy.current&&!!strategy.draft}
+  }catch(error){await db.query("ROLLBACK");throw error}finally{db.release()}
+}

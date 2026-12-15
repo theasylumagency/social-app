@@ -1,3 +1,5 @@
+import { cabinetWeek, WeekInputError } from "../../../infrastructure/postgres/cabinet-week-store"
+import { parseWeek } from "../../../lib/brand/week"
 import { cabinetStrategy, parseStrategy, StrategyConflict } from "../../../infrastructure/postgres/cabinet-strategy-store"
 import { after } from "next/server"
 import { answerPortrait,observeSite,portrait } from "../../../infrastructure/postgres/portrait-store"
@@ -14,6 +16,21 @@ export async function POST(request:Request){
   if(auth.error)return auth.error
   const data=await request.formData()
   const action=String(data.get("action"))
+  if(action.startsWith("weekly.")){
+    if(!testingPayments())return new Response(null,{status:403})
+    const start=String(data.get("week")??""),now=new Date()
+    const cmd=parseWeek(data,start,now)
+    if(!cmd)return new Response(null,{status:400})
+    try{
+      const view=await cabinetWeek(getDatabasePool(),auth.session.user.id,String(data.get("id")??""),start,cmd,now)
+      if(!view)return new Response(null,{status:403})
+      return Response.json(view,{headers:{"Cache-Control":"private, no-store"}})
+    }catch(error){
+      if(error instanceof StrategyConflict)return new Response(null,{status:409})
+      if(error instanceof WeekInputError)return new Response(null,{status:400})
+      throw error
+    }
+  }
   if(action.startsWith("strategy.")){
     if(!testingPayments())return new Response(null,{status:403})
     const cmd=parseStrategy(data)

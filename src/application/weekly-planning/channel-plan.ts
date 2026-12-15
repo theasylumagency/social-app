@@ -17,6 +17,9 @@ export function channelPlanningContext(run: PlanningRun, existing?: PostsPayload
   const audiences = run.payload.basis.payload.landscape!.entries.filter(e => e.influence !== "none").map(entry => ({ name: entry.audience.name, situation: entry.source === "operator" ? entry.audience.buyingSituation : entry.audience.description }))
   return {
     business: run.payload.basis.payload.understanding!.summary, audiences,
+    strategy: strategy ? { objective: strategy.objective, horizon: strategy.horizon, audienceChange: strategy.plan.audienceChange,
+      journey: strategy.plan.journey, barriers: strategy.plan.barriers, proofNeeds: strategy.plan.proofNeeds,
+      contentRoles: strategy.plan.contentRoles, mustNotClaim: strategy.plan.mustNotClaim, measurement: strategy.measurement } : null,
     weeklyObjective: run.payload.objective?.objective ?? null, priority: run.payload.priority,
     week: run.week, plannedOn: run.payload.plannedOn, remainingDays,
     channels: POST_CHANNELS.map(channel => ({ channel, enabled: allowed.includes(channel), approvedRecommendation: strategy?.channels.find(c => c.channel === channel) ?? null })),
@@ -48,5 +51,5 @@ export async function createChannelPlan(run: PlanningRun, reason: BrandReasoner,
     return fixed
   }
   const referenceKeys = [...run.payload.basis.payload.landscape!.entries.map((_, i) => `a${i + 1}`), ...run.payload.directions.map((_, i) => `d${i + 1}`)]
-  return reason<WeeklyChannelPlan>({ step: "post_channel_plan", version: "post-channel-plan-v1", prompt: CHANNEL_PLAN_PROMPT, input, schema: CHANNEL_PLAN_SCHEMA, validate: value => [...validateChannelPlan(value as WeeklyChannelPlan, constraints), ...validatePlanningProse(value, referenceKeys)] })
+  return reason<WeeklyChannelPlan>({ step: "post_channel_plan", version: "post-channel-plan-v2", prompt: CHANNEL_PLAN_PROMPT, input, schema: CHANNEL_PLAN_SCHEMA, validate: value => [...validateChannelPlan(value as WeeklyChannelPlan, constraints), ...validatePlanningProse(value, referenceKeys)] })
 }
