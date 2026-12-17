@@ -1,31 +1,32 @@
 #!/usr/bin/env bash
-# sudo bash demo.sh [G-XXXXXXXXXX] from /home/ubuntu/a on gdemo.
-# Only issue TLS after DNS has been approved. Without a tag, publish the untracked page.
+# sudo bash demo.sh [G-XXXXXXXXXX] from /home/ubuntu/a on gademo.
+# Update only an existing demo vhost. Without a tag, restore the untracked page.
 set -Eeuo pipefail
 export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/snap/bin LC_ALL=C
 umask 022
 trap 'echo "DEMO_STOP line $LINENO" >&2' ERR
 [[ $EUID == 0 && ${SUDO_USER:-} == ubuntu && $(hostname -s) == unda-prod-01 ]]
+if (( $# == 1 )); then set -- "${1^^}"; fi
 [[ $# == 0 || ( $# == 1 && ${1:-} =~ ^G-[A-Z0-9]{10}$ ) ]]
 host=demo.unda.pro
 ip=135.125.236.154
 repo=/home/ubuntu/a
-base=f71ca8cea7ffba425b128d43865c77abeee974c2
+base=130073e651d5e057087ff9f5141a572dbee2edbe
 site=/etc/nginx/sites-enabled/zz-unda-demo
 marker='# UNDA Analytics demo. Managed by demo.sh.'
 live=/etc/letsencrypt/live/$host
 acme=/var/www/unda-acme
-ca=https://acme-v02.api.letsencrypt.org/directory
 exec 9>/run/lock/unda-public.lock
 flock -n 9
 [[ $0 -ef "$repo/demo.sh" && ! -L "$repo/demo.sh" ]]
 git_src(){ sudo -Hu ubuntu git -C "$repo" "$@"; }
 head=$(git_src rev-parse HEAD)
-[[ $(git_src branch --show-current) == gdemo ]]
+[[ $(git_src branch --show-current) == gademo ]]
 [[ $(git_src rev-list -1 --parents HEAD) == "$head $base" ]]
-[[ $(git_src diff --no-renames --name-status "$base" "$head") == $'A\tdemo.sh\nA\tscripts/demo/index.html\nA\tscripts/demo/render.mjs\nA\ttests/demo.test.mjs' ]]
+[[ $(git_src diff --no-renames --name-status "$base" "$head") == $'M\tdemo.sh\nM\tscripts/demo/index.html\nM\ttests/demo.test.mjs' ]]
 git_src diff --quiet HEAD --
 git_src show "$head:demo.sh" | cmp - "$repo/demo.sh"
+[[ -f $site && ! -L $site && -s $live/fullchain.pem && -s $live/privkey.pem ]]
 echo "DEMO_CHECK $head"
 ip -o -4 addr show scope global | awk -v ip="$ip" 'split($4,a,"/") && a[1]==ip {ok=1} END{exit !ok}'
 python3 - "$host" "$ip" <<'PY'
@@ -35,11 +36,6 @@ if answers != {sys.argv[2]}: sys.exit("DEMO_DNS_MISMATCH")
 PY
 systemctl is-active --quiet nginx
 [[ -d $acme && ! -L $acme && ! -L $site ]]
-command -v certbot > /dev/null
-account=$(sed -nE 's/^account[[:space:]]*=[[:space:]]*([a-f0-9]{32})[[:space:]]*$/\1/p' /etc/letsencrypt/renewal/app.unda.pro.conf)
-[[ $account =~ ^[a-f0-9]{32}$ ]]
-acct=/etc/letsencrypt/accounts/${ca#https://}/$account
-[[ -s $acct/regr.json && -s $acct/private_key.json ]]
 # Reject any prior vhost reference outside our own file, including duplicate names.
 nginx -T | awk -v own="$site:" -v host="$host" '
   /^# configuration file / {skip=($4==own)}
@@ -62,6 +58,7 @@ git_src archive "$head" scripts/demo/index.html scripts/demo/render.mjs tests/de
 )
 [[ -s $tmp/src/index.html && ! -L $tmp/src/index.html ]]
 install -m 0644 "$tmp/src/index.html" "$tmp/index.html"
+grep -Fq 'https://policies.google.com/technologies/partner-sites?hl=en' "$tmp/index.html"
 grep -Fq '<title>UNDA | Analytics demo</title>' "$tmp/index.html"
 if (($#)); then
   grep -Fq "gtag('config', '$1'" "$tmp/index.html"
@@ -70,7 +67,7 @@ else
 fi
 digest=$(sha256sum < "$tmp/index.html" | cut -d' ' -f1)
 root=/var/www/unda-demo-$digest
-# One dedicated vhost. The initial ACME-only configuration serves no content.
+# Keep the existing webroot for automated certificate renewal.
 config(){
   cat <<HTTP
 $marker
@@ -85,10 +82,6 @@ server {
         try_files \$uri =404;
     }
 HTTP
-  if [[ $# == 0 ]]; then
-    printf '    location / { return 404; }\n}\n'
-    return
-  fi
   cat <<HTTPS
     location / { return 308 https://$host\$request_uri; }
 }
@@ -115,14 +108,10 @@ server {
 }
 HTTPS
 }
-prior=0
-if [[ -e $site ]]; then
-  [[ -f $site && $(head -n1 "$site") == "$marker" && $(stat -c %u "$site") == 0 ]]
-  old=$(sed -nE 's|^    root (/var/www/unda-demo-[a-f0-9]{64});$|\1|p' "$site")
-  [[ $old =~ ^/var/www/unda-demo-[a-f0-9]{64}$ && -f $old/index.html ]]
-  config "$old" | cmp - "$site"
-  prior=1
-fi
+[[ -f $site && $(head -n1 "$site") == "$marker" && $(stat -c %u "$site") == 0 ]]
+old=$(sed -nE 's|^    root (/var/www/unda-demo-[a-f0-9]{64});$|\1|p' "$site")
+[[ $old =~ ^/var/www/unda-demo-[a-f0-9]{64}$ && -f $old/index.html ]]
+config "$old" | cmp - "$site"
 if [[ -e $root || -L $root ]]; then
   [[ -d $root && ! -L $root && ! -L $root/index.html && -f $root/index.html ]]
   [[ $(stat -c %u:%a "$root") == 0:755 && $(stat -c %u:%a "$root/index.html") == 0:644 ]]
@@ -134,7 +123,7 @@ fi
 # Backups and staged configs stay outside the enabled sites directory.
 checkpoint=$(mktemp -d /etc/nginx/.unda-demo.XXXXXXXX)
 echo "DEMO_CHECKPOINT $checkpoint"
-if ((prior)); then cp -a "$site" "$checkpoint/original"; fi
+cp -a "$site" "$checkpoint/original"
 changed=0
 rollback(){
   rc=$?
@@ -142,8 +131,7 @@ rollback(){
   if ((rc && changed)); then
     set +e
     echo DEMO_RESTORING
-    if ((prior)); then cp -a "$checkpoint/original" "$checkpoint/restore" && mv -T "$checkpoint/restore" "$site"
-    else mv -T "$site" "$checkpoint/failed"; fi
+    cp -a "$checkpoint/original" "$checkpoint/restore" && mv -T "$checkpoint/restore" "$site"
     nginx -t && systemctl reload nginx && other_sites && echo DEMO_RESTORED
   fi
   exit "$rc"
@@ -155,22 +143,14 @@ trap 'exit 129' HUP
 use_config(){
   config "$@" > "$checkpoint/next"
   chmod 0644 "$checkpoint/next"
-  if [[ -e $site ]]; then
-    [[ ! -L $site && $(head -n1 "$site") == "$marker" ]]
-    if cmp -s "$checkpoint/next" "$site"; then return; fi
-  fi
+  [[ -f $site && ! -L $site ]]
+  cmp -s "$checkpoint/original" "$site"
+  if cmp -s "$checkpoint/next" "$site"; then return; fi
   mv -T "$checkpoint/next" "$site"
   changed=1
   nginx -t
   systemctl reload nginx
 }
-if [[ ! -e $live ]]; then
-  [[ $prior == 0 && ! -L $live && ! -e /etc/letsencrypt/renewal/$host.conf && ! -e /etc/letsencrypt/archive/$host ]]
-  use_config
-  certbot certonly --non-interactive --config /dev/null --no-directory-hooks \
-    --server "$ca" --account "$account" --cert-name "$host" -d "$host" --webroot -w "$acme" \
-    --deploy-hook 'nginx -t && systemctl reload nginx'
-fi
 [[ -d $live && ! -L $live && -s $live/privkey.pem && -s $live/fullchain.pem ]]
 [[ $(openssl x509 -in "$live/fullchain.pem" -noout -ext subjectAltName | tail -n +2 | tr -d '[:space:]') == "DNS:$host" ]]
 openssl x509 -in "$live/fullchain.pem" -noout -checkend 86400

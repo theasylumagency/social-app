@@ -118,3 +118,15 @@ test("CLI emits new files only",()=>{
     assert.equal(readFileSync(file,"utf8"),render())
   }finally{rmSync(dir,{recursive:true,force:true})}
 })
+
+test("data use links precede the opt-in without requiring Google scripts",()=>{
+  const panel=active.split('<section class="panel"')[1].split('</section>')[0]
+  const controls=panel.indexOf('<button id="accept"')
+  assert.ok(controls>0)
+  for(const url of ['https://policies.google.com/technologies/partner-sites?hl=en','https://unda.pro/privacy#part-9']){
+    const href=panel.indexOf('href="'+url+'"')
+    assert.ok(href>=0 && href<controls)
+  }
+  assert.match(panel,/session cookies/)
+  assert.doesNotMatch(panel,/<iframe|<img|<script/)
+})

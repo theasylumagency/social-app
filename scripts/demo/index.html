@@ -24,6 +24,8 @@ p{max-width:60ch;color:var(--muted)}
 .kicker,.tag{font:600 12px/1.3 ui-monospace,monospace;color:var(--ice);letter-spacing:.08em;text-transform:uppercase}
 .panel{background:#121c29;border:1px solid var(--line);padding:clamp(21px,3.6vw,36px);border-radius:24px}
 .panel p{margin:14px 0 19px;font-size:15px}
+.panel .privacy{font-size:14px;margin:0 0 16px;color:var(--ice)}
+.privacy a{display:inline-block;padding:2px 0}
 button{cursor:pointer;padding:14px 18px;background:var(--ice);color:#0e2125;border:1px solid transparent;border-radius:12px;font:650 15px/1.2 system-ui,sans-serif}
 .actions{display:flex;gap:10px;flex-wrap:wrap}
 .secondary{background:transparent;border-color:#51667e;color:var(--ink)}
@@ -44,11 +46,12 @@ a{color:inherit;text-underline-offset:4px}
 <div class="hero"><div>
 <div class="kicker">UNDA Social &nbsp; / &nbsp; Demo site</div>
 <h1>From a visit<br>to a report.</h1>
-<p>See how UNDA Social reads website results. This demonstration uses a separate Google Analytics 4 property. No customer accounts are connected to this site.</p>
+<p>See how UNDA Social reads website results. This demo keeps its Google Analytics 4 data separate from customer accounts.</p>
 </div>
 <section class="panel" aria-labelledby="choice">
 <h2 id="choice">@@HEADING@@</h2>
 <p id="state" role="status">@@MESSAGE@@</p>
+<p class="privacy"><a href="https://policies.google.com/technologies/partner-sites?hl=en" target="_blank" rel="noreferrer noopener">How Google processes data on this site ↗</a><br><a href="https://unda.pro/privacy#part-9" target="_blank" rel="noreferrer noopener">UNDA privacy policy ↗</a></p>
 @@CONTROLS@@
 </section></div>
 <section class="track" aria-label="How this works">
@@ -57,6 +60,6 @@ a{color:inherit;text-underline-offset:4px}
 <div><span class="tag">03 / UNDA Social</span><h2>The owner sees totals</h2><p>The owner connects the matching web stream and can view aggregate sessions and inquiries for a date range. Reports update after processing.</p></div>
 </section>
 </main>
-<footer><span>UNDA &nbsp; / &nbsp; Isolated demonstration</span><a href="https://unda.pro/privacy#part-9" rel="noreferrer">How UNDA uses Analytics data ↗</a></footer>
+<footer><span>UNDA &nbsp; / &nbsp; Isolated demonstration</span><a href="https://unda.pro/social/#website" rel="noreferrer">Explore UNDA Social ↗</a></footer>
 @@SCRIPT@@
 </body></html>
