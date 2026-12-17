@@ -2,7 +2,7 @@ import {createHash} from "node:crypto"
 import {brandWebsite} from "./website"
 
 export type Client = {clientId:string; clientSecret:string; redirectUri:string}
-export type Stream = {property:string; stream:string; name:string; host:string}
+export type Stream = {property:string; stream:string; name:string; host:string; measurementId?:string}
 export type Stats = {
   sessions:number|null; social:number|null; engaged:number|null; leads:number|null; purchases:number|null; partial:boolean
 }
@@ -133,6 +133,28 @@ function cursor(page:string){
   throw new GAError("access")
 }
 
+function readStream(item:ObjectData,property:string,domain:string):Stream|null{
+  if(item.type!=="WEB_DATA_STREAM")return null
+  const [,parent,stream]=/^properties\/(\d+)\/dataStreams\/(\d+)$/.exec(str(item.name))??[]
+  const web=obj(item.webStreamData)
+  if(!domain||parent!==property||!stream||!id.test(stream)||hostname(str(web.defaultUri))!==domain)return null
+  const title=str(item.displayName).trim()
+  const name=title&&!/[\p{Cc}\\/@?#]/u.test(title)?title.slice(0,100):domain
+  const measurementId=str(web.measurementId).toUpperCase()
+  return {property,stream,name,host:domain,...(/^G-[A-Z0-9]{10}$/.test(measurementId)?{measurementId}:{})}
+}
+
+// Recheck only the saved, confirmed resource. Never accept a URL or a stream
+// identifier supplied by the browser here.
+export async function readLinkedStream(access:string,saved:Stream):Promise<Stream>{
+  const {property,stream,host}=saved
+  if(!id.test(property)||!id.test(stream)||!host)throw new GAError("access")
+  const item=await request(admin+"properties/"+property+"/dataStreams/"+stream,{headers:authorization(access)})
+  const parsed=readStream(item,property,host)
+  if(!parsed||parsed.stream!==stream)throw new GAError("access")
+  return parsed
+}
+
 // Only expose matching web streams, never another agency customer's property
 // or a URL path. An empty defaultUri provides no evidence of a domain match.
 export async function listStreams(access:string,host:string,page=""):Promise<{items:Stream[];next:string}>{
@@ -172,12 +194,8 @@ export async function listStreams(access:string,host:string,page=""):Promise<{it
         return
       }
       for(const item of rows(response.dataStreams)){
-        if(item.type!=="WEB_DATA_STREAM")continue
-        const [,parent,stream]=/^properties\/(\d+)\/dataStreams\/(\d+)$/.exec(str(item.name))??[]
-        if(parent!==property||!stream||!id.test(stream)||hostname(str(obj(item.webStreamData).defaultUri))!==domain)continue
-        const title=str(item.displayName).trim()
-        const name=title&&!/[\p{Cc}\\/@?#]/u.test(title)?title.slice(0,100):domain
-        output.set(property+"/"+stream,{property,stream,name,host:domain})
+        const parsed=readStream(item,property,domain)
+        if(parsed)output.set(property+"/"+parsed.stream,parsed)
       }
       token=pageToken(response.nextPageToken)
       if(!token)return

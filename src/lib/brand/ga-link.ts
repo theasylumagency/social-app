@@ -1,16 +1,18 @@
 import {createHash,createHmac,createCipheriv,createDecipheriv,hkdfSync,randomBytes,randomUUID} from "node:crypto"
 import type {Pool} from "pg"
 import {authOrigin} from "../auth/environment"
-import {siteHost} from "./website"
-import {exchange,GAError,googleUrl,listStreams,refresh,report,type Client,type Stream,type Stats} from "./ga-client"
+import {brandWebsite,siteHost} from "./website"
+import {exchange,GAError,googleUrl,listStreams,readLinkedStream,refresh,report,type Client,type Stream,type Stats} from "./ga-client"
+import {detectGATags} from "./ga-tags"
+import {matchGAStreams,type Candidate} from "./ga-matches"
 import {utcDate,validPeriod,shift} from "../../application/analytics/brand-overview"
 
-type Config={client:Client;secret:string}
+type Config={client:Client;secret:string;detect?:typeof detectGATags}
 export type Viewer={owner:string;session:string}
 type Link=Stream&{link:string;token_box:string}
-type Intent={brand_id:string;owner_id:string;host:string;state_hash:string;version:string;cursor_key:string;choices:Stream[]}
+type Intent={brand_id:string;owner_id:string;host:string;state_hash:string;version:string;cursor_key:string;choices:Candidate[]}
 export type Access={link:Pick<Link,"name"|"host"|"link"|"property"|"stream">|null;
-  pending:{version:string;choices:Stream[];more:boolean}|null}
+  pending:{version:string;choices:Candidate[];more:boolean}|null}
 const hash=(s:string)=>createHash("sha256").update(s).digest("hex")
 const key=(s:string)=>createHmac("sha256",s)
 const base=(x:Buffer)=>x.toString("base64url")
@@ -50,9 +52,18 @@ const active=` FROM brands b JOIN workspaces w ON w.id=b.workspace_id
   JOIN brand_profiles p ON p.brand_id=b.id JOIN sandbox_checkouts c ON c.workspace_id=w.id
   WHERE w.owner_user_id=$1 AND b.id=$2 AND NOT p.archived AND p.website<>'' AND c.state='approved'
   AND c.demo_expired_at IS NULL AND c.demo_refund_at IS NULL AND c.cycle_start<=now() AND c.cycle_end>now()`
+async function websiteFor(pool:Pool,owner:string,brand:string){
+  const row=(await pool.query<{website:string}>("SELECT p.website"+active,[owner,brand])).rows[0]
+  const host=row&&siteHost(row.website)
+  if(!host)return fail()
+  return {host,origin:new URL(brandWebsite(row.website)!).origin}
+}
 async function hostFor(pool:Pool,owner:string,brand:string){
-  const r=(await pool.query<{website:string}>("SELECT p.website"+active,[owner,brand])).rows[0]
-  return r&&siteHost(r.website)||fail()
+  return (await websiteFor(pool,owner,brand)).host
+}
+async function tagsFor(origin:string,c:Config){
+  try{return await (c.detect??detectGATags)(origin)}
+  catch{return []}
 }
 export async function gaView(pool:Pool,a:Viewer,brand:string,website:string,hasCookie:boolean):Promise<Access>{
   const host=siteHost(website)
@@ -77,9 +88,12 @@ export async function beginGA(pool:Pool,a:Viewer,brand:string,expected:string,c=
     [a.owner,brand,host,hash(state),binding(a),randomUUID()])
   return url
 }
-async function page(pool:Pool,a:Viewer,i:Intent,access:string){
-  const items=await listStreams(access,i.host,i.cursor_key)
-  const choices=items.items.filter(t=>t.host===i.host)
+async function page(pool:Pool,a:Viewer,i:Intent,access:string,c:Config){
+  const {host,origin}=await websiteFor(pool,a.owner,i.brand_id)
+  if(host!==i.host)return fail()
+  const [items,tags]=await Promise.all([listStreams(access,host,i.cursor_key),tagsFor(origin,c)])
+  const choices=matchGAStreams(host,i.choices,items.items,tags)
+  if(choices.length>10000)throw new GAError("temporary")
   const saved=await pool.query(`UPDATE ga_intents SET version=$1,phase='choice',choices=$2,cursor_key=$3
     WHERE version=$4 AND session_hash=$5 AND expires_at>now()`,[randomUUID(),JSON.stringify(choices),items.next,i.version,binding(a)])
   if(!saved.rowCount)return fail()
@@ -101,7 +115,7 @@ export async function finishGA(pool:Pool,a:Viewer,state:string,code:string,c=goo
   // short-lived HttpOnly cookie. The database contains no unconfirmed secret.
   const box=seal(c,pendingKey(a,i),tokens.refresh)
   if(box.length>3600)throw new GAError("setup")
-  await page(pool,a,i,tokens.access)
+  await page(pool,a,i,tokens.access,c)
   return {brand:i.brand_id,box}
 }
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
@@ -118,7 +132,7 @@ export async function chooseGA(pool:Pool,a:Viewer,brand:string,version:string,bo
   const token=unseal(c,pendingKey(a,i),box)
   if(choice==="more"){
     if(!i.cursor_key)return fail()
-    return page(pool,a,i,await refresh(c.client,token))
+    return page(pool,a,i,await refresh(c.client,token),c)
   }
   const stream=/^\d{1,4}$/.test(choice)?i.choices[Number(choice)]:null
   if(!stream||stream.host!==i.host)return fail()
@@ -137,6 +151,21 @@ export async function chooseGA(pool:Pool,a:Viewer,brand:string,version:string,bo
     await db.query("COMMIT")
     cache.delete(label(a,brand))
   }catch(e){await db.query("ROLLBACK");throw e}finally{db.release()}
+}
+export async function verifyGATag(pool:Pool,a:Viewer,brand:string,link:string,c=googleSettings()){
+  if(!uuid.test(link))return fail()
+  const {host,origin}=await websiteFor(pool,a.owner,brand)
+  const args=[a.owner,brand,link,host]
+  const where=" FROM ga_connections WHERE owner_id=$1 AND brand_id=$2 AND link=$3 AND host=$4"
+  const saved=(await pool.query<Link>("SELECT *"+where,args)).rows[0]
+  if(!saved)return fail()
+  const token=unseal(c,linkKey(a.owner,brand,saved),saved.token_box)
+  const [stream,tags]=await Promise.all([
+    refresh(c.client,token).then(access=>readLinkedStream(access,saved)),tagsFor(origin,c)
+  ])
+  if(!(await pool.query("SELECT 1"+where,args)).rowCount||await hostFor(pool,a.owner,brand)!==host)return fail()
+  const result=matchGAStreams(host,[],[stream],tags)[0]!
+  return {tagMatch:result.tagMatch,measurementId:result.measurementId??null}
 }
 export async function disconnectGA(pool:Pool,a:Viewer,brand:string,link:string){
   if(!uuid.test(link))return fail()

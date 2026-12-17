@@ -4,7 +4,7 @@ import {getDatabasePool} from "../../_server/database"
 import {rememberBrand} from "../../_server/active-brand"
 import {back,testingPayments} from "../../_server/sandbox"
 import {GAError} from "../../../lib/brand/ga-client"
-import {beginGA,finishGA,chooseGA,disconnectGA,gaReport,type Viewer} from "../../../lib/brand/ga-link"
+import {beginGA,finishGA,chooseGA,disconnectGA,verifyGATag,gaReport,type Viewer} from "../../../lib/brand/ga-link"
 import {processSiteRequest} from "../../../lib/brand/site-requests"
 
 const target="/cabinet?tab=connections"
@@ -46,6 +46,10 @@ export async function handleSite(a:Viewer,data:FormData,action:string){
     return back(target+"#website")
   }
   try{
+    if(action==="ga.verify"){
+      const check=await verifyGATag(pool,a,id,field("link"))
+      return Response.json(check,{headers:{"Cache-Control":"private, no-store"}})
+    }
     if(action==="ga.report"){
       const report=await gaReport(pool,a,id,field("from"),field("to"))
       return Response.json(report,{headers:{"Cache-Control":"private, no-store"}})
@@ -68,7 +72,7 @@ export async function handleSite(a:Viewer,data:FormData,action:string){
     await rememberBrand(id)
     return redirect(status)
   }catch(e){
-    if(action==="ga.report")return new Response(null,{status:issue(e)==="access"?403:503})
+    if(action==="ga.report"||action==="ga.verify")return new Response(null,{status:issue(e)==="access"?403:503})
     return redirect(issue(e))
   }
 }

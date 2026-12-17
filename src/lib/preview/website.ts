@@ -29,6 +29,7 @@ export function domain(input:string){return domainOf(homepage(input))}
 
 async function readSite(url:URL,signal:AbortSignal) {
   const ips=await resolve4(url.hostname)
+  signal.throwIfAborted()
   if(!ips.length||!ips.every(publicIPv4)) throw Error("unavailable")
   // Pin the checked address. Host/SNI still use the original DNS name for HTTPS.
   return new Promise<Buffer|URL>((resolve,reject)=>{
@@ -74,27 +75,30 @@ export function summarize(html:Buffer, url:string):Snapshot{
   return {url,name,description:desc,topics,contact:$('a[href^="tel:"],a[href^="mailto:"]').length>0}
 }
 
+// Both preview and tag discovery use this same public-only, pinned transport.
+// A single deadline covers DNS and the entire redirect chain.
+export async function readHomepage(input:string,timeoutMs=8500){
+  let url=homepage(input)
+  const controller=new AbortController()
+  let timer:ReturnType<typeof setTimeout>|undefined
+  try{
+    const deadline=new Promise<never>((_ok,no)=>{timer=setTimeout(()=>{controller.abort();no(Error("timeout"))},timeoutMs)})
+    for(let hop=0;hop<=3;hop++){
+      const result=await Promise.race([readSite(url,controller.signal),deadline])
+      if(Buffer.isBuffer(result))return {html:result,url:url.href}
+      url=result
+    }
+    throw Error("redirects")
+  }finally{clearTimeout(timer)}
+}
+
 const loading=new Map<string,Promise<Snapshot>>()
 export function inspect(input:string){
-  const start=homepage(input)
-  const key=domainOf(start)
+  const key=domain(input)
   const existing=loading.get(key)
   if(existing)return existing
   if(loading.size>=5)throw Error("busy")
-  const task=(async()=>{
-    const controller=new AbortController()
-    let timer:ReturnType<typeof setTimeout>|undefined
-    try{
-      const deadline=new Promise<never>((_ok,no)=>{timer=setTimeout(()=>{controller.abort();no(Error("timeout"))},8500)})
-      let url=start
-      for(let hop=0;hop<=3;hop++){
-        const result=await Promise.race([readSite(url,controller.signal),deadline])
-        if(Buffer.isBuffer(result))return summarize(result,url.href)
-        url=result
-      }
-      throw Error("redirects")
-    }finally{clearTimeout(timer);loading.delete(key)}
-  })()
+  const task=readHomepage(input).then(({html,url})=>summarize(html,url)).finally(()=>loading.delete(key))
   loading.set(key,task)
   return task
 }

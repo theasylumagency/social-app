@@ -27,3 +27,21 @@
 .cab .web-panel :is(p,li),.cab .web-note p{font-size:15px;line-height:1.75}
 .cab .web-live>details>form+form{padding-top:14px;border-top:1px solid var(--line)}
 @media(max-width:560px){.cab .web-choices label,.cab .web-panel .cab-button{width:100%;font-size:14px}.cab .web-logo{width:36px;height:36px}.cab .web-panel > header{flex-wrap:nowrap}.cab .web-panel > header>div{min-width:0}.cab .web-panel > header h2{font-size:17px}}
+.cab .web-picker .web-match{color:var(--ink);line-height:1.55;gap:12px;min-width:0}
+.cab .web-picker .web-match[data-match=true]{background:var(--accent-soft);border-color:var(--blue)}
+.cab .web-picker .ga-choice-info{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;flex:1 1 260px;min-width:0}
+.cab .web-picker .ga-choice-info>strong{width:100%;font-size:13px;color:var(--green)}
+.cab .web-picker .ga-choice-info>bdi{font-size:16px;font-weight:600}
+.cab .web-picker .ga-measurement{font:500 14px/1.55 ui-monospace,monospace}
+.cab .web-picker .ga-choice-info small{width:100%;font-variant-numeric:tabular-nums}
+.cab .web-picker details .web-match{margin-top:10px}
+.cab .web-picker summary,.cab .web-picker .cab-tool{min-height:44px;padding-block:10px;line-height:1.7;font-size:14px}
+.cab .web-picker .cab-actions{gap:4px 20px}
+.cab .web-picker :is(summary,button):focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+.cab .web-picker .web-match:hover>b{text-decoration:underline;text-underline-offset:4px}
+@media(max-width:560px){.cab .web-picker .web-match{padding:13px}.cab .web-picker .ga-choice-info{flex-basis:100%}}
+.cab .ga-check{width:100%}
+.cab .ga-check p{margin:10px 0 0;padding:12px 15px;border-radius:12px;background:var(--tint)}
+.cab .ga-check p[data-match=exact]{border-inline-start:3px solid var(--green)}
+.cab .ga-check .cab-tool{font-size:13px}
+.cab .ga-check p small{margin-top:4px}

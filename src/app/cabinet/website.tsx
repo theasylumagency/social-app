@@ -5,6 +5,8 @@ import type {Profile} from "../../lib/billing/workspace"
 import type {Membership} from "../../lib/billing/orders"
 import {siteHost} from "../../lib/brand/website"
 import {SiteRequests} from "./site-requests"
+import {GAPicker} from "./ga-picker"
+import {GATagCheck} from "./ga-check"
 import {GAReport} from "./ga-report"
 import {Icon} from "../workspace/icons"
 import {shift} from "../../application/analytics/brand-overview"
@@ -20,7 +22,7 @@ function Start({brand,host,again}:{brand:string;host:string;again:boolean}){
   return <form method="post" action="/cabinet/brand" className="web-start">
     <input type="hidden" name="id" value={brand}/>
     <input type="hidden" name="host" value={host}/>
-    <p>Google-ში აირჩიე ანგარიში, რომლითაც საიტის სტატისტიკას ნახულობ. მხოლოდ წაკითხვის უფლებას გთხოვთ. დაბრუნებისას დაადასტურე შესაბამისი საიტი.</p>
+    <p>Google-ში აირჩიე ანგარიში, რომლითაც საიტის სტატისტიკას ნახულობ. მხოლოდ წაკითხვის უფლებას გთხოვთ. საიტის მთავარ გვერდზე ვეძებთ Google-ის ტეგს, რომ სწორი ვებნაკადის არჩევაში დაგეხმაროთ. დაბრუნებისას არჩევანს შენ დაადასტურებ.</p>
     <small>კავშირი ჯერ Google-ის სატესტო სიაში დამატებული ანგარიშებისთვისაა ხელმისაწვდომი. 7 დღის შემდეგ წვდომას ხელახლა დაადასტურებ. თუ სიაში არ ხარ, შეგიძლია ქვემოთ დახმარება მოითხოვო.</small>
     <button name="action" value="ga.start" className="cab-button">{again?"ხელახლა დაკავშირება":"Google Analytics-ის დაკავშირება"} <Icon name="arrow"/></button>
     <details><summary>რა ინფორმაციას ვკითხულობთ?</summary>
@@ -43,6 +45,7 @@ export function Website({pool,owner,brand,m,access:{link,pending},result,siteErr
     {link&&<div className="web-live">
       <strong><Icon name="check"/>Google Analytics დაკავშირებულია</strong>
       <small>{link.name} · GA4 {link.property} · ნაკადი {link.stream}</small>
+      {m&&!pending&&<GATagCheck key={link.link} brand={brand.id} link={link.link}/>}
       {m&&<><GAReport brandId={brand.id} host={host} from={shift(last,-6)} to={last}/>
         <Link href="/cabinet?tab=results">სხვა პერიოდის ნახვა →</Link></>}
       <small>სატესტო წვდომა 7 დღით მოქმედებს. მის განახლებას „კავშირის მართვიდან“ შეძლებ.</small>
@@ -56,18 +59,7 @@ export function Website({pool,owner,brand,m,access:{link,pending},result,siteErr
         </form>
       </details>
     </div>}
-    {m&&pending&&<form className="web-start web-picker" method="post" action="/cabinet/brand">
-      <input type="hidden" name="id" value={brand.id}/>
-      <input type="hidden" name="action" value="ga.choose"/>
-      <input type="hidden" name="version" value={pending.version}/>
-      <h3>{pending.choices.length?"რომელი საიტი დავაკავშიროთ?":"ამ დომენის შესაბამისი საიტი ჯერ ვერ ვიპოვეთ"}</h3>
-      <p>{pending.choices.length?"ღილაკზე დაჭერით დაადასტურებ არჩევანს ბრენდისთვის „"+brand.name+"“.":pending.more?"Google-ის ანგარიშში კიდევ არის საიტები.":"გადაამოწმე ბრენდის დომენი, Analytics-ში მითითებული ვებსაიტის მისამართი და ამ ანგარიშის წვდომა."}</p>
-      {pending.choices.map((s,i)=><button name="choice" key={s.property+"/"+s.stream} value={i} className="web-match">
-        <span><b>{s.name}</b><small>{host} · GA4 {s.property} · ნაკადი {s.stream}</small></span><b>{link?"შეცვლა":"დაკავშირება"} →</b>
-      </button>)}
-      <div className="cab-actions">{pending.more&&<button name="choice" value="more" className="cab-tool">შემდეგ საიტებში ძებნა</button>}
-        <button name="choice" value="cancel" className="cab-tool">გაუქმება</button></div>
-    </form>}
+    {m&&pending&&<GAPicker brand={brand} host={host} pending={pending} linked={!!link}/>}
     {m&&host&&!pending&&!link&&<Start brand={brand.id} host={host} again={false}/>}
     {m&&brand.site_state==="existing"&&!host&&<Link href={profile}>ანალიტიკისთვის მიუთითე საიტის მისამართი →</Link>}
     {m&&host&&!link&&!pending&&<details className="web-guide"><summary>ჯერ არ გაქვს ანალიტიკა?</summary>

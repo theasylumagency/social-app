@@ -3,13 +3,14 @@ import {createHash,randomUUID} from "node:crypto"
 import {readFile,readdir} from "node:fs/promises"
 import test,{type TestContext} from "node:test"
 import {Pool} from "pg"
-import {beginGA,chooseGA,disconnectGA,finishGA,gaReport,gaView} from "../src/lib/brand/ga-link"
+import {beginGA,chooseGA,disconnectGA,finishGA,gaReport,gaView,verifyGATag} from "../src/lib/brand/ga-link"
 import {GAError} from "../src/lib/brand/ga-client"
 import {shift,utcDate} from "../src/application/analytics/brand-overview"
 
 const skip=!process.env.DATABASE_URL
 const client={clientId:"test-client",clientSecret:"fake-client-secret",redirectUri:"https://app.unda.pro/cabinet/brand"}
-const settings={client,secret:"fixture-signing-secret".repeat(3)}
+const measurementId="G-MYTEST0001"
+const settings={client,detect:async()=>[measurementId],secret:"fixture-signing-secret".repeat(3)}
 const account={owner:"u",session:"session-one-private"}
 const another={owner:"u",session:"session-two-private"}
 const foreign={owner:"v",session:"session-other-private"}
@@ -40,12 +41,12 @@ async function fixture(t:TestContext){
             ('p','x','solo','year',249000,'approved',now(),now()+interval '1 year','solo','year');
   `)
   const counters={exchange:0,refresh:0,report:0}
-  const options:{paging:boolean;hold?:()=>Promise<void>}={paging:false}
+  const options:{paging:boolean;alternatives?:boolean;hold?:()=>Promise<void>}={paging:false}
   const challenges=new Set<string>()
   const metrics=(...amounts:number[])=>({metricValues:amounts.map(n=>({value:String(n)}))})
   const event=(name:string,n:number)=>({...metrics(n),dimensionValues:[{value:name}]})
   const stream=(id:string,domain:string)=>({name:"properties/71/dataStreams/"+id,type:"WEB_DATA_STREAM",
-    webStreamData:{defaultUri:domain},displayName:"Stream "+id})
+    webStreamData:{defaultUri:domain,measurementId},displayName:"Stream "+id})
   t.mock.method(globalThis,"fetch",async(input:string,init:RequestInit)=>{
     const url=new URL(input)
     if(url.href==="https://oauth2.googleapis.com/token"){
@@ -66,8 +67,12 @@ async function fixture(t:TestContext){
       if(options.paging&&!url.searchParams.has("pageToken"))return Response.json({nextPageToken:"more"})
       return Response.json({accountSummaries:[{propertySummaries:[{property:"properties/71"}]}]})
     }
+    if(url.host==="analyticsadmin.googleapis.com"&&url.pathname.endsWith("/properties/71/dataStreams/2"))
+      return Response.json(stream("2",website))
     if(url.host==="analyticsadmin.googleapis.com"&&url.pathname.endsWith("/properties/71/dataStreams")){
-      return Response.json({dataStreams:[stream("1","https://example.org.other.org"),stream("2",website)]})
+      const other=(id:string)=>({...stream(id,website),webStreamData:{defaultUri:website,measurementId:"G-ABCDEF000"+id}})
+      const dataStreams=options.alternatives?[other("1"),stream("2",website),other("3"),other("4")]:[stream("1","https://example.org.other.org"),stream("2",website)]
+      return Response.json({dataStreams})
     }
     assert.equal(url.href,"https://analyticsdata.googleapis.com/v1beta/properties/71:runReport")
     const q=JSON.parse(String(init.body)),filters=q.dimensionFilter.andGroup.expressions
@@ -119,7 +124,7 @@ test("GA4 callback belongs to one session and brand, rejects stale states and re
   assert.equal(counters.exchange,1)
   await assert.rejects(finishGA(db,account,a.state,code,settings),denied)
   assert.equal(counters.exchange,1)
-  assert.deepEqual(a.choices,[{property:"71",stream:"2",host,name:"Stream 2"}])
+  assert.deepEqual(a.choices,[{property:"71",stream:"2",host,name:"Stream 2",measurementId,tagMatch:"exact"}])
   assert.equal((await gaView(db,account,"a",website,false)).pending,null)
   assert.equal((await gaView(db,another,"a",website,true)).pending,null)
   assert.equal((await gaView(db,foreign,"a",website,true)).pending,null)
@@ -223,4 +228,51 @@ test("GA4 site changes and archival invalidate both the saved link and authoriza
   await db.query("UPDATE brand_profiles SET archived=true WHERE brand_id='a'")
   assert.deepEqual(await view(),{link:null,pending:null})
   await assert.rejects(report(),denied)
+})
+
+test("verified links can recheck their tag without changing ownership or requesting reports",{skip},async t=>{
+  const {db,connect,view,counters}=await fixture(t)
+  const saved=await connect()
+  let target=""
+  const verify=(ids:string[])=>verifyGATag(db,account,"a",saved.link,{...settings,detect:async origin=>{target=origin;return ids}})
+  assert.deepEqual(await verify([measurementId]),{measurementId,tagMatch:"exact"})
+  assert.equal(target,"https://www.example.org")
+  assert.equal((await verify(["G-OTHER99999"])).tagMatch,"different")
+  assert.equal((await verify([])).tagMatch,"unknown")
+  assert.equal((await verify([measurementId,"G-OTHER99999"])).tagMatch,"multiple")
+  assert.deepEqual((await view()).link,saved)
+  assert.equal(counters.report,0)
+  const before=counters.refresh
+  await assert.rejects(verifyGATag(db,foreign,"a",saved.link,settings),denied)
+  await assert.rejects(verifyGATag(db,account,"b",saved.link,settings),denied)
+  await assert.rejects(verifyGATag(db,account,"a",randomUUID(),settings),denied)
+  assert.equal(counters.refresh,before)
+  await assert.rejects(verifyGATag(db,account,"a",saved.link,{...settings,detect:async()=>{
+    await disconnectGA(db,account,"a",saved.link)
+    return [measurementId]
+  }}),denied)
+  assert.equal((await view()).link,null)
+})
+
+test("when the homepage cannot be inspected the user can still select the authorized stream",{skip},async t=>{
+  const {db,begin,view}=await fixture(t)
+  const result=await finishGA(db,account,await begin(),code,{...settings,detect:async()=>{throw Error("timeout")}})
+  const pending=(await view()).pending!
+  assert.equal(pending.choices[0]!.tagMatch,"unknown")
+  assert.equal((await view()).link,null)
+  await chooseGA(db,account,"a",pending.version,result.box,"0",settings)
+  assert.equal((await view()).link?.stream,"2")
+})
+
+test("four streams share a domain and only explicit confirmation of the recommended index grants reports",{skip},async t=>{
+  const {db,pending,view,options,report,counters}=await fixture(t)
+  options.alternatives=true
+  const {choices,box,version}=await pending()
+  assert.deepEqual(choices.map(s=>s.tagMatch),["different","exact","different","different"])
+  assert.equal((await view()).link,null)
+  assert.equal(counters.report,0)
+  await assert.rejects(chooseGA(db,account,"a",version,box,measurementId,settings),denied)
+  await chooseGA(db,account,"a",version,box,"1",settings)
+  assert.equal((await view()).link?.stream,"2")
+  assert.deepEqual(await report(),expected)
 })

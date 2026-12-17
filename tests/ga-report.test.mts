@@ -2,6 +2,7 @@ import test,{type TestContext} from "node:test"
 import assert from "node:assert/strict"
 import {JSDOM} from "jsdom"
 import {act,createElement} from "react"
+import {GATagCheck} from "../src/app/cabinet/ga-check"
 import {GAReport} from "../src/app/cabinet/ga-report"
 
 const initial={brandId:"a",host:"first.example",from:"2026-11-24",to:"2026-11-30"}
@@ -25,7 +26,8 @@ async function setup(t:TestContext){
     calls[index]!.respond(Response.json(data,{status}))
   })
   const values=()=>Array.from(document.querySelectorAll("dd"),d=>d.textContent)
-  return {document,render,calls,respond,values}
+  const mountCheck=()=>act(async()=>root.render(createElement(GATagCheck,{brand:"a",link:"link-id"})))
+  return {document,render,calls,respond,values,mountCheck}
 }
 
 test("the GA report uses the selected brand and dates and distinguishes zero from unknown",async t=>{
@@ -79,4 +81,32 @@ test("temporary errors offer retry, permissions failures link to website connect
     assert.deepEqual(values(),[])
     assert.equal(document.querySelector("a")?.getAttribute("href"),"/cabinet?tab=connections#website")
   }
+})
+
+test("current connection verification is user initiated and never sends a tag or URL from the browser",async t=>{
+  const {document,calls,respond,mountCheck}=await setup(t)
+  await mountCheck()
+  assert.equal(calls.length,0)
+  const button=document.querySelector("button")!
+  const click=()=>act(async()=>button.click())
+  const text=()=>document.querySelector('[role="status"]')!.textContent
+  await click()
+  assert.equal(button.disabled,true)
+  assert.equal(calls[0]!.url,"/cabinet/brand")
+  assert.equal(calls[0]!.init.method,"POST")
+  assert.deepEqual(Object.fromEntries(calls[0]!.init.body as URLSearchParams),{action:"ga.verify",id:"a",link:"link-id"})
+  await respond(0,{tagMatch:"exact",measurementId:"G-ABCDEF1234"})
+  assert.equal(button.disabled,false)
+  assert.match(text(),/ემთხვევა/)
+  assert.match(text(),/G-ABCDEF1234/)
+  await click()
+  assert.equal(text(),"")
+  await respond(1,{tagMatch:"unknown",measurementId:null})
+  assert.match(text(),/ვერ შევძელით/)
+  await click()
+  await respond(2,{},403)
+  assert.match(text(),/ნებართვა/)
+  await click()
+  await respond(3,{},503)
+  assert.match(text(),/მოგვიანებით/)
 })
