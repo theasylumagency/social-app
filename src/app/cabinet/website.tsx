@@ -23,7 +23,7 @@ function Start({brand,host,again}:{brand:string;host:string;again:boolean}){
     <input type="hidden" name="id" value={brand}/>
     <input type="hidden" name="host" value={host}/>
     <p>Google-ში აირჩიე ანგარიში, რომლითაც საიტის სტატისტიკას ნახულობ. მხოლოდ წაკითხვის უფლებას გთხოვთ. საიტის მთავარ გვერდზე ვეძებთ Google-ის ტეგს, რომ სწორი ვებნაკადის არჩევაში დაგეხმაროთ. დაბრუნებისას არჩევანს შენ დაადასტურებ.</p>
-    <small>კავშირი ჯერ Google-ის სატესტო სიაში დამატებული ანგარიშებისთვისაა ხელმისაწვდომი. 7 დღის შემდეგ წვდომას ხელახლა დაადასტურებ. თუ სიაში არ ხარ, შეგიძლია ქვემოთ დახმარება მოითხოვო.</small>
+    <small>Google-ს ჯერ არ დაუდასტურებია UNDA-ს წვდომა ანალიტიკის მონაცემებზე. დაკავშირებისას შეიძლება გაფრთხილება ნახო.</small>
     <button name="action" value="ga.start" className="cab-button">{again?"ხელახლა დაკავშირება":"Google Analytics-ის დაკავშირება"} <Icon name="arrow"/></button>
     <details><summary>რა ინფორმაციას ვკითხულობთ?</summary>
       <p>შესაბამისი დომენის მოსაძებნად Google გვაჩვენებს შენთვის ხელმისაწვდომი ანგარიშებისა და საიტების ჩამონათვალს. სტატისტიკას მხოლოდ დადასტურებული საიტიდან წავიკითხავთ. მონაცემებს და Google-ის პარამეტრებს ვერ შევცვლით.</p>
@@ -48,7 +48,7 @@ export function Website({pool,owner,brand,m,access:{link,pending},result,siteErr
       {m&&!pending&&<GATagCheck key={link.link} brand={brand.id} link={link.link}/>}
       {m&&<><GAReport brandId={brand.id} host={host} from={shift(last,-6)} to={last}/>
         <Link href="/cabinet?tab=results">სხვა პერიოდის ნახვა →</Link></>}
-      <small>სატესტო წვდომა 7 დღით მოქმედებს. მის განახლებას „კავშირის მართვიდან“ შეძლებ.</small>
+      {m&&!pending&&<small>თუ წვდომის განახლება დაგჭირდება, გახსენი „კავშირის მართვა“ და აირჩიე „ხელახლა დაკავშირება“.</small>}
       <details><summary>კავშირის მართვა</summary>
         {m&&!pending&&<Start brand={brand.id} host={host} again/>}
         <form method="post" action="/cabinet/brand" className="web-start">

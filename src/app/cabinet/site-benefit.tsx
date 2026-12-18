@@ -1,7 +1,7 @@
 import { Icon } from "../workspace/icons"
 
 const analyticsHelp="Google Analytics-ის გამართვაში ყველა ტარიფზე დაგეხმარებით"
-const analyticsTest="GA4-ს პირდაპირ ჯერ მხოლოდ Google-ის სატესტო სიაში დამატებული ანგარიშით დააკავშირებ."
+const analyticsTest="GA4-ის დაკავშირებისას Google-მა შეიძლება გაფრთხილება გაჩვენოს."
 
 // This only describes the price being viewed. Eligibility comes from the
 // current membership, never a query string or a future billing choice.
@@ -28,7 +28,7 @@ export function SiteBenefit({period,checkoutPlan}:{period:string;checkoutPlan?:s
       <table aria-label="ვებსაიტის მომსახურება გამოწერის პერიოდის მიხედვით">
         <thead><tr><th scope="col">მომსახურება</th><th scope="col">თვიური</th><th scope="col">წლიური</th></tr></thead>
         <tbody>
-          <tr><th scope="row">GA4-ის დაკავშირება სატესტო სიაში დამატებული ანგარიშით</th><td>ყველა</td><td>ყველა</td></tr>
+          <tr><th scope="row">GA4-ის დაკავშირება</th><td>ყველა</td><td>ყველა</td></tr>
           <tr><th scope="row">ანალიტიკის გამართვაში დახმარება</th><td>ყველა</td><td>ყველა</td></tr>
           <tr><th scope="row">საინფორმაციო საიტის შექმნა</th><td>არა</td><td>Single</td></tr>
           <tr><th scope="row">ჩვენ მიერ შექმნილი საიტის ჰოსტინგი</th><td>არა</td><td>Single</td></tr>

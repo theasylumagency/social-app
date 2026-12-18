@@ -44,7 +44,7 @@ const offer = `<section class="website-offer" id="website" aria-labelledby="webs
       <article>
         <h3>უკვე გაქვთ ვებსაიტი?</h3>
         <p>ყველა ტარიფში შედის დახმარება ანალიტიკის გამართვაში. საიტზე დამატებით ტექნიკურ სამუშაოებზე ცალკე შევთანხმდებით.</p>
-        <p class="website-terms"><a href="https://app.unda.pro/cabinet?tab=connections#website">Google Analytics-ის დაკავშირება</a> ჯერ სატესტო რეჟიმშია. Google-ის შემოწმების დასრულებამდე ყველა ტარიფზე მხოლოდ სატესტო სიაში დამატებული Google ანგარიშებით შეძლებთ დაკავშირებას. მხოლოდ მონაცემების წაკითხვის უფლებას გთხოვთ. <a href="/privacy#part-9">როგორ ვიყენებთ მონაცემებს</a></p>
+        <p class="website-terms"><a href="https://app.unda.pro/cabinet?tab=connections#website">Google Analytics-ის დაკავშირება</a> ყველა ტარიფში შედის. Google-ს ჯერ არ დაუდასტურებია UNDA-ს წვდომა ანალიტიკის მონაცემებზე. დაკავშირებისას შეიძლება გაფრთხილება ნახოთ. მხოლოდ მონაცემების წაკითხვის უფლებას გთხოვთ. <a href="/privacy#part-9">როგორ ვიყენებთ მონაცემებს</a></p>
         <p>თუ Single-ის წლიურ პაკეტს ირჩევთ, წინასწარი შეთანხმებით ახალი საიტის ნაცვლად კონკრეტული კამპანიისთვის ცალკე გვერდს მოგიმზადებთ.</p>
       </article>
       <article>

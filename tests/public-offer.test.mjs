@@ -80,7 +80,7 @@ test("public offer preserves the other policies, scripts and all checkout combin
   assert.equal(q("#website").nextElementSibling.id, "pricing")
   assert.equal(q("#website a[href^=https]").href, "https://app.unda.pro/cabinet?tab=connections#website")
   assert.match(q("#website").textContent, /წაკითხვის უფლებას/)
-  assert.match(q("#website").textContent, /ყველა ტარიფზე მხოლოდ სატესტო სიაში/)
+  assert.match(q("#website").textContent, /დაკავშირებისას შეიძლება გაფრთხილება ნახოთ/)
   assert.ok(q('#website a[href="/privacy#part-9"]'))
   assert.match(q("#website").textContent, /საიტი თქვენ გეკუთვნით/)
   assert.match(q("#website").textContent, /დომენი თქვენს სახელზე/)

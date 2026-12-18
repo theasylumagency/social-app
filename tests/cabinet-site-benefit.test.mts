@@ -27,7 +27,7 @@ test("the annual comparison reserves site creation for Single without changing t
     const links=Array.from(view.querySelectorAll(".plan-options a"),a=>a.getAttribute("href"))
     assert.deepEqual(links,["solo","studio","agency"].map(p=>"/sandbox?plan="+p+"&period="+period))
     assert.equal(view.querySelector(".site-benefit")!.getAttribute("data-period"),period)
-    assert.match(view.querySelector(".site-benefit summary")!.textContent,/GA4-ს პირდაპირ ჯერ მხოლოდ Google-ის სატესტო სიაში დამატებული ანგარიშით/)
+    assert.match(view.querySelector(".site-benefit summary")!.textContent,/GA4-ის დაკავშირებისას Google-მა შეიძლება გაფრთხილება გაჩვენოს/)
     assert.match(view.querySelector(".site-benefit tbody tr:nth-child(2)")!.textContent,/ანალიტიკის გამართვაში დახმარება/)
     const included=Array.from(view.querySelectorAll(".site-benefit tbody tr"),r=>
       Array.from(r.querySelectorAll("td"),cell=>cell.textContent))
@@ -57,7 +57,7 @@ test("checkout describes the selected offer without triggering site work or addi
   for(const checkoutPlan of ["solo","studio","agency"])for(const period of ["month","year"]){
     const info=JSDOM.fragment(renderToStaticMarkup(createElement(SiteBenefit,{period,checkoutPlan})))
     assert.match(info.textContent!,/მხოლოდ მონაცემების წაკითხვის/)
-    assert.match(info.querySelector("summary")?.textContent??info.textContent!,/GA4-ს პირდაპირ ჯერ მხოლოდ Google-ის სატესტო სიაში დამატებული ანგარიშით/)
+    assert.match(info.querySelector("summary")?.textContent??info.textContent!,/GA4-ის დაკავშირებისას Google-მა შეიძლება გაფრთხილება გაჩვენოს/)
     assert.match(info.textContent!,/გამართვაში (ყველა ტარიფზე დაგეხმარებით|დახმარება)/)
     assert.equal(info.querySelector("form,button,input,a"),null)
     if(checkoutPlan==="solo"&&period==="year"){
