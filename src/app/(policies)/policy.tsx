@@ -11,7 +11,7 @@ export async function Policy({slug}:{slug:keyof typeof pages}){
     <p className="cab-notice">გადახდა ამჟამად სატესტოა. თანხა არ ჩამოგეჭრება. რეალური გადახდის პირობები ამოქმედდება რეალური გადახდების ჩართვის შემდეგ.</p>
     {page.sections.map(([title,...body],index)=><section id={"part-"+(index+1)} key={title} className="cab-panel"><h2>{title}</h2>
       {body.map((text,i)=><p key={i} dangerouslySetInnerHTML={{__html:text.replaceAll('/social/#pricing','/cabinet?tab=subscription')}}/>)}</section>)}
-    <p className="cab-help">{identity}{slug==="privacy"&&<><br/>{pages.privacy.updated}</>}</p>
+    <p className="cab-help">{identity}{slug!=="refunds"&&<><br/>{pages[slug].updated}</>}</p>
     <Link href={user?"/cabinet?tab=subscription":"/login"}>{user?"გამოწერის მართვა":"ანგარიშზე შესვლა"} →</Link>
   </Frame>
 }

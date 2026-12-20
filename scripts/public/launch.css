@@ -1,0 +1,51 @@
+/* The shared public stylesheet supplies the typeface, spacing and buttons. */
+.try-free > .shell {grid-template-columns: minmax(0,1fr) minmax(0,1fr);row-gap: 2rem}
+.try-free h2 {text-wrap: balance; max-width: 14em; line-height: 1.32}
+.try-free .launch-copy {margin-top: 1.25rem;max-width: 36em;color: #304965}
+#launch-field label {display: block;font-weight: 570}
+#launch-field label span {font-weight: 430}
+#launch-site {
+  display: block;width: 100%;max-width: 100%;min-width: 0;margin-top: .65rem;
+  background: white;color: #101a2e;border: 1px solid #829aba;border-radius: .65rem;
+  padding: .95rem 1.1rem;line-height: 1.6;font: inherit;font-size: 1.05rem;cursor: text
+}
+#launch-site:focus {outline: 3px solid #305d9a;outline-offset: 2px}
+#launch-site[aria-invalid] {border-color: #9e261e}
+.try-free .launch-note, .try-free #launch-error {font-size: .95rem;line-height: 1.7;margin-top: .72rem;color: #304965}
+.try-free #launch-error {color: #8e241d}
+.try-free #launch-error:empty {display: none}
+.try-free .launch-cta {gap: 1.2rem;margin-top: 1.45rem}
+.launch-cta .quiet {text-decoration: underline;text-underline-offset: .28em}
+.launch-cta .quiet:hover {color: #20487b}
+.launch-plan {
+  display: grid;grid-template-columns: minmax(0,1.25fr) minmax(0,1fr);
+  align-items: center;gap: 7%;padding: clamp(1.75rem,4.35vw,5rem);
+  margin-top: 2.2rem;background: #e8edf5;border-radius: .65rem
+}
+.launch-plan h3 {font-size: clamp(1.45rem,2vw,2.1rem);line-height: 1.35;letter-spacing: -.025em}
+.launch-plan p {line-height: 1.76;margin-top: .8rem;max-width: 38em}
+.launch-plan .quote {min-height: 0}
+.launch-plan .quote p {font-size: 1.06rem;margin: 0;color: #36435e;font-weight: 530}
+.launch-plan strong {display: block;font-size: clamp(2.6rem,4.3vw,5rem);font-weight: 580;letter-spacing: -.05em;line-height: 1.25;margin-top: .45rem}
+.launch-plan + .calculator {margin-top: 1.2rem}
+@media (max-width: 940px) {.launch-plan {gap: 5%;padding: 2rem}}
+@media (max-width: 840px) {.try-free > .shell {grid-template-columns: minmax(0,1fr)}}
+@media (max-width: 760px) {
+  .launch-plan {grid-template-columns: minmax(0,1fr);gap: 1.5rem;padding: 1.55rem}
+  .try-free .launch-cta {gap: .5rem 1.2rem}
+  .try-free h2 {font-size: clamp(1.7rem,7vw,2.7rem)}
+}
+@media (max-width: 485px) {
+  .launch-plan {padding: 1.1rem}
+  .launch-cta a {width: 100%;justify-content: center}
+}
+#pricing .options h3 {font-size: 1.35rem}
+#pricing .options h3 + p {margin: .55rem 0 1.7rem;line-height: 1.7}
+.try-free, .launch-plan, #pricing .options {overflow-wrap: anywhere}
+.try-free > .shell > *, .launch-plan > *, #pricing .calculator > * {min-width: 0}
+@media (max-width: 400px) {
+  .launch-cta .btn, #pricing .quote .btn {padding-inline: .8rem;font-size: .93rem}
+  .try-free h2, #pricing h2 {font-size: clamp(1.5rem,7.45vw,1.85rem)}
+  .launch-plan h3, #pricing .options h3 {font-size: 1.25rem}
+  #launch-field label span {display: block}
+}

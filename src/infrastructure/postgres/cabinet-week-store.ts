@@ -4,6 +4,7 @@ import type {Pool} from "pg"
 import {currentWeek} from "../../application/dashboard/model"
 import {shift} from "../../application/analytics/brand-overview"
 import {type StrategyScreen} from "../../lib/brand/strategy"
+import {carryWeek,type StudyResult} from "../../lib/brand/initial-study"
 import {formats,localDate,permittedWeek,recommend,type WeekAction,type Outline,type Revision,type WeekScreen} from "../../lib/brand/week"
 import {cabinetStrategy,StrategyConflict} from "./cabinet-strategy-store"
 import {overviewAccounts} from "./overview-store"
@@ -68,7 +69,19 @@ export async function cabinetWeek(pool:Pool,owner:string,brand:string,start:stri
       WHERE w.owner_user_id=$1 AND w.brand_id=$2 AND w.week_start=$3
         AND (r.status='published' OR c.id IS NOT NULL) AND coalesce(r.published_at,c.published_at) IS NOT NULL
       ORDER BY i.id,date`,args)).rows:[]
-    const proposal=past?null:recommend(strategy,start,today,live.name,previous)
+    let proposal=past?null:recommend(strategy,start,today,live.name,previous)
+    // Only offer a study as the first paid week's starting point. The
+    // approval and connected-channel checks below also apply to this draft.
+    if(proposal&&start===thisWeek&&strategy.archive.length&&
+      (!history.length||(history.length===1&&history[0]===start&&changes[0]?.source==="suggested"))){
+      const original=(await db.query<{result:StudyResult}>(`SELECT s.result FROM free_studies s
+        JOIN brand_profiles p ON p.brand_id=s.brand_id AND p.updated_at=s.completed_at
+        WHERE s.owner_id=$1 AND s.brand_id=$2 AND s.status='ready'`,[owner,brand])).rows[0]?.result
+      const plan=strategy.current?.plan??strategy.draft
+      if(original&&plan&&plan.priority===original.plan.priority&&plan.format===original.plan.format&&
+        plan.topic===original.plan.topic&&plan.brief===original.plan.brief)
+        proposal=carryWeek(original,start,today,available,proposal.strategy)
+    }
     const saved=()=>changes[0]?.body??legacy
     const proposalKey=()=>hash([owner,brand,start,today,changes[0]?.id,proposal,strategy.version,accounts,old?.objective])
     const append=async(source:Revision["source"],body:Outline,reason:string,accepted=false)=>{

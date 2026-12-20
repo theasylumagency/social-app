@@ -14,9 +14,9 @@ function Change({order,action,label,choice}:{order:Order;action:string;label:str
     <button className="cab-button">{label}</button>
   </form>
 }
-type Props={readAt:number;current:Membership|null;pending:Order|null;last:Order|null;first:Order|null;count:number;
+type Props={readAt:number;current:Membership|null;pending:Order|null;last:Order|null;first:Order|null;count:number;hasStudy?:boolean;canStartStudy?:boolean;
   pick:ReturnType<typeof selection>;query:{period?:string;issue?:string;saved?:string}}
-export function Subscription({readAt,current:m,pending,last,first,count,pick,query}:Props){
+export function Subscription({readAt,current:m,pending,last,first,count,pick,query,hasStudy=false,canStartStudy=false}:Props){
   const period=["month","year"].includes(query.period??"")?query.period!:m?.access_period??"month"
   const legacy=m?.merchant_id==="1549901"
   const canRenew=legacy||!!m?.token_box
@@ -24,9 +24,15 @@ export function Subscription({readAt,current:m,pending,last,first,count,pick,que
   const active=m&&selection(m.access_plan,m.access_period)
   const next=m&&selection(m.next_plan,m.next_period)
   const deadline=first?.checked_at?new Date(first.checked_at.getTime()+30*86400000):null
+  // Free never creates a checkout or replaces a paid contract. Expired subscribers
+  // retain their original management flow and access to any previously saved work.
+  const compareFree=!m&&!first&&!pending&&(hasStudy||canStartStudy)
   return <>
-    <div><span className="cab-tag">UNDA Social</span><h1>გამოწერის მართვა</h1>
-      <p>გადახდა სატესტოა. თანხა არ ჩამოგეჭრება. ტარიფის ცვლილება შენს სამუშაო სივრცეზე აისახება.</p></div>
+    <div><span className="cab-tag">UNDA Social</span><h1>{compareFree&&!hasStudy?"აირჩიე ტარიფი":"გამოწერის მართვა"}</h1>
+      <p>{compareFree
+        ? hasStudy?"ფასიან ტარიფზე გადასვლისას იმავე ბრენდზე გავაგრძელებთ მუშაობას."
+          :"უფასოდ მიიღებ ერთი ბრენდის კვლევას, სტრატეგიას და პირველი კვირის გეგმას. პოსტების მომზადება და შემდგომი დაგეგმვა ფასიან ტარიფებში შედის."
+        :"გადახდა სატესტოა. თანხა არ ჩამოგეჭრება. ტარიფის ცვლილება შენს სამუშაო სივრცეზე აისახება."}</p></div>
     {query.issue==="stale"&&<p role="alert" className="cab-alert">ცვლილება ვერ შესრულდა. შეამოწმე მიმდინარე ტარიფი და შეკვეთის სტატუსი.</p>}
     {query.saved==="1"&&<p role="status" className="cab-notice">გამოწერა განახლდა. შენახული მონაცემები შენთან რჩება.</p>}
     {refundPending&&<p role="status" className="cab-notice">დაბრუნების მოთხოვნა მიღებულია. განახლება შეჩერდა. ველოდებით Flitt-ის დასტურს.</p>}
@@ -42,28 +48,36 @@ export function Subscription({readAt,current:m,pending,last,first,count,pick,que
           {count?"ვებსაიტი და ანალიტიკა →":"ვებსაიტის მოსათხოვად დაამატე ბრენდი →"}
         </Link>}
         {!pending&&next&&<Change order={m} action="undo" label="დაგეგმილი ცვლილების გაუქმება"/>}</div>
-    </section>:<section className="cab-panel"><span className="cab-tag">მიმდინარე ტარიფი</span><h2>უფასო ანგარიში</h2><p>პირადი კაბინეტი და შენახული კვლევები გამოწერის გარეშეც შენთან რჩება.</p></section>}
+    </section>:!compareFree&&<section className="cab-panel"><span className="cab-tag">მიმდინარე ტარიფი</span><h2>უფასო ანგარიში</h2><p>პირადი კაბინეტი და შენახული კვლევები გამოწერის გარეშეც შენთან რჩება.</p></section>}
     {pending&&<section className="cab-panel"><h2>დაუსრულებელი გადახდა</h2>
       <p>{selection(pending.plan,pending.period)?.name} · {pending.amount/100} ₾. ახალი შეკვეთის შექმნამდე ვამოწმებთ წინა გადახდას.</p>
       <Link className="cab-button" href="/sandbox?result=1" prefetch={false}>გადახდის ნახვა →</Link></section>}
     <section id="plans">
-      <div className="plan-heading"><h2>ტარიფები</h2><nav aria-label="გადახდის პერიოდი">
+      <div className="plan-heading"><h2>{compareFree?"გამოწერის პერიოდი":"ტარიფები"}</h2><nav aria-label="გადახდის პერიოდი">
         {(["month","year"] as const).map(t=><Link key={t} aria-current={t===period?"true":undefined} href={manage+"&period="+t+"#plans"}>{t==="month"?"თვიური":"წლიური"}</Link>)}
       </nav></div>
-      <p className="cab-help">{period==="year"?"წლიური ტარიფით 12 თვეს 10 თვის ფასად იღებ.":"ფასი მითითებულია ერთი თვისთვის."}</p>
-      <SiteBenefit period={period}/>
-      <div className="plan-options">{Object.entries(SUBSCRIPTION_PLANS).map(([plan,details])=>{
+      <p className="cab-help">{period==="year"?"წლიური ტარიფით 12 თვეს 10 თვის ფასად იღებ.":"ფასი მითითებულია ერთი თვისთვის."}{compareFree&&" უფასო ტარიფს ვადა არ აქვს."}</p>
+      {!compareFree&&<SiteBenefit period={period}/>}
+      <div className={compareFree?"plan-options plan-choice":"plan-options"}>
+        {compareFree&&<article data-plan="free" className={"cab-panel"+(hasStudy?" is-selected":"")}>
+          <h3>უფასო</h3><span>1 ბრენდი</span>
+          <div><strong>0 ₾</strong><p className="cab-help">{hasStudy?"მიმდინარე ტარიფი":"ბარათის გარეშე"}</p></div>
+          <p className="cab-help">{hasStudy?"ერთი ბრენდის კვლევა, სტრატეგია და გეგმა შენს კაბინეტში რჩება.":"ერთი კვლევა, სტრატეგია და პირველი კვირის გეგმა."}</p>
+          <Link className="cab-button" href="/research" prefetch={false}>{hasStudy?"ჩემი კვლევა":"დაიწყე უფასოდ"} →</Link>
+        </article>}
+        {Object.entries(SUBSCRIPTION_PLANS).map(([plan,details])=>{
         const q=selection(plan,period)!
         const same=active?.plan===plan&&active.period===period
         const scheduled=next?.plan===plan&&next.period===period
         const higher=active&&details.monthlyPriceGel>selection(active.plan,"month")!.price
         const diff=m?upgradeAmount(m,q,readAt):null
-        return <article key={plan} className={"cab-panel"+(same||(!m&&pick?.plan===plan)?" is-selected":"")}>
+        return <article key={plan} data-plan={plan} className={"cab-panel"+(same||(!m&&pick?.plan===plan)?" is-selected":"")}>
           <h3>{q.name}</h3><span>{q.brands}</span><div><strong>{q.price} ₾</strong><p className="cab-help">{fee(period)}</p></div>
+          {compareFree&&<p className="cab-help">სტრატეგია, ყოველკვირეული გეგმა, პოსტები და ანალიტიკა.</p>}
           {period==="year"&&<p className="cab-help">{plan==="solo"?"საინფორმაციო საიტი და ჰოსტინგი შედის ფასში.":"ვებსაიტის შექმნა ცალკე შეთანხმებით."}</p>}
           {refundPending?<span>დაბრუნება მიმდინარეობს</span>:same?<b className="cab-tag">მიმდინარე ტარიფი</b>:scheduled?<b className="cab-tag">დაგეგმილია</b>:pending?<span>გადახდა მიმდინარეობს</span>:
             count>details.brandLimit?<p className="cab-help">აქტიურია {count} ბრენდი. ჯერ გადაიტანე ზედმეტი ბრენდები <Link href="/cabinet?tab=brand">არქივში</Link>.</p>:
-            !m?<Link className="cab-button" href={checkout(q)} prefetch={false}>არჩევა →</Link>:higher?
+            !m?<Link className="cab-button" href={checkout(q)} prefetch={false} aria-label={q.name+" · "+q.price+" ₾ "+fee(period)+" · არჩევა"}>არჩევა →</Link>:higher?
               diff?<><p className="cab-help">დარჩენილი პერიოდის სხვაობა <b>{(diff/100).toFixed(2)} ₾</b></p><Link className="cab-button" href={checkout(q)} prefetch={false}>გაზრდა →</Link></>:
               <p className="cab-help">{m.access_period!==period?"ჯერ გაზარდე ტარიფი მიმდინარე პერიოდით, შემდეგ შეცვალე პერიოდი.":"გაზრდა შესაძლებელი იქნება განახლების შემდეგ."}</p>:
               !canRenew?<p>შემდეგი პერიოდისთვის ტარიფის არჩევა ამ პაკეტის ვადის გასვლისთანავე შეგიძლია.</p>:
@@ -72,6 +86,8 @@ export function Subscription({readAt,current:m,pending,last,first,count,pick,que
                 <Change order={m} action="schedule" label="დაგეგმვა" choice={q}/></details>}
         </article>
       })}</div>
+      {compareFree&&<><p className="cab-help">ფასიანი ტარიფების გადახდა ამჟამად სატესტოა. თანხა არ ჩამოგეჭრება.</p>
+        <SiteBenefit period={period}/></>}
       {m&&<p className="cab-help plan-foot">გაზარდე ტარიფი გადახდის დადასტურებისთანავე. შემცირება და პერიოდის შეცვლა შემდეგი განახლებიდან იმოქმედებს. ბრენდები და მათი მონაცემები შენარჩუნდება.</p>}
     </section>
     {m&&!pending&&!refundPending&&<section className="cab-panel"><h2>ავტომატური განახლება</h2>
@@ -79,7 +95,7 @@ export function Subscription({readAt,current:m,pending,last,first,count,pick,que
       {!canRenew?<p>გადახდა ერთჯერადია. ვადის გასვლის შემდეგ შეგიძლია ხელახლა აირჩიო ტარიფი.</p>:<>
       <p>{m.demo_renew?"ჩართულია. გამორთვისას დაგეგმილი ცვლილებაც გაუქმდება.":"გამორთულია. ვადის გასვლისას ფასიანი ფუნქციები შეჩერდება."} სატესტო ბარათიდან თანხა არ ჩამოიჭრება.</p>
       <Change order={m} action={m.demo_renew?"stop":"renew"} label={m.demo_renew?"განახლების გამორთვა":"განახლების ჩართვა"}/></>}</section>}
-    <section className="cab-panel"><h2>გაუქმება და თანხის დაბრუნება</h2>
+    {!compareFree&&<section className="cab-panel"><h2>გაუქმება და თანხის დაბრუნება</h2>
       <p>პირველი რეალური გადახდიდან 30 დღის განმავლობაში შეგიძლია მოითხოვო გამოწერის საფასურის დაბრუნება. სატესტო გადახდა ამ ვადას არ იწყებს.</p>
       {m&&!pending&&!refundPending&&first&&deadline&&!first.demo_refund_at&&deadline.getTime()>=readAt&&m.cycle_start.getTime()===first.cycle_start?.getTime()&&
         <details><summary>გამოწერის გაუქმება და თანხის დაბრუნება</summary>
@@ -87,6 +103,6 @@ export function Subscription({readAt,current:m,pending,last,first,count,pick,que
           <Change order={first} action="refund" label="გაუქმების დადასტურება"/>
         </details>}
       <Link href="/refunds">დაბრუნების წესები →</Link>
-    </section>
+    </section>}
   </>
 }

@@ -1,0 +1,36 @@
+/* Leave the existing three-card subscription management grid alone. */
+.cab .plan-choice {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.cab .plan-choice .cab-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: clamp(18px, 2.5vw, 28px);
+}
+.cab .plan-choice .cab-panel h3 {
+  font-size: 22px;
+}
+.cab .plan-choice .cab-panel > div {
+  margin-block: 6px;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: 10px;
+}
+.cab .plan-choice .cab-panel > p:last-of-type {
+  margin-bottom: 12px;
+}
+.cab .plan-choice .cab-button {
+  margin-top: auto;
+  min-height: 46px;
+  padding-inline: 22px;
+}
+@media (max-width: 590px) {
+  .cab .plan-choice { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .cab .plan-choice .cab-button { width: 100%; }
+  .cab .plan-choice .cab-panel { gap: 6px; }
+}

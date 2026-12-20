@@ -1,0 +1,146 @@
+"use client"
+
+import {useEffect,useRef,useState,type FormEvent} from "react"
+import {useRouter} from "next/navigation"
+import {brandWebsite} from "../../lib/brand/website"
+
+type Mic={
+  lang:string; start():void; stop():void; abort():void
+  onresult:(e:{results:ArrayLike<ArrayLike<{transcript:string}>>})=>void
+  onerror:()=>void; onend:()=>void
+}
+
+function domain(value:string){
+  const normalized=brandWebsite(value)
+  if(!normalized||/[?#]/.test(normalized))return ""
+  const url=new URL(normalized), host=url.hostname
+  if(url.port||host.length>241||!/[.][a-z]{2,63}$/i.test(host)||
+    /(^|\.)(facebook\.com|fb\.com|fb\.me|instagram\.com|localhost|local|internal|test|invalid|example|onion|arpa)$/i.test(host))return ""
+  return host
+}
+function VoiceInput({value,change,disabled}:{value:string;change:(v:string)=>void;disabled:(busy:boolean)=>void}){
+  const [error,setError]=useState("")
+  const [listening,setListening]=useState(false)
+  const mic=useRef<Mic|null>(null)
+  useEffect(()=>()=>{const active=mic.current;mic.current=null;active?.abort()},[])
+  function listen(){
+    if(mic.current){mic.current.stop();return}
+    const w=window as Window&{SpeechRecognition?:new()=>Mic;webkitSpeechRecognition?:new()=>Mic}
+    const Engine=w.SpeechRecognition??w.webkitSpeechRecognition
+    if(!Engine){setError("ამ ბრაუზერში კარნახი მიუწვდომელია. შეგიძლია აკრიფო ან კლავიატურის მიკროფონი გამოიყენო.");return}
+    function finish(){mic.current=null;setListening(false);disabled(false)}
+    try{
+      const active=new Engine()
+      active.lang="ka-GE";mic.current=active
+      active.onresult=e=>{
+        if(mic.current!==active)return
+        const words=Array.from(e.results,r=>r[0]?.transcript??"").join(" ").trim()
+        if(words)change((value.trim()+" "+words).trim().slice(0,1400))
+      }
+      active.onerror=()=>{if(mic.current===active){setError("ხმის ამოცნობა ვერ მოხერხდა. შეამოწმე მიკროფონი ან აკრიფე ტექსტი.");finish()}}
+      active.onend=()=>{if(mic.current===active)finish()}
+      active.start();disabled(true);setListening(true);setError("")
+    }catch{finish();setError("კარნახი ვერ ჩაირთო. შეგიძლია ტექსტი აკრიფო.")}
+  }
+  return <div className="fs-voice">
+    <button type="button" className="cab-tool" aria-pressed={listening} onClick={listen}>{listening?"კარნახის შეჩერება":"ქართულად კარნახი"}</button>
+    <small aria-live="polite">{error||"ხმას შენი ბრაუზერი ამოიცნობს. UNDA მხოლოდ დადასტურებულ ტექსტს მიიღებს."}</small>
+  </div>
+}
+
+const busyMessage="ვამზადებთ კვლევას, სტრატეგიას და პირველი კვირის გეგმას…"
+export function Waiting(){
+  const router=useRouter()
+  useEffect(()=>{const timer=setInterval(()=>router.refresh(),4000);return ()=>clearInterval(timer)},[router])
+  return <div className="cab-panel" role="status"><progress aria-label="კვლევა მიმდინარეობს"/><p>{busyMessage}</p>
+    <p>შეგიძლია მოგვიანებითაც დაბრუნდე. შედეგი ამ ანგარიშზე შეინახება.</p></div>
+}
+export function StudyForm({website}:{website:string}){
+  const [site,setSite]=useState(website),[name,setName]=useState(""),[notes,setNotes]=useState("")
+  const [topic,setTopic]=useState(""),[voice,setVoice]=useState("")
+  const [review,setReview]=useState(!!website&&!!domain(website))
+  const [error,setError]=useState(""),[speaking,setSpeaking]=useState(false),[busy,setBusy]=useState(false)
+  const top=useRef<HTMLHeadingElement>(null)
+  const websiteHost=domain(site)
+  const label=name.trim()||websiteHost.replace(/^www\./,"").slice(0,100)
+  function advance(event:FormEvent<HTMLFormElement>){
+    if(busy||speaking){event.preventDefault();return}
+    if(review){setBusy(true);return}
+    event.preventDefault()
+    if(site.trim()&&!websiteHost){setError("შეიყვანე ბიზნესის საჯარო ვებსაიტის მისამართი, მაგალითად unda.pro. სოციალური ქსელის გვერდს ვერ გამოვიყენებთ.");return}
+    if(!websiteHost&&(!name.trim()||notes.trim().length<12)){setError("ვებსაიტის გარეშე მიუთითე ბრენდის სახელი და მოკლედ აღწერე, რას აკეთებს შენი ბიზნესი.");return}
+    if(topic.trim()&&topic.trim().length<3){setError("თემისთვის სულ მცირე სამი სიმბოლოა საჭირო.");return}
+    setError("");setReview(true);requestAnimationFrame(()=>top.current?.focus())
+  }
+  return <form className="cab-panel cab-editor fs-form" method="post" action="/research/action" onSubmit={advance}>
+    <h2 tabIndex={-1} ref={top}>{review?"ამ ბიზნესის კვლევას ვიწყებთ?":"რომელი ბიზნესი შევისწავლოთ?"}</h2>
+    {review?<><input type="hidden" name="action" value="start"/><input type="hidden" name="confirm" value="yes"/>
+      <input type="hidden" name="website" value={websiteHost}/><input type="hidden" name="name" value={label}/>
+      <input type="hidden" name="notes" value={notes}/><input type="hidden" name="topic" value={topic}/>
+      <input type="hidden" name="voice" value={voice}/>
+      <div className="fs-review"><strong>{label}</strong>
+        {websiteHost&&<p>{'https://'+websiteHost}</p>}{notes&&<p>{notes}</p>}
+        {topic&&<p>პირველი თემა · {topic}</p>}{voice&&<p>{voice==="formal"?"თქვენობით":"შენობით"}</p>}</div>
+      <p>უფასო ტარიფი ერთ ბრენდს მოიცავს. დადასტურების შემდეგ ამ ტარიფზე ბრენდსა და ვებსაიტს ვეღარ შეცვლი. კვლევის შედეგი, სტრატეგია და ერთი კვირის გეგმა შენს კაბინეტში დარჩება.</p>
+      <div className="cab-actions"><button type="submit" className="cab-button" disabled={busy}>კვლევის დაწყება →</button>
+        <button type="button" className="cab-tool" disabled={busy} onClick={()=>{setReview(false);requestAnimationFrame(()=>top.current?.focus())}}>ინფორმაციის შესწორება</button></div>
+      {busy&&<p role="status">{busyMessage}</p>}
+    </>:<>
+      <p>შეიყვანე ვებსაიტი ან მოგვიყევი შენი ბიზნესის შესახებ. შეგიძლია ორივე წყაროც გამოიყენო.</p>
+      <label>ვებსაიტი · სურვილისამებრ<input inputMode="url" autoCapitalize="none" spellCheck={false} value={site} placeholder="მაგ. unda.pro" maxLength={250} onChange={e=>setSite(e.target.value)}/></label>
+      <label>ბრენდის სახელი{site.trim()?" · სურვილისამებრ":""}<input value={name} maxLength={100} required={!site.trim()} onChange={e=>setName(e.target.value)}/></label>
+      <label>რას აკეთებ და ვისთვის?{site.trim()?" · სურვილისამებრ":""}<textarea value={notes} onChange={e=>setNotes(e.target.value)} readOnly={speaking} rows={4} maxLength={1400} placeholder="აღწერე შენი საქმიანობა ორი-სამი წინადადებით" required={!site.trim()}/></label>
+      <VoiceInput value={notes} change={setNotes} disabled={setSpeaking}/>
+      <details className="fs-options" open={!!topic||!!voice||undefined}><summary>თემა და საუბრის ტონი · სურვილისამებრ</summary>
+        <label>რას გეკითხებიან ყველაზე ხშირად?<input value={topic} onChange={e=>setTopic(e.target.value)} maxLength={180}/></label>
+        <label>როგორ მივმართოთ მკითხველს?<select value={voice} onChange={e=>setVoice(e.target.value)}>
+          <option value="">ჯერ არ გადამიწყვეტია</option><option value="formal">თქვენობით</option><option value="informal">შენობით</option></select></label></details>
+      {error&&<p className="cab-alert" role="alert">{error}</p>}
+      <button type="submit" className="cab-button" disabled={speaking}>ინფორმაციის გადამოწმება →</button>
+    </>}
+  </form>
+}
+
+export function Retry({supplement}:{supplement:boolean}){
+  const [busy,setBusy]=useState(false)
+  return <form className="cab-editor" action="/research/action" method="post" onSubmit={()=>setBusy(true)}>
+    <input type="hidden" name="action" value="retry"/><input type="hidden" name="confirm" value="yes"/>
+    {supplement&&<label>თუ საიტი არ იხსნება, ამავე ბრენდის აღწერაც საკმარისია<textarea name="notes" minLength={12} maxLength={1400} rows={3}/></label>}
+    <button className="cab-button" disabled={busy}>{busy?"ვცდილობთ ხელახლა…":"კვლევის გაგრძელება →"}</button>
+  </form>
+}
+
+export function PrintReport(){
+  return <button type="button" className="cab-tool fs-no-print" onClick={()=>window.print()}>ბეჭდვა ან PDF-ად შენახვა</button>
+}
+
+export function Invite(){
+  const [message,setMessage]=useState(""),[fallback,setFallback]=useState("")
+  const [busy,setBusy]=useState(false)
+  function count(kind:string){
+    void fetch("/research/action",{method:"POST",body:new URLSearchParams({action:"invite",kind}),keepalive:true}).catch(()=>{})
+  }
+  async function send(){
+    if(busy)return
+    setBusy(true);setMessage("");setFallback("")
+    const url=new URL("/research/action?via=friend",window.location.origin).href
+    count("click")
+    try{
+      if(typeof navigator.share==="function"){
+        await navigator.share({title:"UNDA",text:"შეისწავლე შენი ბრენდი უფასოდ",url})
+        count("share");setMessage("გაზიარების ფანჯარა დაიხურა.")
+      }else{
+        await navigator.clipboard.writeText(url)
+        count("copy");setMessage("ბმული დაკოპირდა.")
+      }
+    }catch(e){
+      if(!(e instanceof Error&&e.name==="AbortError")){setMessage("დააკოპირე ეს ბმული");setFallback(url)}
+    }finally{setBusy(false)}
+  }
+  return <div className="fs-invite fs-no-print">
+    <button type="button" disabled={busy} className="cab-tool" onClick={send}>გაუზიარე მეგობარს</button>
+    <small>გააზიარებ მხოლოდ UNDA-ს ბმულს. შენი კვლევა პირად კაბინეტში რჩება.</small>
+    <span role="status">{message}</span>
+    {fallback&&<input readOnly value={fallback} aria-label="UNDA-ს ბმული" onFocus={e=>e.target.select()}/>}
+  </div>
+}

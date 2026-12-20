@@ -24,15 +24,16 @@ function screen(period:string,current:Membership|null=null,count=1){
 test("the annual comparison reserves site creation for Single without changing the checkout choices",()=>{
   for(const period of ["month","year"]){
     const view=screen(period)
-    const links=Array.from(view.querySelectorAll(".plan-options a"),a=>a.getAttribute("href"))
+    const links=Array.from(view.querySelectorAll(".plan-options article:not([data-plan=free]) a"),a=>a.getAttribute("href"))
     assert.deepEqual(links,["solo","studio","agency"].map(p=>"/sandbox?plan="+p+"&period="+period))
     assert.equal(view.querySelector(".site-benefit")!.getAttribute("data-period"),period)
-    assert.match(view.querySelector(".site-benefit summary")!.textContent,/GA4-ის დაკავშირებისას Google-მა შეიძლება გაფრთხილება გაჩვენოს/)
+    assert.match(view.querySelector(".site-benefit summary")!.textContent,/მხოლოდ მონაცემების წაკითხვის უფლებას/)
+    assert.doesNotMatch(view.querySelector(".site-benefit")!.textContent,/გაფრთხილება|სატესტო სიაში|ჯერ არ დაუდასტურებია/)
     assert.match(view.querySelector(".site-benefit tbody tr:nth-child(2)")!.textContent,/ანალიტიკის გამართვაში დახმარება/)
     const included=Array.from(view.querySelectorAll(".site-benefit tbody tr"),r=>
       Array.from(r.querySelectorAll("td"),cell=>cell.textContent))
-    assert.deepEqual(included,[["ყველა","ყველა"],["ყველა","ყველა"],["არა","Single"],["არა","Single"]])
-    const plans=view.querySelectorAll(".plan-options article")
+    assert.deepEqual(included,[["ყველა ფასიანი","ყველა ფასიანი"],["ყველა ფასიანი","ყველა ფასიანი"],["არა","Single"],["არა","Single"]])
+    const plans=view.querySelectorAll(".plan-options article:not([data-plan=free])")
     if(period==="year"){
       assert.match(plans[0]!.textContent,/საიტი და ჰოსტინგი შედის/)
       for(const i of [1,2])assert.match(plans[i]!.textContent,/ცალკე შეთანხმებით/)
@@ -57,8 +58,8 @@ test("checkout describes the selected offer without triggering site work or addi
   for(const checkoutPlan of ["solo","studio","agency"])for(const period of ["month","year"]){
     const info=JSDOM.fragment(renderToStaticMarkup(createElement(SiteBenefit,{period,checkoutPlan})))
     assert.match(info.textContent!,/მხოლოდ მონაცემების წაკითხვის/)
-    assert.match(info.querySelector("summary")?.textContent??info.textContent!,/GA4-ის დაკავშირებისას Google-მა შეიძლება გაფრთხილება გაჩვენოს/)
-    assert.match(info.textContent!,/გამართვაში (ყველა ტარიფზე დაგეხმარებით|დახმარება)/)
+    assert.doesNotMatch(info.textContent!,/გაფრთხილება|სატესტო სიაში|ჯერ არ დაუდასტურებია/)
+    assert.match(info.textContent!,/გამართვაში (ყველა ფასიან ტარიფზე დაგეხმარებით|დახმარება)/)
     assert.equal(info.querySelector("form,button,input,a"),null)
     if(checkoutPlan==="solo"&&period==="year"){
       assert.match(info.textContent!,/ერთ საინფორმაციო ვებსაიტს/)

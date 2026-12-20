@@ -1,13 +1,14 @@
 # UNDA • Google OAuth review
 
-Prepared on 17 December 2026 for `unda-ai`. This is an internal preparation record. No verification request or video has been sent.
+Google had already verified the UNDA brand when it approved `analytics.readonly` for `unda-ai` on 20 December 2026. The project is **External / In production**. The submission and demo material prepared on 17–18 December is retained below for future reviews.
 
 ## Current configuration
 
 - Google Search Console verified the domain property [unda.pro](https://search.google.com/search-console?resource_id=sc-domain%3Aunda.pro) for the existing Google Cloud project owner. Retain the verification TXT record at the domain root (TTL 3600). Hostinger shows the original 23 DNS records and one additional TXT record.
 - [Branding](https://console.cloud.google.com/auth/branding?project=unda-ai) now uses **UNDA**, [home](https://unda.pro/), [privacy](https://unda.pro/privacy) and [terms](https://unda.pro/terms). The public home page links to both policies. The square PNG in this folder is the cabinet mark exported from `public/account-mark.svg` at 120×120. Check the logo on the saved branding screen before submitting.
 - [Data Access](https://console.cloud.google.com/auth/scopes?project=unda-ai) lists `openid`, `userinfo.email` and `userinfo.profile` for sign-in. Only `analytics.readonly` is sensitive. No restricted scopes were selected. Adding the declarations did not change what the app requests.
-- [Audience](https://console.cloud.google.com/auth/audience?project=unda-ai) remains External / Testing. The existing tester and the production OAuth client are unchanged. Keep Google and Flitt release decisions separate. The current GA callback and actions check `testingPayments()`, and a current approved subscription is required. Decouple the access checks before changing billing modes.
+- [Audience](https://console.cloud.google.com/auth/audience?project=unda-ai) is External / In production. [Verification Center](https://console.cloud.google.com/auth/verification?project=unda-ai) confirms brand and data access verification. Sign-in and reading Analytics remain separate grants. The approval covers no write scopes.
+- The OAuth callback and Analytics requests use verified sessions and the brand owner's active plan. The existing cabinet still reads approved access periods from `sandbox_checkouts`. Before changing billing mode, migrate the cabinet and its entitlement checks together. Do not treat historical test approvals as live purchases.
 
 ## Copy for the analytics.readonly justification
 
@@ -26,7 +27,7 @@ Use a dedicated demonstration brand with an active subscription, real test traff
 | 1:10–1:35 | მიმოხილვა → შედეგები → ვებსაიტის შედეგები, 7 and 30 days | These reports use the confirmed web stream. Social visits are a subset of total visits. Lead and purchase counts cover all channels. A dash denotes unavailable data. |
 | 1:35–1:55 | On the demonstration brand, კავშირის მართვა → Google Analytics-ის გათიშვა. Show the Google permissions link and sign-in again. | Disconnecting removes the saved connection and encrypted refresh token from UNDA. Users can also revoke access in Google. They can still sign in. |
 
-## Before requesting review
+## Archived review checklist (17 December)
 
 1. Review the proposed Georgian notice in `scripts/public/policies.mjs`. To preview the change on an existing webplan HTML copy, run `node scripts/public/google-privacy.mjs INPUT_HTML NEW_HTML`. Run `UNDA_WEBPLAN_PRIVACY=INPUT_HTML node --test tests/google-privacy.test.mjs` on the unmodified file. This script writes a separate preview and never deploys it. Check both the app and the public privacy page after an approved release.
 2. Confirm the support inbox, the saved logo if used, both OAuth callbacks and a reproducible reviewer path. A brand-new free account cannot access the GA4 button. Arrange a demonstration workspace without sharing production credentials. Check access before sending any reviewer instructions.

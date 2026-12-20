@@ -1,3 +1,11 @@
+import { notFound } from "next/navigation"
+import { canStartStudy, getFreeStudy } from "../../lib/brand/free-study"
+import { studyAdmin } from "../../lib/brand/study-metrics"
+import { StudyStats } from "./study-stats"
+import { FreeOverview } from "../research/study-view"
+import { PrintReport } from "../research/controls"
+import "./plan-choice.css"
+import "../research/study.css"
 import { after } from "next/server"
 import { portrait,observeSite } from "../../infrastructure/postgres/portrait-store"
 import { WeekBoard } from "./week"
@@ -56,7 +64,16 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
   const tab=typeof query.tab==="string"&&Object.hasOwn(titles,query.tab)?query.tab as keyof typeof titles:"overview"
   const user=await verified("/cabinet?tab="+tab+choice+(tab==="connections"?"#website":""))
   const pool=getDatabasePool(),store=orders()
+  if(query.tab==="study-stats"){
+    if(!studyAdmin(user))notFound()
+    return <Frame name={user.name||"ანგარიში"} owner={user.id} tab="account">
+      <StudyStats pool={pool} user={user}/><Link href="/account">← პარამეტრები</Link>
+    </Frame>
+  }
   const [{readAt,current:m,pending,last},all,jar]=await Promise.all([store.account(user.id),profiles(pool,user.id),cookies()])
+  const study=(!m||tab==="brand")?await getFreeStudy(pool,user.id):null
+  const eligible=!m&&!study&&(tab==="subscription"||tab==="overview")&&await canStartStudy(pool,user.id)
+  const former=!m&&!!all.length&&(!study||!!await store.first(user.id))
   const list=all.filter(b=>!b.archived), archived=all.filter(b=>b.archived)
   const brand=list.find(b=>b.id===jar.get(ACTIVE_BRAND_COOKIE)?.value)??list[0]
   const limit=m?Math.min(capacity(m.access_plan),capacity(m.next_plan??m.access_plan)):0
@@ -100,7 +117,7 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
     {tab!=="subscription"&&query.saved==="1"&&<p role="status" className="cab-notice">ცვლილება შენახულია.</p>}
     {query.issue==="website"&&<p role="alert" className="cab-alert">შეამოწმე ვებსაიტის მისამართი. შეგიძლია მიუთითო მხოლოდ დომენი, მაგალითად example.com.</p>}
     {query.issue==="brand"&&<p className="cab-alert" role="alert">ცვლილება ვერ შეინახა. შეამოწმე მონაცემები და ტარიფის ლიმიტი. არქივში გადატანამდე გათიშე აქტიური კავშირები და დაასრულე დაწყებული დაკავშირება.</p>}
-    {tab==="subscription"?<Subscription readAt={readAt} current={m} last={last} pending={pending} first={await store.first(user.id)} count={list.length} query={query} pick={pick}/>:
+    {tab==="subscription"?<Subscription hasStudy={!!study} canStartStudy={eligible} readAt={readAt} current={m} last={last} pending={pending} first={await store.first(user.id)} count={list.length} query={query} pick={pick}/>:
      dashboard?<Overview gaHost={ga.link?.host??""} key={[brand?.id,tab,range.from,range.to].join("/")} brandId={brand?.id??""} brandName={brand?.name??""}
        accounts={connected.map(a=>a.channel)} last={lastDay} initial={range} details={tab==="results"}>
        {select}
@@ -108,8 +125,11 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
      </Overview>:
      tab==="overview"?<>
       {guest&&<Link className="cab-notice" href={research}>კვლევა გელოდება. გადახედე და შეინახე →</Link>}
-      {subscribe}
+      <FreeOverview study={study} eligible={eligible}/>
+      {(pending||pick)&&subscribe}
+      {eligible&&!pending&&!pick&&<Link href={manage}>ყველა ტარიფის ნახვა →</Link>}
     </>:tab==="brand"?<>
+      {m&&study?.result&&study.brandId===editing?.id&&<Link href="/research?view=initial" prefetch={false}>ბრენდის პირველი კვლევა და გეგმა →</Link>}
       {report&&editing&&<Portrait key={editing.id+report.evidence.observed} brandId={editing.id} siteState={editing.site_state} name={editing.name} notes={editing.notes}
         evidence={report.evidence} refresh={report.due||report.evidence.status==="checking"}/>}
 
@@ -134,7 +154,7 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
       </section></details>}
       {m&&state&&<ResearchArchive list={state.list} guest={guest??undefined} open={query.library==="1"} add={!editing} error={query.issue==="claim"}/>}
       {!m&&subscribe}
-      {!!all.length&&<details className="portrait-fold" open={!m}><summary>ჩემი ბრენდები · {list.length}{m?" / "+limit:""}</summary><section className="cab-panel">
+      {!!all.length&&(m||former)&&<details className="portrait-fold" open={!m}><summary>ჩემი ბრენდები · {list.length}{m?" / "+limit:""}</summary><section className="cab-panel">
         {m&&list.length<limit&&<Link href={brandLink+"&add=1"}>+ ბრენდის დამატება</Link>}
         {list.map(b=><div className="cab-row" key={b.id}><strong>{b.name}</strong><details><summary>არქივში გადატანა</summary><p>მონაცემები შენარჩუნდება. აღდგენას თავისუფალი ადგილის შემთხვევაში შეძლებ.</p><Command id={b.id} action="archive" label="დადასტურება"/></details></div>)}
         {archived.map(b=><div className="cab-row" key={b.id}><span>{b.name} · არქივი</span>{list.length<limit&&<Command id={b.id} action="restore" label="აღდგენა"/>}</div>)}
@@ -156,5 +176,6 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
       </form>
       {notes.filter(n=>n.period!==period).map(n=><details key={n.period}><summary>{n.period}</summary><p style={{whiteSpace:"pre-wrap"}}>{n.body}</p></details>)}
     </section>:null}
+    {m&&brand&&["strategy","week"].includes(tab)&&<PrintReport/>}
   </Frame>
 }

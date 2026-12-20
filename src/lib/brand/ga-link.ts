@@ -51,6 +51,7 @@ export function googleSettings():Config{
 const active=` FROM brands b JOIN workspaces w ON w.id=b.workspace_id
   JOIN brand_profiles p ON p.brand_id=b.id JOIN sandbox_checkouts c ON c.workspace_id=w.id
   WHERE w.owner_user_id=$1 AND b.id=$2 AND NOT p.archived AND p.website<>'' AND c.state='approved'
+  AND c.access_plan IN ('solo','studio','agency') AND c.access_period IN ('month','year')
   AND c.demo_expired_at IS NULL AND c.demo_refund_at IS NULL AND c.cycle_start<=now() AND c.cycle_end>now()`
 async function websiteFor(pool:Pool,owner:string,brand:string){
   const row=(await pool.query<{website:string}>("SELECT p.website"+active,[owner,brand])).rows[0]

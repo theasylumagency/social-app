@@ -1,0 +1,175 @@
+import {randomUUID} from "node:crypto"
+import type {Pool, PoolClient} from "pg"
+import {ensurePersonalWorkspace} from "../../infrastructure/postgres/workspace-store"
+import {serialized} from "../billing/orders"
+import {domain, homepage, inspect, type Snapshot} from "../preview/website"
+import {initialFrame, initialStudy, type StudyInput, type StudyResult} from "./initial-study"
+import {lastSunday} from "./strategy"
+import {validAnswer} from "./portrait"
+
+export type {StudyInput, StudyResult} from "./initial-study"
+type Failure="unavailable"|"insufficient"|"busy"|"technical"
+export type FreeStudy=StudyInput & {
+  status:"running"|"ready"|"failed"
+  error:""|Failure
+  createdAt:string
+  retryAt:string|null
+  durationMs:number|null
+  brandId:string|null
+  result:StudyResult|null
+}
+
+// These inputs are revalidated on the server. A URL is a homepage, never
+// credentials, a private URL path, or a social account connection.
+export function validateStudy(raw:StudyInput):StudyInput|null{
+  if(!raw||[raw.name,raw.website,raw.notes,raw.topic??"",raw.voice??""].some(x=>typeof x!=="string"||!x.isWellFormed()||x.includes("\0")))return null
+  const name=raw.name.normalize().trim(),notes=raw.notes.normalize().trim()
+  const voice=raw.voice?.trim(),topic=raw.topic?.normalize().trim()
+  if(name.length>100||/\p{Cc}/u.test(name)||notes.length>1400||(voice&&!validAnswer("voice",voice))||(topic&&!validAnswer("topic",topic)))return null
+  let website=""
+  if(raw.website.trim()){
+    try{
+      const page=homepage(raw.website)
+      if(page.href.length>250||/(^|\.)(facebook\.com|fb\.com|fb\.me|instagram\.com)$/i.test(page.hostname))return null
+      website=page.href
+    }catch{return null}
+  }else if(!name||notes.length<12)return null
+  return {name:name||domain(website).slice(0,100),website,notes,...(voice?{voice}:{}),...(topic?{topic}:{})}
+}
+
+const eligible=`SELECT 1 FROM auth_user u LEFT JOIN workspaces w ON w.owner_user_id=u.id
+  WHERE u.id=$1 AND u."emailVerified"
+    AND NOT EXISTS (SELECT 1 FROM brands b WHERE b.workspace_id=w.id)
+    AND NOT EXISTS (SELECT 1 FROM workspace_subscriptions s WHERE s.workspace_id=w.id)
+    AND NOT EXISTS (SELECT 1 FROM sandbox_checkouts c WHERE c.workspace_id=w.id
+      AND (c.cycle_start IS NOT NULL OR c.state IN ('approved','reversed')))`
+
+export async function canStartStudy(pool:Pool,owner:string):Promise<boolean>{
+  const r=await pool.query(eligible+" AND NOT EXISTS(SELECT 1 FROM free_studies WHERE owner_id=u.id)",[owner])
+  return r.rowCount===1
+}
+
+type Row={
+  brand_id:string|null
+  input:StudyInput
+  result:StudyResult|null
+  error:FreeStudy["error"]
+  status:FreeStudy["status"]
+  created_at:Date
+  lease_until:Date|null
+  duration_ms:number|null
+  stale:boolean
+}
+export async function getFreeStudy(pool:Pool|PoolClient,owner:string):Promise<FreeStudy|null>{
+  const row=(await pool.query<Row>(`SELECT s.brand_id,s.input,s.result,s.error,s.status,s.created_at,s.lease_until,s.duration_ms,
+    s.status='running' AND s.lease_until<=now() AS stale
+    FROM free_studies s JOIN workspaces w ON w.id=s.workspace_id AND w.owner_user_id=s.owner_id
+    WHERE s.owner_id=$1`,[owner])).rows[0]
+  if(!row)return null
+  return {...row.input,brandId:row.brand_id,result:row.result,error:row.stale?"technical":row.error,
+    status:row.stale?"failed":row.status,createdAt:row.created_at.toISOString(),
+    retryAt:row.stale?null:row.lease_until?.toISOString()??null,durationMs:row.duration_ms}
+}
+
+type Reservation={workspace:string;owner:string;token:string;input:StudyInput}
+type Mode={start:StudyInput}|{extra:string}
+async function reserve(pool:Pool,owner:string,mode:Mode):Promise<Reservation|FreeStudy|null>{
+  const {workspaceId:workspace}=await ensurePersonalWorkspace(pool,owner)
+  return serialized(pool,workspace,async db=>{
+    const previous=await getFreeStudy(db,owner)
+    if(previous&&("start" in mode||previous.status!=="failed"))return previous
+    if(!(await db.query(eligible+" AND w.id=$2",[owner,workspace])).rowCount)return null
+    const token=randomUUID()
+    if("start" in mode){
+      await db.query(`INSERT INTO free_studies(owner_id,workspace_id,input,status,attempt_id,lease_until)
+        VALUES($1,$2,$3,'running',$4,now()+interval '60 seconds')`,[owner,workspace,mode.start,token])
+      return {workspace,owner,token,input:mode.start}
+    }
+    if(!previous)return null
+    const {name,website,notes,voice,topic}=previous
+    const extra=mode.extra.trim()
+    if(extra&&(notes.length>=12||extra.length<12||!["insufficient","unavailable"].includes(previous.error)))return null
+    const input=validateStudy({name,website,notes:[notes,extra].filter(Boolean).join("\n"),...(voice?{voice}:{}),...(topic?{topic}:{})})
+    if(!input)return null
+    await db.query(`UPDATE free_studies SET input=$2,status='running',attempts=attempts+1,attempt_id=$3,
+      lease_until=now()+interval '60 seconds',error='',duration_ms=NULL WHERE owner_id=$1`,[owner,input,token])
+    return {workspace,owner,token,input}
+  })
+}
+
+async function saveResearch(db:PoolClient,reservation:Reservation,result:StudyResult,now:Date){
+  const {workspace,owner,input}=reservation
+  const {name,website,notes,voice,topic}=input
+  const brand="brand:"+randomUUID()
+  await db.query("INSERT INTO brands(id,workspace_id,created_at) VALUES($1,$2,now())",[brand,workspace])
+  await db.query(`INSERT INTO brand_profiles(brand_id,name,website,notes,site_state)
+    VALUES($1,$2,$3,$4,$5)`,[brand,name,website,notes,website?"existing":"unknown"])
+  const record=async(kind:string,value:string)=>db.query(
+    "INSERT INTO brand_portrait_events(brand_id,kind,value) VALUES($1,$2,$3)",[brand,kind,value])
+  if(voice)await record("voice",voice)
+  if(topic)await record("topic",topic)
+  if(result.evidence.site){
+    await db.query(`INSERT INTO brand_portrait_sites(brand_id,host,state,observed_at,snapshot)
+      VALUES($1,$2,'ready',now(),$3)`,[brand,website,result.evidence.site])
+    await record("site","შევისწავლეთ ვებსაიტის მთავარი გვერდი.")
+  }
+  // Preserve the proposal, not an approval. Nothing here grants posting
+  // privileges, schedules a job or invents an owner decision.
+  await db.query(`INSERT INTO cabinet_strategy_events(brand_id,actor_id,kind,period_end,account_set,plan,frame,reason)
+    VALUES($1,$2,'proposal',$3,'initial-study',$4,$5,$6)`,[brand,owner,lastSunday(now),result.plan,initialFrame(now),
+      "პირველი კვლევის საფუძველზე მომზადებული სტრატეგია. არხები სავარაუდოა, სანამ ანგარიშებს დააკავშირებ."])
+  return brand
+}
+
+async function run(pool:Pool,request:Reservation|FreeStudy|null,reader:typeof inspect):Promise<FreeStudy|null>{
+  if(!request||!("token" in request))return request
+  const {workspace,owner,input,token}=request
+  const began=performance.now()
+  const duration=()=>Math.round(performance.now()-began)
+  const fail=async(error:Failure)=>{
+    await pool.query(`UPDATE free_studies SET status='failed',error=$3,duration_ms=$4,lease_until=NULL
+      WHERE owner_id=$1 AND attempt_id=$2 AND status='running'`,[owner,token,error,duration()])
+    return getFreeStudy(pool,owner)
+  }
+  let site:Snapshot|null=null
+  if(input.website){
+    try{
+      const page=await reader(input.website)
+      if(domain(page.url)!==domain(input.website))return fail("unavailable")
+      site=page
+    }catch(e){
+      const reason=e instanceof Error?e.message:""
+      if(reason==="busy")return fail("busy")
+      if(input.notes.length<12)return fail(reason==="insufficient"?"insufficient":"unavailable")
+    }
+  }
+  try{
+    const now=new Date()
+    const result=initialStudy(input,site,now)
+    // The installer, paid checkout and this finalizer all serialize on the
+    // workspace. An expired HTTP request cannot overwrite a newer attempt.
+    return await serialized(pool,workspace,async db=>{
+      const locked=await db.query(`SELECT 1 FROM free_studies s JOIN workspaces w ON w.id=s.workspace_id
+        JOIN auth_user u ON u.id=w.owner_user_id AND u."emailVerified"
+        WHERE s.owner_id=$1 AND s.workspace_id=$2 AND w.owner_user_id=s.owner_id AND s.attempt_id=$3
+          AND s.status='running' FOR UPDATE OF s`,[owner,workspace,token])
+      if(!locked.rowCount)return getFreeStudy(db,owner)
+      if((await db.query("SELECT 1 FROM brands WHERE workspace_id=$1 LIMIT 1",[workspace])).rowCount)
+        throw new Error("workspace changed")
+      const brandId=await saveResearch(db,request,result,now)
+      await db.query(`UPDATE free_studies SET brand_id=$3,status='ready',result=$4,
+        completed_at=now(),lease_until=NULL,duration_ms=$5 WHERE owner_id=$1 AND attempt_id=$2`,
+      [owner,token,brandId,result,duration()])
+      return getFreeStudy(db,owner)
+    })
+  }catch{return fail("technical")}
+}
+
+export async function startFreeStudy(pool:Pool,owner:string,raw:StudyInput,reader=inspect){
+  const input=validateStudy(raw)
+  if(!input)return null
+  return run(pool,await reserve(pool,owner,{start:input}),reader)
+}
+export async function retryFreeStudy(pool:Pool,owner:string,extra="",reader=inspect){
+  return run(pool,await reserve(pool,owner,{extra}),reader)
+}

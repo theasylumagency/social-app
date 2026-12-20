@@ -173,6 +173,30 @@ test("GA4 property paging replaces the choice version, and consent can be discar
   await assert.rejects(chooseGA(db,account,"a",next.version,before.box,"0",settings),denied)
 })
 
+test("GA4 requires an active paid plan at every step, including after consent. Owners can always disconnect",{skip},async t=>{
+  const {db,begin,connect,pending,view,report,counters}=await fixture(t)
+  const connected=await connect()
+  const other=await pending("b")
+  const state=await begin("a")
+  const before={...counters}
+  await db.query("UPDATE sandbox_checkouts SET demo_refund_at=now() WHERE id='o'")
+  await assert.rejects(finishGA(db,account,state,code,settings),denied)
+  await assert.rejects(chooseGA(db,account,"b",other.version,other.box,"0",settings),denied)
+  await assert.rejects(verifyGATag(db,account,"a",connected.link,settings),denied)
+  await assert.rejects(report(),denied)
+  await db.query("UPDATE sandbox_checkouts SET demo_refund_at=NULL,access_plan=NULL WHERE id='o'")
+  await assert.rejects(begin(),denied)
+  await db.query("UPDATE sandbox_checkouts SET access_plan='studio',cycle_start=now()+interval '1 day' WHERE id='o'")
+  await assert.rejects(begin(),denied)
+  await db.query("DELETE FROM sandbox_checkouts WHERE id='o'")
+  await assert.rejects(begin(),denied)
+  await assert.rejects(report(),denied)
+  await assert.rejects(disconnectGA(db,foreign,"a",connected.link),denied)
+  await disconnectGA(db,account,"a",connected.link)
+  assert.equal((await view()).link,null)
+  assert.deepEqual(counters,before)
+})
+
 test("GA4 reports reuse only authorized totals, reject swapped tokens and discard work on disconnect",{skip},async t=>{
   const {db,view,connect,report,counters,pending,options}=await fixture(t)
   const link=await connect()

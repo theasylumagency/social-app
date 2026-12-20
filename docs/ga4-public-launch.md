@@ -2,6 +2,14 @@
 
 The production cabinet is at [app.unda.pro](https://app.unda.pro). Google sign-in, the optional Google Analytics connection and Flitt billing have separate release decisions. Keep the existing Google OAuth client and encryption material so confirmed connections stay readable. Do not change `BILLING_MODE` to publish OAuth. A future change to billing must also address the cabinet's current subscription checks.
 
+## Verified configuration as of 20 December 2026
+
+Google has verified the brand and the read-only Analytics grant on `unda-ai`. The audience is external and publication is in production. A user can sign in without granting Analytics access. Only a verified owner with an active paid plan and a matching website may connect a stream or read reports. The owner may remove an existing connection after their plan expires.
+
+The Analytics callback and actions no longer check Flitt's test flag. The cabinet itself still uses `verified()` and `orders()` in `src/app/_server/sandbox.ts`, and Analytics checks the current approved period in `sandbox_checkouts`. The legacy `workspace_subscriptions` table stores simulated purchases. A live billing release must migrate these entitlement checks together and exclude historical test purchases.
+
+For the next release, verify regular sign-in and separate GA consent with a non-tester. Check one previously connected stream and reconnect only if Google asks for consent. Existing authorizations issued during testing can still expire.
+
 ## Review preparation
 
 1. Confirm the selected Google Cloud project is `unda-ai`. Check [Branding](https://console.cloud.google.com/auth/branding?project=unda-ai), [Audience](https://console.cloud.google.com/auth/audience?project=unda-ai), [Data Access](https://console.cloud.google.com/auth/scopes?project=unda-ai) and [Verification Center](https://console.cloud.google.com/auth/verification?project=unda-ai). Confirm a monitored developer contact and support address. The public brand and consent screen should be recognizable as the same service.

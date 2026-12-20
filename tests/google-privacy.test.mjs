@@ -8,10 +8,10 @@ test("Google notice explains access, tag check, temporary data, reports and remo
   const html = notice(pages.privacy)
   for (const term of ["Google-ით","ცალკე თანხმობას","მხოლოდ Google Analytics-ის მონაცემების წაკითხვის",
     "ტეგის შემოწმებას","არჩევანს თქვენ ადასტურებთ","15 წუთი","ვადაგასულ","დაშიფრულ",
-    "არქივში","https://myaccount.google.com/connections","დაკავშირებისას შეიძლება გაფრთხილება ნახოთ","ხელოვნური ინტელექტის"])
+    "არქივში","https://myaccount.google.com/connections","Google-მა დაადასტურა","ხელოვნური ინტელექტის"])
     assert.ok(html.includes(term),term)
   assert.equal(pages.privacy.sections.length,10)
-  assert.equal(pages.privacy.updated,"განახლებულია 2026 წლის 18 დეკემბერს.")
+  assert.equal(pages.privacy.updated,"განახლებულია 2026 წლის 20 დეკემბერს.")
 })
 test("reject missing, duplicate or different sections and refuse a second application",()=>{
   const prefix = '<a href="#part-9">GA4</a>'
@@ -35,7 +35,7 @@ test("change exactly part 9 and date on webplan HTML",{skip:fixture?false:"Use U
 
 test("revise the Google review notice only with a matching date and original wording",()=>{
   const review = notice(pages.privacy).replace(
-    "Google-ს ჯერ არ დაუდასტურებია UNDA-ს წვდომა ანალიტიკის მონაცემებზე. დაკავშირებისას შეიძლება გაფრთხილება ნახოთ.",
+    "Google-მა დაადასტურა UNDA-ს მოთხოვნა ანალიტიკის მონაცემების წაკითხვაზე.",
     "ამ ეტაპზე კავშირი სატესტოა და ყველა ტარიფზე მხოლოდ სატესტო სიაში დამატებული Google ანგარიშებისთვის მუშაობს.")
   const date = "განახლებულია 2026 წლის 17 დეკემბერს."
   const input = '<a href="#part-9">GA4</a>' + review +

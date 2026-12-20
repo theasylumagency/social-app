@@ -11,8 +11,8 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         <div className="auth-story-copy">
           <span className="eyebrow">UNDA Social</span>
           <h1>შენი სოციალური<br />მედიის AI გუნდი.</h1>
-          <p>გაეცანი სამუშაო სივრცეს, შეისწავლე ბიზნესები და შეინახე კვლევები. ტარიფს მაშინ აირჩევ, როცა დაგჭირდება.</p>
-          <div className="auth-trial-note"><span aria-hidden="true">U</span><div><strong>ერთი სივრცე თქვენი ბრენდებისთვის</strong><p>შენი კვლევები კაბინეტში დაგხვდება.<br />პირადი ანგარიში უფასოა.</p></div></div>
+          <p>გაიგე, რა გამოარჩევს შენს ბრენდს და რას გირჩევს UNDA პირველ კვირაში.</p>
+          <div className="auth-trial-note"><span aria-hidden="true">U</span><div><strong>ერთი ბრენდის კვლევა უფასოდ</strong><p>კვლევა, სტრატეგია და პირველი კვირის გეგმა შენს კაბინეტში დარჩება.</p></div></div>
         </div>
         <p className="auth-story-footer">UNDA · unda.pro</p>
       </aside>

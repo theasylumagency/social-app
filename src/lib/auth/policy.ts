@@ -6,7 +6,7 @@ export const TEMPORARY_SESSION_SECONDS = 60 * 60 * 24
 export function safeReturnPath(value: unknown): string {
   if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//") || /[\\\u0000-\u0020]/.test(value)) return "/"
   const url = new URL(value, "https://app.unda.pro")
-  if (url.origin !== "https://app.unda.pro" || url.pathname.startsWith("/api/") || url.pathname === "/login" || url.pathname === "/register") return "/"
+  if (url.origin !== "https://app.unda.pro" || url.pathname.startsWith("//") || url.pathname.startsWith("/api/") || url.pathname === "/login" || url.pathname === "/register") return "/"
   return `${url.pathname}${url.search}${url.hash}`
 }
 

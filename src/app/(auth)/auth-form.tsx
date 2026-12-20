@@ -6,12 +6,14 @@ import { useRouter } from "next/navigation"
 import { useState, type FormEvent } from "react"
 import { SUBSCRIPTION_PLANS } from "../../application/subscriptions/policy"
 import { authClient } from "../../lib/auth/client"
+import { verificationReturn } from "../../lib/auth/entry"
 import { authErrorMessage, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "../../lib/auth/policy"
 
 type Mode = "login" | "register" | "forgot" | "reset"
 type Props = {
   mode: Mode
   next?: string
+  newUserNext?: string
   google?: boolean
   github?: boolean
   token?: string
@@ -21,12 +23,12 @@ type Props = {
 
 const copy: Record<Mode, { title: string; intro: string; action: string }> = {
   login: { title: "კეთილი დაბრუნება", intro: "შედი პირად კაბინეტში. კვლევების სანახავად გამოწერა არ გჭირდება.", action: "შესვლა" },
-  register: { title: "დაიწყე UNDA-სთან ერთად", intro: "შექმენი უფასო ანგარიში ბარათის გარეშე. ელფოსტის დადასტურებით კიდევ ორ ბიზნესს უფასოდ შეისწავლი.", action: "ანგარიშის შექმნა" },
+  register: { title: "დაიწყე UNDA-სთან ერთად", intro: "შექმენი ანგარიში და აირჩიე უფასო ან ფასიანი ტარიფი. რეგისტრაციისთვის ბარათი არ გჭირდება.", action: "ანგარიშის შექმნა" },
   forgot: { title: "პაროლის აღდგენა", intro: "მოგწერთ ბმულს, რომლითაც ახალ პაროლს დააყენებ.", action: "ბმულის გამოგზავნა" },
   reset: { title: "დააყენე ახალი პაროლი", intro: "ეს პაროლი იმავე UNDA ანგარიშში შესასვლელად გამოგადგება.", action: "პაროლის შენახვა" },
 }
 
-export function AuthForm({ mode, next = "/", google = false, github = false, token, initialError, verified }: Props) {
+export function AuthForm({ mode, next = "/", newUserNext = next, google = false, github = false, token, initialError, verified }: Props) {
   const destination = new URL(next, "https://app.unda.pro")
   const plan = destination.searchParams.get("plan")
   const yearly = destination.searchParams.get("period") === "year"
@@ -43,7 +45,8 @@ export function AuthForm({ mode, next = "/", google = false, github = false, tok
   const hasPassword = isEntry || mode === "reset"
   const invalidReset = mode === "reset" && (!token || Boolean(initialError))
   const details = copy[mode]
-  const verificationCallback = `/login?verified=1&next=${encodeURIComponent(next)}`
+  const verificationCallback = verificationReturn(newUserNext)
+  const research = isEntry && destination.pathname === "/research"
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -88,7 +91,7 @@ export function AuthForm({ mode, next = "/", google = false, github = false, tok
     setBusy(true)
     setError("")
     try {
-      const result = await authClient.signIn.social({ provider, callbackURL: next, errorCallbackURL: `/login?next=${encodeURIComponent(next)}`, additionalData: { rememberMe } })
+      const result = await authClient.signIn.social({ provider, callbackURL: next, newUserCallbackURL: newUserNext, errorCallbackURL: `/login?next=${encodeURIComponent(next)}`, additionalData: { rememberMe } })
       if (result.error) { setError(authErrorMessage(result.error.code)); setBusy(false) }
     } catch { setError("შესვლა ვერ დაიწყო. სცადე ხელახლა."); setBusy(false) }
   }
@@ -108,8 +111,11 @@ export function AuthForm({ mode, next = "/", google = false, github = false, tok
     <div className="auth-card">
       <span className="eyebrow">UNDA ანგარიში</span>
       <h2>{details.title}</h2>
-      <p className="auth-intro">{details.intro}</p>
-      {picked && isEntry ? <p className="auth-selection">UNDA Social · {picked.name} · {yearly ? picked.annualPriceGel : picked.monthlyPriceGel} ₾ {yearly ? "წელიწადში" : "თვეში"}<br/>არჩევანი კაბინეტში დაგხვდება. გადახდა სავალდებულო არ არის.</p> : null}
+      <p className="auth-intro">{research
+        ? "შესვლის შემდეგ გადაამოწმე ბრენდის მონაცემები და დაადასტურე უფასო კვლევის დაწყება. ბარათი არ გჭირდება."
+        : picked && isEntry ? "შესვლის შემდეგ გადაამოწმებ არჩეულ ტარიფს და გადახდის პირობებს." : details.intro}</p>
+      {picked && isEntry ? <p className="auth-selection">UNDA Social · {picked.name} · {yearly ? picked.annualPriceGel : picked.monthlyPriceGel} ₾ {yearly ? "წელიწადში" : "თვეში"}</p> : null}
+      {research && destination.searchParams.get("website") && <p className="auth-selection">{destination.searchParams.get("website")}</p>}
       {verified && !error ? <p className="auth-message success" role="status">ელფოსტა დადასტურებულია. ახლა შეგიძლია შეხვიდე.</p> : null}
       {error ? <p className="auth-message error" role="alert">{error}</p> : null}
       {success ? <p className="auth-message success" role="status">{success}</p> : null}
@@ -134,7 +140,7 @@ export function AuthForm({ mode, next = "/", google = false, github = false, tok
       {needsVerification && email ? <button className="auth-text-button" type="button" onClick={resend} disabled={busy}>დადასტურების წერილის ხელახლა გამოგზავნა</button> : null}
       {invalidReset ? <Link className="auth-primary auth-button-link" href={`/forgot-password?next=${encodeURIComponent(next)}`}>ახალი ბმულის მოთხოვნა</Link> : null}
       <Policies/>
-      <p className="auth-switch">{mode === "login" ? <>ჯერ არ გაქვს ანგარიში? <Link href={`/register?next=${encodeURIComponent(next)}`}>რეგისტრაცია</Link></> : <>უკვე გაქვს ანგარიში? <Link href={`/login?next=${encodeURIComponent(next)}`}>შესვლა</Link></>}</p>
+      <p className="auth-switch">{mode === "login" ? <>ჯერ არ გაქვს ანგარიში? <Link href={`/register?next=${encodeURIComponent(next)}`}>რეგისტრაცია</Link></> : <>უკვე გაქვს ანგარიში? <Link href={`/login?next=${encodeURIComponent(mode === "register" && success ? newUserNext : next)}`}>შესვლა</Link></>}</p>
     </div>
   )
 }

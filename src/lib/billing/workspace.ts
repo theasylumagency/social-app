@@ -24,6 +24,11 @@ export async function editWorkspace(pool:Pool,owner:string,form:FormData){
     if(process.env.BILLING_MODE!=="flitt-sandbox"&&process.env.NODE_ENV==="production")return null
     if(action==="select")return brand&&!brand.archived?id:null
     if(action==="archive"&&brand&&!brand.archived){
+      // Keep a free study attached to its confirmed brand. Existing paid
+      // workspaces retain the ability to archive after their term ends.
+      if(!m&&(await c.query(`SELECT 1 FROM free_studies s WHERE s.brand_id=$1 AND s.workspace_id=$2
+        AND NOT EXISTS(SELECT 1 FROM sandbox_checkouts c WHERE c.workspace_id=s.workspace_id AND c.cycle_start IS NOT NULL)`,
+      [id,workspaceId])).rowCount)return null
       const busy=await c.query(`SELECT 1 FROM social_provider_account_bindings WHERE brand_id=$1 AND binding_status='active' AND connection_status='connected'
         UNION ALL SELECT 1 FROM social_connection_intents WHERE brand_id=$1 AND consumed_at IS NULL AND expires_at>now()`,[id])
       if(busy.rowCount)return null

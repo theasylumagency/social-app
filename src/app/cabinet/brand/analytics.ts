@@ -24,7 +24,7 @@ function issue(e:unknown){return e instanceof GAError?e.kind:"temporary"}
 
 export async function callback(request:Request){
   const user=await currentSession()
-  if(!user?.user.emailVerified||!testingPayments())return redirect("access")
+  if(!user?.user.emailVerified||!user.user.id||!user.session.id)return redirect("access")
   const {searchParams:q}=new URL(request.url)
   try{
     const a={owner:user.user.id,session:user.session.id}
@@ -36,7 +36,11 @@ export async function callback(request:Request){
 }
 
 export async function handleSite(a:Viewer,data:FormData,action:string){
-  if(!testingPayments())return new Response(null,{status:403})
+  // POST is authenticated and origin-checked in route.ts. GA operations
+  // recheck the owner, active plan and brand in ga-link before data access.
+  // Existing owners can disconnect after expiry without reading statistics.
+  if(!a.owner||!a.session)return new Response(null,{status:403})
+  if(action.startsWith("site.")&&!testingPayments())return new Response(null,{status:403})
   const pool=getDatabasePool()
   const field=(k:string)=>String(data.get(k)??"")
   const id=field("id")

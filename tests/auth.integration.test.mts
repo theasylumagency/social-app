@@ -9,6 +9,7 @@ import { createAuth } from "../src/lib/auth/create-auth"
 import { authOrigin } from "../src/lib/auth/environment"
 import { createEmailSender, type AuthEmail } from "../src/lib/auth/email"
 import { safeReturnPath } from "../src/lib/auth/policy"
+import { entryPaths, verificationReturn } from "../src/lib/auth/entry"
 import { ensurePersonalWorkspace } from "../src/infrastructure/postgres/workspace-store"
 import { PostgresIngestionStore } from "../src/infrastructure/postgres/ingestion-store"
 import { createBrandOnboarding } from "../src/application/onboarding/create-brand"
@@ -83,8 +84,9 @@ test("authentication and workspace isolation against PostgreSQL", { skip: !proce
     assert.ok(match)
     return new URL(match[0])
   }
-  async function googleLogin(client: ReturnType<typeof browser>, rememberMe: boolean) {
-    const start = await client.request("/sign-in/social", { provider: "google", callbackURL: "/account", additionalData: { rememberMe } })
+  async function googleLogin(client: ReturnType<typeof browser>, rememberMe: boolean, dest = "/account") {
+    const { next, newUserNext } = entryPaths(dest, true)
+    const start = await client.request("/sign-in/social", { provider: "google", callbackURL: next, newUserCallbackURL: newUserNext, additionalData: { rememberMe } })
     assert.equal(start.status, 200)
     const url = new URL((await start.json()).url)
     assert.equal(url.origin, "https://accounts.google.com")
@@ -120,6 +122,35 @@ test("authentication and workspace isolation against PostgreSQL", { skip: !proce
     assert.equal(owner.cookies.has("unda.session_token"), false)
     const welcome = messages.findLast((item) => item.to === email && item.subject.includes("რეგისტრაცია წარმატებით"))
     assert.ok(welcome, "Expected welcome email after verification")
+    assert.match(welcome.text, /პირველი კვირის გეგმა/)
+    assert.doesNotMatch(welcome.html ?? "", /კიდევ ორი ბიზნესი/)
+  })
+
+  await t.test("first-time email verification keeps free research and checkout choices", async () => {
+    for (const [n, dest] of ["/", "/research?website=example.org&via=friend", "/sandbox?plan=studio&period=year"].entries()) {
+      const client = browser()
+      const to = "signup-"+n+"@example.test"
+      const {newUserNext} = entryPaths(dest, true)
+      const callbackURL = verificationReturn(newUserNext)
+      const signup = await client.request("/sign-up/email", {name:"First visit",email:to,password,callbackURL})
+      assert.equal(signup.status, 200)
+      const link = emailURL(to, "დაადასტურე")
+      const result = await client.request(link.pathname + link.search)
+      assert.equal(result.status, 302)
+      const login = new URL(result.headers.get("location")!, origin)
+      assert.equal(login.pathname, "/login")
+      assert.equal(entryPaths(login.searchParams.get("next"), true).next, dest === "/" ? "/cabinet?tab=subscription" : dest)
+    }
+  })
+
+  await t.test("Google redirects first-time visitors by intent and returning visitors to their own destination", async () => {
+    for (const [n, dest] of ["/", "/research?website=example.org&via=friend", "/sandbox?plan=agency&period=year"].entries()) {
+      googleEmail = "new-google-"+n+"@example.test"
+      const first = await googleLogin(browser(), false, dest)
+      assert.equal(first.headers.get("location"), dest === "/" ? "/cabinet?tab=subscription" : dest)
+      const returning = await googleLogin(browser(), false, "/")
+      assert.equal(returning.headers.get("location"), "/")
+    }
   })
 
   await t.test("remembered login persists, logout revokes, temporary login does not persist", async () => {
