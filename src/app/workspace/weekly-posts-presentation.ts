@@ -36,11 +36,11 @@ export function postsPresentation(batch: PostsBatch) {
   return { active, complete, phase, title: titles[phase], written, total: keys.length, repairKeys, repairMessage, completion, stages }
 }
 
-export function postPresentation(batch: PostsBatch, key: string) {
+export function postPresentation(batch: PostsBatch, key: string, pending = false) {
   const draft = batch.payload.repairDrafts?.[key]
   const copy = batch.payload.copies[key]
   const blocked = batch.payload.review?.issues.some((issue) => issue.postKey === key && issue.severity === "blocking") ?? false
-  const accepted = !!copy && batch.status === "ready" && !!batch.payload.review && !blocked
+  const accepted = !pending && !!copy && batch.status === "ready" && !!batch.payload.review && !blocked
   // During repair the current review is the trigger. After completion it is a different review.
   const feedback = batch.payload.repairFeedback?.[key] ?? (draft && !copy && batch.payload.review ? postRepairFeedback(batch.payload.review, key) : undefined)
   const label = accepted ? "საბოლოო ვერსია" : batch.status === "failed" ? "შენახული ვერსია — შემოწმება დაუმთავრებელია" : batch.status === "ready" ? "მიმდინარე ვერსია — დასაზუსტებელია" : draft ? copy ? "გადამუშავებული ვერსია — შემოწმება მიმდინარეობს" : "პირველი ვერსია — გასწორება მიმდინარეობს" : "პირველი ვერსია — შემოწმება მიმდინარეობს"

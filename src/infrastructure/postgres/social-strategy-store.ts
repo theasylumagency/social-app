@@ -1,14 +1,16 @@
 import type { Pool, PoolClient } from "pg"
 import { randomUUID } from "node:crypto"
 import { assertStrategyRevision, type SocialStrategy, type StrategyPayload, type StrategyView, type WeekEvidence } from "../../blueprints/social/strategy/model"
-import { currentWeek } from "../../application/dashboard/model"
+import { currentProposal, intakeLocations, type LocationSummary } from "../../blueprints/social/strategy/language"
+import { modelWeeks, validateCaseReview } from "../../blueprints/social/strategy/small-account"
+import { currentWeek, isWeek } from "../../application/dashboard/model"
 import { readBrandDossier } from "./brand-discovery-store"
 import { OPERATOR_LEASE_MS } from "../models/runtime-policy"
-import { hasSubscription } from "./subscription-store"
+import { hasDraftSubscription as hasSubscription, studioBrand } from "./studio-access"
 
 type Row = { id: string; brand_id: string; owner_user_id: string; revision: number; status: SocialStrategy["status"]; payload: StrategyPayload; error: string | null; created_at: Date; updated_at: Date }
 const owned = "s.owner_user_id=$1 AND EXISTS(SELECT 1 FROM brands b JOIN workspaces w ON w.id=b.workspace_id WHERE b.id=s.brand_id AND w.owner_user_id=$1)"
-const fromRow = (r: Row): SocialStrategy => ({ id: r.id, brandId: r.brand_id, ownerId: r.owner_user_id, revision: r.revision, status: r.status, payload: r.payload, error: r.error, createdAt: r.created_at.toISOString(), updatedAt: r.updated_at.toISOString() })
+const fromRow = (r: Row): SocialStrategy => ({ id: r.id, brandId: r.brand_id, ownerId: r.owner_user_id, revision: r.revision, status: r.status, payload: { ...r.payload, proposal: currentProposal(r.payload.proposal), previousProposal: currentProposal(r.payload.previousProposal) }, error: r.error, createdAt: r.created_at.toISOString(), updatedAt: r.updated_at.toISOString() })
 export async function readStrategyView(pool: Pool | PoolClient, ownerId: string, brandId: string): Promise<StrategyView> {
   const r = await pool.query<Row>(`SELECT s.* FROM social_strategies s WHERE ${owned} AND s.brand_id=$2 ORDER BY revision DESC LIMIT 30`, [ownerId, brandId])
   const active = r.rows.find((r) => r.status === "approved")
@@ -21,7 +23,7 @@ async function transaction<T>(pool: Pool, ownerId: string, brandId: string, fn: 
   try {
     await c.query("BEGIN")
     const access = await c.query("SELECT b.id FROM brands b JOIN workspaces w ON w.id=b.workspace_id WHERE b.id=$1 AND w.owner_user_id=$2", [brandId, ownerId])
-    if (!access.rowCount || !await hasSubscription(c, ownerId)) throw Error("ბრენდის წვდომა ან გამოწერა არ არის აქტიური.")
+    if (!access.rowCount || !await hasSubscription(c, ownerId, brandId)) throw Error("ბრენდის წვდომა ან გამოწერა არ არის აქტიური.")
     await c.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`brand-confirm:${brandId}`])
     const result = await fn(c); await c.query("COMMIT"); return result
   } catch (error) { await c.query("ROLLBACK"); throw error } finally { c.release() }
@@ -69,17 +71,107 @@ export async function retryStrategy(pool: Pool, ownerId: string, brandId: string
 export async function claimStrategy(pool: Pool, ownerId: string, id: string) {
   if (!await hasSubscription(pool, ownerId)) return null
   const token = randomUUID()
-  const r = await pool.query<Row>(`UPDATE social_strategies s SET status='running',lease_token=$3,lease_until=now()+($4*interval '1 millisecond'),updated_at=now() WHERE ${owned} AND s.id=$2 AND (s.status='queued' OR (s.status='running' AND s.lease_until<now())) RETURNING s.*`, [ownerId, id, token, OPERATOR_LEASE_MS])
+  const r = await pool.query<Row>(`UPDATE social_strategies s SET status='running',lease_token=$3,lease_until=now()+($4*interval '1 millisecond'),updated_at=now() WHERE ${owned} AND s.id=$2 AND ($5::text IS NULL OR s.brand_id=$5) AND (s.status='queued' OR (s.status='running' AND s.lease_until<now())) RETURNING s.*`, [ownerId, id, token, OPERATOR_LEASE_MS, studioBrand() ?? null])
   return r.rows[0] ? { strategy: fromRow(r.rows[0]), token } : null
 }
+// General readers include Results and its contextual-note interpreter.
+// Keep that existing interface safe even if a caller forwards it verbatim.
 export async function readWeekEvidence(pool: Pool | PoolClient, ownerId: string, brandId: string): Promise<WeekEvidence[]> {
-  const r = await pool.query<{ payload: WeekEvidence }>("SELECT r.payload FROM social_week_reviews r JOIN brands b ON b.id=r.brand_id JOIN workspaces w ON w.id=b.workspace_id WHERE w.owner_user_id=$1 AND b.id=$2 ORDER BY r.week_start DESC LIMIT 8", [ownerId, brandId])
-  return r.rows.map((r) => r.payload)
+  return modelWeeks(await readPrivatePlanningReviews(pool, ownerId, brandId))
 }
-export async function saveWeekEvidence(pool: Pool, ownerId: string, brandId: string, evidence: WeekEvidence) {
-  if (evidence.week > currentWeek()) throw Error("მომავალი კვირის შედეგებს ჯერ ვერ შევაფასებთ.")
+
+// For server-side aggregation only. Never forward these rows to a model or a view.
+export async function readPrivatePlanningReviews(pool: Pool | PoolClient, ownerId: string, brandId: string): Promise<WeekEvidence[]> {
+  const r = await pool.query<{ payload: WeekEvidence }>("SELECT r.payload FROM social_week_reviews r JOIN brands b ON b.id=r.brand_id JOIN workspaces w ON w.id=b.workspace_id WHERE w.owner_user_id=$1 AND b.id=$2 ORDER BY r.week_start DESC LIMIT 8", [ownerId, brandId])
+  return r.rows.map(({ payload }) => projectReview(payload))
+}
+// Keep owner-only evidence in the review table. Neither raw snapshots nor
+// case notes are part of the public research, model prompt or content plan.
+function projectReview(row: WeekEvidence): WeekEvidence {
+  const { week, reviewedAt, availability, observations, execution, unknowns, businessContext } = row
+  return { week, reviewedAt, availability, observations, execution, unknowns, businessContext,
+    ...(row.followerLocations ? { followerLocations: row.followerLocations } : {}),
+    ...(row.channelReviews ? { channelReviews: row.channelReviews } : {}),
+    ...(row.inquiries ? { inquiries: row.inquiries } : {}) }
+}
+
+export async function saveWeekEvidence(pool: Pool, ownerId: string, brandId: string, evidence: WeekEvidence,
+  origin: LocationSummary["source"] = "client_screenshot") {
+  return writeReview(pool, ownerId, brandId, evidence.week, evidence, origin)
+}
+
+export type OwnerInsights = Pick<WeekEvidence, "week" | "inquiries" | "channelReviews" | "followerLocations"> & { expectedReviewedAt?: string | null }
+export class ReviewConflict extends Error {
+  constructor() { super("კვირის მონაცემები შეიცვალა. განაახლეთ ჩანაწერი და სცადეთ ხელახლა.") }
+}
+
+export async function readOwnerInsights(pool: Pool, ownerId: string, brandId: string, week: string) {
+  if (!isWeek(week) || week > currentWeek()) throw Error("გადაამოწმეთ კვირის თარიღი.")
+  const r = await pool.query<{ payload: WeekEvidence | null }>(
+    "SELECT r.payload FROM brands b JOIN workspaces w ON w.id=b.workspace_id LEFT JOIN social_week_reviews r ON r.brand_id=b.id AND r.week_start=$3 WHERE w.owner_user_id=$1 AND b.id=$2",
+    [ownerId, brandId, week])
+  if (!r.rowCount) return null
+  const data = r.rows[0]?.payload
+  return { week, reviewedAt: data?.reviewedAt ?? null, followerLocations: data?.followerLocations ?? [],
+    inquiries: data?.inquiries ?? [], channelReviews: data?.channelReviews ?? [] }
+}
+
+export async function saveOwnerInsights(pool: Pool, ownerId: string, brandId: string, input: OwnerInsights) {
+  if (!input || ![input.channelReviews, input.inquiries, input.followerLocations].some(list => Array.isArray(list) && list.length))
+    throw Error("მიუთითეთ კვირის მონაცემი.")
+  return writeReview(pool, ownerId, brandId, input.week, {
+    week: input.week, expectedReviewedAt: input.expectedReviewedAt ?? null,
+    ...(input.followerLocations !== undefined ? { followerLocations: input.followerLocations } : {}),
+    ...(input.inquiries !== undefined ? { inquiries: input.inquiries } : {}),
+    ...(input.channelReviews !== undefined ? { channelReviews: input.channelReviews } : {}),
+  }, "client_screenshot")
+}
+
+function writeReview(pool: Pool, ownerId: string, brandId: string, week: string, evidence: WeekEvidence | OwnerInsights,
+  origin: LocationSummary["source"]) {
+  if (!isWeek(week) || week > currentWeek()) throw Error("მომავალი კვირის შედეგებს ჯერ ვერ შევაფასებთ.")
   return transaction(pool, ownerId, brandId, async (c) => {
-    const saved = { ...evidence, reviewedAt: new Date().toISOString(), availability: evidence.observations.length ? "available" : "unavailable" }
-    await c.query("INSERT INTO social_week_reviews(brand_id,week_start,payload) VALUES($1,$2,$3::jsonb) ON CONFLICT(brand_id,week_start) DO UPDATE SET payload=excluded.payload,reviewed_at=now()", [brandId, evidence.week, JSON.stringify(saved)])
+    const row = await c.query<{ payload: WeekEvidence }>("SELECT payload FROM social_week_reviews WHERE brand_id=$1 AND week_start=$2 FOR UPDATE", [brandId, week])
+    const reviewedAt = new Date(Math.max(Date.now(), (Date.parse(row.rows[0]?.payload.reviewedAt ?? "") || 0) + 1)).toISOString()
+    const saved = prepareReview(row.rows[0]?.payload, evidence, reviewedAt, origin)
+    await c.query("INSERT INTO social_week_reviews(brand_id,week_start,payload) VALUES($1,$2,$3::jsonb) ON CONFLICT(brand_id,week_start) DO UPDATE SET payload=excluded.payload,reviewed_at=now()", [brandId, week, JSON.stringify(saved)])
+    return reviewedAt
   })
+}
+
+function mergeRows<T>(previous: T[] = [], incoming: T[] = [], key: (row: T) => string) {
+  const rows = new Map(previous.map(row => [key(row), row]))
+  for (const row of incoming) rows.set(key(row), row)
+  return [...rows.values()]
+}
+
+export function prepareReview(previous: WeekEvidence | undefined, evidence: WeekEvidence | OwnerInsights,
+  reviewedAt: string, origin: LocationSummary["source"] = "client_screenshot") {
+  if (previous && previous.week !== evidence.week) throw new ReviewConflict()
+  if (!("observations" in evidence) && (evidence.expectedReviewedAt ?? null) !== (previous?.reviewedAt ?? null))
+    throw new ReviewConflict()
+  const current = "observations" in evidence ? evidence : previous
+  const base: WeekEvidence = { week: evidence.week, reviewedAt, availability: "unavailable",
+    observations: current?.observations ?? [], execution: current?.execution ?? [],
+    unknowns: current?.unknowns ?? [], businessContext: current?.businessContext ?? "" }
+  const added = intakeLocations(evidence.followerLocations, reviewedAt.slice(0,10), origin)
+  validateCaseReview({ ...base, ...evidence })
+  for (const sample of added) {
+    const prev = previous?.followerLocations?.find(item => item.profileUrl === sample.profileUrl && item.source === sample.source)
+    if (prev && prev.asOf > sample.asOf) throw new ReviewConflict()
+  }
+  for (const entry of evidence.inquiries ?? []) {
+    const prev = previous?.inquiries?.find(item => item.caseRef === entry.caseRef)
+    if (prev && (prev.contactRef !== entry.contactRef || prev.channel !== entry.channel)) throw new ReviewConflict()
+  }
+  const locations = mergeRows(previous?.followerLocations, added, row => row.source + ":" + row.profileUrl)
+  const inquiries = mergeRows(previous?.inquiries, evidence.inquiries, row => row.caseRef)
+  const reviews = mergeRows(previous?.channelReviews, evidence.channelReviews, row => row.channel)
+  if (locations.length > 20) throw Error("გადაამოწმეთ ანგარიშების რაოდენობა.")
+  if (locations.length) base.followerLocations = locations
+  if (inquiries.length) base.inquiries = inquiries
+  if (reviews.length) base.channelReviews = reviews
+  validateCaseReview(base)
+  if (base.observations.length || locations.length || inquiries.length || reviews.length) base.availability = "available"
+  return base
 }

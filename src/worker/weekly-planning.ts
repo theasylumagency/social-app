@@ -1,4 +1,4 @@
-import { hasSubscription } from "../infrastructure/postgres/subscription-store"
+import { hasDraftSubscription as hasSubscription } from "../infrastructure/postgres/studio-access"
 import { MODEL_STAGE_RESERVE_MS, OPERATOR_WORKER_BUDGET_MS, modelFailure } from "../infrastructure/models/runtime-policy"
 import type { Pool } from "pg"
 import { advanceWeeklyPlanning } from "../application/weekly-planning/advance"

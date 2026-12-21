@@ -27,6 +27,8 @@ export async function readDeliveryRecords(pool: Pool, scope: { ownerId: string; 
     LEFT JOIN LATERAL (SELECT publish_at FROM social_content_schedule_events WHERE schedule_id=s.id AND event_type='rescheduled' ORDER BY revision DESC LIMIT 1) moved ON true
     LEFT JOIN LATERAL (
       SELECT jsonb_agg(jsonb_build_object('number',a.attempt_number,'attemptedAt',a.attempted_at,'requestState',j.state,
+        'calendarHold',coalesce(j.state='readyToDispatch' AND j.dispatch_started_at IS NULL AND result.status='retryableFailure'
+          AND result.error_code IN ('calendarReviewRequired','calendarReviewUnavailable'),false),
         'result',result.status,'recordedAt',result.recorded_at,'retryAfter',result.retry_after,'publishedAt',result.published_at,
         'reconciliation',c.status,'reconciledAt',c.checked_at,'reconciledPublishedAt',c.published_at,'failureType',c.failure_type)
         ORDER BY a.attempt_number DESC) AS items

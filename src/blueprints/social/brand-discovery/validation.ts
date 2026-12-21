@@ -2,11 +2,11 @@ import type { BrandUnderstanding, DiscoverySource, SourceCitation } from "./mode
 
 type Schema = { type?: string | string[]; properties?: Record<string, Schema>; required?: readonly string[]; additionalProperties?: boolean; items?: Schema; enum?: readonly unknown[]; minItems?: number; maxItems?: number; minLength?: number; maxLength?: number }
 
-export function validateSchema(value: unknown, schema: Schema, path = "output"): string[] {
+export function validateSchema(value: unknown, schema: Schema, path = "output", implicitLimits = true): string[] {
   if (Array.isArray(schema.type)) {
     if (value === null && schema.type.includes("null")) return []
     const type = schema.type.find((type) => type === typeof value)
-    return type ? validateSchema(value, { ...schema, type }, path) : [`${path}: invalid nullable value`]
+    return type ? validateSchema(value, { ...schema, type }, path, implicitLimits) : [`${path}: invalid nullable value`]
   }
   const errors: string[] = []
   if (schema.enum && !schema.enum.includes(value)) return [`${path}: invalid enum`]
@@ -16,16 +16,18 @@ export function validateSchema(value: unknown, schema: Schema, path = "output"):
     for (const key of schema.required ?? []) if (!(key in record)) errors.push(`${path}.${key}: required`)
     for (const [key, entry] of Object.entries(record)) {
       const child = schema.properties?.[key]
-      if (child) errors.push(...validateSchema(entry, child, `${path}.${key}`))
+      if (child) errors.push(...validateSchema(entry, child, `${path}.${key}`, implicitLimits))
       else if (schema.additionalProperties === false) errors.push(`${path}.${key}: unexpected authority/property`)
     }
   } else if (schema.type === "array") {
     if (!Array.isArray(value)) return [`${path}: expected array`]
-    if (value.length < (schema.minItems ?? 0) || value.length > (schema.maxItems ?? 30)) errors.push(`${path}: invalid item count`)
-    if (schema.items) value.forEach((entry, i) => errors.push(...validateSchema(entry, schema.items!, `${path}[${i}]`)))
+    // A schema with an explicit minimum can deliberately leave its upper bound open.
+    const ceiling = schema.maxItems ?? (implicitLimits && schema.minItems === undefined ? 30 : Infinity)
+    if (value.length < (schema.minItems ?? 0) || value.length > ceiling) errors.push(`${path}: invalid item count`)
+    if (schema.items) value.forEach((entry, i) => errors.push(...validateSchema(entry, schema.items!, `${path}[${i}]`, implicitLimits)))
   } else if (schema.type === "string") {
     if (typeof value !== "string") return [`${path}: expected string`]
-    if (value.trim().length < (schema.minLength ?? 1) || value.length > (schema.maxLength ?? 1800)) errors.push(`${path}: invalid text length`)
+    if (value.trim().length < (schema.minLength ?? 1) || value.length > (schema.maxLength ?? (implicitLimits ? 1800 : Infinity))) errors.push(`${path}: invalid text length`)
   } else if (schema.type === "number" && (typeof value !== "number" || !Number.isFinite(value))) errors.push(`${path}: expected finite number`)
   return errors
 }

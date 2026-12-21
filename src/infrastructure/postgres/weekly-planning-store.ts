@@ -1,14 +1,16 @@
+import { planningEvidenceSnapshot } from "../../blueprints/social/weekly-planning/account-evidence"
+import { preparationView, recordPreparation } from "../../application/weekly-planning/preparation"
 import { currentWeeklyOperation } from "./weekly-operation-access"
 import { operatingChannels } from "../../blueprints/social/strategy/model"
-import { readStrategyView, readWeekEvidence } from "./social-strategy-store"
-import { hasSubscription } from "./subscription-store"
+import { readStrategyView, readPrivatePlanningReviews } from "./social-strategy-store"
+import { hasDraftSubscription as hasSubscription, draftOperation, studioBrand } from "./studio-access"
 import { copyTexts } from "../../blueprints/social/weekly-planning/duplicate-hygiene"
 import { OPERATOR_LEASE_MS } from "../models/runtime-policy"
 import { randomUUID } from "node:crypto"
 import type { Pool, PoolClient } from "pg"
 import type { IsoDateTime } from "../../core/domain"
 import type { BrandDossier } from "../../blueprints/social/brand-discovery/model"
-import { publicDiscoveryPayload } from "../../blueprints/social/brand-discovery/model"
+import { planningDiscoveryPayload } from "../../blueprints/social/brand-discovery/model"
 import type { PlanningRun, PlanningPayload, PlanningView } from "../../blueprints/social/weekly-planning/model"
 import { summarizePlan } from "../../blueprints/social/weekly-planning/model"
 import { approveWeeklyPlan, requestWeeklyPlanChanges, supersedeWeeklyPlan } from "../../blueprints/social/weekly-plan-lifecycle"
@@ -51,7 +53,7 @@ async function budget(c: PoolClient, ownerId: string) {
 async function basis(c: Pool | PoolClient, ownerId: string, brandId: string): Promise<BrandDossier | null> {
   const result = await c.query<{ session_id: string; revision: number; confirmed_at: Date; payload: BrandDossier["payload"] }>("SELECT d.* FROM brand_dossiers d JOIN brands b ON b.id=d.brand_id JOIN workspaces w ON w.id=b.workspace_id WHERE w.owner_user_id=$1 AND b.id=$2 ORDER BY d.id DESC LIMIT 1", [ownerId, brandId])
   const r = result.rows[0]
-  return r ? { sessionId: r.session_id, revision: r.revision, confirmedAt: r.confirmed_at.toISOString(), payload: publicDiscoveryPayload(r.payload) } : null
+  return r ? { sessionId: r.session_id, revision: r.revision, confirmedAt: r.confirmed_at.toISOString(), payload: planningDiscoveryPayload(r.payload) } : null
 }
 function assertBasis(d: BrandDossier | null): asserts d is BrandDossier {
   if (!d?.payload.understanding || !d.payload.landscape || !d.payload.envelope || d.payload.landscape.version !== d.revision || d.payload.envelope.landscapeVersion !== d.revision) throw new Error("ჯერ ბრენდის გაცნობა დაასრულეთ და მისი საფუძველი დაადასტურეთ.")
@@ -78,7 +80,8 @@ export async function readPlanningView(pool: Pool, ownerId: string, brandId: str
   const [posts, assets] = run ? await Promise.all([readWeeklyPosts(pool, ownerId, run.id), listPostAssets(pool, ownerId, run.id)]) : [null, []]
   const previousId = approved.rows[0]?.id
   const [approvedPosts, approvedAssets] = previousId && previousId !== run?.id ? await Promise.all([readWeeklyPosts(pool, ownerId, previousId), listPostAssets(pool, ownerId, previousId)]) : [null, []]
-  return { run, posts, assets, approvedPosts, approvedAssets, approved: approved.rows[0] ? fromRow(approved.rows[0]) : null, history: history.rows.map((r) => ({ id: r.id, version: r.version, status: r.status, updatedAt: r.updated_at.toISOString(), objective: r.objective })), basis: foundation, stale: !!run && (run.payload.socialStrategy?.id !== strategy.active?.id || !run.payload.socialStrategy || run.payload.basis.sessionId !== foundation?.sessionId || run.payload.basis.revision !== foundation.revision) }
+  const preparation = run && posts ? preparationView(run, posts.payload, assets) : []
+  return { run, posts, assets, preparation, approvedPosts, approvedAssets, approved: approved.rows[0] ? fromRow(approved.rows[0]) : null, history: history.rows.map((r) => ({ id: r.id, version: r.version, status: r.status, updatedAt: r.updated_at.toISOString(), objective: r.objective })), basis: foundation, stale: !!run && (run.payload.socialStrategy?.id !== strategy.active?.id || !run.payload.socialStrategy || run.payload.basis.sessionId !== foundation?.sessionId || run.payload.basis.revision !== foundation.revision) }
 }
 
 export type BeginPlanningInput = { id: string; brandId: string; week: string; priority: string; parentId?: string; parentVersion?: number; revisionNote?: string }
@@ -99,17 +102,18 @@ export async function beginWeeklyPlanning(pool: Pool, ownerId: string, input: Be
     if (!input.parentId && previous) return previous
     if (input.parentId && (!previous || previous.id !== input.parentId || previous.version !== input.parentVersion || !["ready", "approved", "failed"].includes(previous.status))) throw new PlanningConflict("გეგმა სხვა ჩანართში შეიცვალა ან ჯერ მზადდება. განაახლეთ გვერდი.")
     if (input.week !== currentWeek()) throw new Error("ახალი გეგმა მხოლოდ მიმდინარე კვირისთვის იქმნება. ძველი კვირები ისტორიად რჩება.")
-    if (!await hasSubscription(c, ownerId)) throw new Error("განაახლეთ გამოწერა.")
+    if (!await hasSubscription(c, ownerId, input.brandId)) throw new Error("განაახლეთ გამოწერა.")
     const strategy = (await readStrategyView(c, ownerId, input.brandId)).active
     if (!strategy?.payload.proposal) throw new Error("ჯერ სოციალური სტრატეგიის მიზანი დაადასტურეთ.")
-    const evidence = (await readWeekEvidence(c, ownerId, input.brandId)).filter((e) => e.week <= input.week)
+    const reviewed = (await readPrivatePlanningReviews(c, ownerId, input.brandId)).filter((e) => e.week <= input.week)
+    const { socialStrategy, evidence, accountModes } = planningEvidenceSnapshot(strategy, reviewed, new Date().toISOString(), input.week)
     const foundation = await basis(c, ownerId, input.brandId)
     const [operatingRules, channelPolicies] = await Promise.all([listOperatingRules(c, ownerId, input.brandId), listChannelPolicies(c, ownerId, input.brandId)])
     assertBasis(foundation)
     // Execution history is not evidence of exposure or performance.
     // One current usable version per recent week; failed/rejected/superseded plans are not exposure.
     const prior = await c.query<Row & { posts_payload: PostsPayload | null }>(`SELECT DISTINCT ON (r.week_start) ${fields},p.payload AS posts_payload FROM weekly_planning_runs r LEFT JOIN weekly_post_batches p ON p.run_id=r.id WHERE r.brand_id=$1 AND r.owner_user_id=$3 AND r.week_start<$2::date AND r.week_start>=$2::date-28 AND r.status IN ('ready','approved') ORDER BY r.week_start DESC,r.version DESC LIMIT 3`, [input.brandId, input.week, ownerId])
-    const payload: PlanningPayload = { socialStrategy: strategy, evidence, priorCopy: prior.rows.flatMap((r) => r.posts_payload ? copyTexts(r.posts_payload).map((c) => c.text) : []), basis: foundation, priority: input.priority.trim(), revisionNote: input.revisionNote?.trim() ?? "", previousVersion: previous?.payload.plan ? summarizePlan(previous.payload.plan) : null, priorWeeks: prior.rows.flatMap((r) => r.payload.plan ? [summarizePlan(r.payload.plan, r.posts_payload ?? undefined, r.status as "ready" | "approved")] : []), plannedOn: new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Tbilisi" }), objective: null, focus: null, directions: [], adaptation: [], experiment: null, review: null, plan: null, operatingRules, channelPolicies }
+    const payload: PlanningPayload = { socialStrategy, evidence, accountModes, priorCopy: prior.rows.flatMap((r) => r.posts_payload ? copyTexts(r.posts_payload).map((c) => c.text) : []), basis: foundation, priority: input.priority.trim(), revisionNote: input.revisionNote?.trim() ?? "", previousVersion: previous?.payload.plan ? summarizePlan(previous.payload.plan) : null, priorWeeks: prior.rows.flatMap((r) => r.payload.plan ? [summarizePlan(r.payload.plan, r.posts_payload ?? undefined, r.status as "ready" | "approved")] : []), plannedOn: new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Tbilisi" }), objective: null, focus: null, directions: [], adaptation: [], experiment: null, review: null, plan: null, operatingRules, channelPolicies }
     const now = new Date().toISOString() as IsoDateTime
     // Reviewing no observations is an explicit unknown state, never fabricated progress.
     for (const row of prior.rows) {
@@ -117,6 +121,7 @@ export async function beginWeeklyPlanning(pool: Pool, ownerId: string, input: Be
     }
     if (!evidence.length) evidence.push({ week: input.week, reviewedAt: now, availability: "unavailable", observations: [], execution: [], unknowns: ["ეს საწყისი გეგმაა; წინა შედეგები არ გვაქვს."], businessContext: "" })
     payload.founderPosts = true
+    if (studioBrand()) payload.manualPostDrafts = true
     if (previous?.payload.cadence) payload.cadence = previous.payload.cadence
     const allowed = operatingChannels(strategy.payload.proposal).filter(channel => channelPolicies.find(policy => policy.channel === channel)?.active !== false)
     if (!allowed.length) payload.cadence = { facebook: 0, instagram: 0 }
@@ -229,14 +234,14 @@ export async function changeWeeklyCadence(pool: Pool, ownerId: string, id: strin
 
 export async function claimPlanningRun(pool: Pool, ownerId: string, id: string) {
   const token = randomUUID()
-  const result = await pool.query<Row>(`UPDATE weekly_planning_runs r SET status='running',lease_token=$3,lease_until=now()+interval '${OPERATOR_LEASE_MS} milliseconds',updated_at=now() WHERE ${owned} AND ${currentWeeklyOperation} AND r.id=$2 AND (r.status='queued' OR (r.status='running' AND r.lease_until<now())) AND EXISTS(SELECT 1 FROM auth_user u WHERE u.id=$1 AND u."emailVerified"=true) RETURNING ${fields}`, [ownerId, id, token])
+  const result = await pool.query<Row>(`UPDATE weekly_planning_runs r SET status='running',lease_token=$3,lease_until=now()+interval '${OPERATOR_LEASE_MS} milliseconds',updated_at=now() WHERE ${owned} AND ${draftOperation(ownerId).sql} AND r.id=$2 AND (r.status='queued' OR (r.status='running' AND r.lease_until<now())) AND EXISTS(SELECT 1 FROM auth_user u WHERE u.id=$1 AND u."emailVerified"=true) RETURNING ${fields}`, [ownerId, id, token, ...draftOperation(ownerId).params])
   return result.rows[0] ? { run: fromRow(result.rows[0]), token } : null
 }
 export async function finishPlanningStep(pool: Pool, run: PlanningRun, token: string, payload: PlanningPayload, step: PlanningRun["step"]) {
   return transaction(pool, async (c) => {
     const changed = await c.query("UPDATE weekly_planning_runs SET payload=$4::jsonb,step=$5,status=$6,lease_token=NULL,lease_until=NULL,error=NULL,updated_at=now() WHERE id=$1 AND version=$2 AND lease_token=$3 RETURNING id", [run.id, run.version, token, JSON.stringify(payload), step, step === "ready" ? "ready" : "queued"])
     if (!changed.rowCount) return false
-    if (step === "ready" && payload.founderPosts && !payload.review?.concerns.some((c) => c.severity === "blocking")) await c.query("INSERT INTO weekly_post_batches(run_id,status,step,payload) VALUES($1,'queued','outline',$2::jsonb) ON CONFLICT(run_id) DO NOTHING", [run.id, JSON.stringify(emptyPosts())])
+    if (step === "ready" && payload.founderPosts && !payload.manualPostDrafts && !payload.review?.concerns.some((c) => c.severity === "blocking")) await c.query("INSERT INTO weekly_post_batches(run_id,status,step,payload) VALUES($1,'queued','outline',$2::jsonb) ON CONFLICT(run_id) DO NOTHING", [run.id, JSON.stringify(emptyPosts())])
     if (step === "ready" && payload.cadence?.facebook === 0 && payload.cadence?.instagram === 0) await c.query("UPDATE weekly_post_batches SET status='ready',step='ready',payload=$2::jsonb WHERE run_id=$1", [run.id, JSON.stringify({ ...emptyPosts(), cadence: payload.cadence, channelPlan: fixedChannelPlan({ ...run, payload }), outline: { summary: "ამ კვირაში პოსტები არჩეული არ არის.", cadenceReason: "მოქმედი სტრატეგიისა და შენახული რაოდენობის მიხედვით, ამ კვირაში ამ არხებზე პოსტები არ მზადდება.", channelReason: "რაოდენობის შეცვლა კვირის ტაბში შეგიძლიათ.", posts: [] }, review: { summary: "ტექსტები მოსამზადებელი არ არის.", issues: [] } })])
     await event(c, run.id, `completed:${run.step}`, { step, ...(step === "ready" ? { plan: payload.plan, review: payload.review } : {}) })
     return true
@@ -259,6 +264,29 @@ export async function retryPlanningRun(pool: Pool, ownerId: string, id: string, 
     await event(c, id, "retried", { step: run.step })
   })
 }
+export async function resolvePreparation(pool: Pool, ownerId: string, id: string, version: number, revision: string, text: string | null) {
+  const preview = await readPlanningRun(pool, ownerId, id)
+  if (!preview) throw new Error("გეგმა ვერ მოიძებნა.")
+  return transaction(pool, async c => {
+    await lockBrandWeek(c, ownerId, preview.brandId, preview.week)
+    const found = await c.query<Row>(`SELECT ${fields} FROM weekly_planning_runs r
+      WHERE ${owned} AND ${currentWeeklyOperation} AND r.id=$2 AND r.version=$3 AND r.status IN ('ready','approved')
+      AND NOT EXISTS(SELECT 1 FROM weekly_planning_runs n WHERE n.brand_id=r.brand_id AND n.week_start=r.week_start AND n.version>r.version)
+      FOR UPDATE`, [ownerId, id, version])
+    const run = found.rows[0] && fromRow(found.rows[0])
+    const current = await basis(c, ownerId, preview.brandId)
+    if (!run || current?.sessionId !== run.payload.basis.sessionId || current.revision !== run.payload.basis.revision)
+      throw new PlanningConflict("გეგმა ან ბრენდის ცოდნა შეიცვალა. განაახლეთ გვერდი.")
+    const result = await c.query<{ payload: PostsPayload; approved_at: Date | null }>(
+      "SELECT payload,approved_at FROM weekly_post_batches WHERE run_id=$1 AND status='ready' FOR UPDATE", [id])
+    const batch = result.rows[0]
+    if (!batch || (text === null && batch.approved_at)) throw new PlanningConflict("დადასტურებული პოსტის შესაცვლელად შექმენით ახალი ვერსია.")
+    const evidence = recordPreparation(run, batch.payload, await listPostAssets(c, ownerId, id), revision, text)
+    if (!evidence) throw new PlanningConflict("პირობა ან პოსტი შეიცვალა. გადაამოწმეთ მიმდინარე ვერსია.")
+    await c.query("UPDATE weekly_post_batches SET payload=jsonb_set(payload,'{preparationEvidence}',$2::jsonb), updated_at=now() WHERE run_id=$1", [id, JSON.stringify(evidence)])
+  })
+}
+
 export async function approvePlanningRun(pool: Pool, ownerId: string, id: string, version: number): Promise<void> {
   const preview = await readPlanningRun(pool, ownerId, id)
   if (!preview) throw new Error("გეგმა ვერ მოიძებნა.")
@@ -278,7 +306,9 @@ export async function approvePlanningRun(pool: Pool, ownerId: string, id: string
     if ((run.payload.founderPosts || posts.rowCount) && (posts.rows[0]?.status !== "ready" || !posts.rows[0].payload.review || posts.rows[0].payload.review.issues.some((i) => i.severity === "blocking"))) throw new PlanningConflict("ჯერ პოსტების ტექსტების მომზადება და შემოწმება დაასრულეთ.")
     const now = new Date().toISOString() as IsoDateTime
     if (posts.rowCount) {
-      await c.query("UPDATE weekly_post_batches SET approved_at=now(),approved_by_user_id=$2,updated_at=now() WHERE run_id=$1", [id, ownerId])
+      const preparation = preparationView(run, posts.rows[0]!.payload, await listPostAssets(c, ownerId, id), now)
+      if (preparation.some(t => !t.answer)) throw new PlanningConflict("ჯერ გადაამოწმეთ პოსტების მოსამზადებელი პირობები.")
+      await c.query("UPDATE weekly_post_batches SET approved_at=$3::timestamptz,approved_by_user_id=$2,updated_at=now() WHERE run_id=$1", [id, ownerId, now])
       await event(c, id, "posts-approved", { decidedBy: ownerId, posts: posts.rows[0]!.payload })
     }
     if (run.status === "approved") return

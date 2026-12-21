@@ -1,3 +1,5 @@
+import { BUYER_PROMPT, BUYER_SCHEMA, capturePrices, commercialContext, makeBuyerInput, validateBuyerResearch, type BuyerResearch } from "../../blueprints/social/brand-discovery/commercial"
+import { buildAssortment, projectAssortment } from "../../blueprints/social/brand-discovery/assortment"
 import type { AudienceHypothesis, AudienceCommunicationProfile, CommunicationEnvelope } from "../../blueprints/social/audience"
 import { resolveAudienceLandscape } from "../../blueprints/social/audience-resolution"
 import type { BrandUnderstanding, DiscoverySession, DiscoveryPayload } from "../../blueprints/social/brand-discovery/model"
@@ -15,12 +17,15 @@ import type { WebsiteCorpusPage } from "../../infrastructure/web/brand-model-ext
 import type { BrandId, IsoDateTime } from "../../core/domain"
 import { compileBrandVoice } from "../../blueprints/social/brand-voice"
 
-export type DiscoveryAdvanceDependencies = { reason: BrandReasoner; capture: (url: string) => Promise<readonly WebsiteCorpusPage[]>; now?: () => string }
+export type DiscoveryAdvanceDependencies = { reason: BrandReasoner; researchDecisions?: boolean; capture: (url: string) => Promise<readonly WebsiteCorpusPage[]>; now?: () => string }
 
 export function compileBusinessContext(payload: DiscoveryPayload) {
   const u = payload.understanding
   if (!u) throw new Error("Business understanding required")
+  const assortment = payload.assortment && projectAssortment(payload.assortment, 6000)
   return {
+    ...(assortment && assortment.categories.length ? { observedCatalogCategories: assortment.categories } : {}),
+    ...commercialContext(payload),
     locale: "ka", contentLanguage: payload.input.language,
     business: { name: u.name, description: u.summary, businessModel: u.businessModel },
     offers: u.offers.map(({ name, description }) => ({ name, description })),
@@ -50,11 +55,21 @@ export async function advanceDiscovery(session: DiscoverySession, deps: Discover
   const prefix = `${session.id}:${session.revision}`
   if (session.step === "sources") {
     p.sources = []
+    delete p.assortment
+    delete p.prices
+    delete p.buyerResearch
     p.sourceWarnings = []
     if (p.input.website) {
       try {
         const pages = await deps.capture(p.input.website)
-        p.sources = pages.map((page, i) => ({ key: `s${i + 1}`, url: page.url, title: page.title ?? new URL(page.url).hostname, text: page.text, capturedAt: now }))
+        const prices = capturePrices(pages, now)
+        if (prices.length) p.prices = prices
+        const assortment = buildAssortment(pages)
+        if (assortment.rows.length) p.assortment = { ...assortment, capturedAt: now }
+        if (pages.some(page => page.partialCatalog)) {
+          p.sourceWarnings.push("კატალოგის ყველა გვერდის წაკითხვა ვერ მოხერხდა. ასორტიმენტი მხოლოდ ხელმისაწვდომ ჩანაწერებს მოიცავს.")
+        }
+        p.sources = pages.filter(page => !page.catalogOnly).map((page, i) => ({ key: `s${i + 1}`, url: page.url, title: page.title ?? new URL(page.url).hostname, text: page.text, capturedAt: now }))
       } catch {
         if (p.input.notes.length < 40) throw new Error("SOURCE_UNAVAILABLE")
         p.sourceWarnings.push("ვებსაიტი ვერ წავიკითხეთ. ანალიზი თქვენ მიერ მოწოდებულ ინფორმაციას ეყრდნობა.")
@@ -65,7 +80,10 @@ export async function advanceDiscovery(session: DiscoverySession, deps: Discover
     return { payload: p, step: "understanding" }
   }
   if (session.step === "understanding") {
-    const proposal = await deps.reason<BrandUnderstanding>({ step: "understanding", version: "business-understanding-v3", prompt: BUSINESS_UNDERSTANDING_PROMPT, input: { locale: "ka", sources: p.sources }, schema: BUSINESS_UNDERSTANDING_SCHEMA,
+    delete p.buyerResearch
+    const categories = p.assortment && projectAssortment(p.assortment, 6000).categories
+    const proposal = await deps.reason<BrandUnderstanding>({ step: "understanding", version: "business-understanding-v4", prompt: BUSINESS_UNDERSTANDING_PROMPT,
+      input: { locale: "ka", sources: p.sources, ...commercialContext(p), ...(categories?.length ? { observedCatalogCategories: categories } : {}) }, schema: BUSINESS_UNDERSTANDING_SCHEMA,
       validate: (value) => validateUnderstanding(anchorUnderstandingCitations(value as BrandUnderstanding, p.sources), p.sources) })
     p.understanding = anchorUnderstandingCitations(proposal, p.sources)
     const u = p.understanding
@@ -74,6 +92,7 @@ export async function advanceDiscovery(session: DiscoverySession, deps: Discover
     return { payload: p, step: "audiences" }
   }
   if (session.step === "audiences") {
+    delete p.buyerResearch
     const context = compileBusinessContext(p)
     const proposal = await deps.reason<AudienceHypothesisModelOutput>({ step: "audiences", version: "audience-hypothesis-v1", prompt: AUDIENCE_HYPOTHESIS_SYSTEM_PROMPT, input: context, schema: AUDIENCE_HYPOTHESIS_OUTPUT_SCHEMA,
       validate: (value) => {
@@ -95,6 +114,16 @@ export async function advanceDiscovery(session: DiscoverySession, deps: Discover
   if (session.step === "profiles") {
     p.landscape = resolveAudienceLandscape({ brandId, hypotheses: p.hypotheses, founderStances: p.feedback.stances, founderProvidedAudiences: p.feedback.founderAudiences, previousVersion: session.revision - 1 }, now)
     const context = compileLandscapeContext(p)
+    // A separate durable checkpoint within the existing profiles lease. A retry of
+    // communication profiles must not repeat a successful buyer analysis.
+    if (deps.researchDecisions && !p.buyerResearch) {
+      const input = makeBuyerInput(p, context.audiences)
+      p.buyerResearch = await deps.reason<BuyerResearch>({
+        step: "buyer_decision", version: "buyer-decision-v1", prompt: BUYER_PROMPT, input, schema: BUYER_SCHEMA,
+        validate: value => validateBuyerResearch(value as BuyerResearch, input),
+      })
+      return { payload: p, step: "profiles" }
+    }
     const proposal = await deps.reason<AudienceCommunicationProfileModelOutput>({ step: "profiles", version: "communication-profile-v1", prompt: AUDIENCE_COMMUNICATION_PROFILE_SYSTEM_PROMPT, input: context, schema: AUDIENCE_COMMUNICATION_PROFILE_OUTPUT_SCHEMA,
       validate: (value) => {
         const profiles = (value as AudienceCommunicationProfileModelOutput).profiles

@@ -1,4 +1,6 @@
+import type { BuyerResearch, PriceRecord } from "./commercial"
 import type { AudienceHypothesis, AudienceLandscape, AudienceCommunicationProfile, CommunicationEnvelope, FounderAudienceStance, FounderProvidedAudience } from "../audience"
+import type { AssortmentMap } from "./assortment"
 import type { VoiceBehavior } from "../brand-voice"
 
 export type DiscoverySource = { key: string; url: string | null; title: string; text: string; capturedAt: string }
@@ -39,6 +41,9 @@ export type DiscoveryPayload = {
   input: DiscoveryInput
   sources: DiscoverySource[]
   sourceWarnings: string[]
+  assortment?: AssortmentMap
+  prices?: PriceRecord[]
+  buyerResearch?: BuyerResearch
   understanding: BrandUnderstanding | null
   evidence: DiscoveryEvidence[]
   hypotheses: AudienceHypothesis[]
@@ -64,7 +69,19 @@ export type BrandDossier = { sessionId: string; revision: number; confirmedAt: s
 
 /** Keep the full source corpus on the server; the report includes verified excerpts. */
 export function publicDiscoveryPayload(payload: DiscoveryPayload): DiscoveryPayload {
-  return { ...payload, sources: payload.sources.map((source) => ({ ...source, text: "" })) }
+  const { prices, ...visible } = payload
+  // Keep price excerpts and raw source links private, just like page text.
+  void prices
+  return { ...visible, sources: payload.sources.map((source) => ({ ...source, text: "" })) }
+}
+
+/** Weekly jobs must retain the normalized amounts referenced by buyer research,
+ * while leaving raw source excerpts behind in the confirmed dossier. */
+export function planningDiscoveryPayload(payload: DiscoveryPayload): DiscoveryPayload {
+  const snapshot = publicDiscoveryPayload(payload)
+  if (payload.prices?.length) snapshot.prices = payload.prices.map(({ id, name, sku, amount, currency, kind, capturedAt }) =>
+    ({ id, name, ...(sku ? { sku } : {}), amount, currency, kind, capturedAt, evidence: "", url: "" }))
+  return snapshot
 }
 
 export function emptyDiscovery(input: DiscoveryInput): DiscoveryPayload {

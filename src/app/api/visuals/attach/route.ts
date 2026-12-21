@@ -18,7 +18,7 @@ export async function POST(request: Request) {
     const pool = getDatabasePool(); const access = await ensurePersonalWorkspace(pool, auth.session.user.id)
     const image = await readVisualAsset(pool, access, b.generationId)
     if (!image) return Response.json({ message: "გამოსახულება ვერ მოიძებნა." }, { status: 404 })
-    await mutatePostAsset(pool, auth.session.user.id, b.runId, b.postKey, b.slot, { ...image, name: `AI-${b.generationId.slice(0, 8)}.webp` })
+    await mutatePostAsset(pool, auth.session.user.id, b.runId, b.postKey, b.slot, { ...image, origin: "generated", name: `AI-${b.generationId.slice(0, 8)}.webp` })
     return Response.json({ assets: await listPostAssets(pool, auth.session.user.id, b.runId) })
   } catch (e) { return Response.json({ message: e instanceof Error && /[ა-ჰ]/u.test(e.message) ? e.message : "გამოსახულება ვერ მიემაგრა. შედეგი ისტორიაში შენახულია." }, { status: e instanceof VisualError ? e.status : 409 }) }
 }

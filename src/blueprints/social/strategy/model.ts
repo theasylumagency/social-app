@@ -1,18 +1,22 @@
+import type { FollowerLocations, LanguageEvidence, PublicLanguages } from "./language"
 import type { BrandDossier } from "../brand-discovery/model"
 import type { JsonSchema } from "../brand-discovery/schemas"
 
 export const REVISION_REASONS = ["founderFeedback", "performanceEvidence", "businessPriority", "marketChange", "brandEvidence", "approachFailure"] as const
 export type RevisionReason = typeof REVISION_REASONS[number]
 export type SocialPresence = "active" | "infrequent" | "empty" | "notFound" | "unknown"
-export type ReconSource = { channel: string; url: string | null; capturedAt: string; text: string; availability: "accessible" | "notFound" | "unknown" }
+export type ReconSource = { publicLanguages?: PublicLanguages; channel: string; url: string | null; capturedAt: string; text: string; availability: "accessible" | "notFound" | "unknown" }
 export type SocialStrategyProposal = {
   objective: string; rationale: string; horizon: string
   reconnaissance: { channel: string; status: SocialPresence; observation: string; sourceUrl: string | null; excerpt: string | null }[]
-  channels: { channel: string; action: "continue" | "activate" | "add" | "deprioritize" | "doNotUse"; role: string; reason: string }[]
+  channels: { channel: string; action: "continue" | "activate" | "add" | "deprioritize" | "doNotUse"; role: string; reason: string; languageEvidence?: LanguageEvidence }[]
   plan: { audienceChange: string; barriers: string[]; proofNeeds: string[]; contentRoles: string[]; journey: string; commercialBridge: string; mustNotClaim: string[] }
   measurement: { level: "public" | "connected" | "downstream"; signal: string; interpretation: string }[]
 }
 export type WeekEvidence = {
+  followerLocations?: FollowerLocations[]
+  inquiries?: import("./small-account").InquiryCase[]
+  channelReviews?: import("./small-account").ChannelReview[]
   week: string; reviewedAt: string; availability: "available" | "unavailable"
   observations: { level: "public" | "connected" | "downstream"; observation: string; source: string }[]
   execution: string[]; unknowns: string[]; businessContext: string
@@ -36,7 +40,7 @@ const nullableText = { type: ["string", "null"], maxLength: 1200 }
 const list = { type: "array", minItems: 1, maxItems: 8, items: text }
 const object = (properties: Record<string, unknown>): JsonSchema => ({ type: "object", additionalProperties: false, properties, required: Object.keys(properties) })
 export const STRATEGY_SCHEMA = object({
-  objective: text, rationale: text, horizon: text,
+  objective: text, rationale: { ...text, maxLength: 2200 }, horizon: text,
   reconnaissance: { type: "array", minItems: 2, maxItems: 8, items: object({ channel: text, status: { type: "string", enum: ["active", "infrequent", "empty", "notFound", "unknown"] }, observation: text, sourceUrl: nullableText, excerpt: nullableText }) },
   channels: { type: "array", minItems: 2, maxItems: 8, items: object({ channel: text, action: { type: "string", enum: ["continue", "activate", "add", "deprioritize", "doNotUse"] }, role: text, reason: text }) },
   plan: object({ audienceChange: text, barriers: list, proofNeeds: list, contentRoles: list, journey: text, commercialBridge: text, mustNotClaim: list }),
@@ -48,6 +52,8 @@ export function assertStrategyRevision(active: SocialStrategy | null, reason: un
 }
 export function validateStrategyProposal(p: SocialStrategyProposal, sources: ReconSource[]) {
   const errors: string[] = []
+  if (p.rationale.length >= 1200 && !/[.!?…]["“”»]?$/u.test(p.rationale.trim()))
+    errors.push("Finish the clipped rationale in complete sentences. Keep your original recommendation.")
   const seen = new Set<string>()
   for (const r of p.reconnaissance) {
     if (seen.has(r.channel)) errors.push("Assess each channel once")

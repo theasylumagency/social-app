@@ -1,3 +1,8 @@
+import { readMeasurement, type Measurement } from "../../blueprints/social/brand-discovery/measurements"
+import { publicLanguages } from "./social-language"
+import type { PublicLanguages } from "../../blueprints/social/strategy/language"
+import { createPriceCollector } from "./price-capture"
+import type { AssortmentLabel } from "../../blueprints/social/brand-discovery/assortment"
 import { createHash } from "node:crypto"
 import { lookup } from "node:dns/promises"
 import { isIP } from "node:net"
@@ -532,10 +537,14 @@ async function fetchHtmlPage(
   requested: URL,
   fetchPage: typeof fetch,
   resolveAddresses: (hostname: string) => Promise<readonly string[]>,
+  catalogOrigin?: string,
 ): Promise<CrawledWebsitePage> {
   let current = requested
 
   for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects += 1) {
+    if (catalogOrigin && (current.origin !== catalogOrigin || transactionalLink(current))) {
+      throw new WebsiteDiscoveryError("invalidUrl", "Catalog must stay on a public listing of the same site")
+    }
     await assertPublicUrl(current, resolveAddresses)
     let response: Response
     try {
@@ -631,11 +640,19 @@ function corpusDocument(html: Buffer, url: string): WebsiteCorpusPage {
 const PRIORITY_LINK_PATTERNS: readonly [RegExp, number][] = [
   [/services?|service|servicios|servizi|услуг|сервис|მომსახურ|სერვის/iu, 120],
   [/products?|solutions?|capabilit|expertise|what[-_ ]?we[-_ ]?do|პროდუქტ|გადაწყვეტ/iu, 100],
+  [/\b(?:collections?|editions?)\b|კოლექცი|კატალოგ|ფასები|\bpricing\b/iu, 90],
+  [/\bworks\b/iu, 65],
+  [/\barchive\b/iu, 40],
   [/about|agency|company|studio|о[-_ ]?нас|компани|ჩვენ[-_ ]?შესახებ|ჩვენს[-_ ]?შესახებ/iu, 60],
 ]
 
 const LOW_VALUE_LINK_PATTERN =
   /blog|news|privacy|terms|cookie|career|vacanc|contact|login|sign[-_ ]?in|cart|checkout/iu
+
+function transactionalLink(url: URL) {
+  return /\/(cart|checkout|logout|sign-out|purchase|add-to-cart)(?:\/|$)/iu.test(url.pathname) ||
+    [...url.searchParams.keys()].some(k => /^(?:add[-_]to[-_]cart|remove_item|action|_wpnonce|checkout|token)$/iu.test(k))
+}
 
 function priorityLinks(html: Buffer, baseUrl: string): readonly URL[] {
   const $ = loadBuffer(html, {
@@ -658,6 +675,7 @@ function priorityLinks(html: Buffer, baseUrl: string): readonly URL[] {
     }
     if (
       (url.protocol !== "http:" && url.protocol !== "https:") ||
+      url.username || url.password || url.port || transactionalLink(url) ||
       url.hostname.toLocaleLowerCase("en-US") !==
         base.hostname.toLocaleLowerCase("en-US")
     ) {
@@ -680,6 +698,12 @@ function priorityLinks(html: Buffer, baseUrl: string): readonly URL[] {
       if (pattern.test(searchable)) {
         score = Math.max(score, weight)
       }
+    }
+    // A collection may use an original title, with its commercial context in a sibling.
+    const nearby = $(element).parent()
+    if (nearby.children("a").length === 1 && !nearby.is("nav, footer")) {
+      const label = nearby.text().replace(/\s+/gu, " ").trim()
+      if (label.length <= 180 && /[€$₾£]\s*\d|\d\s*[€$₾£]|\b(?:GEL|EUR|USD|GBP)\b/iu.test(label)) score = Math.max(score, 95)
     }
     if (score === 0) {
       return
@@ -1138,6 +1162,163 @@ export async function discoverWebsite(
   return result
 }
 
+// Capture the listing independently of the prose limit and the model's summary.
+// Neither arbitrary navigation links nor prices/availability become product names.
+const CATALOG_CATEGORY = /\/(?:product-category|product-categories|products?\/categor(?:y|ies)|shop\/categor(?:y|ies)|catalog\/categor(?:y|ies)|პროდუქტის-კატეგორია)\//iu
+const CATALOG_INDEX = /\/(?:shop|catalog(?:ue)?|products?|მაღაზია|კატალოგი|პროდუქტები)(?:\/(?:page\/\d+\/?)?)?$/iu
+const CATALOG_NAV = /^(?:მეტის ნახვა|დამატება|კალათაში დამატება|შეძენა|დეტალურად|ყველა პროდუქტი|add to cart|buy now|shop now|view product|all products)$/iu
+
+function readCatalog(page: CrawledWebsitePage, rootOrigin: string) {
+  const $ = loadBuffer(page.html, { baseURI: page.url, encoding: { defaultEncoding: "utf-8" } })
+  const prices = createPriceCollector($)
+  const rows: AssortmentLabel[] = []
+  const links = new Set<string>()
+  const clean = (s: unknown) => typeof s === "string" ? s.replace(/\s+/gu, " ").trim() : ""
+  const add = (kind: NonNullable<AssortmentLabel["kind"]>, value: unknown, group?: unknown, code?: unknown, measurements?: Measurement[]) => {
+    const name = clean(value)
+    if (!name || name.length > 240 || GENERIC_OFFER_LABELS.has(name.toLocaleLowerCase("ka")) || CATALOG_NAV.test(name)) return
+    const category = clean(group)
+    const sku = typeof code === "number" ? String(code) : clean(code)
+    rows.push({ kind, name, ...(category && { category }), ...(sku && { sku }), ...(measurements?.length && { measurements }) })
+  }
+  const visit = (node: unknown, depth = 0, group = ""): void => {
+    if (depth > 12) return
+    if (Array.isArray(node)) {
+      node.forEach(child => visit(child, depth + 1, group))
+      return
+    }
+    if (!isRecord(node)) return
+    const types = schemaTypes(node["@type"]).map(t => t.slice(t.lastIndexOf("/") + 1).toLowerCase())
+    const category = clean(isRecord(node.category) ? node.category.name : node.category) || group
+    if (types.some(t => ["product", "productgroup", "service"].includes(t))) prices.structured(node)
+    if (types.includes("offer") && isRecord(node.itemOffered)) prices.structured(node.itemOffered, node)
+    if (types.includes("product") || types.includes("productgroup")) add("product", node.name, category, node.sku)
+    if (types.includes("service")) add("service", node.name, category)
+    if (types.includes("offercatalog")) {
+      group = clean(node.name) || group
+      add("category", group)
+    }
+    for (const key of ["@graph", "mainEntity", "hasOfferCatalog", "itemListElement", "item", "itemOffered", "hasVariant", "offers"]) {
+      if (node[key]) visit(node[key], depth + 1, group)
+    }
+  }
+  $('script[type="application/ld+json"]').each((_i, element) => {
+    try { visit(JSON.parse($(element).text())) } catch { /* Malformed markup does not erase other listings. */ }
+  })
+  $("script,style,noscript,template,svg,[hidden],[aria-hidden='true']").remove()
+
+  let pagePath = new URL(page.url).pathname
+  try { pagePath = decodeURIComponent(pagePath) } catch { /* Malformed paths are left unclassified. */ }
+  const group = CATALOG_CATEGORY.test(pagePath) ? clean($("main h1, h1.page-title").first().text()) : ""
+  if (group) add("category", group)
+  const cardSelector = '[itemtype$="/Product"], [itemtype$="/Service"], .product-card, .product-item, li.product, .service-card, [data-product-name]'
+  // Read individual cards before prose deduplication drops repeated values.
+  // Price and physical data remain independent, including on unpriced works.
+  const measures = (box: ReturnType<CheerioAPI>) => box.find('p,.dimensions,[itemprop="size"],[itemprop="weight"],[data-measurement]')
+    .toArray().slice(0, 24).map(node => readMeasurement($(node).text())).filter((m): m is Measurement => !!m)
+  $("article").each((_i, el) => {
+    const box = $(el)
+    if (box.closest(cardSelector).length || box.find(cardSelector + ", article").length) return
+    const title = box.find("h2,h3,h4")
+    if (title.length !== 1) return
+    const observations = measures(box)
+    if (observations.length) add("product", title.find("a").first().text() || title.text(), group, box.attr("data-sku"), observations)
+  })
+  $(cardSelector).each((_i, el) => {
+    const card = $(el)
+    if (card.is(".product-category")) return
+    const title = card.find('[itemprop="name"], .product-title, .product-name, .woocommerce-loop-product__title, h2, h3, h4').first()
+    const name = card.attr("data-product-name") || title.attr("content") || title.text()
+    const category = card.attr("data-category-name") || clean(card.find('[itemprop="category"], .product-category').first().text()) || group
+    const sku = card.attr("data-sku") || card.find('[itemprop="sku"]').first().attr("content")
+    const single = !card.find(cardSelector).length
+    if (single) prices.card(card, name, sku)
+    add(card.is('.service-card, [itemtype$="/Service"]') ? "service" : "product", name, category, sku, single ? measures(card) : undefined)
+  })
+  $("a[href]").each((_i, element) => {
+    const anchor = $(element)
+    const raw = anchor.attr("href")
+    if (!raw || !URL.canParse(raw, page.url)) return
+    const link = new URL(raw, page.url)
+    if (link.origin !== rootOrigin || link.username || link.password || link.href.length > 500) return
+    link.hash = ""
+    for (const k of [...link.searchParams.keys()]) {
+      if (/^(utm_|fbclid|gclid)/i.test(k)) link.searchParams.delete(k)
+      else if (!/^(?:page|paged|product-page|category|product_cat|lang)$/iu.test(k)) return
+    }
+    let path: string
+    try { path = decodeURIComponent(link.pathname) } catch { return }
+    if (LOW_VALUE_LINK_PATTERN.test(path)) return
+    const category = CATALOG_CATEGORY.test(path) || link.searchParams.has("product_cat") ||
+      (anchor.closest(".product-category, .product-categories, [data-product-category]").length > 0 && !/\/products?\//iu.test(path))
+    if (category) {
+      const label = anchor.clone()
+      label.find(".count, small, .badge").remove()
+      add("category", label.text().replace(/\s*\(\d+\)\s*$/u, ""))
+    }
+    const product = /\/products?\/[^/]+\/?$/iu.test(path) && !category
+    if (product && !anchor.closest(cardSelector).length && !anchor.find(".price, button, input").length) {
+      const title = anchor.find("h2,h3,h4,.product-title,.product-name").first()
+      const name = clean(title.length ? title.text() : anchor.text())
+      if (!/[₾$€]|\bGEL\b|ლარი/iu.test(name)) add("product", name, group)
+    }
+    if (category || CATALOG_INDEX.test(path) || (anchor.is('[rel~="next"]') && rows.length > 0 && /\/(?:page\/\d+|shop|products?|catalog)\/?$/iu.test(path))) links.add(link.href)
+  })
+  const listed = new Set(rows.map(r => r.name))
+  prices.otherCards(cardSelector, (name, sku) => {
+    if (!listed.has(name)) {
+      add("product", name, group, sku)
+      listed.add(name)
+    }
+  })
+  const observations = prices.results()
+  return { rows, links, prices: observations }
+}
+
+// Additional public catalog pages share the existing redirect, SSRF and response
+// size checks. The text model still gets only the original, bounded prose corpus.
+async function captureCatalog(
+  pages: readonly CrawledWebsitePage[],
+  fetchPage: typeof fetch,
+  resolveAddresses: (hostname: string) => Promise<readonly string[]>,
+): Promise<WebsiteCorpusPage[]> {
+  const rootOrigin = new URL(pages[0]!.url).origin
+  const pending = new Set<string>()
+  const visited = new Set(pages.map(page => page.url))
+  const output: WebsiteCorpusPage[] = []
+  function record(page: CrawledWebsitePage, extra: boolean) {
+    const { rows, links, prices } = readCatalog(page, rootOrigin)
+    for (const url of links) if (!visited.has(url)) pending.add(url)
+    if (!extra || rows.length || prices.length) output.push({
+      ...(prices.length && { prices }),
+      url: page.url, ...(page.title && { title: page.title }), text: extra ? "" : page.text,
+      ...(rows.length && { assortment: rows }), ...(extra && { catalogOnly: true }),
+    })
+  }
+  pages.forEach(page => record(page, false))
+  const seenFinalUrls = new Set(visited)
+  let partial = false
+  for (let wave = 0; wave < 3 && pending.size; wave++) {
+    const batch = [...pending].slice(0, 4)
+    for (const url of batch) { visited.add(url); pending.delete(url) }
+    const results = await Promise.allSettled(batch.map(url => fetchHtmlPage(normalizeWebsiteUrl(url), fetchPage, resolveAddresses, rootOrigin)))
+    for (const result of results) {
+      if (result.status === "rejected" || new URL(result.value.url).origin !== rootOrigin) {
+        partial = true
+        continue
+      }
+      const page = result.value
+      if (seenFinalUrls.has(page.url)) continue
+      seenFinalUrls.add(page.url)
+      visited.add(page.url)
+      pending.delete(page.url)
+      record(page, true)
+    }
+  }
+  if (partial || pending.size) output[0] = { ...output[0]!, partialCatalog: true }
+  return output
+}
+
 /** A durable setup stores this corpus once; downstream stages never crawl again. */
 export async function captureBrandWebsite(
   websiteUrl: string,
@@ -1145,11 +1326,11 @@ export async function captureBrandWebsite(
 ): Promise<readonly WebsiteCorpusPage[]> {
   const requested = normalizeWebsiteUrl(websiteUrl)
   const pages = await crawlWebsite(requested, dependencies.fetchPage ?? fetch, dependencies.resolveAddresses ?? defaultResolveAddresses)
-  return pages.map(({ url, title, text }) => ({ url, ...(title ? { title } : {}), text }))
+  return captureCatalog(pages, dependencies.fetchPage ?? fetch, dependencies.resolveAddresses ?? defaultResolveAddresses)
 }
 
 /** Bounded single-page inspection using the existing SSRF/size/redirect protections. */
-export async function inspectPublicPage(url: string): Promise<{ url: string; text: string; socialLinks: string[] }> {
+export async function inspectPublicPage(url: string): Promise<{ url: string; text: string; socialLinks: string[]; publicLanguages?: PublicLanguages }> {
   const page = await fetchHtmlPage(normalizeWebsiteUrl(url), fetch, defaultResolveAddresses)
   const $ = loadBuffer(page.html)
   const socialLinks = new Set<string>()
@@ -1159,5 +1340,7 @@ export async function inspectPublicPage(url: string): Promise<{ url: string; tex
       if (link.protocol === "https:" && /(^|\.)(facebook|instagram|linkedin|tiktok|youtube)\.com$/i.test(link.hostname)) socialLinks.add(link.href)
     } catch { /* Ignore invalid hyperlinks. */ }
   })
-  return { url: page.url, text: corpusDocument(page.html, page.url).text.slice(0, 12000), socialLinks: [...socialLinks].slice(0, 12) }
+  const samples = publicLanguages($, page.url)
+  return { url: page.url, text: corpusDocument(page.html, page.url).text.slice(0, 12000), socialLinks: [...socialLinks].slice(0, 12),
+    ...(samples ? { publicLanguages: samples } : {}) }
 }

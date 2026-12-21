@@ -1,3 +1,5 @@
+import { imageActivity } from "./visual-source"
+import { PRODUCT_CONTRAST_SCHEMA, type ProductContrast } from "./product-contrast"
 import type { JsonSchema } from "../brand-discovery/schemas"
 import type { PostEditorialReview } from "./post-editorial"
 import type { SequenceReview } from "./sequence"
@@ -17,12 +19,28 @@ export function countPostChannels(posts: PostOutline[]): PostCadence {
   return posts.reduce((n, p) => { for (const c of p.channels) n[c.channel]++; return n }, { facebook: 0, instagram: 0 })
 }
 export type PostFormat = "text" | "image" | "carousel" | "story" | "reel"
+/** Private owner guidance only. These fields are never campaign settings. */
+export type PostConsideration = {
+  readerInterest: string
+  purchaseStep: string | null
+  boost: {
+    decision: "test" | "observe" | "skip"
+    reason: string
+    signal: string
+    study: { audience: string; question: string; stopRule: string } | null
+  }
+  series: { next: string; continueWhen: string; closeWhen: string } | null
+}
 export type PostOutline = {
-  creativeDirectionKey?: string
+  consideration?: PostConsideration
+  creativeDirectionKey?: string | null
+  /** Private contingency for a provisional plan. A substitute must itself be reviewed. */
+  preparationFallback?: string | null
+  contrast?: ProductContrast | null
   directionKey: string; dayOffset: number; title: string; why: string; format: PostFormat
   channels: { channel: PostChannel; reason: string }[]
   brief: { job: string; takeaway: string; points: string[]; mustNotSay: string[] }
-  visual: { kind: "none" | "graphic" | "photo" | "slides" | "video"; description: string; aspectRatio: "none" | "1:1" | "4:5" | "9:16"; frames: string[] }
+  visual: { source?: import("./visual-source").VisualSource; kind: "none" | "graphic" | "photo" | "slides" | "video"; description: string; aspectRatio: "none" | "1:1" | "4:5" | "9:16"; frames: string[] }
 }
 export type PostVariant = { channel: PostChannel; caption: string; frames: { heading: string; body: string }[]; script: string; onScreenText: string[] }
 export type PostCopy = { variants: PostVariant[] }
@@ -32,8 +50,15 @@ export type PostRepairFeedback = { issues: PostsReview["issues"]; instructions: 
 export type PostsPayload = { outline: PostSchedule | null; copies: Record<string, PostCopy>; repairDrafts?: Record<string, PostCopy>; review: PostsReview | null; repairs: number; cadence?: PostCadence
   /** A durable channel decision, made before formats and individual post briefs. */
   channelPlan?: WeeklyChannelPlan
+  audienceResearch?: import("../creative/audience-research").AudienceResearch
   /** Undefined: not explored; null: disabled for this batch. Stored outside factual knowledge. */
   creative?: CreativeExploration | null
+  situationWork?: import("../creative/model").SituationWork
+  f1?: import("../creative/f1").F1State
+  ideaShortlist?: { key: string; reason: string }[]
+  ideaBank?: import("../ideas").BankIdea[]
+  ideaQueue?: import("../ideas").IdeaQueue
+  preparationEvidence?: Record<string, { text: string; by: string; at: string; revision: string }>
   /** Current rules captured whenever an existing batch is directly revised. */
   operatingRules?: OperatingRule[]
   /** Decision evidence paired with repairDrafts; final review replaces review. */
@@ -78,26 +103,71 @@ const list = (items: JsonSchema, minItems = 0, maxItems = 6) => ({ type: "array"
 const obj = (properties: Record<string, JsonSchema>): JsonSchema => ({ type: "object", additionalProperties: false, properties, required: Object.keys(properties) })
 const enumeration = (...values: string[]) => ({ type: "string", enum: values })
 export const POST_SCHEDULE_SCHEMA = obj({ summary: str(250), cadenceReason: str(650), channelReason: str(650), posts: list(obj({
-  directionKey: str(10), dayOffset: { type: "integer", minimum: 0, maximum: 6 }, title: str(130), why: str(500), format: enumeration("text", "image", "carousel", "story", "reel"),
+  contrast: PRODUCT_CONTRAST_SCHEMA, directionKey: str(10), dayOffset: { type: "integer", minimum: 0, maximum: 6 }, title: str(130), why: str(500), format: enumeration("text", "image", "carousel", "story", "reel"),
   channels: list(obj({ channel: enumeration("facebook", "instagram"), reason: str(350) }), 1, 2),
   brief: obj({ job: str(400), takeaway: str(400), points: list(str(400), 2, 5), mustNotSay: list(str(350), 1, 6) }),
-  visual: obj({ kind: enumeration("none", "graphic", "photo", "slides", "video"), description: str(900), aspectRatio: enumeration("none", "1:1", "4:5", "9:16"), frames: list(str(400), 0, 6) }),
+  visual: obj({ source: enumeration("none", "client_original", "illustrative"), kind: enumeration("none", "graphic", "photo", "slides", "video"), description: str(900), aspectRatio: enumeration("none", "1:1", "4:5", "9:16"), frames: list(str(400), 0, 6) }),
 }), 1, 10) })
 export const POST_COPY_SCHEMA = obj({ variants: list(obj({ channel: enumeration("facebook", "instagram"), caption: str(3000, 0), frames: list(obj({ heading: str(160, 0), body: str(500) }), 0, 6), script: str(1800, 0), onScreenText: list(str(180), 0, 6) }), 1, 2) })
 
-/** Legacy schedules keep their contract; new creative batches require an explicit selection. */
-export function creativePostScheduleSchema(directions: CreativeExploration["directions"]): JsonSchema {
+/** A planner may set aside every new idea. Preserve existing selection contracts. */
+export function creativePostScheduleSchema(directions: CreativeExploration["directions"], open = false): JsonSchema {
   const schema = structuredClone(POST_SCHEDULE_SCHEMA)
   const properties = schema.properties as Record<string, JsonSchema>
   const post = properties.posts!.items as { properties: Record<string, JsonSchema>; required: string[] }
-  post.properties.creativeDirectionKey = enumeration(...directions.map(d => d.key))
+  post.properties.creativeDirectionKey = open
+    ? { type: ["string", "null"], enum: [...directions.map(d => d.key), null] }
+    : enumeration(...directions.map(d => d.key))
   post.required.push("creativeDirectionKey")
   return schema
 }
-export function independentPostScheduleSchema(creative?: CreativeExploration | null): JsonSchema {
-  const schema = creative ? creativePostScheduleSchema(creative.directions) : structuredClone(POST_SCHEDULE_SCHEMA)
+const note = str(280, 4)
+const considerationSchema = obj({
+  readerInterest: note,
+  purchaseStep: { ...note, type: ["string", "null"] },
+  boost: obj({
+    decision: enumeration("test", "observe", "skip"), reason: note, signal: note,
+    study: { ...obj({ audience: note, question: note, stopRule: note }), type: ["object", "null"] },
+  }),
+  series: { ...obj({ next: note, continueWhen: note, closeWhen: note }), type: ["object", "null"] },
+})
+
+function distinctSteps(posts: readonly PostOutline[]) {
+  const steps = posts.map(p => p.consideration?.purchaseStep?.normalize("NFKC").toLowerCase()
+    .replace(/[\p{P}\p{Z}\s]+/gu, " ").trim()).filter(Boolean)
+  return new Set(steps).size
+}
+
+// A revision cannot require an immutable legacy post to acquire new metadata.
+export function minimumPurchaseSteps(kept: readonly PostOutline[], additions: number) {
+  return Math.min(additions, Math.max(0, 2 - distinctSteps(kept)))
+}
+
+export function validatePostConsiderations(kept: readonly PostOutline[], additions: readonly PostOutline[]) {
+  const errors: string[] = []
+  additions.forEach(({ consideration }, i) => {
+    if (!consideration?.boost) errors.push("posts[" + i + "]: specify private planning guidance")
+    else if ((consideration.boost.decision === "test") !== !!consideration.boost.study)
+      errors.push("posts[" + i + "]: give a bounded study only for a paid test recommendation")
+  })
+  const needed = minimumPurchaseSteps(kept, additions.length)
+  if (distinctSteps([...kept, ...additions]) - distinctSteps(kept) < needed)
+    errors.push("Add " + needed + " distinct purchase steps, different from retained paths. Do not rewrite retained posts.")
+  return errors
+}
+
+export function independentPostScheduleSchema(creative?: CreativeExploration | null, hasConditions = false, f1 = false): JsonSchema {
+  const schema = creative ? creativePostScheduleSchema(creative.directions, creative.mode === "open") : structuredClone(POST_SCHEDULE_SCHEMA)
   const properties = schema.properties as Record<string, JsonSchema>
-  const post = properties.posts!.items as { properties: Record<string, JsonSchema> }
+  const post = properties.posts!.items as { properties: Record<string, JsonSchema>; required: string[] }
+  if (f1) {
+    post.properties.consideration = structuredClone(considerationSchema)
+    post.required.push("consideration")
+  }
+  if (hasConditions) {
+    post.properties.preparationFallback = { type: ["string", "null"], maxLength: 650 }
+    post.required.push("preparationFallback")
+  }
   post.properties.channels = { ...post.properties.channels, minItems: 1, maxItems: 1 }
   return schema
 }
@@ -127,6 +197,7 @@ export function validatePostCopy(value: PostCopy, post: PostOutline): string[] {
   const errors: string[] = []
   if (value.variants.length !== post.channels.length || new Set(value.variants.map((v) => v.channel)).size !== value.variants.length || value.variants.some((v) => !post.channels.some((c) => c.channel === v.channel))) errors.push("Return exactly one variant per selected channel")
   for (const v of value.variants) {
+    if (post.format === "text" && imageActivity(v.caption)) errors.push("An in-image activity needs the actual image in the post. Revise the text-only execution.")
     if (v.channel === "instagram" && v.caption.length > 2200) errors.push("Instagram caption exceeds 2200 characters")
     if (post.format !== "story" && !v.caption.trim()) errors.push("A complete caption is required")
     if (["carousel", "story"].includes(post.format) ? v.frames.length !== post.visual.frames.length : v.frames.length !== 0) errors.push("Copy frames must exactly match the selected format and visual frame count")

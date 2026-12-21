@@ -14,7 +14,7 @@ test("blind comparison hides treatment, holds Writer context fixed and tests rea
         calls.push(call)
         const proposal = creativeProposal(); proposal.directions.forEach(d => { d.platforms = item.creativeInput.platforms })
         const draft = { variants: item.post.channels.map(c => ({ channel: c.channel, caption: call.step === "baseline_eval_writer" ? "შეფასების კითხვები" : "სხვა პერსპექტივა", frames: item.post.visual.frames.map(body => ({ heading: "", body })), script: "", onScreenText: [] })) }
-        const result = call.step === "creative_exploration" ? proposal : call.step === "creative_eval_selection" ? { key: "c2" } : call.step === "creative_critic" ? { posts: item.post.channels.map(c => ({ postKey: "p1", channel: c.channel, assessment: "acceptable", reason: "მექანიზმი ჩანს", repairDirection: "" })) } : draft
+        const result = call.step === "creative_exploration" ? { ideas: proposal.directions.map(d => d.coreThought) } : call.step === "creative_eval_selection" ? { key: "c2" } : call.step === "creative_critic" ? { posts: item.post.channels.map(c => ({ postKey: "p1", channel: c.channel, assessment: "acceptable", reason: "მექანიზმი ჩანს", repairDirection: "" })) } : draft
         assert.deepEqual(validateSchema(result, call.schema), [])
         assert.deepEqual(call.validate?.(result) ?? [], [])
         return result as T

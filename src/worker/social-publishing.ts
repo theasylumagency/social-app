@@ -12,13 +12,14 @@ import type { ZernioEnvironment } from "../infrastructure/zernio/environment"
 export async function runSocialPublishingTick(pool: Pool, environment: ZernioEnvironment) {
   if (!environment.publishingEnabled) return { status: "disabled" as const }
   const client = createZernioClient(environment)
+  const publications = new PostgresSocialPublicationStore(pool)
   const attempts = new PostgresSocialPublishStore(pool)
   const reconciliations = new PostgresSocialReconciliationStore(pool)
   const now = () => createIsoDateTime(new Date().toISOString())
   const publisher = createZernioPublisher({ client, journal: attempts, assets: new PostgresPublicationAssetSource(pool),
-    media: createZernioMediaUploader(client), now })
+    media: createZernioMediaUploader(client), now, beforeDispatch: attempt => publications.beforeDispatch(attempt, now) })
   const results = await Promise.allSettled([
-    runSocialPublishQueue({ publications: new PostgresSocialPublicationStore(pool), attempts,
+    runSocialPublishQueue({ publications, attempts,
       publisherFor: (provider) => { if (provider !== "zernio") throw new Error(`Unsupported social provider: ${provider}`); return publisher },
       now, maxAttempts: environment.publishMaxAttempts, unresolvedAttemptGraceMs: environment.publishAttemptGraceSeconds * 1000 }),
     recoverOrphanedPublishAttempts({ reconciliations, publishes: attempts, now,

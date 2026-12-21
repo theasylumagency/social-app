@@ -1,0 +1,3183 @@
+[
+  {
+    "id": "new-year",
+    "title": "ახალი წელი",
+    "when": "01-01",
+    "context": "კალენდარული წლის პირველი დღე. საქართველოში ოფიციალური უქმე ორი დღე გრძელდება.",
+    "category": "public",
+    "regions": [],
+    "tone": "celebration",
+    "source": "https://matsne.gov.ge/document/view/1155567",
+    "sourceTitle": "საქართველოს შრომის კოდექსი · მუხლი 30"
+  },
+  {
+    "id": "new-year-second",
+    "title": "ახალი წლის მეორე დღე",
+    "when": "01-02",
+    "context": "ახალი წლის მეორე ოფიციალური უქმე. ამავე დღეს ცალკე აღინიშნება ბედობის ტრადიციაც.",
+    "category": "public",
+    "regions": [],
+    "tone": "celebration",
+    "source": "https://matsne.gov.ge/document/view/1155567",
+    "sourceTitle": "საქართველოს შრომის კოდექსი · მუხლი 30"
+  },
+  {
+    "id": "orthodox-nativity",
+    "title": "შობა",
+    "when": "01-07",
+    "context": "საქართველოს მართლმადიდებელი ეკლესიის შობა. თარიღი ქვეყნის ოფიციალურ უქმეებს მიეკუთვნება.",
+    "category": "public",
+    "regions": [],
+    "tone": "celebration",
+    "source": "https://matsne.gov.ge/document/view/1155567",
+    "sourceTitle": "საქართველოს შრომის კოდექსი · მუხლი 30"
+  },
+  {
+    "id": "epiphany",
+    "title": "ნათლისღება",
+    "when": "01-19",
+    "context": "მართლმადიდებლურ კალენდარში ქრისტეს ნათლისღებისა და ღვთის გაცხადების დღესასწაულია.",
+    "category": "public",
+    "regions": [],
+    "tone": "solemn",
+    "source": "https://matsne.gov.ge/document/view/1155567",
+    "sourceTitle": "საქართველოს შრომის კოდექსი · მუხლი 30"
+  },
+  {
+    "id": "mothers-day",
+    "title": "დედის დღე",
+    "when": "03-03",
+    "context": "საქართველოში დედის დღეს მარტის დასაწყისში აღნიშნავენ. ქალთა საერთაშორისო დღესთან ხუთი დღე აშორებს.",
+    "category": "public",
+    "regions": [],
+    "tone": "celebration",
+    "source": "https://matsne.gov.ge/document/view/1155567",
+    "sourceTitle": "საქართველოს შრომის კოდექსი · მუხლი 30"
+  },
+  {
+    "id": "womens-day",
+    "title": "ქალთა საერთაშორისო დღე",
+    "when": "03-08",
+    "context": "ქალთა უფლებებისა და თანასწორობის საერთაშორისო თარიღი საქართველოში ოფიციალური უქმეა.",
+    "category": "public",
+    "regions": [],
+    "tone": "ordinary",
+    "source": "https://matsne.gov.ge/document/view/1155567",
+    "sourceTitle": "საქართველოს შრომის კოდექსი · მუხლი 30"
+  },
+  {
+    "id": "april-ninth",
+    "remembranceScope": "public_mourning",
+    "title": "ეროვნული ერთიანობისა და ხსოვნის დღე",
+    "when": "04-09",
+    "context": "9 აპრილს საქართველო იხსენებს 1989 წელს დაღუპულებს. ამავე დღეს 1991 წელს სახელმწიფოებრივი დამოუკიდებლობის აღდგენის აქტი მიიღეს.",
+    "category": "public",
+    "regions": [],
+    "tone": "remembrance",
+    "source": "https://matsne.gov.ge/document/view/1155567",
+    "sourceTitle": "საქართველოს შრომის კოდექსი · მუხლი 30"
+  },
+  {
+    "id": "good-friday",
+    "title": "დიდი პარასკევი",
+    "when": "easter-2",
+    "context": "ვნების კვირის პარასკევი. ოთხი სააღდგომო უქმის პირველი დღე.",
+    "category": "public",
+    "regions": [],
+    "tone": "solemn",
+    "source": "https://matsne.gov.ge/document/view/1155567",
+    "sourceTitle": "საქართველოს შრომის კოდექსი · მუხლი 30"
+  },
+  {
+    "id": "holy-saturday",
+    "title": "დიდი შაბათი",
+    "when": "easter-1",
+    "context": "აღდგომის წინა დღე და ვნების კვირის დასასრული.",
+    "category": "public",
+    "regions": [],
+    "tone": "solemn",
+    "source": "https://matsne.gov.ge/document/view/1155567",
+    "sourceTitle": "საქართველოს შრომის კოდექსი · მუხლი 30"
+  },
+  {
+    "id": "easter-sunday",
+    "title": "აღდგომა",
+    "when": "easter+0",
+    "context": "საქართველოს მართლმადიდებელი ეკლესიის აღდგომა. თარიღი ყოველ წელს იცვლება.",
+    "category": "public",
+    "regions": [],
+    "tone": "celebration",
+    "source": "https://matsne.gov.ge/document/view/1155567",
+    "sourceTitle": "საქართველოს შრომის კოდექსი · მუხლი 30"
+  },
+  {
+    "id": "easter-monday",
+    "remembranceScope": "community",
+    "title": "მიცვალებულთა მოხსენიების დღე",
+    "when": "easter+1",
+    "context": "აღდგომის მომდევნო ორშაბათი მიცვალებულთა ხსოვნას ეძღვნება.",
+    "category": "public",
+    "regions": [],
+    "tone": "remembrance",
+    "source": "https://matsne.gov.ge/document/view/1155567",
+    "sourceTitle": "საქართველოს შრომის კოდექსი · მუხლი 30"
+  },
+  {
+    "id": "victory-day",
+    "remembranceScope": "community",
+    "title": "ფაშიზმზე გამარჯვების დღე",
+    "when": "05-09",
+    "context": "მეორე მსოფლიო ომში ფაშიზმზე გამარჯვებისა და ომში დაღუპულთა ხსოვნის თარიღი.",
+    "category": "public",
+    "regions": [],
+    "tone": "remembrance",
+    "source": "https://matsne.gov.ge/document/view/1155567",
+    "sourceTitle": "საქართველოს შრომის კოდექსი · მუხლი 30"
+  },
+  {
+    "id": "andrew-day",
+    "title": "წილხვდომილობა და ანდრია პირველწოდებულის ხსენება",
+    "when": "05-12",
+    "context": "ერთ დღეს აღინიშნება ღვთისმშობლისადმი საქართველოს წილხვდომილობა და ანდრია მოციქულის ხსენება. კოდექსში ასევე მოხსენიებულია იმედის დღე.",
+    "category": "public",
+    "regions": [],
+    "tone": "solemn",
+    "source": "https://matsne.gov.ge/document/view/1155567",
+    "sourceTitle": "საქართველოს შრომის კოდექსი · მუხლი 30"
+  },
+  {
+    "id": "may-seventeen",
+    "title": "ოჯახის სიწმინდისა და მშობლების პატივისცემის დღე",
+    "when": "05-17",
+    "context": "ოფიციალური უქმეა. სხვადასხვა საზოგადოებრივი ჯგუფი ამ თარიღს განსხვავებულ მნიშვნელობას ანიჭებს.",
+    "category": "public",
+    "regions": [],
+    "tone": "ordinary",
+    "source": "https://matsne.gov.ge/document/view/1155567",
+    "sourceTitle": "საქართველოს შრომის კოდექსი · მუხლი 30"
+  },
+  {
+    "id": "independence",
+    "title": "საქართველოს დამოუკიდებლობის დღე",
+    "when": "05-26",
+    "context": "1918 წლის დამოუკიდებლობის გამოცხადების თარიღი. 9 აპრილს დამოუკიდებლობის აღდგენასაც აღნიშნავენ.",
+    "category": "public",
+    "regions": [],
+    "tone": "celebration",
+    "source": "https://matsne.gov.ge/document/view/1155567",
+    "sourceTitle": "საქართველოს შრომის კოდექსი · მუხლი 30"
+  },
+  {
+    "id": "mariamoba",
+    "title": "მარიამობა",
+    "when": "08-28",
+    "context": "მართლმადიდებლური ტრადიციით ღვთისმშობლის მიძინების დღესასწაული.",
+    "category": "public",
+    "regions": [],
+    "tone": "solemn",
+    "source": "https://matsne.gov.ge/document/view/1155567",
+    "sourceTitle": "საქართველოს შრომის კოდექსი · მუხლი 30"
+  },
+  {
+    "id": "mtskhetoba",
+    "title": "მცხეთობა · სვეტიცხოვლობა",
+    "when": "10-14",
+    "context": "მცხეთასა და სვეტიცხოვლის ტაძართან დაკავშირებული კვართის დღესასწაული მთელი ქვეყნის მასშტაბით უქმეა.",
+    "category": "public",
+    "regions": [],
+    "tone": "celebration",
+    "source": "https://matsne.gov.ge/document/view/1155567",
+    "sourceTitle": "საქართველოს შრომის კოდექსი · მუხლი 30"
+  },
+  {
+    "id": "giorgoba",
+    "title": "გიორგობა",
+    "when": "11-23",
+    "context": "წმინდა გიორგის ხსენების ნოემბრის დღე ოფიციალური უქმეა. გაზაფხულის გიორგობა ცალკე თარიღია.",
+    "category": "public",
+    "regions": [],
+    "tone": "celebration",
+    "source": "https://matsne.gov.ge/document/view/1155567",
+    "sourceTitle": "საქართველოს შრომის კოდექსი · მუხლი 30"
+  },
+  {
+    "id": "alilo",
+    "title": "ალილო",
+    "when": "01-07",
+    "context": "საშობაო საგალობელს ჯგუფურად ასრულებენ. ტრადიციაში კარდაკარ მილოცვა და ნობათის შეგროვებაც გვხვდება.",
+    "category": "culture",
+    "regions": [],
+    "tone": "celebration",
+    "source": "https://georgia.travel/georgian-traditions-and-rituals/alilo",
+    "sourceTitle": "Georgia Travel · ალილო"
+  },
+  {
+    "id": "new-year-cycle",
+    "title": "საახალწლო პერიოდი",
+    "when": "months:12-01",
+    "context": "სადღესასწაულო პერიოდი დეკემბრის ბოლოდან იანვრის შუა რიცხვებამდე გრძელდება. ქალაქების საჯარო პროგრამები ყოველ წელს იცვლება.",
+    "category": "culture",
+    "regions": [],
+    "tone": "celebration",
+    "source": "https://georgia.travel/new-years-eve-in-georgia",
+    "sourceTitle": "Georgia Travel · ახალი წელი საქართველოში"
+  },
+  {
+    "id": "valentines",
+    "title": "ვალენტინობა",
+    "when": "02-14",
+    "context": "14 თებერვალს საქართველოში თემატური შეთავაზებებიც გვხვდება. საქართველოში სიყვარულის დღეს 15 აპრილსაც აღნიშნავენ.",
+    "category": "culture",
+    "regions": [],
+    "tone": "celebration",
+    "source": "https://bankofgeorgia.ge/ka/about/news/details/698b2a47da817800077344d1",
+    "sourceTitle": "საქართველოს ბანკი · 14 თებერვალი"
+  },
+  {
+    "id": "public-service",
+    "title": "პოლიციელის დღე",
+    "when": "05-31",
+    "context": "საქართველოში პოლიციის თანამშრომელთა პროფესიული დღეა.",
+    "category": "civic",
+    "regions": [],
+    "tone": "ordinary",
+    "source": "https://1tv.ge/news/geka-geladze-policielebs-profesiul-dghes-ulocavs/",
+    "sourceTitle": "პირველი არხი"
+  },
+  {
+    "id": "child-protection",
+    "title": "ბავშვთა დაცვის საერთაშორისო დღე",
+    "when": "06-01",
+    "context": "საქართველოში ბავშვთა უფლებებსა და დაცვას ეძღვნება. ბავშვთა მსოფლიო დღე 20 ნოემბერსაც აღინიშნება.",
+    "category": "civic",
+    "regions": [],
+    "tone": "ordinary",
+    "source": "https://www.unicef.org/georgia/press-releases/unicef-calls-renewed-commitment-child-rights-child-protection-day-georgia",
+    "sourceTitle": "UNICEF საქართველო"
+  },
+  {
+    "id": "ge-fathers",
+    "title": "მამის დღე",
+    "when": "06-19",
+    "context": "საქართველოში 19 ივნისს აღნიშნავენ მამის როლს შვილის აღზრდასა და ყოველდღიურ ზრუნვაში.",
+    "category": "civic",
+    "regions": [],
+    "tone": "ordinary",
+    "source": "https://georgia.unfpa.org/ka/news/%E1%83%9B%E1%83%90%E1%83%9B%E1%83%98%E1%83%A1-%E1%83%93%E1%83%A6%E1%83%94-19-%E1%83%98%E1%83%95%E1%83%9C%E1%83%98%E1%83%A1%E1%83%98-%E1%83%A1%E1%83%90%E1%83%A5%E1%83%90%E1%83%A0%E1%83%97%E1%83%95%E1%83%94%E1%83%9A%E1%83%9D%E1%83%A8%E1%83%98-%E1%83%AC%E1%83%94%E1%83%9A%E1%83%A1-%E1%83%9B%E1%83%94%E1%83%A1%E1%83%90%E1%83%9B%E1%83%94%E1%83%93-%E1%83%90%E1%83%A6%E1%83%98%E1%83%9C%E1%83%98%E1%83%A8%E1%83%9C%E1%83%90",
+    "sourceTitle": "UNFPA საქართველო"
+  },
+  {
+    "id": "october-31",
+    "title": "ჰელოუინი",
+    "when": "10-31",
+    "context": "დასავლური ტრადიციის დღესასწაული ყველა წმინდანის დღის წინა საღამოს. საქართველოში მას აუდიტორიის ნაწილი აღნიშნავს.",
+    "category": "culture",
+    "regions": [],
+    "tone": "ordinary",
+    "source": "https://dlab.ug.edu.ge/synonym/detail/19986/%E1%83%B0%E1%83%94%E1%83%9A%E1%83%9D%E1%83%A3%E1%83%98%E1%83%9C%E1%83%98",
+    "sourceTitle": "საქართველოს უნივერსიტეტი · ლექსიკონი"
+  },
+  {
+    "id": "school-start",
+    "title": "სწავლების დაწყება სკოლებში",
+    "when": "check:09-09",
+    "context": "საბაზო თარიღია 15 სექტემბერი. უქმის ან დასვენების დღის შემთხვევაში სწავლა მომდევნო პირველ სამუშაო დღეს იწყება. წლიური ცვლილებები გადასამოწმებელია.",
+    "category": "education",
+    "regions": [],
+    "tone": "ordinary",
+    "source": "https://www.matsne.gov.ge/ka/document/view/29248",
+    "sourceTitle": "მაწნე · ზოგადი განათლების შესახებ"
+  },
+  {
+    "id": "last-bell",
+    "title": "ბოლო ზარი",
+    "when": "check:05-05",
+    "context": "დამამთავრებელი კლასისთვის საორიენტაციო თარიღია 20 მაისი. კონკრეტული სასწავლო წლის განრიგი და სკოლის ღონისძიება ცალკე დასაზუსტებელია.",
+    "category": "education",
+    "regions": [],
+    "tone": "ordinary",
+    "source": "https://new.matsne.gov.ge/ka/document/view/3523907",
+    "sourceTitle": "მაწნე · სასკოლო თარიღები"
+  },
+  {
+    "id": "first-grade",
+    "title": "პირველკლასელთა სასწავლო წლის დასრულება",
+    "when": "check:05-05",
+    "context": "პირველი კლასის მოსწავლეებისთვის 27 მაისის საორიენტაციო თარიღი სხვა კლასებისგან განსხვავდება. მოქმედი განრიგი სკოლასთან ზუსტდება.",
+    "category": "education",
+    "regions": [],
+    "tone": "ordinary",
+    "source": "https://new.matsne.gov.ge/ka/document/view/3523907",
+    "sourceTitle": "მაწნე · სასკოლო თარიღები"
+  },
+  {
+    "id": "school-summer",
+    "title": "საზაფხულო არდადეგების დასაწყისი",
+    "when": "check:06-06",
+    "context": "კლასების უმეტესობისთვის სასწავლო წელი ჩვეულებრივ ივნისის შუა რიცხვებში მთავრდება. თარიღი სკოლის და კლასის მიხედვით გადასამოწმებელია.",
+    "category": "education",
+    "regions": [],
+    "tone": "ordinary",
+    "source": "https://www.matsne.gov.ge/ka/document/view/1032896",
+    "sourceTitle": "მაწნე · საჯარო სკოლების კალენდარი"
+  },
+  {
+    "id": "school-spring",
+    "title": "სკოლის საგაზაფხულო არდადეგები",
+    "when": "check:03-03",
+    "context": "მარტის პირველი ნახევრის არდადეგები სასწავლო წლის მიხედვით ზუსტდება.",
+    "category": "education",
+    "regions": [],
+    "tone": "ordinary",
+    "source": "https://new.matsne.gov.ge/ka/document/view/3523907",
+    "sourceTitle": "მაწნე · სასკოლო თარიღები"
+  },
+  {
+    "id": "school-winter",
+    "title": "სკოლის ზამთრის არდადეგები",
+    "when": "check:12-01",
+    "context": "ზამთრის არდადეგები ორ კალენდარულ წელზე ნაწილდება, დეკემბრის ბოლოდან იანვრის შუა რიცხვებამდე.",
+    "category": "education",
+    "regions": [],
+    "tone": "ordinary",
+    "source": "https://new.matsne.gov.ge/ka/document/view/3523907",
+    "sourceTitle": "მაწნე · სასკოლო თარიღები"
+  },
+  {
+    "id": "exams-enrol",
+    "title": "ერთიან ეროვნულ გამოცდებზე რეგისტრაცია",
+    "when": "check:04-05",
+    "context": "საგაზაფხულო რეგისტრაციის დაწყებისა და ბოლო ვადის შესახებ ცენტრი ყოველწლიურად აქვეყნებს ცნობარს. აქ 2026 წლის მაგალითია.",
+    "category": "education",
+    "regions": [],
+    "tone": "ordinary",
+    "source": "https://naec.ge/uploads/postData/%E1%83%AA%E1%83%9C%E1%83%9D%E1%83%91%E1%83%90%E1%83%A0%E1%83%98_2026_7.pdf#page=8",
+    "sourceTitle": "შეფასებისა და გამოცდების ეროვნული ცენტრი"
+  },
+  {
+    "id": "national-exams",
+    "title": "ერთიანი ეროვნული გამოცდები",
+    "when": "check:07-07",
+    "context": "აბიტურიენტების საგამოცდო პერიოდი. საგნების განრიგი ყოველწლიურად ცხადდება. წყარო 2026 წლის განრიგია.",
+    "category": "education",
+    "regions": [],
+    "tone": "ordinary",
+    "source": "https://mesy.gov.ge/ka/siakhleebi/7957",
+    "sourceTitle": "განათლების სამინისტრო"
+  },
+  {
+    "id": "autumn-school",
+    "title": "სასკოლო ნივთების შერჩევის პერიოდი",
+    "when": "months:08-09",
+    "context": "სასწავლო წლის დაწყებამდე ოჯახები სასკოლო ნივთებს არჩევენ. კონკრეტული მაღაზიის შეთავაზება ცალკე საკითხია.",
+    "category": "commerce",
+    "regions": [],
+    "tone": "ordinary",
+    "source": "https://bankofgeorgia.ge/en/offers-hub/catalog?sectionType=BACK2SCHOOL",
+    "sourceTitle": "საქართველოს ბანკი · Back to School"
+  },
+  {
+    "id": "eleven",
+    "title": "11.11 · ონლაინ ვაჭრობა",
+    "when": "11-11",
+    "context": "საერთაშორისო ონლაინვაჭრობის თარიღი ქართულ სავაჭრო კამპანიებშიც გვხვდება. პირობები გამყიდველის მიხედვით იცვლება.",
+    "category": "commerce",
+    "regions": [],
+    "tone": "ordinary",
+    "source": "https://bankofgeorgia.ge/blog/shetavazebebi/plus-da-american-express/double-11-ormagi-sargebeli-romelic-amex-baratit-onlain-shopingisas-shegidzliat-miigot/",
+    "sourceTitle": "საქართველოს ბანკი · Double 11"
+  },
+  {
+    "id": "black-friday",
+    "title": "შავი პარასკევი",
+    "when": "retail+1",
+    "context": "საერთაშორისო თარიღი ნოემბრის მეოთხე ხუთშაბათს მოსდევს. საქართველოში კონკრეტული შეთავაზება შეიძლება სხვა დღეს დაიწყოს.",
+    "category": "commerce",
+    "regions": [],
+    "tone": "ordinary",
+    "source": "https://www.timeanddate.com/holidays/us/black-friday",
+    "sourceTitle": "Time and Date · Black Friday"
+  },
+  {
+    "id": "late-november",
+    "title": "ნოემბრის სავაჭრო კამპანიები",
+    "when": "months:11-11",
+    "context": "ნოემბრის მიწურულს საქართველოში ზოგი სავაჭრო შეთავაზება რამდენიმე დღეს გრძელდება. დასაწყისი ყველა მაღაზიისთვის საერთო არ არის.",
+    "category": "commerce",
+    "regions": [],
+    "tone": "ordinary",
+    "source": "https://bankofgeorgia.ge/blog/shetavazebebi/studenturi-shetavazebebi/black-friday-is-super-kvireuli-iwyeba-naxe-saqartvelos-bankis-yvela-shetavazeba/",
+    "sourceTitle": "საქართველოს ბანკი · ნოემბრის მაგალითი"
+  },
+  {
+    "id": "winter-shopping",
+    "title": "დეკემბრის სავაჭრო პერიოდი",
+    "when": "months:12-12",
+    "context": "სადღესასწაულო პერიოდში შეთავაზებების ვადები განსხვავებულია. აქციების კონკრეტული პროგრამა ერთ წელზეა მიბმული.",
+    "category": "commerce",
+    "regions": [],
+    "tone": "ordinary",
+    "source": "https://bankofgeorgia.ge/blog/shetavazebebi/axali-wlis-shetavazebebi-2026-2027/",
+    "sourceTitle": "საქართველოს ბანკი · დეკემბრის მაგალითი"
+  },
+  {
+    "id": "goderdzi-snow",
+    "title": "გოდერძის სათხილამურო სეზონი",
+    "when": "months:12-04",
+    "context": "მაღალმთიან აჭარაში სათხილამურო სეზონი ხშირად აპრილშიც გრძელდება. საბაგიროების მუშაობა თოვლის პირობებზეა დამოკიდებული.",
+    "category": "season",
+    "regions": [
+      "AJ"
+    ],
+    "tone": "ordinary",
+    "source": "https://georgia.travel/skiing-in-goderdzi",
+    "sourceTitle": "Georgia Travel · გოდერძი",
+    "place": "გოდერძი"
+  },
+  {
+    "id": "bakuriani-snow",
+    "title": "ბაკურიანის ზამთარი",
+    "when": "months:12-03",
+    "context": "ბორჯომის მუნიციპალიტეტში ზამთრის სპორტისა და ოჯახური დასვენების პერიოდია. გახსნის ზუსტი დღე თოვლზეა დამოკიდებული.",
+    "category": "season",
+    "regions": [
+      "SJ"
+    ],
+    "tone": "ordinary",
+    "source": "https://georgia.travel/resorts/bakuriani",
+    "sourceTitle": "Georgia Travel · ბაკურიანი",
+    "place": "ბაკურიანი"
+  },
+  {
+    "id": "gudauri-snow",
+    "title": "გუდაურის სათხილამურო სეზონი",
+    "when": "months:12-04",
+    "context": "მაღალმთიანი კურორტის სეზონი შეიძლება აპრილის შუა ხანებამდე გაგრძელდეს. კონკრეტული ტრასის მუშაობა ამინდზეა დამოკიდებული.",
+    "category": "season",
+    "regions": [
+      "MM"
+    ],
+    "tone": "ordinary",
+    "source": "https://georgia.travel/gudauri-in-winter",
+    "sourceTitle": "Georgia Travel · გუდაური",
+    "place": "გუდაური"
+  },
+  {
+    "id": "sea-season",
+    "title": "შავი ზღვის სანაპიროს საზაფხულო სეზონი",
+    "when": "months:06-09",
+    "context": "სანაპიროზე საზაფხულო დასვენების პერიოდი ივნისიდან სექტემბრამდეა. ამინდი და ადგილობრივი დატვირთვა ცვალებადია.",
+    "category": "season",
+    "regions": [
+      "GU",
+      "AJ",
+      "SZ",
+      "AB"
+    ],
+    "tone": "ordinary",
+    "source": "https://georgia.travel/travel-requirements-for-georgia",
+    "sourceTitle": "Georgia Travel · სანაპირო"
+  },
+  {
+    "id": "birds-of-prey",
+    "title": "მტაცებელი ფრინველების გადაფრენა",
+    "when": "months:08-10",
+    "context": "საფრენ დერეფანში მიგრაცია აგვისტოს მეორე ნახევარში იწყება და პიკს სექტემბერში აღწევს. ადგილობრივ საოჯახო სასტუმროებში დამკვირვებლები ჩადიან.",
+    "category": "season",
+    "regions": [
+      "AJ"
+    ],
+    "tone": "ordinary",
+    "source": "https://georgia.travel/birdwatching-fall-in-sakhalvasho-ajara",
+    "sourceTitle": "Georgia Travel · სახალვაშო",
+    "place": "სახალვაშო"
+  },
+  {
+    "id": "lake-winter",
+    "title": "მადათაფის ტბის ზამთარი",
+    "when": "months:11-04",
+    "context": "ჯავახეთის ზეგანზე მადათაფა ხანგრძლივი ყინვის პერიოდში იყინება. ტბა გადამფრენი ფრინველების მნიშვნელოვანი ჰაბიტატია.",
+    "category": "season",
+    "regions": [
+      "SJ"
+    ],
+    "tone": "ordinary",
+    "source": "https://georgia.travel/madatapa-lake",
+    "sourceTitle": "Georgia Travel · მადათაფა",
+    "place": "ნინოწმინდა"
+  },
+  {
+    "id": "juta-roshka",
+    "title": "ჯუთიდან როშკამდე ლაშქრობის პერიოდი",
+    "when": "months:06-07",
+    "context": "ყაზბეგისა და ხევსურეთის დამაკავშირებელი მარშრუტის პოპულარული პერიოდია. ბილიკის მიმდინარე მდგომარეობა ცალკე დასაზუსტებელია.",
+    "category": "season",
+    "regions": [
+      "MM"
+    ],
+    "tone": "ordinary",
+    "source": "https://georgia.travel/juta-chaukhi-abudelauri-lakes-roshka",
+    "sourceTitle": "Georgia Travel · ჯუთა და როშკა",
+    "place": "ჯუთა · როშკა"
+  },
+  {
+    "id": "new-wine",
+    "title": "ახალი ღვინის ფესტივალი",
+    "when": "check:05-05",
+    "context": "მცირე მარნებისა და სხვადასხვა რეგიონის მეღვინეების შეხვედრა თბილისში. პროგრამასა და თარიღს ღვინის კლუბი ყოველწლიურად აცხადებს.",
+    "category": "festival",
+    "regions": [
+      "TB"
+    ],
+    "tone": "celebration",
+    "source": "https://nwf.wineclub.ge/about",
+    "sourceTitle": "ღვინის კლუბი",
+    "place": "თბილისი"
+  },
+  {
+    "id": "winexpo",
+    "title": "WinExpo Georgia",
+    "when": "check:06-06",
+    "context": "ღვინის სექტორის პროფესიული გამოფენა მწარმოებლებსა და დარგის სხვა მონაწილეებს თბილისში აერთიანებს. კონკრეტული წლის განრიგი ორგანიზატორთან ზუსტდება.",
+    "category": "festival",
+    "regions": [
+      "TB"
+    ],
+    "tone": "ordinary",
+    "source": "https://georgia.travel/expo-georgia-an-exhibition-hall",
+    "sourceTitle": "Georgia Travel · Expo Georgia",
+    "place": "თბილისი"
+  },
+  {
+    "id": "bedoba",
+    "title": "ბედობა",
+    "when": "01-02",
+    "category": "culture",
+    "regions": [],
+    "context": "ხალხური რწმენით, როგორც ბედობას გაატარებ, ისეთი წელი დაგებედება. ამიტომ ამ დღეს ბევრი ახლობლებთან ერთად ატარებს.",
+    "source": "https://georgia.travel/national-holidays-in-georgia-country",
+    "sourceTitle": "ტურიზმის ეროვნული ადმინისტრაცია",
+    "tone": "celebration"
+  },
+  {
+    "id": "old-new-year",
+    "title": "ძველით ახალი წელი",
+    "when": "01-14",
+    "category": "culture",
+    "regions": [],
+    "context": "ბევრი ოჯახი ახალ წელს ძველი კალენდრითაც ხვდება. ამ ტრადიციას უკავშირდება თხილის ტოტისგან გამოთლილი ჩიჩილაკი და მეკვლე, რომელსაც ოჯახში ტკბილეული მიაქვს.",
+    "source": "https://georgia.travel/ka/%E1%83%9D%E1%83%A0%E1%83%98-%E1%83%90%E1%83%AE%E1%83%90%E1%83%9A%E1%83%98-%E1%83%AC%E1%83%94%E1%83%9A%E1%83%98-%E1%83%93%E1%83%90-%E1%83%A1%E1%83%AE%E1%83%95%E1%83%90",
+    "sourceTitle": "ტურიზმის ეროვნული ადმინისტრაცია",
+    "tone": "celebration"
+  },
+  {
+    "id": "georgian-flag",
+    "title": "საქართველოს სახელმწიფო დროშის დღე",
+    "when": "01-14",
+    "category": "civic",
+    "regions": [],
+    "context": "საქართველომ 2004 წელს ხუთჯვრიანი დროშა სახელმწიფო დროშად აღადგინა. ამ დღის აღსანიშნავად სამხედრო ნაწილებში დროშას საზეიმოდ აღმართავენ.",
+    "source": "https://1tv.ge/video/qartuli-droshis-dghe/",
+    "sourceTitle": "საქართველოს პირველი არხი",
+    "tone": "celebration"
+  },
+  {
+    "id": "georgian-theatre",
+    "title": "ქართული თეატრის დღე",
+    "when": "01-14",
+    "category": "culture",
+    "regions": [],
+    "context": "1850 წელს თბილისში გიორგი ერისთავის „გაყრა“ დაიდგა. ამ სპექტაკლს უკავშირებენ ქართული პროფესიული თეატრის დაარსებას.",
+    "source": "https://1tv.ge/video/14-ianvari-qartuli-teatris-dghea-2/",
+    "sourceTitle": "საქართველოს პირველი არხი",
+    "tone": "celebration"
+  },
+  {
+    "id": "first-georgian-university",
+    "title": "პირველი ქართული უნივერსიტეტის გახსნის წლისთავი",
+    "when": "02-08",
+    "category": "education",
+    "regions": [],
+    "context": "1918 წელს თბილისში პირველი ქართული უნივერსიტეტი გაიხსნა. პროფესორთა საბჭომ ივანე ჯავახიშვილის წარდგინებით პირველ რექტორად პეტრე მელიქიშვილი აირჩია.",
+    "source": "https://www.tsu.ge/Ivane/page/%E1%83%A3%E1%83%9C%E1%83%98%E1%83%95%E1%83%94%E1%83%A0%E1%83%A1%E1%83%98%E1%83%A2%E1%83%94%E1%83%A2%E1%83%98%E1%83%A1-%E1%83%A8%E1%83%94%E1%83%A1%E1%83%90%E1%83%AE%E1%83%94%E1%83%91",
+    "sourceTitle": "თბილისის სახელმწიფო უნივერსიტეტი",
+    "tone": "celebration"
+  },
+  {
+    "id": "first-constitution-ge",
+    "title": "საქართველოს პირველი კონსტიტუციის მიღების წლისთავი",
+    "when": "02-21",
+    "category": "civic",
+    "regions": [],
+    "context": "1921 წელს დამფუძნებელმა კრებამ საქართველოს დემოკრატიული რესპუბლიკის კონსტიტუცია მიიღო. მისი 149 მუხლი 17 თავად იყო დაყოფილი.",
+    "source": "https://www.archive.gov.ge/ge/news/saqartvelos-konstitucia-kviris-dokumenti",
+    "sourceTitle": "საქართველოს ეროვნული არქივი",
+    "tone": "ordinary"
+  },
+  {
+    "id": "georgian-cadets",
+    "remembranceScope": "community",
+    "title": "იუნკერთა ხსოვნის დღე",
+    "when": "02-23",
+    "category": "memory",
+    "regions": [],
+    "context": "ამ დღეს იხსენებენ იუნკრებს, სამხედრო სასწავლებლის კურსანტებს, რომლებიც 1921 წელს კოჯორ-ტაბახმელასთან წითელი არმიის წინააღმდეგ ბრძოლაში დაიღუპნენ.",
+    "source": "https://veterans.gov.ge/7330/",
+    "sourceTitle": "ვეტერანების საქმეთა სახელმწიფო სამსახური",
+    "tone": "remembrance"
+  },
+  {
+    "id": "soviet-occupation",
+    "remembranceScope": "public_mourning",
+    "title": "საბჭოთა ოკუპაციის დღე",
+    "when": "02-25",
+    "category": "memory",
+    "regions": [],
+    "context": "1921 წელს წითელმა არმიამ თბილისი დაიკავა. ოკუპაციის მსხვერპლთა ხსოვნის პატივსაცემად ადმინისტრაციულ შენობებზე სახელმწიფო დროშებს უშვებენ.",
+    "source": "https://parliament.ge/media/news/sabchota-okupatsiis-dghestan-dakavshirebit-parlamentis-sasakhleze-sakhelmtsifo-drosha-daeshva-3",
+    "sourceTitle": "საქართველოს პარლამენტი",
+    "tone": "remembrance"
+  },
+  {
+    "id": "independence-referendum",
+    "title": "დამოუკიდებლობის აღდგენის რეფერენდუმის წლისთავი",
+    "when": "03-31",
+    "category": "civic",
+    "regions": [],
+    "context": "1991 წლის რეფერენდუმის მონაწილეთა 99,08%-მა საქართველოს დამოუკიდებლობის აღდგენას დაუჭირა მხარი. კენჭისყრის შედეგს დაეფუძნა 9 აპრილს მიღებული დამოუკიდებლობის აღდგენის აქტი.",
+    "source": "https://www.archive.gov.ge/ge/sakartvelos-damoukideblobis-aghdgena-1",
+    "sourceTitle": "საქართველოს ეროვნული არქივი",
+    "tone": "ordinary"
+  },
+  {
+    "id": "dedaena",
+    "title": "დედაენის დღე",
+    "when": "04-14",
+    "category": "culture",
+    "regions": [],
+    "context": "1978 წელს საქართველოში ათასობით ადამიანი გამოვიდა ქართული ენის სახელმწიფო სტატუსის დასაცავად. მშვიდობიანი პროტესტის შედეგად ქართულმა ენამ ეს სტატუსი შეინარჩუნა.",
+    "source": "https://mes.gov.ge/oldmes/content.php?id=12011&lang=geo",
+    "sourceTitle": "საქართველოს განათლების სამინისტრო",
+    "tone": "celebration"
+  },
+  {
+    "id": "georgian-love-day",
+    "title": "სიყვარულის დღე საქართველოში",
+    "when": "04-15",
+    "category": "culture",
+    "regions": [],
+    "context": "საქართველოში წყვილების ნაწილი სიყვარულის დღეს გაზაფხულზეც აღნიშნავს. ტრადიცია 1990-იან წლებში ჟურნალისტ ბესიკ ჩუბინიძის ინიციატივით დაიწყო.",
+    "source": "https://ka.nor.ge/104390/",
+    "sourceTitle": "რადიო „ნორი“",
+    "tone": "celebration"
+  },
+  {
+    "id": "georgian-defence-forces",
+    "title": "საქართველოს თავდაცვის ძალების დღე",
+    "when": "04-30",
+    "category": "civic",
+    "regions": [],
+    "context": "1991 წელს ეროვნულმა გვარდიამ პირველი წვევამდელები მიიღო და თბილისში ჯარისკაცებმა სამხედრო ფიცი დადეს. ამ თარიღს თავდაცვის ძალების დაარსების დღედ აღნიშნავენ.",
+    "source": "https://1tv.ge/video/tavdacvis-dzalebis-35-wlis-iubile/",
+    "sourceTitle": "საქართველოს პირველი არხი",
+    "tone": "celebration"
+  },
+  {
+    "id": "national-dress-ge",
+    "title": "ქართული ეროვნული სამოსის დღე",
+    "when": "05-18",
+    "category": "culture",
+    "regions": [],
+    "context": "საქართველოს სხვადასხვა ქალაქში ქუჩებსა და მოედნებზე ტრადიციულ სამოსში გამოწყობილი მონაწილეები იკრიბებიან. ზოგ ქალაქში ამ დღეს ქართული ცეკვით აღნიშნავენ.",
+    "source": "https://1tv.ge/news/erovnuli-samosis-dghe-saqartveloshi-foto/",
+    "sourceTitle": "საქართველოს პირველი არხი",
+    "tone": "celebration"
+  },
+  {
+    "id": "georgian-diaspora",
+    "title": "ქართული დიასპორის დღე",
+    "when": "05-27",
+    "category": "civic",
+    "regions": [],
+    "context": "დამოუკიდებლობის დღის მომდევნო დღე საზღვარგარეთ მცხოვრებ თანამემამულეებს ეძღვნება. ამ დღეს საგარეო საქმეთა სამინისტრო ქართულ დიასპორას მიმართავს.",
+    "source": "https://mfa.gov.ge/ka/news/261720-gilotsavt-qartuli-diasporis-dghes",
+    "sourceTitle": "საქართველოს საგარეო საქმეთა სამინისტრო",
+    "tone": "celebration"
+  },
+  {
+    "id": "august-war-anniversary",
+    "remembranceScope": "public_mourning",
+    "title": "რუსეთ-საქართველოს აგვისტოს ომის წლისთავი",
+    "when": "08-07",
+    "category": "memory",
+    "regions": [],
+    "context": "2008 წლის აგვისტოს ომის წლისთავზე იხსენებენ დაღუპულ სამოქალაქო პირებს, სამხედროებსა და პოლიციელებს. ომის შედეგებს დღემდე განიცდიან დევნილი ოჯახები და საოკუპაციო ხაზთან მცხოვრები ადამიანები.",
+    "source": "https://www.ombudsman.ge/geo/akhali-ambebi/sakhalkho-damtsvelis-gantskhadeba-agvistos-omis-15-tslistavtan-dakavshirebit",
+    "sourceTitle": "საქართველოს სახალხო დამცველი",
+    "tone": "remembrance"
+  },
+  {
+    "id": "august-war-remembrance",
+    "remembranceScope": "public_mourning",
+    "title": "აგვისტოს ომში დაღუპულთა ხსოვნისთვის დროშების დაშვება",
+    "when": "08-08",
+    "category": "memory",
+    "regions": [],
+    "context": "8 აგვისტოს საქართველოში ადმინისტრაციულ შენობებზე სახელმწიფო დროშებს უშვებენ. ასე მიაგებენ პატივს 2008 წლის რუსეთ-საქართველოს ომში დაღუპულთა ხსოვნას.",
+    "source": "https://pog.gov.ge/news/2008-tslis-agvistos-omshi-daghupulta-khsovnis-pativis-migebis-nishnad-saqartvelos-prokuraturis-administratsiul-shenobebze-sakhelmtsifo-droshebi-daeshva-5937",
+    "sourceTitle": "საქართველოს პროკურატურა",
+    "tone": "remembrance"
+  },
+  {
+    "id": "constitution-ge",
+    "title": "საქართველოს კონსტიტუციის დღე",
+    "when": "08-24",
+    "category": "civic",
+    "regions": [],
+    "context": "1995 წელს პარლამენტმა საქართველოს მოქმედი კონსტიტუცია მიიღო. ქვეყნის ძირითადი კანონი განსაზღვრავს სახელმწიფო მოწყობას და იცავს ადამიანის ძირითად უფლებებს.",
+    "source": "https://constcourt.ge/ka/media/news/%E1%83%A1%E1%83%90%E1%83%99%E1%83%9D%E1%83%9C%E1%83%A1%E1%83%A2%E1%83%98%E1%83%A2%E1%83%A3%E1%83%AA%E1%83%98%E1%83%9D-%E1%83%A1%E1%83%90%E1%83%A1%E1%83%90%E1%83%9B%E1%83%90%E1%83%A0%E1%83%97%E1%83%9A%E1%83%9D%E1%83%A1-%E1%83%97%E1%83%90%E1%83%95%E1%83%9B.html-43",
+    "sourceTitle": "საქართველოს საკონსტიტუციო სასამართლო",
+    "tone": "ordinary"
+  },
+  {
+    "id": "fall-of-sokhumi",
+    "remembranceScope": "public_mourning",
+    "title": "სოხუმის დაცემის დღე",
+    "when": "09-27",
+    "category": "memory",
+    "regions": [],
+    "context": "1993 წლის 27 სექტემბერს სოხუმი დაეცა. ამ დღეს იხსენებენ აფხაზეთის ომში დაღუპულ მშვიდობიან მოქალაქეებსა და სამხედროებს.",
+    "source": "https://veterans.gov.ge/13821/",
+    "sourceTitle": "ვეტერანების საქმეთა სახელმწიფო სამსახური",
+    "tone": "remembrance"
+  },
+  {
+    "id": "lari-anniversary",
+    "title": "ქართული ლარის წლისთავი",
+    "when": "10-02",
+    "category": "civic",
+    "regions": [],
+    "context": "ლარი მიმოქცევაში 1995 წლის 25 სექტემბერს შევიდა. იმავე წლის 2 ოქტომბერს ის საქართველოში გადახდის ერთადერთ კანონიერ საშუალებად იქცა.",
+    "source": "https://nbg.gov.ge/georgian-money/georgian-lari",
+    "sourceTitle": "საქართველოს ეროვნული ბანკი",
+    "tone": "ordinary"
+  },
+  {
+    "id": "georgian-veterans",
+    "title": "ვეტერანის დღე",
+    "when": "10-17",
+    "category": "civic",
+    "regions": [],
+    "context": "ვეტერანის დღე საქართველოში 2014 წლიდან აღინიშნება. თარიღი უკავშირდება 1995 წელს პარლამენტის მიერ ომისა და სამხედრო ძალების ვეტერანთა შესახებ კანონის მიღებას.",
+    "source": "https://veterans.gov.ge/%E1%83%99%E1%83%90%E1%83%9A%E1%83%94%E1%83%9C%E1%83%93%E1%83%90%E1%83%A0%E1%83%98/",
+    "sourceTitle": "ვეტერანების საქმეთა სახელმწიფო სამსახური",
+    "tone": "solemn"
+  },
+  {
+    "id": "national-teachers-ge",
+    "title": "მასწავლებლის ეროვნული დღე",
+    "when": "10-27",
+    "category": "education",
+    "regions": [],
+    "context": "ეს დღე იაკობ გოგებაშვილის დაბადების თარიღს ემთხვევა. გამორჩეულ პედაგოგებს მასწავლებლის ეროვნულ პრემიას გადასცემენ.",
+    "source": "https://www.mes.gov.ge/content.php?id=13553&lang=geo&search=%E1%83%92%E1%83%90%E1%83%9C%E1%83%95%E1%83%98%E1%83%97%E1%83%90%E1%83%A0%E1%83%94%E1%83%91%E1%83%98%E1%83%A1&t=srch",
+    "sourceTitle": "საქართველოს განათლების სამინისტრო",
+    "tone": "celebration"
+  },
+  {
+    "id": "georgian-childrens-book",
+    "title": "ქართული საბავშვო წიგნის დღე",
+    "when": "10-27",
+    "category": "culture",
+    "regions": [],
+    "context": "იაკობ გოგებაშვილის დაბადების დღეს პატარა მკითხველები საბავშვო მწერლებს, მთარგმნელებსა და ილუსტრატორებს ხვდებიან. ამ დღეს საბავშვო წიგნებისა და ჟურნალების გამოფენებიც ეწყობა.",
+    "source": "https://youthpalace.ge/ka/news/30",
+    "sourceTitle": "მოსწავლე-ახალგაზრდობის ეროვნული სასახლე",
+    "tone": "celebration"
+  },
+  {
+    "id": "ilia-chavchavadze-birthday",
+    "title": "ილია ჭავჭავაძის დაბადების დღე",
+    "when": "11-08",
+    "category": "culture",
+    "regions": [],
+    "context": "ილია ჭავჭავაძე 1837 წელს ყვარელში დაიბადა. ეროვნულ არქივში ინახება მისი პირადი წერილები და წერა-კითხვის გამავრცელებელ საზოგადოებაში მისი საქმიანობის ამსახველი დოკუმენტები.",
+    "source": "https://archive.gov.ge/index.php/ge/quiz/ilia-chavchavadze-1",
+    "sourceTitle": "საქართველოს ეროვნული არქივი",
+    "tone": "ordinary"
+  },
+  {
+    "id": "galaktion-tabidze-birthday",
+    "title": "გალაკტიონ ტაბიძის დაბადების დღე",
+    "when": "11-17",
+    "category": "culture",
+    "regions": [],
+    "context": "გალაკტიონ ტაბიძე 1891 წელს სოფელ ჭყვიშში დაიბადა. ეროვნული არქივის ციფრულ კოლექციაში მისი ლექსების ხელნაწერების, ჩანახატებისა და უბის წიგნაკების ნახვა შეიძლება.",
+    "source": "https://www.archive.gov.ge/ge/news/galaktioni-130-tslis-iubiles-erovnulma-arkivma-onlainproekti-miudzghvna-1",
+    "sourceTitle": "საქართველოს ეროვნული არქივი",
+    "tone": "ordinary"
+  },
+  {
+    "id": "new-year-eve-ge",
+    "title": "ახალი წლის წინა საღამო",
+    "when": "12-31",
+    "category": "culture",
+    "regions": [],
+    "context": "ოჯახები საახალწლო სუფრას შლიან და შუაღამეს ერთად ხვდებიან. სუფრაზე ტრადიციულად გვხვდება საცივი, ჩურჩხელა და ნიგვზითა და თაფლით მომზადებული გოზინაყი.",
+    "source": "https://georgia.travel/georgian-traditions-and-rituals/new-years-supra",
+    "sourceTitle": "ტურიზმის ეროვნული ადმინისტრაცია",
+    "tone": "celebration"
+  },
+  {
+    "id": "tbilisoba",
+    "title": "თბილისობა",
+    "when": "check:10-10",
+    "category": "festival",
+    "regions": [
+      "TB"
+    ],
+    "place": "ძველი თბილისი და რიყე",
+    "context": "რიყეზე სხვადასხვა კუთხიდან ჩამოსული ოსტატები ნამუშევრებს გამოფენენ, საწნახელში კი სიმღერით წურავენ ყურძენს. ქალაქის დღესასწაულზე საპატიო თბილისელებსაც ასახელებენ.",
+    "source": "https://georgia.travel/ka/თბილისობა",
+    "sourceTitle": "Georgia Travel — თბილისობა",
+    "tone": "celebration"
+  },
+  {
+    "id": "vardaton",
+    "title": "ვარდატონი",
+    "when": "check:05-05",
+    "category": "culture",
+    "regions": [
+      "TB"
+    ],
+    "place": "თბილისი, სურბ გევორგის ეზო",
+    "context": "მაისის ბოლო კვირა დღეს საიათნოვას საფლავს წითელი ვარდებით ამკობენ. თბილისური ტრადიცია სომეხი აშუღის ლექსებისა და სიმღერების მოყვარულებს აერთიანებს.",
+    "source": "https://armenianchurch.ge/ka/2024-11-29-15-53-15/2019-05-10-22-13-34/2022-06-03-19-47-10?layout=post",
+    "sourceTitle": "საქართველოს სომეხთა ეპარქია — ვარდატონი",
+    "tone": "celebration"
+  },
+  {
+    "id": "tbilisi-international-book-festival",
+    "title": "თბილისის წიგნის საერთაშორისო ფესტივალი",
+    "when": "check:05-06",
+    "category": "festival",
+    "regions": [
+      "TB"
+    ],
+    "place": "თბილისი",
+    "context": "მაისის მიწურულს გამომცემლები ახალ წიგნებს წარადგენენ. მკითხველები ფესტივალზე ავტორებსა და მთარგმნელებს ხვდებიან.",
+    "source": "https://georgia.travel/tbilisi-international-book-festival",
+    "sourceTitle": "Georgia Travel — თბილისის წიგნის საერთაშორისო ფესტივალი",
+    "tone": "celebration"
+  },
+  {
+    "id": "art-geni-tbilisi",
+    "title": "„არტ-გენის“ თბილისის ტური",
+    "when": "check:07-07",
+    "category": "festival",
+    "regions": [
+      "TB"
+    ],
+    "place": "თბილისის ეთნოგრაფიული მუზეუმი ღია ცის ქვეშ",
+    "context": "რეგიონული ტურის შემდეგ ფესტივალი თბილისში გრძელდება. მუზეუმის ეზოებში სხვადასხვა კუთხის სიმღერებსა და ცეკვებს ასრულებენ და ხალხური რეწვის ნიმუშებს გამოფენენ.",
+    "source": "https://georgia.travel/ka/ფესტივალი-არტ-გენი",
+    "sourceTitle": "Georgia Travel — არტ-გენი",
+    "tone": "celebration"
+  },
+  {
+    "id": "tbilisi-film-festival",
+    "title": "თბილისის საერთაშორისო კინოფესტივალი",
+    "when": "check:11-12",
+    "category": "festival",
+    "regions": [
+      "TB"
+    ],
+    "place": "თბილისი",
+    "context": "ფესტივალზე ქართულ და უცხოურ ფილმებს აჩვენებენ. მხატვრული და დოკუმენტური კინოს საკონკურსო პროგრამებთან ერთად ტრადიციად იქცა კინემატოგრაფისტებისთვის „საპატიო პრომეთეს“ გადაცემა.",
+    "source": "https://www.rustavi2.ge/ka/news/371877",
+    "sourceTitle": "რუსთავი 2 — თბილისის საერთაშორისო კინოფესტივალის პროგრამა",
+    "tone": "celebration"
+  },
+  {
+    "id": "lomisoba",
+    "title": "ლომისობა",
+    "when": "easter+52",
+    "category": "faith",
+    "regions": [
+      "MM"
+    ],
+    "place": "მლეთა, დუშეთის მუნიციპალიტეტი",
+    "context": "სულთმოფენობის მომდევნო ოთხშაბათს მლეთაში შეკრებილი მლოცველები ლომისის ქედზე ადიან. წმინდა გიორგის სალოცავში შემონახულ რკინის ჯაჭვს ტაძრის გარშემო შემოვლის წესი უკავშირდება.",
+    "source": "https://georgia.travel/ka/საქართველოში-ჩამოსვლა/დღესასწაულები-და-უქმე-დღეები",
+    "sourceTitle": "Georgia Travel — დღესასწაულები და უქმე დღეები",
+    "tone": "solemn"
+  },
+  {
+    "id": "gergetoba",
+    "title": "გერგეტობა",
+    "when": "07-16",
+    "category": "faith",
+    "regions": [
+      "MM"
+    ],
+    "place": "გერგეტის სამება, სტეფანწმინდა",
+    "context": "მლოცველები გერგეტის სამებაში ღამეს ლოცვასა და გალობაში ათევენ. დღეობაზე ტაძარში თბილისის სიონიდან ღვთისმშობლის ხატს მიაბრძანებენ ხოლმე.",
+    "source": "https://georgia.travel/ka/გერგეტის-სამება",
+    "sourceTitle": "Georgia Travel — გერგეტის სამება",
+    "tone": "solemn"
+  },
+  {
+    "id": "vazhaoba",
+    "title": "ვაჟაობა",
+    "when": "check:07-09",
+    "category": "culture",
+    "regions": [
+      "MM"
+    ],
+    "place": "ჩარგალი, ფშავი",
+    "context": "ვაჟა-ფშაველას სახლ-მუზეუმთან პოეტები და მსახიობები მწერლის ნაწარმოებებს კითხულობენ. ლიტერატურულ შეხვედრას ფშაველი ოსტატების ნამუშევრების გამოფენა და დოღიც ახლავს.",
+    "source": "https://experience.khconsult.cz/?p=190",
+    "sourceTitle": "ფშავ-ხევსურეთი — სახალხო დღესასწაულები",
+    "tone": "celebration"
+  },
+  {
+    "id": "shatiloba",
+    "title": "შატილობა",
+    "when": "check:07-09",
+    "category": "culture",
+    "regions": [
+      "MM"
+    ],
+    "place": "შატილი, ხევსურეთი",
+    "context": "შატილის კოშკებში ადგილობრივ ხელსაქმეს გამოფენენ და სტუმრებს ხევსურულ კერძებსა და ლუდს ასინჯებენ. სოფლის ზეიმზე ლექსებს ამბობენ და დოღს მართავენ.",
+    "source": "https://experience.khconsult.cz/?p=190",
+    "sourceTitle": "ფშავ-ხევსურეთი — სახალხო დღესასწაულები",
+    "tone": "celebration"
+  },
+  {
+    "id": "dushetoba",
+    "title": "დუშეთობა",
+    "when": "check:09-10",
+    "category": "culture",
+    "regions": [
+      "MM"
+    ],
+    "place": "დუშეთი",
+    "context": "დუშეთის მოედანზე ფშავის, ხევსურეთის, მთიულეთისა და გუდამაყრისთვის დამახასიათებელ სახლებს აწყობენ. თითოეულში სტუმრებს ადგილობრივ სამზარეულოსა და ხელობას აცნობენ.",
+    "source": "https://georgia.travel/ka/გაიცანი-საქართველო-სახალხო-დღესასწაულები",
+    "sourceTitle": "Georgia Travel — საქართველოს სახალხო დღესასწაულები",
+    "tone": "celebration"
+  },
+  {
+    "id": "berikaoba-chailuri",
+    "title": "ბერიკაობა დიდ ჩაილურში",
+    "when": "easter-49",
+    "category": "culture",
+    "regions": [
+      "KA"
+    ],
+    "place": "დიდი ჩაილური, საგარეჯოს მუნიციპალიტეტი",
+    "context": "ყველიერის ბოლო დღეს ნიღბიანი ბერიკები სოფელს ყიჟინით შემოუვლიან. ოჯახები მათ ჭიშკართან სურსათით ხვდებიან, ბერიკები კი მასპინძლებს ტალახს უსვამენ.",
+    "source": "https://publika.ge/photo/berikaoba-2024-fotoreportaji/",
+    "sourceTitle": "პუბლიკა — ბერიკაობა დიდ ჩაილურში",
+    "tone": "celebration"
+  },
+  {
+    "id": "tushetoba",
+    "title": "თუშეთობა",
+    "when": "check:07-08",
+    "category": "culture",
+    "regions": [
+      "KA"
+    ],
+    "place": "ომალო, თუშეთი",
+    "context": "თუშეთობა ტრადიციულად დოღით იწყება. ომალოში თექის ნამუშევრებს გამოფენენ, თუშურ კერძებს ამზადებენ და ადგილობრივი ანსამბლები მღერიან.",
+    "source": "https://1tv.ge/video/tushetoba-2025/",
+    "sourceTitle": "პირველი არხი — თუშეთობა",
+    "tone": "celebration"
+  },
+  {
+    "id": "tsinandali-festival",
+    "title": "წინანდლის კლასიკური მუსიკის ფესტივალი",
+    "when": "check:09-09",
+    "category": "festival",
+    "regions": [
+      "KA"
+    ],
+    "place": "წინანდლის მამული, თელავის მუნიციპალიტეტი",
+    "context": "წინანდალში საერთაშორისო სოლისტებთან და დირიჟორებთან ერთად პანკავკასიური ახალგაზრდული ორკესტრი უკრავს. ორკესტრის წევრებს სხვადასხვა ქვეყანაში ყოველწლიური მოსმენებით არჩევენ.",
+    "source": "https://pcyo.tsinandalifestival.ge/about/",
+    "sourceTitle": "წინანდლის ფესტივალი — პანკავკასიური ახალგაზრდული ორკესტრი",
+    "tone": "celebration"
+  },
+  {
+    "id": "alaverdoba",
+    "title": "ალავერდობა",
+    "when": "09-28",
+    "category": "faith",
+    "regions": [
+      "KA"
+    ],
+    "place": "ალავერდის მონასტერი, ახმეტის მუნიციპალიტეტი",
+    "context": "ჯვართამაღლების მეორე დღეს მონასტრის დამაარსებელს, იოსებ ალავერდელს, იხსენებენ. ძველად დღეობა სამ კვირას გრძელდებოდა და სამ ნაწილად იყოფოდა.",
+    "source": "https://visualanthropology.iliauni.edu.ge/ethno/index.php/ალავერდობა",
+    "sourceTitle": "ილიას სახელმწიფო უნივერსიტეტი — საქართველოს ეთნოგრაფიული ლექსიკონი",
+    "tone": "solemn"
+  },
+  {
+    "id": "erekleoba-telavi",
+    "title": "ერეკლეობა (თელავქალაქობა)",
+    "when": "11-07",
+    "category": "culture",
+    "regions": [
+      "KA"
+    ],
+    "place": "თელავი, ბატონის ციხე",
+    "context": "თელავის დღესასწაული ერეკლე მეორის დაბადების დღეს ემთხვევა. მეფის სასახლესთან მხატვრებისა და ხალხური რეწვის ოსტატების ნამუშევრებს გამოფენენ.",
+    "source": "https://visittelavi.ge/?p=123",
+    "sourceTitle": "Visit Telavi — ერეკლეობა",
+    "tone": "celebration"
+  },
+  {
+    "id": "didgoroba",
+    "title": "დიდგორობა",
+    "when": "08-12",
+    "category": "memory",
+    "regions": [
+      "KK"
+    ],
+    "place": "დიდგორის ველი, თეთრიწყაროს მუნიციპალიტეტი",
+    "context": "დიდგორის ველზე 1121 წლის ბრძოლაში დავით აღმაშენებლის გამარჯვებას აღნიშნავენ. ამ დღეს დოღსაც მართავენ და ფალავნები ქართულ ჭიდაობაში ეჯიბრებიან ერთმანეთს.",
+    "source": "https://georgia.travel/ka/გაიცანი-საქართველო-სახალხო-დღესასწაულები",
+    "sourceTitle": "Georgia Travel — საქართველოს სახალხო დღესასწაულები",
+    "tone": "celebration"
+  },
+  {
+    "id": "gomaretoba",
+    "title": "გომარეთობა",
+    "when": "check:05-07",
+    "category": "culture",
+    "regions": [
+      "KK"
+    ],
+    "place": "გომარეთი, დმანისის მუნიციპალიტეტი",
+    "context": "სადღესასწაულო წირვის შემდეგ გომარეთელები სოფლის ცენტრში იკრიბებიან. სკვერში გამოფენენ ხეზე ნაკვეთ ნამუშევრებს, ფერწერულ ტილოებსა და ხალხური რეწვის ნიმუშებს.",
+    "source": "https://dmanisi.gov.ge/ka/news/2673-sofel-gomaretshi-saxalxo-dghesastsauli-gomaretoba-2026-gaimarta/",
+    "sourceTitle": "დმანისის მუნიციპალიტეტი — გომარეთობა",
+    "tone": "celebration"
+  },
+  {
+    "id": "saba-tandzia",
+    "title": "საბაობა ტანძიაში",
+    "when": "check:06-07",
+    "category": "culture",
+    "regions": [
+      "KK"
+    ],
+    "place": "ტანძია, ბოლნისის მუნიციპალიტეტი",
+    "context": "სულხან-საბა ორბელიანის ხსოვნას სოფლის წმინდა ნიკოლოზის ტაძარში პატივს მიაგებენ. ფესტივალზე ადგილობრივი ანსამბლები გამოდიან, იმართება თეატრალური წარმოდგენები და შეჯიბრებები ჭადრაკსა და ჭიდაობაში.",
+    "source": "https://www.bolnisi.gov.ge/gamgeoba/siaxleebi1/2288-bolnisis-municipalitetis-meriisa-da-kulturis-centris--organizebit-sofel-tandziashi-saxalxo-festivali-saba-2026-aghinishna.html",
+    "sourceTitle": "ბოლნისის მუნიციპალიტეტი — ფესტივალი „საბა“",
+    "tone": "celebration"
+  },
+  {
+    "id": "rustavkalakoba",
+    "title": "რუსთავქალაქობა",
+    "when": "check:09-09",
+    "category": "culture",
+    "regions": [
+      "KK"
+    ],
+    "place": "რუსთავი",
+    "context": "ქალაქის დღესასწაულზე რუსთავის იპოდრომს სამრეწველო და კულინარიული ფესტივალისთვისაც უმასპინძლია. ცენტრალურ პარკში ბავშვებისთვის სპორტულ თამაშებს აწყობენ.",
+    "source": "https://rustavi.gov.ge/rustavqalaqoba-2024/",
+    "sourceTitle": "რუსთავის მერია — რუსთავქალაქობა",
+    "tone": "celebration"
+  },
+  {
+    "id": "bolniskalakoba",
+    "title": "ბოლნისქალაქობა",
+    "when": "check:09-10",
+    "category": "culture",
+    "regions": [
+      "KK"
+    ],
+    "place": "ბოლნისი, ძველი გერმანული უბანი",
+    "context": "ბოლნისის ძველ გერმანულ უბანში ქვემო ქართლის მუნიციპალიტეტები თავიანთ ტრადიციებს აცნობენ სტუმრებს. ქუჩაში საბავშვო კარნავალიც იმართება.",
+    "source": "https://bolnisi.gov.ge/gamgeoba/siaxleebi1/2342-bolnisis-municipalitetshi-saxalxo-dghesastsauli-bolnisqalaqoba-2026-aghinishna.html",
+    "sourceTitle": "ბოლნისის მუნიციპალიტეტი — ბოლნისქალაქობა",
+    "tone": "celebration"
+  },
+  {
+    "id": "gorijvroba-spring",
+    "title": "საგაზაფხულო გორიჯვრობა",
+    "when": "05-06",
+    "category": "faith",
+    "regions": [
+      "SK"
+    ],
+    "place": "გორიჯვრის მთა, გორის მახლობლად",
+    "context": "ქართლის სხვადასხვა კუთხიდან მლოცველები გორიჯვრის წმინდა გიორგის ეკლესიაში ადიან. ვისაც აღმართის ავლა უჭირს, მთის ძირში, გორიჯვრის ნიშთან ლოცულობს.",
+    "source": "https://www.georgianencyclopedia.ge/index.php/en/form/841",
+    "sourceTitle": "ქართული ენციკლოპედია — გორიჯვრობა",
+    "tone": "solemn"
+  },
+  {
+    "id": "gori-day",
+    "title": "გორის დღე",
+    "when": "check:09-10",
+    "category": "culture",
+    "regions": [
+      "SK"
+    ],
+    "place": "გორი",
+    "context": "გორის ეთნოგრაფიული მუზეუმი და საგანმანათლებლო დაწესებულებები ქალაქის დღესასწაულზე გამოფენებს მართავენ. მუნიციპალიტეტის სოფლები თავიანთ კუთხეებს აწყობენ, ბავშვებისთვის კი თოჯინების სპექტაკლები იმართება.",
+    "source": "https://gmnews.com.ge/geo/15626",
+    "sourceTitle": "გორის მაცნე — გორის დღე",
+    "tone": "celebration"
+  },
+  {
+    "id": "khashurkalakoba",
+    "title": "ხაშურქალაქობა",
+    "when": "check:09-10",
+    "category": "culture",
+    "regions": [
+      "SK"
+    ],
+    "place": "ხაშური",
+    "context": "ხაშურის ზეიმში უცხოეთიდან მოწვეული სტუმრებიც მონაწილეობენ. ქალაქის ქუჩებში ჩოხოსნები და მოცეკვავეები მსვლელობას მართავენ, მხატვრები კი თავიანთ ნამუშევრებს გამოფენენ.",
+    "source": "https://imedinews.ge/ge/regioni/310299/khashurshi-khashurqalaqoba-2023-gaimarta",
+    "sourceTitle": "იმედინიუსი — ხაშურქალაქობა",
+    "tone": "celebration"
+  },
+  {
+    "id": "kaspoba",
+    "title": "კასპობა",
+    "when": "check:10-10",
+    "category": "culture",
+    "regions": [
+      "SK"
+    ],
+    "place": "კასპი",
+    "context": "ოქტომბერში კასპის ქუჩებში ძველ საყოფაცხოვრებო ნივთებსა და ადგილობრივი საწარმოების ნაწარმს გამოფენენ. სახალხო სეირნობის დროს მაყურებლის წინაშე ადგილობრივი ანსამბლები გამოდიან.",
+    "source": "https://georgia.travel/ka/გაიცანი-საქართველო-სახალხო-დღესასწაულები",
+    "sourceTitle": "Georgia Travel — საქართველოს სახალხო დღესასწაულები",
+    "tone": "celebration"
+  },
+  {
+    "id": "gorijvroba-autumn",
+    "title": "საშემოდგომო გორიჯვრობა",
+    "when": "11-23",
+    "category": "faith",
+    "regions": [
+      "SK"
+    ],
+    "place": "გორიჯვრის მთა, გორის მახლობლად",
+    "context": "ნოემბრის გიორგობას გორიჯვარზე წელიწადში მეორედ იკრიბებიან. დღეობის ტრადიცია ადგილობრივებმა მაშინაც შეინარჩუნეს, როცა 1920 წლის მიწისძვრამ ეკლესია დაანგრია.",
+    "source": "https://www.georgianencyclopedia.ge/index.php/en/form/841",
+    "sourceTitle": "ქართული ენციკლოპედია — გორიჯვრობა",
+    "tone": "solemn"
+  },
+  {
+    "id": "trndez-javakheti",
+    "title": "ტრნდეზის კოცონი",
+    "when": "02-13",
+    "category": "culture",
+    "regions": [
+      "SJ"
+    ],
+    "place": "ახალქალაქი და ჯავახეთის სოფლები",
+    "context": "მირქმის წინა საღამოს ჯავახეთის სომხურ ოჯახებში ახალდაქორწინებულთა ახლობლები იკრიბებიან. სტუმრებს თაფლში არეული მოხალული ხორბლით უმასპინძლდებიან და კოცონის გარშემო ფერხულს აბამენ.",
+    "source": "https://ka.jnews.ge/916/",
+    "sourceTitle": "JNEWS — ტიარნენდარაჯი ახალქალაქში",
+    "tone": "celebration"
+  },
+  {
+    "id": "akhaltsikheloba",
+    "title": "ახალციხელობა",
+    "when": "06-30",
+    "category": "culture",
+    "regions": [
+      "SJ"
+    ],
+    "place": "ახალციხე",
+    "context": "ქალაქის დღესასწაული შალვა ახალციხელის ხსენების დღეს ემთხვევა. ახალციხის ციხეზე სახალხო ზეიმი იმართება და ქალაქის წინაშე დამსახურებისთვის საპატიო მოქალაქეებს ასახელებენ.",
+    "source": "https://akhaltsikhe.gov.ge/archive/ge/node/1336",
+    "sourceTitle": "ახალციხის მუნიციპალიტეტი — ახალციხელობა",
+    "tone": "celebration"
+  },
+  {
+    "id": "jivanoba",
+    "title": "ჯივანობა",
+    "when": "check:06-07",
+    "category": "culture",
+    "regions": [
+      "SJ"
+    ],
+    "place": "კარწახი, ახალქალაქის მუნიციპალიტეტი",
+    "context": "სტუმრები აშუღ ჯივანის ძეგლს ყვავილებით ამკობენ და მის სახლ-მუზეუმს ათვალიერებენ. ღია ცის ქვეშ ჯივანის სიმღერებს ადგილობრივი ახალგაზრდები და სომხეთიდან მოწვეული მუსიკოსები ასრულებენ.",
+    "source": "https://akhalkalaki.gov.ge/ახალქალაქის-მუნიციპალი-63/",
+    "sourceTitle": "ახალქალაქის მუნიციპალიტეტი — ჯივანობა",
+    "tone": "celebration"
+  },
+  {
+    "id": "terian-poetry-day",
+    "title": "ვაჰან ტერიანის პოეზიის დღე",
+    "when": "check:07-07",
+    "category": "culture",
+    "regions": [
+      "SJ"
+    ],
+    "place": "განძა, ნინოწმინდის მუნიციპალიტეტი",
+    "context": "ვაჰან ტერიანის პოეზიის მოყვარულები განძაში სომეხი პოეტის სახლ-მუზეუმს სტუმრობენ. ახალგაზრდები ლექსებს კითხულობენ, განძისა და ნინოწმინდის ანსამბლები კი სიმღერებსა და ცეკვებს ასრულებენ.",
+    "source": "https://ka.jnews.ge/56056/",
+    "sourceTitle": "JNEWS — ტერიანის პოეზიის დღე განძაში",
+    "tone": "celebration"
+  },
+  {
+    "id": "shotaoba",
+    "title": "შოთაობა",
+    "when": "check:09-09",
+    "category": "culture",
+    "regions": [
+      "SJ"
+    ],
+    "place": "სოფელი რუსთავი, ასპინძის მუნიციპალიტეტი",
+    "context": "შოთა რუსთაველისადმი მიძღვნილ პოეზიის დღესასწაულზე ლიტერატურული კონკურსის გამარჯვებულებს აჯილდოებენ. ადგილობრივი ტრადიციით, ახალდაქორწინებულ წყვილებს „ვეფხისტყაოსანს“ ჩუქნიან.",
+    "source": "https://aspindza.ge/architecture/შოთაობა-2025.html",
+    "sourceTitle": "ასპინძის მუნიციპალიტეტი — შოთაობა",
+    "tone": "celebration"
+  },
+  {
+    "id": "batumoba",
+    "title": "ბათუმობა",
+    "when": "check:04-06",
+    "category": "festival",
+    "regions": [
+      "AJ"
+    ],
+    "place": "ბათუმი",
+    "context": "ქალაქის დღეს ბათუმის ბულვარში ადგილობრივი ოსტატების ნამუშევრებს ფენენ და აჭარულ კერძებს ამზადებენ. თარიღი იცვლება, ბოლო წლებში საზეიმო პროგრამა აპრილიდან ივნისამდე სხვადასხვა დროს გაიმართა.",
+    "source": "https://batumi.gov.ge/news/batumoba-2025",
+    "sourceTitle": "ბათუმის მერია",
+    "tone": "celebration"
+  },
+  {
+    "id": "black-sea-jazz",
+    "title": "შავი ზღვის ჯაზფესტივალი",
+    "when": "check:07-07",
+    "category": "festival",
+    "regions": [
+      "AJ"
+    ],
+    "place": "ბათუმი",
+    "context": "ბათუმის საზაფხულო სცენაზე ქართველი და უცხოელი მუსიკოსები გამოდიან. ჯაზთან ერთად ფესტივალზე ფანკი და სოულიც ჟღერს.",
+    "source": "https://georgia.travel/ka/შავი-ზღვის-ჯაზფესტივალი",
+    "sourceTitle": "Georgia Travel",
+    "tone": "celebration"
+  },
+  {
+    "id": "shuamtoba-beshumi",
+    "title": "შუამთობა ბეშუმში",
+    "when": "check:08-08",
+    "category": "culture",
+    "regions": [
+      "AJ"
+    ],
+    "place": "ბეშუმი, ხულო",
+    "context": "აგვისტოს პირველ შაბათ-კვირას იალაღებზე მყოფ ოჯახებს ნათესავები აკითხავენ. შუამთობაზე დანიშნულ წყვილებს ულოცავენ და სპორტულ შეჯიბრებებს მართავენ.",
+    "source": "https://sca.ge/geo/list/161/609-shuamtoba-beshumshi",
+    "sourceTitle": "აჭარის უმაღლესი საბჭო",
+    "tone": "celebration"
+  },
+  {
+    "id": "kolkhoba-sarpi",
+    "title": "კოლხობა",
+    "when": "check:08-09",
+    "category": "culture",
+    "regions": [
+      "AJ"
+    ],
+    "place": "სარფი, ხელვაჩაური",
+    "context": "სარფში ზღვისპირა შეკრების ძველი ლაზური ჩვეულება სახალხო დღესასწაულად იქცა. თეატრალურ წარმოდგენებში ლაზების ყოფასა და არგონავტების კოლხეთში მოგზაურობის ამბავს აცოცხლებენ.",
+    "source": "https://www.gobatumi.com/ka/catalog/189-kolkhoba",
+    "sourceTitle": "Go Batumi",
+    "tone": "celebration"
+  },
+  {
+    "id": "machakhloba",
+    "title": "მაჭახლობა",
+    "when": "check:08-09",
+    "category": "culture",
+    "regions": [
+      "AJ"
+    ],
+    "place": "მაჭახლის ხეობა, ხელვაჩაური",
+    "context": "ხეობის დღეს ადგილობრივი ოსტატები ტრადიციული რეწვის ნიმუშებს აჩვენებენ. კონცერტსა და სპორტულ შეჯიბრებებთან ერთად იმართება საპატიო მაჭახლელის დაჯილდოებაც.",
+    "source": "https://ajaratv.ge/news/155774-machakhloba-2025",
+    "sourceTitle": "აჭარის ტელევიზია",
+    "tone": "celebration"
+  },
+  {
+    "id": "batumi-birdfest",
+    "title": "ბათუმის ფრინველებზე დაკვირვების საერთაშორისო ფესტივალი",
+    "when": "check:09-09",
+    "category": "festival",
+    "regions": [
+      "AJ"
+    ],
+    "place": "ბათუმი და მიმდებარე სოფლები",
+    "context": "სახალვაშოსა და შუამთის პლატფორმებიდან მონაწილეები გადამფრენ მტაცებელ ფრინველებს აკვირდებიან. საველე გასვლებს ორნითოლოგების ლექციები ახლავს.",
+    "source": "https://www.batumibirdfest.com/ka",
+    "sourceTitle": "ბათუმის ფრინველებზე დაკვირვების ფესტივალი",
+    "tone": "ordinary"
+  },
+  {
+    "id": "gandagana",
+    "title": "სოფლის ტურიზმის ფესტივალი „განდაგანა“",
+    "when": "check:09-11",
+    "category": "festival",
+    "regions": [
+      "AJ"
+    ],
+    "place": "ბათუმი",
+    "context": "აჭარის სოფლებიდან ჩამოსული ოსტატები ბათუმის მოედანზე სტუმრებს ქარგვასა და თიხაზე მუშაობას ასწავლიან. კულინარიულ გაკვეთილებზე მონაწილეები ადგილობრივ კერძებს ამზადებენ.",
+    "source": "https://gandagana.visitajara.com/ka/about",
+    "sourceTitle": "ფესტივალი „განდაგანა“",
+    "tone": "celebration"
+  },
+  {
+    "id": "kalanda-guria",
+    "title": "გურული კალანდა",
+    "when": "01-14",
+    "category": "culture",
+    "regions": [
+      "GU"
+    ],
+    "place": "გურია",
+    "context": "ძველით ახალ წელს გურიაში თხილის ტოტისგან ჩიჩილაკს თლიან. ძველი წესით, მეკვლე კარზე სამჯერ აკაკუნებს და შინაურებს ჩამოუთვლის, რა სიკეთე მოაქვს ოჯახისთვის.",
+    "source": "https://guria.gov.ge/geo/static/239",
+    "sourceTitle": "გურიის სახელმწიფო რწმუნებულის ადმინისტრაცია",
+    "tone": "celebration"
+  },
+  {
+    "id": "shukhuti-lelo",
+    "title": "შუხუთის ლელობურთი",
+    "when": "easter+0",
+    "category": "culture",
+    "regions": [
+      "GU"
+    ],
+    "place": "შუხუთი, ლანჩხუთი",
+    "context": "აღდგომას შუხუთში ორი მხარე ცდილობს, მძიმე ტყავის ბურთი ღელის გაღმა გადაიტანოს. თამაშის შემდეგ მეტოქეები ერთად მიდიან გარდაცვლილი თანასოფლელის საფლავზე და ბურთს იქ ტოვებენ.",
+    "source": "https://guria.gov.ge/geo/static/239",
+    "sourceTitle": "გურიის სახელმწიფო რწმუნებულის ადმინისტრაცია",
+    "tone": "celebration"
+  },
+  {
+    "id": "dumbadze-zenobani",
+    "title": "ნოდარ დუმბაძის დაბადების დღე გურიაში",
+    "when": "07-14",
+    "category": "culture",
+    "regions": [
+      "GU"
+    ],
+    "place": "ზენობანი, ჩოხატაური",
+    "context": "ნოდარ დუმბაძის დაბადების დღეს მის სახლ-მუზეუმში აღნიშნავენ. ადგილობრივი თეატრის მსახიობები მწერლის პერსონაჟებს აცოცხლებენ.",
+    "source": "https://chokhatauri.gov.ge/?p=8058",
+    "sourceTitle": "ჩოხატაურის მუნიციპალიტეტი",
+    "tone": "ordinary"
+  },
+  {
+    "id": "bakhmaro-race",
+    "title": "ბახმაროს დოღი",
+    "when": "08-19",
+    "category": "culture",
+    "regions": [
+      "GU"
+    ],
+    "place": "ბახმარო, ჩოხატაური",
+    "context": "ფერიცვალებას სხვადასხვა კუთხიდან ჩამოსული მხედრები ბახვისწყლის ორივე ნაპირზე ეჯიბრებიან ერთმანეთს. ტრადიციულ მარშრუტზე ცხენოსნები მდინარეს ორჯერ კვეთენ, მაყურებელი კი მათ ფერდობებიდან გულშემატკივრობს.",
+    "source": "https://georgia.travel/ka/ბახმაროს-დოღი",
+    "sourceTitle": "Georgia Travel",
+    "tone": "celebration"
+  },
+  {
+    "id": "davitoba-gelati",
+    "title": "დავითობა ქუთაისსა და გელათში",
+    "when": "02-08",
+    "category": "faith",
+    "regions": [
+      "IM"
+    ],
+    "place": "ქუთაისი და გელათი",
+    "context": "ქუთაისში დავით აღმაშენებლის ძეგლს ყვავილებით ამკობენ. გელათში საზეიმო წირვის შემდეგ მონასტრის დამაარსებელი მეფის საფლავს მიაგებენ პატივს.",
+    "source": "https://1tv.ge/news/qutaisshi-davitobis-dghesaswauls-aghnishnaven/",
+    "sourceTitle": "საქართველოს პირველი არხი",
+    "tone": "solemn"
+  },
+  {
+    "id": "kutaisoba",
+    "title": "ქუთაისობა — გვირილობა",
+    "when": "05-02",
+    "category": "culture",
+    "regions": [
+      "IM"
+    ],
+    "place": "ქუთაისი",
+    "context": "გვირილობის ტრადიცია ქუთაისელ გიმნაზიელ გოგონებს უკავშირდება, რომლებიც ყვავილების გაყიდვით ტუბერკულოზით დაავადებულებს ეხმარებოდნენ. ქალაქის დღეს ქუჩებში დღესაც არიგებენ გვირილებს.",
+    "source": "https://georgia.travel/coming-to-georgia/holidays-and-days-off",
+    "sourceTitle": "Georgia Travel",
+    "tone": "celebration"
+  },
+  {
+    "id": "vaneloba",
+    "title": "ვანელობა",
+    "when": "06-02",
+    "category": "culture",
+    "regions": [
+      "IM"
+    ],
+    "place": "ვანი",
+    "context": "ქალაქის დღეს სხვადასხვა პროფესიის ადამიანებს საზოგადოებისთვის გაწეული ღვაწლისთვის საპატიო ვანელის წოდებას ანიჭებენ.",
+    "source": "https://vani.gov.ge/vanis-munitsipaliteti/",
+    "sourceTitle": "ვანის მუნიციპალიტეტის მერია",
+    "tone": "celebration"
+  },
+  {
+    "id": "motsametoba",
+    "title": "მოწამეთობა — ორწიფობა",
+    "when": "10-15",
+    "category": "faith",
+    "regions": [
+      "IM"
+    ],
+    "place": "მოწამეთა, ტყიბული",
+    "context": "მოწამეთის მონასტერში არგვეთის მთავრების, ძმების დავით და კონსტანტინე მხეიძეების ხსენების დღეს წირვა აღევლინება. ტაძარში მომლოცველები საქართველოს სხვადასხვა კუთხიდან ჩადიან.",
+    "source": "https://1tv.ge/news/imeretshi-mowametoba-aghinishneba/",
+    "sourceTitle": "საქართველოს პირველი არხი",
+    "tone": "solemn"
+  },
+  {
+    "id": "chiaturoba",
+    "title": "ჭიათურობა",
+    "when": "check:10-10",
+    "category": "festival",
+    "regions": [
+      "IM"
+    ],
+    "place": "ჭიათურა",
+    "context": "ჭიათურის კულტურის ცენტრთან სოფლების წარმომადგენლები საშემოდგომო გამოფენებს აწყობენ. მათ გვერდით ადგილობრივი მეწარმეების ნაკეთობებსა და სამხატვრო სკოლის მოსწავლეთა ნამუშევრებს ფენენ.",
+    "source": "https://chiatura.gov.ge/en/node/1778",
+    "sourceTitle": "ჭიათურის მუნიციპალიტეტი",
+    "tone": "celebration"
+  },
+  {
+    "id": "lipanali",
+    "remembranceScope": "community",
+    "title": "ლიფანალის დასაწყისი",
+    "when": "01-18",
+    "category": "culture",
+    "regions": [
+      "SZ",
+      "RL"
+    ],
+    "place": "სვანეთი და ლეჩხუმი",
+    "context": "ხალხური რწმენით, ნათლისღების წინა დღეს გარდაცვლილთა სულები ოჯახებს უბრუნდებიან. მათ დასახვედრად სახლს ასუფთავებენ და სუფრას შლიან, რიტუალის ხანგრძლივობა კი თემების მიხედვით განსხვავდება.",
+    "source": "https://georgianencyclopedia.ge/ka/form/28783",
+    "sourceTitle": "ქართული ენციკლოპედია",
+    "tone": "remembrance"
+  },
+  {
+    "id": "lamproba-mirkma",
+    "remembranceScope": "community",
+    "title": "მირქმის წინა საღამოს ლამპრობა",
+    "when": "02-14",
+    "category": "culture",
+    "regions": [
+      "SZ"
+    ],
+    "place": "ზემო სვანეთი",
+    "context": "სვანეთში ლამპრობის რამდენიმე ტრადიცია არსებობს. მირქმის წინა საღამოს ოჯახები საფლავებთან ცეცხლს ანთებენ და მიცვალებულთათვის ლოცულობენ.",
+    "source": "https://1tv.ge/news/svanetshi-lamproba-aghnishnes/",
+    "sourceTitle": "საქართველოს პირველი არხი",
+    "tone": "remembrance"
+  },
+  {
+    "id": "vlakerna-zugdidi",
+    "title": "ვლაქერნობა",
+    "when": "07-15",
+    "category": "faith",
+    "regions": [
+      "SZ"
+    ],
+    "place": "ზუგდიდი",
+    "context": "დადიანების სასახლის მუზეუმიდან გამოაბრძანებენ სიწმინდეს, რომელსაც მორწმუნეები ღვთისმშობლის კვართად მიიჩნევენ. მის თაყვანსაცემად ზუგდიდში მომლოცველები იკრიბებიან.",
+    "source": "https://georgia.travel/ka/ვლაქერნის-ღვთისმშობლის-ტაძარი",
+    "sourceTitle": "Georgia Travel",
+    "tone": "solemn"
+  },
+  {
+    "id": "kvirikoba-kala",
+    "title": "კვირიკობა — ლიგურკე",
+    "when": "07-28",
+    "category": "faith",
+    "regions": [
+      "SZ"
+    ],
+    "place": "კალის თემი, მესტია",
+    "context": "წმინდა კვირიკესა და ივლიტას ხსენების დღეს კალაში მომლოცველები იკრიბებიან. სვანური წესით ამ დღისთვის საგანგებო კვერებს, ლემზირებს, აცხობენ.",
+    "source": "https://visualanthropology.iliauni.edu.ge/ethno/index.php/კვირიკობა",
+    "sourceTitle": "საქართველოს ეთნოგრაფიული ლექსიკონი",
+    "tone": "solemn"
+  },
+  {
+    "id": "svanetoba",
+    "title": "სვანეთობა",
+    "when": "check:07-07",
+    "category": "festival",
+    "regions": [
+      "SZ"
+    ],
+    "place": "მესტია",
+    "context": "ივლისის ბოლოს სეტის მოედანზე სვანეთის თემები ხის ნაკეთობებსა და ხალხური რეწვის სხვა ნიმუშებს გამოფენენ. აქვე ამზადებენ კუბდარს, ჭვიშტარსა და თაშმიჯაბს.",
+    "source": "https://georgia.travel/ka/სვანეთობა",
+    "sourceTitle": "Georgia Travel",
+    "tone": "celebration"
+  },
+  {
+    "id": "poti-theatre",
+    "title": "რეგიონული თეატრების ფოთის საერთაშორისო ფესტივალი",
+    "when": "check:07-07",
+    "category": "festival",
+    "regions": [
+      "SZ"
+    ],
+    "place": "ფოთი",
+    "context": "ფოთში საქართველოს რეგიონული თეატრები და უცხოეთიდან მოწვეული დასები თავიანთ სპექტაკლებს აჩვენებენ. ფესტივალი მსახიობებსა და რეჟისორებს ერთმანეთის ნამუშევრების გაცნობის საშუალებას აძლევს.",
+    "source": "https://georgia.travel/ka/რეგიონული-თეატრების-ფოთის-საერთაშორისო-ფესტივალი",
+    "sourceTitle": "Georgia Travel",
+    "tone": "celebration"
+  },
+  {
+    "id": "chkondidloba",
+    "title": "ჭყონდიდლობა",
+    "when": "09-25",
+    "category": "faith",
+    "regions": [
+      "SZ"
+    ],
+    "place": "მარტვილი",
+    "context": "მარტვილში დავით აღმაშენებლის აღმზრდელსა და მრჩეველს, გიორგი ჭყონდიდელს, იხსენებენ. საკათედრო ტაძარში წირვას აღავლენენ და ჭყონდიდელის ძეგლს გვირგვინით ამკობენ.",
+    "source": "https://www.martvilelebi.ge/25-სექტემბერს-ჭყონდიდლობა/",
+    "sourceTitle": "მარტვილელები",
+    "tone": "solemn"
+  },
+  {
+    "id": "khvamloba",
+    "title": "ხვამლობა",
+    "when": "easter+48",
+    "category": "faith",
+    "regions": [
+      "RL"
+    ],
+    "place": "ხვამლის მთა, ლეჩხუმი",
+    "context": "სულთმოფენობის წინა შაბათს მომლოცველები ხვამლის მთაზე ადიან. ზღვის დონიდან ორი ათას მეტრზე მაღლა მდებარე წმინდა გიორგის ეკლესიაში წირვას აღავლენენ.",
+    "source": "https://tsageri.gov.ge/new/1481-lechkhumshi-khvamlobis-dghesastsauli-aghinishna",
+    "sourceTitle": "ცაგერის მუნიციპალიტეტი",
+    "tone": "solemn"
+  },
+  {
+    "id": "fudzeoba",
+    "title": "ფუძეობა",
+    "when": "check:08-08",
+    "category": "festival",
+    "regions": [
+      "RL"
+    ],
+    "place": "ამბროლაური",
+    "context": "აგვისტოს ბოლოს მშობლიურ კერასთან დაბრუნების აღსანიშნავად ამბროლაურში იკრიბებიან. რაჭის, ლეჩხუმისა და ქვემო სვანეთის ოსტატები თავიანთ ნამუშევრებს ფენენ, ადგილობრივი ანსამბლები კი ხალხურ სიმღერებს ასრულებენ.",
+    "source": "https://georgia.travel/ka/ფესტივალი-ფუძეობა-ფოლკლორული-ღონისძიება-რაჭაში",
+    "sourceTitle": "Georgia Travel",
+    "tone": "celebration"
+  },
+  {
+    "id": "oneloba",
+    "title": "ონელობა",
+    "when": "check:09-09",
+    "category": "culture",
+    "regions": [
+      "RL"
+    ],
+    "place": "ონი",
+    "context": "დღესასწაული 2008 წელს სახელწოდებით „ონი და ონელები“ დაიწყო. ქალაქის დღეს საპატიო ონელებს ასახელებენ და მათ ღვაწლს იხსენებენ.",
+    "source": "https://oni.gov.ge/ონი/ონის-საპატიო-მოქალაქეებ/",
+    "sourceTitle": "ონის მუნიციპალიტეტი",
+    "tone": "celebration"
+  },
+  {
+    "id": "lentekhoba",
+    "title": "ლენტეხობა",
+    "when": "check:09-10",
+    "category": "culture",
+    "regions": [
+      "RL"
+    ],
+    "place": "ლენტეხი",
+    "context": "დაბის ცენტრალურ მოედანზე ქვემო სვანეთის თემები ტრადიციულ კერძებსა და ყოფის ამსახველ ნივთებს წარმოადგენენ. დღესასწაულზე საპატიო ლენტეხელსაც ასახელებენ.",
+    "source": "https://lentekhi.gov.ge/ლენტეხობა/",
+    "sourceTitle": "ლენტეხის მუნიციპალიტეტი",
+    "tone": "celebration"
+  },
+  {
+    "id": "azhirnykhua",
+    "title": "აჟირნიხუა — მჭედლობის დღესასწაული",
+    "when": "01-14",
+    "category": "culture",
+    "regions": [
+      "AB"
+    ],
+    "place": "აფხაზეთი",
+    "context": "13 იანვრის საღამოდან აფხაზური ოჯახების ნაწილი საგვარეულო სამჭედლოსთან იკრიბება. განახლების დღესასწაულისთვის ცვილის სანთლებს ამზადებენ და თხილიან და ყველიან ღვეზელებს აცხობენ.",
+    "source": "https://jam-news.net/ge/adjirnikhua-afkhazetshi-akhali-ambebi-dzvelit-akhali-weli-mchedlis-dghesaswauli-msoflios-sheqmna-ganakhleba/",
+    "sourceTitle": "JAMnews",
+    "tone": "celebration"
+  },
+  {
+    "id": "abkhazia-day",
+    "title": "აფხაზეთის დღე",
+    "when": "05-23",
+    "category": "culture",
+    "regions": [
+      "AB"
+    ],
+    "place": "აფხაზეთის თემები საქართველოში",
+    "context": "2014 წლიდან სვიმონ კანანელის ხსენების დღეს აფხაზეთის დღეც აღინიშნება. თბილისში ამ დღეს აფხაზეთისადმი მიძღვნილ ფოტოგამოფენებსა და კონცერტებს მართავენ.",
+    "source": "https://1tv.ge/news/dghes-afkhazetis-dghe-aghinishneba-3/",
+    "sourceTitle": "საქართველოს პირველი არხი",
+    "tone": "ordinary"
+  },
+  {
+    "id": "abkhaz-language",
+    "title": "აფხაზური ენის დღე",
+    "when": "10-27",
+    "category": "education",
+    "regions": [
+      "AB"
+    ],
+    "place": "აფხაზეთის სასკოლო საზოგადოება",
+    "context": "აფხაზეთის საჯარო სკოლებში ენის დღეს შემეცნებით შეხვედრებს უძღვნიან. მოსწავლეები აფხაზური ენის დიალექტებს ეცნობიან და აფხაზი პოეტების ლექსებს ორიგინალში კითხულობენ.",
+    "source": "https://www.abkhazia.gov.ge/public/saministro/MINISTRY-OF-EDUCATION-AND-CULTURE/news/9197/ge",
+    "sourceTitle": "აფხაზეთის განათლებისა და კულტურის სამინისტრო",
+    "tone": "ordinary"
+  },
+  {
+    "id": "armenian-nativity",
+    "title": "შობა და ნათლისღება სომეხთა სამოციქულო ეკლესიაში",
+    "when": "01-06",
+    "category": "faith",
+    "regions": [],
+    "context": "სომეხთა სამოციქულო ეკლესია ქრისტეს შობასა და ნათლისღებას ერთად აღნიშნავს. თბილისში სადღესასწაულო წირვა წმინდა გიორგის საკათედრო ტაძარშიც ტარდება.",
+    "source": "https://www.armenianchurch.ge/en/news/feast-of-holy-nativity-and-theophany-of-our-lord-jesus-christ-celebrated-with-divine-liturgy-at-armenian-diocese-in-georgia-2",
+    "sourceTitle": "სომეხთა სამოციქულო ეკლესიის საქართველოს ეპარქია",
+    "tone": "celebration"
+  },
+  {
+    "id": "novruz",
+    "title": "ნოვრუზ ბაირამი",
+    "when": "03-21",
+    "category": "culture",
+    "regions": [
+      "KK"
+    ],
+    "context": "საქართველოს აზერბაიჯანული თემი გაზაფხულის ბუნიობას რამდენიმე დღე ზეიმობს. მარნეულში სახალხო სეირნობისას სტუმრებს ტკბილეულით უმასპინძლდებიან და ხალხური რეწვის ნიმუშებს აჩვენებენ.",
+    "source": "https://1tv.ge/news/marneulshi-novruz-bairams-zeimoben/",
+    "sourceTitle": "საქართველოს პირველი არხი",
+    "tone": "celebration",
+    "place": "მარნეული"
+  },
+  {
+    "id": "yazidi-new-year",
+    "title": "აიდა სარსალე · ეზიდური ახალი წელი",
+    "when": "check:04-04",
+    "category": "faith",
+    "regions": [],
+    "context": "ეზიდური ახალი წელი იულიუსის კალენდრით აპრილის პირველ ოთხშაბათს დგება. ოჯახები კვერცხებს სხვადასხვა ფრად ღებავენ და კარებს მინდვრის ყვავილებით რთავენ.",
+    "source": "https://tdi.ge/sites/default/files/mravalperovnebis_gashukeba.pdf#page=35",
+    "sourceTitle": "ტოლერანტობისა და მრავალფეროვნების ინსტიტუტი",
+    "tone": "celebration",
+    "annualDates": {
+      "2026": "04-15",
+      "2027": "04-14",
+      "2028": "04-19",
+      "2029": "04-18",
+      "2030": "04-17"
+    }
+  },
+  {
+    "id": "western-easter",
+    "title": "აღდგომა დასავლური კალენდრით",
+    "when": "check:03-04",
+    "category": "faith",
+    "regions": [],
+    "context": "საქართველოში ამ დღეს აღდგომას კათოლიკეები, სომეხთა სამოციქულო ეკლესიის მრევლი და ევანგელურ-ლუთერული თემი აღნიშნავენ. თბილისის კათოლიკურ ტაძარში სააღდგომო მსახურებისას ნაკურთხი ცეცხლით კელაპტარს ანთებენ.",
+    "source": "https://1tv.ge/video/qristianuli-samyaros-nawili-aghdgomas-aghnishnavs/",
+    "sourceTitle": "საქართველოს პირველი არხი",
+    "tone": "celebration",
+    "annualDates": {
+      "2026": "04-05",
+      "2027": "03-28",
+      "2028": "04-16",
+      "2029": "04-01",
+      "2030": "04-21"
+    }
+  },
+  {
+    "id": "vardavar",
+    "title": "ვარდავარი · ფერისცვალება სომეხთა სამოციქულო ეკლესიაში",
+    "when": "check:06-08",
+    "category": "faith",
+    "regions": [],
+    "context": "სომეხთა სამოციქულო ეკლესია ფერისცვალებას აღდგომიდან 14 კვირის შემდეგ აღნიშნავს. თბილისში წირვის შემდეგ ტაძრების ეზოებში ერთმანეთს წყალს ასხამენ და ცეკვავენ.",
+    "source": "https://www.armenianchurch.ge/en/news/feast-of-the-transfiguration-of-our-lord-jesus-christ-celebrated-at-armenian-diocese-in-georgia?layout=post",
+    "sourceTitle": "სომეხთა სამოციქულო ეკლესიის საქართველოს ეპარქია",
+    "tone": "celebration",
+    "annualDates": {
+      "2026": "07-12",
+      "2027": "07-04",
+      "2028": "07-23",
+      "2029": "07-08",
+      "2030": "07-28"
+    }
+  },
+  {
+    "id": "advent",
+    "title": "ადვენტის დასაწყისი",
+    "when": "check:11-12",
+    "category": "faith",
+    "regions": [],
+    "context": "კათოლიკურ ეკლესიაში ადვენტის პირველი კვირა ახალი საეკლესიო წლის დასაწყისია. შობისთვის მზადების ეს პერიოდი ოთხ კვირა დღეს მოიცავს.",
+    "source": "https://www.catholic.ge/post/%E1%83%99%E1%83%90%E1%83%97%E1%83%9D%E1%83%9A%E1%83%98%E1%83%99%E1%83%94-%E1%83%94%E1%83%99%E1%83%9A%E1%83%94%E1%83%A1%E1%83%98%E1%83%90%E1%83%A8%E1%83%98-%E1%83%90%E1%83%93%E1%83%95%E1%83%94%E1%83%9C%E1%83%A2%E1%83%98-%E1%83%93%E1%83%90%E1%83%98%E1%83%AC%E1%83%A7%E1%83%9D",
+    "sourceTitle": "კათოლიკე ეკლესია საქართველოში",
+    "tone": "ordinary",
+    "annualDates": {
+      "2026": "11-29",
+      "2027": "11-28",
+      "2028": "12-03",
+      "2029": "12-02",
+      "2030": "12-01"
+    }
+  },
+  {
+    "id": "catholic-nativity",
+    "title": "ქრისტეშობა კათოლიკურ ეკლესიაში",
+    "when": "12-25",
+    "category": "faith",
+    "regions": [],
+    "context": "საქართველოს კათოლიკურ ტაძრებში შობას სადღესასწაულო მესით ხვდებიან. შობის ღამეს მორწმუნეებთან ჩვილი იესოს ქანდაკება გამოაქვთ.",
+    "source": "https://1tv.ge/video/shobas-aghnishnaven-saqartveloshi-mckhovrebi-katolikebi/",
+    "sourceTitle": "საქართველოს პირველი არხი",
+    "tone": "celebration"
+  },
+  {
+    "id": "ramadan-start",
+    "title": "რამადანის მარხვის დასაწყისი",
+    "when": "check:02-02",
+    "category": "faith",
+    "regions": [],
+    "context": "მუსლიმები რამადანის თვეში განთიადიდან მზის ჩასვლამდე მარხულობენ და ქველმოქმედებას განსაკუთრებულ ყურადღებას უთმობენ. მარხვის დასაწყისი მთვარის კალენდარს მიჰყვება და ადგილობრივად ზუსტდება.",
+    "source": "https://1tv.ge/news/muslimuri-samyaro-ramazanis-tvis-dawyebas-zeimobs/",
+    "sourceTitle": "საქართველოს პირველი არხი",
+    "tone": "solemn",
+    "yearWindows": {
+      "2026": "02-02",
+      "2027": "02-02",
+      "2028": "01-01",
+      "2029": "01-01"
+    }
+  },
+  {
+    "id": "eid-al-fitr",
+    "title": "რამადან ბაირამი · იდ ალ-ფიტრი",
+    "when": "check:03-03",
+    "category": "faith",
+    "regions": [],
+    "context": "რამადანის მარხვის დასრულებას მუსლიმები ლოცვით, მოწყალების გაცემითა და ახლობლების მონახულებით აღნიშნავენ. თარიღს მუსლიმური თემი მთვარის კალენდრით აზუსტებს.",
+    "source": "https://www.religion.gov.ge/siaxleebi/muslimebi-ramdan-bairams-arnisnaven",
+    "sourceTitle": "რელიგიის საკითხთა სახელმწიფო სააგენტო",
+    "tone": "celebration",
+    "yearWindows": {
+      "2026": "03-03",
+      "2027": "03-03",
+      "2028": "02-02",
+      "2029": "02-02"
+    }
+  },
+  {
+    "id": "eid-al-adha",
+    "title": "ყურბან-ბაირამი · იდ ალ-ადჰა",
+    "when": "check:05-05",
+    "category": "faith",
+    "regions": [],
+    "context": "მსხვერპლშეწირვის დღესასწაული დილის ლოცვით იწყება. მუსლიმები ნობათს მეზობლებსა და გაჭირვებულებს უნაწილებენ, თარიღი კი მთვარის კალენდრით ყოველწლიურად იცვლება.",
+    "source": "https://1tv.ge/video/yurban-bairamis-dghesaswauli-2/",
+    "sourceTitle": "საქართველოს პირველი არხი",
+    "tone": "celebration",
+    "yearWindows": {
+      "2026": "05-05",
+      "2027": "05-05",
+      "2028": "05-05",
+      "2029": "04-04"
+    }
+  },
+  {
+    "id": "ashura",
+    "remembranceScope": "community",
+    "title": "აშურა შიიტურ თემში",
+    "when": "check:06-06",
+    "category": "faith",
+    "regions": [],
+    "context": "შიიტი მუსლიმები იმამ ჰუსეინსა და მის თანამგზავრებს ლოცვითა და სამგლოვიარო მსვლელობებით იხსენებენ. აშურას თარიღი ისლამური მთვარის კალენდრით განისაზღვრება.",
+    "source": "https://religion.gov.ge/religiebi-saqartvelosi/saqartvelos-muslimta-sammartvelo/siiti-muslimebi-asuras-arnisven-11107",
+    "sourceTitle": "რელიგიის საკითხთა სახელმწიფო სააგენტო",
+    "tone": "remembrance",
+    "yearWindows": {
+      "2026": "06-06",
+      "2027": "06-06",
+      "2028": "06-06",
+      "2029": "05-05"
+    }
+  },
+  {
+    "id": "purim",
+    "title": "ფურიმი",
+    "when": "check:02-03",
+    "category": "faith",
+    "regions": [],
+    "context": "ებრაულ თემში ფურიმი მზის ჩასვლისას იწყება. მორწმუნეები ესთერის წიგნს საჯაროდ კითხულობენ, ერთმანეთს საკვებს ჩუქნიან და გაჭირვებულებს ეხმარებიან.",
+    "source": "https://www.hebcal.com/holidays/purim",
+    "sourceTitle": "Hebcal · ებრაული კალენდარი",
+    "tone": "celebration",
+    "annualDates": {
+      "2026": "03-02",
+      "2027": "03-22",
+      "2028": "03-11",
+      "2029": "02-28",
+      "2030": "03-18"
+    }
+  },
+  {
+    "id": "pesach",
+    "title": "ფესახი · პირველი საღამო",
+    "when": "check:03-04",
+    "category": "faith",
+    "regions": [],
+    "context": "ფესახი მზის ჩასვლისას იწყება. სადღესასწაულო ვახშამზე, სედერზე, ებრაული ოჯახები ეგვიპტიდან გამოსვლის ამბავს იხსენებენ და მაცას, უფუარ პურს, მიირთმევენ.",
+    "source": "https://www.hebcal.com/holidays/pesach",
+    "sourceTitle": "Hebcal · ებრაული კალენდარი",
+    "tone": "celebration",
+    "annualDates": {
+      "2026": "04-01",
+      "2027": "04-21",
+      "2028": "04-10",
+      "2029": "03-30",
+      "2030": "04-17"
+    }
+  },
+  {
+    "id": "rosh-hashanah",
+    "title": "როშ ჰაშანა · ებრაული ახალი წელი",
+    "when": "check:09-10",
+    "category": "faith",
+    "regions": [],
+    "context": "ებრაული ახალი წელი მზის ჩასვლისას იწყება და ორ დღეს გრძელდება. სადღესასწაულო სუფრაზე თაფლში ამოვლებულ ვაშლს მიირთმევენ და ერთმანეთს ტკბილ წელიწადს უსურვებენ.",
+    "source": "https://www.hebcal.com/holidays/rosh-hashana",
+    "sourceTitle": "Hebcal · ებრაული კალენდარი",
+    "tone": "celebration",
+    "annualDates": {
+      "2026": "09-11",
+      "2027": "10-01",
+      "2028": "09-20",
+      "2029": "09-09",
+      "2030": "09-27"
+    }
+  },
+  {
+    "id": "yom-kippur",
+    "title": "იომ ქიფური · მიტევების დღე",
+    "when": "check:09-10",
+    "category": "faith",
+    "regions": [],
+    "context": "ებრაული კალენდრით მონანიების ათდღიანი პერიოდი იომ ქიფურით სრულდება. მზის ჩასვლისას იწყება დაახლოებით 25-საათიანი მარხვა, სინაგოგებში კი ხანგრძლივად ლოცულობენ.",
+    "source": "https://www.hebcal.com/holidays/yom-kippur",
+    "sourceTitle": "Hebcal · ებრაული კალენდარი",
+    "tone": "solemn",
+    "annualDates": {
+      "2026": "09-20",
+      "2027": "10-10",
+      "2028": "09-29",
+      "2029": "09-18",
+      "2030": "10-06"
+    }
+  },
+  {
+    "id": "hanukkah",
+    "title": "ხანუქა · პირველი საღამო",
+    "when": "check:11-12",
+    "category": "faith",
+    "regions": [],
+    "context": "ებრაული სინათლის დღესასწაული მზის ჩასვლისას იწყება და რვა დღე გრძელდება. ხანუქიაზე, სადღესასწაულო შანდალზე, ყოველ საღამოს თითო სანთელს ამატებენ.",
+    "source": "https://www.hebcal.com/holidays/chanukah",
+    "sourceTitle": "Hebcal · ებრაული კალენდარი",
+    "tone": "celebration",
+    "annualDates": {
+      "2026": "12-04",
+      "2027": "12-24",
+      "2028": "12-12",
+      "2029": "12-01",
+      "2030": "12-20"
+    }
+  },
+  {
+    "id": "nino-winter",
+    "title": "ნინოობა · წმინდა ნინოს გარდაცვალების დღე",
+    "when": "01-27",
+    "category": "faith",
+    "regions": [],
+    "context": "იანვრის ნინოობაზე საქართველოს მართლმადიდებელი ეკლესია ქართლში ქრისტიანობის მქადაგებელ წმინდა ნინოს იხსენებს. ბოდბის მონასტერში, სადაც წმინდა ნინოა დაკრძალული, მის საფლავთან ლოცულობენ.",
+    "source": "https://1tv.ge/video/bodbeshi-ninooba-gansakutrebulad-aghinishna/",
+    "sourceTitle": "საქართველოს პირველი არხი",
+    "tone": "solemn"
+  },
+  {
+    "id": "annunciation",
+    "title": "ხარება",
+    "when": "04-07",
+    "category": "faith",
+    "regions": [],
+    "context": "საქართველოს მართლმადიდებელი ეკლესია იხსენებს სახარების ამბავს, რომლის თანახმადაც მთავარანგელოზმა გაბრიელმა მარიამს იესოს დაბადება ახარა.",
+    "source": "https://1tv.ge/news/martlmadidebeli-eklesia-kharebis-dghesaswauls-aghnishnavs-5/",
+    "sourceTitle": "საქართველოს პირველი არხი",
+    "tone": "celebration"
+  },
+  {
+    "id": "giorgoba-spring",
+    "title": "გაზაფხულის გიორგობა",
+    "when": "05-06",
+    "category": "faith",
+    "regions": [],
+    "context": "საქართველოს მართლმადიდებელი ეკლესია მაისში წმინდა გიორგის აღსრულების დღეს აღნიშნავს. ნოემბრის გიორგობა წმინდანის ბორბალზე წამებას უკავშირდება.",
+    "source": "https://1tv.ge/news/martlmadidebeli-eklesia-giorgobas-aghnishnavs-9/",
+    "sourceTitle": "საქართველოს პირველი არხი",
+    "tone": "celebration"
+  },
+  {
+    "id": "nino-summer",
+    "title": "ნინოობა · წმინდა ნინოს საქართველოში შემოსვლა",
+    "when": "06-01",
+    "category": "faith",
+    "regions": [],
+    "context": "საეკლესიო გადმოცემა წმინდა ნინოს საქართველოში შემოსვლას ფარავნის ტბის მიდამოებს უკავშირებს. ნინოობაზე ფოკის მონასტერში სადღესასწაულო წირვა ტარდება.",
+    "source": "https://1tv.ge/news/fokis-mamata-monastershi-sadghesaswaulo-liturgia-mimdinareobs/",
+    "sourceTitle": "საქართველოს პირველი არხი",
+    "tone": "celebration"
+  },
+  {
+    "id": "dormition-fast",
+    "title": "მარიამობის მარხვის დასაწყისი",
+    "when": "08-14",
+    "category": "faith",
+    "regions": [],
+    "context": "მართლმადიდებლები ღვთისმშობლის მიძინების დღესასწაულისთვის ორკვირიანი მარხვით ემზადებიან. ამ პერიოდში თევზით ხსნილი მხოლოდ ფერისცვალებაზეა.",
+    "source": "https://orthodoxy.ge/markhva.htm",
+    "sourceTitle": "Orthodoxy.ge",
+    "tone": "solemn"
+  },
+  {
+    "id": "transfiguration",
+    "title": "ფერისცვალება",
+    "when": "08-19",
+    "category": "faith",
+    "regions": [],
+    "context": "მართლმადიდებლურ ტაძრებში ფერისცვალებაზე ხილს აკურთხებენ. ეს ჩვეულება მადლიერების ნიშნად პირველი მოსავლის ტაძარში მიტანის ტრადიციას უკავშირდება.",
+    "source": "https://1tv.ge/video/martlmadidebeli-eklesia-feriscvalebas-aghnishnavs-4/",
+    "sourceTitle": "საქართველოს პირველი არხი",
+    "tone": "celebration"
+  },
+  {
+    "id": "nativity-fast",
+    "title": "შობის მარხვის დასაწყისი",
+    "when": "11-28",
+    "category": "faith",
+    "regions": [],
+    "context": "საქართველოს მართლმადიდებელ ეკლესიაში იწყება ქრისტეშობისთვის მზადების ორმოცდღიანი მარხვა, რომელსაც ფილიპეს მარხვასაც უწოდებენ.",
+    "source": "https://www.orthodoxy.ge/markhvebi/shobis_markhva.htm",
+    "sourceTitle": "Orthodoxy.ge",
+    "tone": "solemn"
+  },
+  {
+    "id": "barbaroba",
+    "title": "ბარბარობა",
+    "when": "12-17",
+    "category": "faith",
+    "regions": [],
+    "context": "წმინდა ბარბარეს ხსენების დღეს საქართველოში ბევრ ოჯახში ტრადიციულად ლობიანს აცხობენ.",
+    "source": "https://georgia.travel/lobiani",
+    "sourceTitle": "საქართველოს ტურიზმის ეროვნული ადმინისტრაცია",
+    "tone": "celebration"
+  },
+  {
+    "id": "great-lent",
+    "title": "დიდი მარხვის დასაწყისი",
+    "when": "easter-48",
+    "category": "faith",
+    "regions": [],
+    "context": "მართლმადიდებლებისთვის აღდგომის სამზადისის შვიდკვირიანი პერიოდი ორშაბათს იწყება. წინა საღამოს ტაძრებში შენდობის წესს ასრულებენ.",
+    "source": "https://1tv.ge/news/martlmadidebeli-qristianebistvis-didi-markhva-daiwyo/",
+    "sourceTitle": "საქართველოს პირველი არხი",
+    "tone": "solemn"
+  },
+  {
+    "id": "palm-sunday",
+    "title": "ბზობა",
+    "when": "easter-7",
+    "category": "faith",
+    "regions": [],
+    "context": "აღდგომის წინა კვირა დღეს მართლმადიდებლები ქრისტეს იერუსალიმში შესვლას იხსენებენ. ტაძარში მიტანილ ბზის ტოტებს მრევლი შინ მთელი წელი ინახავს.",
+    "source": "https://1tv.ge/video/dghes-bzobaa-meufe-shios-qadageba/",
+    "sourceTitle": "საქართველოს პირველი არხი",
+    "tone": "celebration"
+  },
+  {
+    "id": "holy-week",
+    "title": "ვნების შვიდეულის დასაწყისი",
+    "when": "easter-6",
+    "category": "faith",
+    "regions": [],
+    "context": "ბზობის მომდევნო ორშაბათს ვნების შვიდეული იწყება. მართლმადიდებლური ეკლესიის მსახურებები ამ კვირაში ქრისტეს ვნებას, ჯვარცმასა და დაკრძალვას ეძღვნება.",
+    "source": "https://1tv.ge/video/vnebis-shvideuli/",
+    "sourceTitle": "საქართველოს პირველი არხი",
+    "tone": "solemn"
+  },
+  {
+    "id": "holy-thursday",
+    "title": "დიდი ხუთშაბათი",
+    "when": "easter-3",
+    "category": "faith",
+    "regions": [],
+    "context": "ზოგიერთ ტაძარში ფეხთბანვის წესს ასრულებენ იმის გასახსენებლად, თუ როგორ დაბანა იესომ მოწაფეებს ფეხები. საღამოს მსახურებაზე ქრისტეს ვნების შესახებ სახარებიდან თორმეტ მონაკვეთს კითხულობენ.",
+    "source": "https://1tv.ge/news/samebis-tadzarshi-fekhtbanvis-rituali-shesrulda/",
+    "sourceTitle": "საქართველოს პირველი არხი",
+    "tone": "solemn"
+  },
+  {
+    "id": "ascension",
+    "title": "ამაღლება",
+    "when": "easter+39",
+    "category": "faith",
+    "regions": [],
+    "context": "აღდგომიდან მეორმოცე დღეს, ხუთშაბათს, მართლმადიდებლები ქრისტეს ზეცად ამაღლებას ზეიმობენ. სახარების მიხედვით, ეს მოვლენა ელეონის მთაზე მოწაფეების თვალწინ მოხდა.",
+    "source": "https://www.orthodoxy.ge/sakhli/tsesi/5.htm",
+    "sourceTitle": "Orthodoxy.ge",
+    "tone": "celebration"
+  },
+  {
+    "id": "pentecost",
+    "title": "სულთმოფენობა",
+    "when": "easter+49",
+    "category": "faith",
+    "regions": [],
+    "context": "აღდგომიდან ორმოცდამეათე დღეს მართლმადიდებლები მოციქულებზე სულიწმინდის გარდამოსვლას აღნიშნავენ. საქართველოში ამ დღეს ტაძრებს ყვავილებით რთავენ.",
+    "source": "https://1tv.ge/video/sultmofenoba/",
+    "sourceTitle": "საქართველოს პირველი არხი",
+    "tone": "celebration"
+  },
+  {
+    "id": "agri-herbs",
+    "title": "სათბურის მწვანილი იმერეთში",
+    "when": "months:01-02",
+    "category": "agriculture",
+    "regions": [
+      "IM"
+    ],
+    "context": "ზამთარში, როცა ღია გრუნტიდან მწვანილის მიწოდება იკლებს, ბაზარს დიდწილად იმერეთის სათბურები ამარაგებს. კამას და სხვა მწვანილს ფერმერები ზრდის ტემპის მიხედვით ჭრიან.",
+    "source": "https://east-fruit.com/en/news/will-georgia-supply-traditional-export-markets-with-herbs-this-season/",
+    "sourceTitle": "EastFruit — მწვანილის ზამთრის სეზონი საქართველოში",
+    "tone": "ordinary"
+  },
+  {
+    "id": "agri-pruning",
+    "title": "ვაზის ზამთრის გასხვლა",
+    "when": "months:01-02",
+    "category": "agriculture",
+    "regions": [],
+    "context": "ვაზს ფოთოლცვენიდან კვირტის გაშლამდე სხლავენ. ძლიერი ყინვისას რქა ადვილად ტყდება, ამიტომ მევენახეები სამუშაოს თბილ დღეებს ამთხვევენ.",
+    "source": "https://agrokavkaz.ge/video/vazis-skhvla-phormireba-vadebi-teqnika-videorcheva.html",
+    "sourceTitle": "აგროკავკასია — ვაზის სხვლა და ფორმირება",
+    "tone": "ordinary"
+  },
+  {
+    "id": "agri-tomato",
+    "title": "პომიდვრის ჩითილების გამოყვანა",
+    "when": "months:02-04",
+    "category": "agriculture",
+    "regions": [],
+    "context": "დაბლობში საადრეო პომიდორს კვალსათბურებში ხშირად თებერვლის პირველ ნახევარში თესავენ. უფრო გრილ ადგილებში და საგვიანო ჯიშებისთვის თესვა მოგვიანებით იწყება.",
+    "source": "https://agrokavkaz.ge/dargebi/mebostneoba/pomidori-moqhvana-movla-da-ramodenime-gamorcheuli-jishi.html",
+    "sourceTitle": "აგროკავკასია — პომიდვრის მოყვანა და მოვლა",
+    "tone": "ordinary"
+  },
+  {
+    "id": "agri-vine",
+    "title": "ვაზის საგაზაფხულო დარგვა",
+    "when": "months:03-03",
+    "category": "agriculture",
+    "regions": [],
+    "context": "ვაზის ნერგებს კვირტის გაშლამდე რგავენ. დასავლეთ საქართველოში საგაზაფხულო დარგვას ჩვეულებრივ მარტის შუა რიცხვებამდე ასრულებენ, აღმოსავლეთში კი სამუშაო შეიძლება თვის ბოლომდე გაგრძელდეს.",
+    "source": "https://agrokavkaz.ge/dargebi/mevenakheoba/vazis-dargva-vazis-dargvis-tsesi.html",
+    "sourceTitle": "აგროკავკასია — ვაზის დარგვის წესი",
+    "tone": "ordinary"
+  },
+  {
+    "id": "agri-blueberry-bloom",
+    "title": "ლურჯი მოცვის ყვავილობა აჭარაში",
+    "when": "months:03-04",
+    "category": "agriculture",
+    "regions": [
+      "AJ"
+    ],
+    "place": "ქობულეთი და ხელვაჩაური",
+    "context": "ზღვისპირა პლანტაციებში მოცვის ზოგი ჯიში მარტში იწყებს ყვავილობას, ზოგი კი აპრილში. ყვავილობის ხანგრძლივობა ჯიშსა და ადგილობრივ პირობებზეა დამოკიდებული.",
+    "source": "https://agronews.ge/lurji-motsvis-skhvadaskhva-jishebis-phenologiuri-phazebis-mimdinareoba-atcharashi/",
+    "sourceTitle": "AgroNews — ლურჯი მოცვის განვითარების ფაზები აჭარაში",
+    "tone": "ordinary"
+  },
+  {
+    "id": "agri-maize",
+    "title": "სიმინდის საგაზაფხულო თესვა",
+    "when": "months:04-05",
+    "category": "agriculture",
+    "regions": [],
+    "context": "სიმინდის თესვის გავრცელებული ვადა აპრილის შუა რიცხვებიდან მაისის დასაწყისამდეა. დაბლობზე ნიადაგი უფრო ადრე თბება, შემაღლებულ ადგილებში კი თესვა ხშირად გვიან იწყება.",
+    "source": "https://dspace.nplg.gov.ge/bitstream/1234/581545/1/MiwatmoqmedebisMemcenareobisaDaMecxoveleobis_1983.pdf#page=195",
+    "sourceTitle": "ეროვნული ბიბლიოთეკა — სიმინდის თესვის ვადები",
+    "tone": "ordinary"
+  },
+  {
+    "id": "agri-tea",
+    "title": "ტყიბულის მთის ჩაის პირველი კრეფა",
+    "when": "months:04-05",
+    "category": "agriculture",
+    "regions": [
+      "IM"
+    ],
+    "place": "ტყიბული, ოკრიბა",
+    "context": "ოკრიბაში ჩაის ზრდასრულ ბუჩქებზე პირველ ნაზ ყლორტებს ჩვეულებრივ აპრილის ბოლოს კრეფენ. გაზაფხულის სწრაფი ზრდის პერიოდში წლიური მოსავლის მნიშვნელოვან ნაწილს იღებენ.",
+    "source": "https://www.origin-gi.com/wp-content/uploads/2017/06/4-tkibuli-mountain-tea.pdf#page=1",
+    "sourceTitle": "ტყიბულის მთის ჩაი — გეოგრაფიული აღნიშვნის სპეციფიკაცია",
+    "tone": "ordinary"
+  },
+  {
+    "id": "agri-tkemali",
+    "title": "მწვანე ტყემლის პირველი მოსავალი",
+    "when": "months:05-05",
+    "category": "agriculture",
+    "regions": [],
+    "context": "ტყემლის სეზონი ჩვეულებრივ მაისში იწყება. როგორც კი ნაყოფს კურკა გაუმაგრდება, პირველ საწებელს ხარშავენ და ქინძით, ომბალოთი და ცერეცოთი აზავებენ.",
+    "source": "https://georgia.travel/ka/%E1%83%A5%E1%83%90%E1%83%A0%E1%83%97%E1%83%A3%E1%83%9A%E1%83%98-%E1%83%A1%E1%83%90%E1%83%AC%E1%83%94%E1%83%91%E1%83%94%E1%83%9A%E1%83%98-%E1%83%A2%E1%83%A7%E1%83%94%E1%83%9B%E1%83%90%E1%83%9A%E1%83%98",
+    "sourceTitle": "Georgia Travel — ქართული საწებლები და ტყემალი",
+    "tone": "ordinary"
+  },
+  {
+    "id": "agri-dambalkhacho",
+    "title": "დამბალხაჭოს დამზადების სეზონი ფშავში",
+    "when": "months:05-08",
+    "category": "agriculture",
+    "regions": [
+      "MM"
+    ],
+    "place": "ფშავი",
+    "context": "მაისიდან საქონელი საძოვარზე გადის და წველა იმატებს. მეტი ხაჭო გროვდება, ამიტომ ფშავში დამბალხაჭოს ყველაზე დიდი რაოდენობით ზაფხულში ამზადებენ.",
+    "source": "https://kvirispalitra.ge/article/43217-dambalkhatco-othkhi-dis-fshauri-khizilala/",
+    "sourceTitle": "კვირის პალიტრა — დამბალხაჭოს მწარმოებელი დები ფშავიდან",
+    "tone": "ordinary"
+  },
+  {
+    "id": "agri-tusheti",
+    "title": "ფარის აყვანა თუშეთის საზაფხულო საძოვრებზე",
+    "when": "months:05-05",
+    "category": "agriculture",
+    "regions": [
+      "KA"
+    ],
+    "place": "შირაქი და თუშეთი",
+    "context": "თუში მწყემსები შირაქის ზამთრის საძოვრებიდან ფარას თუშეთის ალპური მდელოებისკენ ერეკებიან. მთაში ასვლის დრო ჩვეულებრივ მაისის ბოლოს ემთხვევა და გზის მდგომარეობაზეა დამოკიდებული.",
+    "source": "https://rec-caucasus.org/wp-content/uploads/2020/08/1574947976.pdf#page=14",
+    "sourceTitle": "REC Caucasus — საძოვრების მართვა საქართველოში",
+    "tone": "ordinary"
+  },
+  {
+    "id": "agri-early-potato",
+    "title": "საადრეო კარტოფილის აღება მარნეულში",
+    "when": "months:05-06",
+    "category": "agriculture",
+    "regions": [
+      "KK"
+    ],
+    "place": "მარნეული",
+    "context": "მარნეულის სოფლებში ახალ კარტოფილს ხშირად მაისის ბოლოსა და ივნისის დასაწყისში იღებენ. მეზობელ ბოლნისში მოსავლის აღება შეიძლება ივლისის დასაწყისამდე გადაიწიოს.",
+    "source": "https://www.care-caucasus.org.ge/download.php?filename=bolnisi1.pdf#page=21",
+    "sourceTitle": "CARE კავკასია — ადრეული კარტოფილი ქვემო ქართლში",
+    "tone": "ordinary"
+  },
+  {
+    "id": "agri-blueberries",
+    "title": "ლურჯი მოცვის ძირითადი მოსავალი",
+    "when": "months:06-07",
+    "category": "agriculture",
+    "regions": [],
+    "context": "ადგილობრივი ლურჯი მოცვის ძირითადი მოსავალი ივნისსა და ივლისში შემოდის. ადრეული და საგვიანო ჯიშების კრეფა ერთმანეთს ენაცვლება.",
+    "source": "https://east-fruit.com/en/news/georgian-imports-of-blueberries-in-the-off-season-are-keeping-up-the-surge-that-started-in-2018/",
+    "sourceTitle": "EastFruit — ქართული მოცვის სეზონი",
+    "tone": "ordinary"
+  },
+  {
+    "id": "agri-guda",
+    "title": "თუშური გუდის დამზადება",
+    "when": "months:06-08",
+    "category": "agriculture",
+    "regions": [
+      "KA"
+    ],
+    "place": "თუშეთი",
+    "context": "ზაფხულში თუშურ ცხვარს დაახლოებით ორი თვის განმავლობაში ყოველდღე წველიან. ამ რძით მთის საძოვრებზე მწყემსები ტრადიციულ გუდის ყველს ამზადებენ.",
+    "source": "https://www.fondazioneslowfood.com/en/ark-of-taste-slow-food/tusheti-sheep/",
+    "sourceTitle": "Slow Food — თუშური ცხვარი და გუდის ყველი",
+    "tone": "ordinary"
+  },
+  {
+    "id": "agri-early-apples",
+    "title": "საადრეო ვაშლი იმერეთსა და კახეთში",
+    "when": "months:06-08",
+    "category": "agriculture",
+    "regions": [
+      "IM",
+      "KA"
+    ],
+    "context": "ივნისის ბოლოდან პირველი ვაშლი იმერეთისა და კახეთის ბაღებში მწიფდება. ზაფხულის განმავლობაში სხვა რეგიონების საადრეო ჯიშებიც შემოდის.",
+    "source": "https://elibrary.mepa.gov.ge/Ge/Files/ViewFile/1132#page=4",
+    "sourceTitle": "სოფლის მეურნეობის სამინისტროს ბიბლიოთეკა — ვაშლის წარმოება",
+    "tone": "ordinary"
+  },
+  {
+    "id": "agri-wheat",
+    "title": "ხორბლის მკა საქართველოს რეგიონებში",
+    "when": "months:07-08",
+    "category": "agriculture",
+    "regions": [
+      "KA",
+      "KK",
+      "SK",
+      "SJ"
+    ],
+    "context": "კახეთსა და ქვემო ქართლში ხორბლის მკა, როგორც წესი, ივლისის ბოლოსთვის მთავრდება. შიდა ქართლსა და სამცხე-ჯავახეთში მოსავლის აღება აგვისტოშიც გრძელდება.",
+    "source": "https://mepa.gov.ge/Ge/Files/ViewFile/22789#page=44",
+    "sourceTitle": "სოფლის მეურნეობის სამინისტრო — ხორბლის წარმოება",
+    "tone": "ordinary"
+  },
+  {
+    "id": "agri-peaches",
+    "title": "ატმისა და ვაშლატამას კრეფა კახეთში",
+    "when": "months:07-08",
+    "category": "agriculture",
+    "regions": [
+      "KA"
+    ],
+    "context": "კახეთის ბაღებში ატმისა და ვაშლატამას ძირითად მოსავალს ივლისსა და აგვისტოში კრეფენ. საგვიანო ჯიშების ნაყოფი ზოგჯერ სექტემბერშიც მწიფდება.",
+    "source": "https://east-fruit.com/en/news/nectarine-season-continues-in-georgia-thanks-to-italian-varieties/",
+    "sourceTitle": "EastFruit — ატმისა და ვაშლატამას სეზონი",
+    "tone": "ordinary"
+  },
+  {
+    "id": "agri-anakliuri",
+    "title": "ანაკლიური თხილის კრეფა სამეგრელოში",
+    "when": "months:07-08",
+    "category": "agriculture",
+    "regions": [
+      "SZ"
+    ],
+    "place": "სამეგრელო",
+    "context": "ადგილობრივ ჯიშს, ანაკლიურს, რომელსაც ფუტურამსაც უწოდებენ, ჩვეულებრივ ივლისის ბოლოდან აგვისტოს ჩათვლით კრეფენ. მწიფე ნაყოფი საბურველს ადვილად სცილდება.",
+    "source": "https://nfa.gov.ge/Ge/Files/Download/4426#page=13",
+    "sourceTitle": "სურსათის ეროვნული სააგენტო — თხილის ჯიშები, ანაკლიური",
+    "tone": "ordinary"
+  },
+  {
+    "id": "agri-jara",
+    "title": "ჯარას თაფლის აღება აჭარაში",
+    "when": "months:07-09",
+    "category": "agriculture",
+    "regions": [
+      "AJ"
+    ],
+    "place": "მთიანი აჭარა",
+    "context": "ჯარას ტრადიციული სკებიდან თაფლს დაახლოებით ივლისის შუა რიცხვებიდან სექტემბრის ბოლომდე იღებენ. მეფუტკრეები სკის გასახსნელად თბილ, უღრუბლო დღეს არჩევენ.",
+    "source": "https://visitbatumi.com/en/blog/en-t-ap-lis-xilva-jaras-ska-746",
+    "sourceTitle": "Visit Batumi — ჯარას სკა და თაფლის აღება",
+    "tone": "ordinary"
+  },
+  {
+    "id": "agri-tea-summer",
+    "title": "ჩაის საზაფხულო კრეფა ოკრიბაში",
+    "when": "months:08-08",
+    "category": "agriculture",
+    "regions": [
+      "IM"
+    ],
+    "place": "ტყიბული, ოკრიბა",
+    "context": "ივნისში ჩაის ბუჩქის ზრდა ნელდება, აგვისტოში კი ოკრიბის პლანტაციებში უხვად კრეფენ სამ-ოთხფოთლიან ყლორტებს. შემოდგომის მოახლოებასთან ერთად მოსავალი თანდათან იკლებს.",
+    "source": "https://www.origin-gi.com/wp-content/uploads/2017/06/4-tkibuli-mountain-tea.pdf#page=1",
+    "sourceTitle": "ტყიბულის მთის ჩაი — გეოგრაფიული აღნიშვნის სპეციფიკაცია",
+    "tone": "ordinary"
+  },
+  {
+    "id": "agri-apples",
+    "title": "ვაშლის კრეფა შიდა ქართლში",
+    "when": "months:09-10",
+    "category": "agriculture",
+    "regions": [
+      "SK"
+    ],
+    "context": "შიდა ქართლში ვაშლის ძირითადი მოსავლის კრეფა ჩვეულებრივ სექტემბერში იწყება და ჯიშის მიხედვით ოქტომბრის ბოლომდე გრძელდება. ვაშლი რეგიონის მეხილეებისთვის შემოსავლის მნიშვნელოვანი წყაროა.",
+    "source": "https://elibrary.mepa.gov.ge/Ge/Files/ViewFile/1132#page=4",
+    "sourceTitle": "სოფლის მეურნეობის სამინისტროს ბიბლიოთეკა — ვაშლის წარმოება",
+    "tone": "ordinary"
+  },
+  {
+    "id": "agri-potato",
+    "title": "კარტოფილის აღება სამცხე-ჯავახეთში",
+    "when": "months:09-10",
+    "category": "agriculture",
+    "regions": [
+      "SJ"
+    ],
+    "context": "სამცხე-ჯავახეთში კარტოფილის ძირითად მოსავალს სექტემბერსა და ოქტომბერში იღებენ. ამ მარაგით ადგილობრივ ბაზარს მომდევნო გაზაფხულამდე ამარაგებენ.",
+    "source": "https://east-fruit.com/en/news/potato-deficit-gets-no-harsher-as-georgia-transitions-to-the-new-potato-season-what-will-happen-to-prices/",
+    "sourceTitle": "EastFruit — კარტოფილის მოსავალი სამცხე-ჯავახეთში",
+    "tone": "ordinary"
+  },
+  {
+    "id": "agri-flocks",
+    "title": "პირუტყვის დაბრუნება ზამთრის საძოვრებზე",
+    "when": "months:09-11",
+    "category": "agriculture",
+    "regions": [],
+    "context": "შემოდგომაზე მწყემსებს ფარები და ნახირი მთის საზაფხულო საძოვრებიდან ბარში ჩამოჰყავთ. სხვადასხვა მარშრუტზე გადარეკვა სექტემბრის მეორე ნახევრიდან ნოემბრის ბოლომდე მიმდინარეობს.",
+    "source": "https://bulletin.woah.org/?article=5088&edition=6871&panorama=veterinary-surveillance-points-for-animal-migration-routes-in-georgia-2&pdf=panorama#page=2",
+    "sourceTitle": "ცხოველთა ჯანმრთელობის მსოფლიო ორგანიზაცია — გადარეკვის გზები საქართველოში",
+    "tone": "ordinary"
+  },
+  {
+    "id": "agri-winter-wheat",
+    "title": "საშემოდგომო ხორბლის თესვა",
+    "when": "months:09-10",
+    "category": "agriculture",
+    "regions": [
+      "KA",
+      "KK",
+      "SK"
+    ],
+    "place": "აღმოსავლეთი საქართველო",
+    "context": "საშემოდგომო ხორბალს ძირითადად სექტემბერსა და ოქტომბერში თესავენ. ნიადაგს წინასწარ ამუშავებენ და ხვნის წესს იმის მიხედვით არჩევენ, თუ რა კულტურა მოჰყავდათ ნაკვეთზე.",
+    "source": "https://agrokavkaz.ge/dargebi/memcenareoba/sashemodgomo-khorblis-thesvisthvis-niadagis-damushaveba.html",
+    "sourceTitle": "აგროკავკასია — საშემოდგომო ხორბლის თესვა",
+    "tone": "ordinary"
+  },
+  {
+    "id": "agri-apiary",
+    "title": "საფუტკრის მომზადება ზამთრისთვის",
+    "when": "months:09-10",
+    "category": "agriculture",
+    "regions": [],
+    "context": "სექტემბრის ბოლოსა და ოქტომბრის დასაწყისში, როცა ფუტკარს სკაში ნაკლები ნექტარი შეაქვს, მეფუტკრეები ოჯახებს ამოწმებენ. ათვალიერებენ ფიჭას, აფასებენ ბარტყის რაოდენობას და საკვების მარაგს.",
+    "source": "https://agrokavkaz.ge/dargebi/mefutkreoba/sashemodgomo-samushaoebi-saphutkreshi.html",
+    "sourceTitle": "აგროკავკასია — საშემოდგომო სამუშაოები საფუტკრეში",
+    "tone": "ordinary"
+  },
+  {
+    "id": "agri-rkatsiteli",
+    "title": "რქაწითლის რთველი კახეთში",
+    "when": "months:09-09",
+    "category": "agriculture",
+    "regions": [
+      "KA"
+    ],
+    "context": "კახეთში რქაწითლის კრეფა ხშირად სექტემბერში იწყება. ყურძნის დამწიფების კვალდაკვალ ოჯახის წევრები და ნათესავები დილაადრიან იკრიბებიან ვენახში.",
+    "source": "https://georgia.travel/ka/%E1%83%A0%E1%83%97%E1%83%95%E1%83%94%E1%83%9A%E1%83%98-%E1%83%A1%E1%83%90%E1%83%A5%E1%83%90%E1%83%A0%E1%83%97%E1%83%95%E1%83%94%E1%83%9A%E1%83%9D%E1%83%A8%E1%83%98",
+    "sourceTitle": "Georgia Travel — რთველი საქართველოში",
+    "tone": "ordinary"
+  },
+  {
+    "id": "agri-mujuretuli",
+    "title": "მუჯურეთულის სიმწიფე რაჭაში",
+    "when": "months:10-10",
+    "category": "agriculture",
+    "regions": [
+      "RL"
+    ],
+    "place": "რაჭა",
+    "context": "მუჯურეთული სრულ სიმწიფეს ჩვეულებრივ ოქტომბრის შუა რიცხვებში აღწევს. ხვანჭკარის მიკროზონაში ამ ჯიშისა და ალექსანდროულის ყურძნისგან „ხვანჭკარას“ აყენებენ.",
+    "source": "https://wine.gov.ge/Ge/VarietyRed",
+    "sourceTitle": "ღვინის ეროვნული სააგენტო — მუჯურეთული",
+    "tone": "ordinary"
+  },
+  {
+    "id": "agri-usakhelouri",
+    "title": "უსახელოურის რთველი ლეჩხუმში",
+    "when": "months:10-10",
+    "category": "agriculture",
+    "regions": [
+      "RL"
+    ],
+    "place": "ლეჩხუმი",
+    "context": "უსახელოურის კრეფა ლეჩხუმში, როგორც წესი, ოქტომბრის მეორე ნახევარში იწყება და დაახლოებით ორ კვირას გრძელდება. საკრეფ დროს მევენახეები ყურძნის შაქრიანობისა და მჟავიანობის მიხედვით არჩევენ.",
+    "source": "https://agrokavkaz.ge/dargebi/mevenakheoba/qarthuli-vazis-jishebis-mimokhilva-usakhelouri.html",
+    "sourceTitle": "აგროკავკასია — უსახელოური",
+    "tone": "ordinary"
+  },
+  {
+    "id": "agri-early-mandarin",
+    "title": "საადრეო მანდარინის კრეფა შავი ზღვის სანაპიროზე",
+    "when": "months:10-10",
+    "category": "agriculture",
+    "regions": [
+      "AB",
+      "SZ",
+      "AJ",
+      "GU"
+    ],
+    "context": "საადრეო ჯიშებს, მათ შორის „ქართულ საადრეოს“, ოქტომბრის მეორე ნახევრიდან კრეფენ. აფხაზეთსა და სამეგრელოში მანდარინი ხშირად ათი-თხუთმეტი დღით ადრე მწიფდება, ვიდრე აჭარასა და გურიაში.",
+    "source": "https://iverieli.nplg.gov.ge/bitstream/1234/481646/1/Chveni_Sofeli_2016_N15.pdf#page=15",
+    "sourceTitle": "ჩვენი სოფელი — ციტრუსების კრეფის ვადები",
+    "tone": "ordinary"
+  },
+  {
+    "id": "agri-mandarins",
+    "title": "მანდარინის ძირითადი მოსავალი აჭარასა და გურიაში",
+    "when": "months:11-12",
+    "category": "agriculture",
+    "regions": [
+      "AJ",
+      "GU"
+    ],
+    "context": "მანდარინის მასობრივი კრეფა ჩვეულებრივ ნოემბერში იწყება და დეკემბრის ბოლომდე გრძელდება. კონკრეტულ ბაღში სეზონის დასაწყისი ჯიშსა და ამინდზეა დამოკიდებული.",
+    "source": "https://elibrary.mepa.gov.ge/-/Files/Download/7037#page=184",
+    "sourceTitle": "სოფლის მეურნეობის სამინისტროს ბიბლიოთეკა — მანდარინის კრეფის სეზონი",
+    "tone": "ordinary"
+  },
+  {
+    "id": "agri-chkhaveri",
+    "title": "ჩხავერის გვიანი რთველი გურიასა და აჭარაში",
+    "when": "months:12-12",
+    "category": "agriculture",
+    "regions": [
+      "GU",
+      "AJ"
+    ],
+    "context": "გურიასა და აჭარაში ჩხავერის კრეფა ზოგჯერ დეკემბრამდე გრძელდება. მევენახეები ყურძნის შაქრიანობას აკვირდებიან და რთველის დროს ვენახის მდებარეობის მიხედვითაც არჩევენ.",
+    "source": "https://georgia.travel/georgian-traditions-and-rituals/rtveli-in-georgia",
+    "sourceTitle": "Georgia Travel — რთველი საქართველოს რეგიონებში",
+    "tone": "ordinary"
+  },
+  {
+    "id": "intl-braille",
+    "title": "ბრაილის მსოფლიო დღე",
+    "when": "01-04",
+    "category": "global",
+    "regions": [],
+    "context": "უსინათლო მკითხველი ბრაილის შრიფტით დაწერილ ტექსტს თითებით კითხულობს. ამ სისტემით შესაძლებელია ასოების, რიცხვებისა და მუსიკალური ნოტების ჩაწერაც.",
+    "source": "https://www.un.org/en/observances/world-braille-day",
+    "sourceTitle": "გაერო",
+    "tone": "ordinary"
+  },
+  {
+    "id": "intl-education",
+    "title": "განათლების საერთაშორისო დღე",
+    "when": "01-24",
+    "category": "global",
+    "regions": [],
+    "context": "გაერო ამ დღეს განათლებას მშვიდობასა და სიღარიბის დაძლევას უკავშირებს. ყურადღება ეთმობა როგორც სკოლაში სწავლის შესაძლებლობას, ისე ზრდასრულთა განათლებას.",
+    "source": "https://www.unesco.org/en/days/education",
+    "sourceTitle": "იუნესკო",
+    "tone": "ordinary"
+  },
+  {
+    "id": "intl-women-science",
+    "title": "მეცნიერ ქალთა და გოგონათა საერთაშორისო დღე",
+    "when": "02-11",
+    "category": "global",
+    "regions": [],
+    "context": "მეცნიერი ქალები საკუთარ კვლევებსა და პროფესიულ გამოცდილებას აცნობენ მოსწავლეებს. შეხვედრების ერთ-ერთი თემაა ის დაბრკოლებები, რომლებსაც გოგონები სამეცნიერო კარიერის არჩევისას აწყდებიან.",
+    "source": "https://www.unesco.org/en/days/women-girls-science",
+    "sourceTitle": "იუნესკო",
+    "tone": "ordinary"
+  },
+  {
+    "id": "intl-radio",
+    "title": "რადიოს მსოფლიო დღე",
+    "when": "02-13",
+    "category": "global",
+    "regions": [],
+    "context": "რადიოსადგურები სპეციალურ გადაცემებს ამზადებენ და მსმენელებს საუბარში რთავენ. ადგილობრივი რადიო განსაკუთრებით მნიშვნელოვანია იქ, სადაც ინტერნეტზე წვდომა შეზღუდულია.",
+    "source": "https://www.unesco.org/en/days/world-radio",
+    "sourceTitle": "იუნესკო",
+    "tone": "celebration"
+  },
+  {
+    "id": "intl-mother-language",
+    "title": "მშობლიური ენის საერთაშორისო დღე",
+    "when": "02-21",
+    "category": "global",
+    "regions": [],
+    "context": "იუნესკო ამ დღეს ენობრივ მრავალფეროვნებასა და მრავალენოვან განათლებას უძღვნის. ერთ-ერთი მთავარი საკითხია ბავშვისთვის ნაცნობ ენაზე წერა-კითხვის სწავლა.",
+    "source": "https://www.unesco.org/en/days/mother-language",
+    "sourceTitle": "იუნესკო",
+    "tone": "ordinary"
+  },
+  {
+    "id": "intl-engineering",
+    "title": "ინჟინერიის მსოფლიო დღე მდგრადი განვითარებისთვის",
+    "when": "03-04",
+    "category": "global",
+    "regions": [],
+    "context": "სასმელი წყლის მიწოდება, ენერგიის დაზოგვა და უსაფრთხო ინფრასტრუქტურის მოწყობა იმ ამოცანებს შორისაა, რომლებზეც ამ დღეს ინჟინრები საუბრობენ.",
+    "source": "https://www.unesco.org/en/days/engineering-sustainable-development",
+    "sourceTitle": "იუნესკო",
+    "tone": "ordinary"
+  },
+  {
+    "id": "intl-math",
+    "title": "მათემატიკის საერთაშორისო დღე",
+    "when": "03-14",
+    "category": "global",
+    "regions": [],
+    "context": "თარიღის ამერიკული ჩანაწერი 3/14 π რიცხვის პირველ სამ ციფრს ემთხვევა. ამ თარიღს მათემატიკის მოყვარულები „პის დღის“ სახელითაც იცნობენ.",
+    "source": "https://www.unesco.org/en/days/mathematics",
+    "sourceTitle": "იუნესკო",
+    "tone": "celebration"
+  },
+  {
+    "id": "intl-poetry",
+    "title": "პოეზიის მსოფლიო დღე",
+    "when": "03-21",
+    "category": "global",
+    "regions": [],
+    "context": "პოეტები და მკითხველები ლექსებს საჯაროდ კითხულობენ. იუნესკოსთვის ამ დღის ერთ-ერთი მიზანი ზეპირსიტყვიერი ტრადიციებისა და საფრთხის წინაშე მყოფ ენებზე შექმნილი პოეზიის შენარჩუნებაა.",
+    "source": "https://www.unesco.org/en/days/poetry",
+    "sourceTitle": "იუნესკო",
+    "tone": "celebration"
+  },
+  {
+    "id": "intl-water",
+    "title": "წყლის მსოფლიო დღე",
+    "when": "03-22",
+    "category": "global",
+    "regions": [],
+    "context": "სასმელი წყლის ხელმისაწვდომობა და მტკნარი წყლის მარაგების დაცვა ამ დღის მთავარი თემებია. ამ თარიღს უკავშირდება გაეროს ყოველწლიური ანგარიშის წარდგენაც წყლის რესურსების შესახებ.",
+    "source": "https://www.unesco.org/en/days/world-water",
+    "sourceTitle": "იუნესკო",
+    "tone": "ordinary"
+  },
+  {
+    "id": "intl-sports",
+    "title": "სპორტის საერთაშორისო დღე განვითარებისა და მშვიდობისთვის",
+    "when": "04-06",
+    "category": "global",
+    "regions": [],
+    "context": "გუნდურ თამაშებში სხვადასხვა წარმოშობის ადამიანები საერთო წესებით თამაშობენ. ამ დღეს სპორტული ორგანიზაციები ყურადღებას ამახვილებენ თანამშრომლობაზე, თანასწორობასა და სპორტში ჩართვის შესაძლებლობაზე.",
+    "source": "https://www.unesco.org/en/days/sport-development-and-peace",
+    "sourceTitle": "იუნესკო",
+    "tone": "ordinary"
+  },
+  {
+    "id": "intl-health",
+    "title": "ჯანმრთელობის მსოფლიო დღე",
+    "when": "04-07",
+    "category": "global",
+    "regions": [],
+    "context": "თარიღი უკავშირდება 1948 წელს ჯანმრთელობის მსოფლიო ორგანიზაციის დაარსებას. ყოველ წელს ორგანიზაცია საზოგადოებრივი ჯანმრთელობის ერთ საკითხს არჩევს და მას საერთაშორისო კამპანიას უძღვნის.",
+    "source": "https://www.who.int/campaigns/world-health-day",
+    "sourceTitle": "ჯანმრთელობის მსოფლიო ორგანიზაცია",
+    "tone": "ordinary"
+  },
+  {
+    "id": "intl-art",
+    "title": "ხელოვნების მსოფლიო დღე",
+    "when": "04-15",
+    "category": "global",
+    "regions": [],
+    "context": "გამოფენებზე, შეხვედრებსა და სახელოსნოებში დამთვალიერებლები ხელოვანების ნამუშევრებსა და მუშაობის სხვადასხვა ტექნიკას ეცნობიან. იუნესკო ყურადღებას ამახვილებს სკოლებში ხელოვნების სწავლებაზეც.",
+    "source": "https://www.unesco.org/en/days/world-art",
+    "sourceTitle": "იუნესკო",
+    "tone": "celebration"
+  },
+  {
+    "id": "intl-earth",
+    "title": "დედამიწის დღე",
+    "when": "04-22",
+    "category": "global",
+    "regions": [],
+    "context": "დედამიწის დღის ერთ-ერთი მთავარი თემაა დაზიანებული ეკოსისტემების აღდგენა. ტყეების, მდინარეებისა და ნიადაგის მდგომარეობა პირდაპირ უკავშირდება ადამიანების საკვებსა და წყალს.",
+    "source": "https://www.un.org/en/observances/earth-day/background",
+    "sourceTitle": "გაერო",
+    "tone": "ordinary"
+  },
+  {
+    "id": "intl-books",
+    "title": "წიგნისა და საავტორო უფლებების მსოფლიო დღე",
+    "when": "04-23",
+    "category": "global",
+    "regions": [],
+    "context": "იუნესკო გამომცემლებთან, წიგნის გამყიდველებსა და ბიბლიოთეკებთან ერთად ყოველწლიურად ასახელებს წიგნის მსოფლიო დედაქალაქს. 2021 წელს ეს წოდება თბილისს ერგო.",
+    "source": "https://www.unesco.org/en/days/world-book-and-copyright",
+    "sourceTitle": "იუნესკო",
+    "tone": "celebration"
+  },
+  {
+    "id": "intl-work-safety",
+    "title": "სამუშაო ადგილზე უსაფრთხოებისა და ჯანმრთელობის დაცვის მსოფლიო დღე",
+    "when": "04-28",
+    "category": "global",
+    "regions": [],
+    "context": "შრომის საერთაშორისო ორგანიზაცია ამ თარიღს სამუშაოზე უბედური შემთხვევებისა და პროფესიული დაავადებების პრევენციას უძღვნის. მუშაკები და დამსაქმებლები სამუშაო გარემოში არსებულ საფრთხეებს განიხილავენ.",
+    "source": "https://www.ilo.org/safeday",
+    "sourceTitle": "შრომის საერთაშორისო ორგანიზაცია",
+    "tone": "ordinary"
+  },
+  {
+    "id": "intl-jazz",
+    "title": "ჯაზის საერთაშორისო დღე",
+    "when": "04-30",
+    "category": "global",
+    "regions": [],
+    "context": "მუსიკოსები სხვადასხვა ქვეყნიდან ერთობლივ კონცერტებს მართავენ. დღის საგანმანათლებლო პროგრამებში მსმენელები ჯაზის ისტორიასა და იმპროვიზაციის ხელოვნებას ეცნობიან.",
+    "source": "https://www.unesco.org/en/international-jazz-day",
+    "sourceTitle": "იუნესკო",
+    "tone": "celebration"
+  },
+  {
+    "id": "intl-press",
+    "title": "პრესის თავისუფლების მსოფლიო დღე",
+    "when": "05-03",
+    "category": "global",
+    "regions": [],
+    "context": "ჟურნალისტები და უფლებადამცველები მედიის დამოუკიდებლობასა და ჟურნალისტების უსაფრთხოებას განიხილავენ. ამ დღეს იხსენებენ პროფესიული მოვალეობის შესრულებისას დაღუპულ ჟურნალისტებსაც.",
+    "source": "https://www.unesco.org/en/days/press-freedom",
+    "sourceTitle": "იუნესკო",
+    "tone": "solemn"
+  },
+  {
+    "id": "intl-nurses",
+    "title": "ექთნების საერთაშორისო დღე",
+    "when": "05-12",
+    "category": "global",
+    "regions": [],
+    "context": "თარიღი თანამედროვე საექთნო საქმის ერთ-ერთი ფუძემდებლის, ფლორენს ნაიტინგეილის დაბადების დღეს ემთხვევა. პროფესიული გაერთიანებები ამ დღეს ექთნების შრომასა და სამუშაო პირობებზე საუბრობენ.",
+    "source": "https://www.icn.ch/how-we-do-it/campaigns/international-nurses-day",
+    "sourceTitle": "ექთნების საერთაშორისო საბჭო",
+    "tone": "celebration"
+  },
+  {
+    "id": "intl-museums",
+    "title": "მუზეუმების საერთაშორისო დღე",
+    "when": "05-18",
+    "category": "global",
+    "regions": [],
+    "context": "მუზეუმები დამთვალიერებლებს სპეციალურ გამოფენებსა და საგანმანათლებლო პროგრამებზე იწვევენ. ზოგ მუზეუმში ღონისძიებები რამდენიმე დღეს გრძელდება და მათი განრიგი ყოველწლიურად იცვლება.",
+    "source": "https://icom.museum/en/international-museum-day-2/",
+    "sourceTitle": "მუზეუმების საერთაშორისო საბჭო",
+    "tone": "celebration"
+  },
+  {
+    "id": "intl-bees",
+    "title": "ფუტკრის მსოფლიო დღე",
+    "when": "05-20",
+    "category": "global",
+    "regions": [],
+    "context": "ფუტკრები და სხვა მწერები ხეხილსა და მრავალ სასოფლო-სამეურნეო კულტურას ამტვერიანებენ. მეფუტკრეებისა და ფერმერებისთვის მნიშვნელოვანია დამმტვერავების საბინადრო გარემოს დაცვა.",
+    "source": "https://www.fao.org/world-bee-day/en",
+    "sourceTitle": "FAO",
+    "tone": "ordinary"
+  },
+  {
+    "id": "intl-tea",
+    "title": "ჩაის საერთაშორისო დღე",
+    "when": "05-21",
+    "category": "global",
+    "regions": [],
+    "context": "ჩაის კულტურა აერთიანებს ფოთლის მოყვანის, კრეფის, დამუშავებისა და სასმლის მომზადების ტრადიციებს. ეს დღე იმ მცირე მეურნეობებსაც ეძღვნება, რომელთათვისაც ჩაი შემოსავლის წყაროა.",
+    "source": "https://www.fao.org/international-tea-day/en/",
+    "sourceTitle": "FAO",
+    "tone": "celebration"
+  },
+  {
+    "id": "intl-bicycle",
+    "title": "ველოსიპედის მსოფლიო დღე",
+    "when": "06-03",
+    "category": "global",
+    "regions": [],
+    "context": "ველოსიპედით ყოველდღიური მგზავრობა გადაადგილებასა და ფიზიკურ აქტივობას აერთიანებს. ამ დღეს ქალაქებში უსაფრთხო ველომარშრუტებისა და სუფთა ჰაერის მნიშვნელობაზე საუბრობენ.",
+    "source": "https://www.who.int/campaigns/world-bicycle-day/",
+    "sourceTitle": "ჯანმრთელობის მსოფლიო ორგანიზაცია",
+    "tone": "celebration"
+  },
+  {
+    "id": "intl-environment",
+    "title": "გარემოს დაცვის მსოფლიო დღე",
+    "when": "06-05",
+    "category": "global",
+    "regions": [],
+    "context": "საქართველოში ამ დღეს საძოვრების მართვასა და კლიმატის ცვლილებაზე სასწავლო შეხვედრებიც მიუძღვნეს. კურსში ექვსი რეგიონის სხვადასხვა მუნიციპალიტეტის მცხოვრებლები მონაწილეობდნენ.",
+    "source": "https://georgia.un.org/en/130012-climate-change-and-land-pasture-degradation",
+    "sourceTitle": "გაერო საქართველოში",
+    "tone": "ordinary"
+  },
+  {
+    "id": "intl-food-safety",
+    "title": "სურსათის უვნებლობის მსოფლიო დღე",
+    "when": "06-07",
+    "category": "global",
+    "regions": [],
+    "context": "საქართველოში სურსათის ეროვნულმა სააგენტომ და პარტნიორებმა ამ დღეს სურსათის სტანდარტებსა და საკვებით გამოწვეული დაავადებების თავიდან აცილებაზე ისაუბრეს.",
+    "source": "https://www.fao.org/georgia/resources/detail/The-World-Food-Safety-Day-in-Georgia/en",
+    "sourceTitle": "FAO საქართველოში",
+    "tone": "ordinary"
+  },
+  {
+    "id": "intl-blood-donors",
+    "title": "სისხლის დონორის მსოფლიო დღე",
+    "when": "06-14",
+    "category": "global",
+    "regions": [],
+    "context": "სამედიცინო დაწესებულებები მადლობას უხდიან სისხლის უანგარო დონორებს. რეგულარული დონაცია სისხლის მარაგის შევსებას ემსახურება როგორც გეგმური ოპერაციების, ისე გადაუდებელი დახმარებისთვის.",
+    "source": "https://www.who.int/campaigns/world-blood-donor-day",
+    "sourceTitle": "ჯანმრთელობის მსოფლიო ორგანიზაცია",
+    "tone": "ordinary"
+  },
+  {
+    "id": "intl-small-business",
+    "title": "მიკრო, მცირე და საშუალო საწარმოების დღე",
+    "when": "06-27",
+    "category": "global",
+    "regions": [],
+    "context": "მეწარმეები სამუშაო შეხვედრებზე ბიზნესის წამოწყებისა და მართვის გამოცდილებას ერთმანეთს უზიარებენ. გაეროს მიერ დაწესებული დღე მცირე საწარმოების როლს უსვამს ხაზს დასაქმებასა და ადგილობრივ ეკონომიკაში.",
+    "source": "https://mandates.un.org/mandate/A/RES/71/279",
+    "sourceTitle": "გაეროს გენერალური ასამბლეა",
+    "tone": "ordinary"
+  },
+  {
+    "id": "intl-youth-skills",
+    "title": "ახალგაზრდების უნარების მსოფლიო დღე",
+    "when": "07-15",
+    "category": "global",
+    "regions": [],
+    "context": "პროფესიული სასწავლებლები, დამსაქმებლები და ახალგაზრდები განიხილავენ, რა პრაქტიკული ცოდნაა საჭირო პირველი სამსახურის დასაწყებად ან საკუთარი საქმის წამოსაწყებად.",
+    "source": "https://www.un.org/en/observances/world-youth-skills-day",
+    "sourceTitle": "გაერო",
+    "tone": "ordinary"
+  },
+  {
+    "id": "intl-chess",
+    "title": "ჭადრაკის მსოფლიო დღე",
+    "when": "07-20",
+    "category": "global",
+    "regions": [],
+    "context": "1924 წელს ამ დღეს პარიზში ჭადრაკის საერთაშორისო ფედერაცია დაარსდა. ჭადრაკის მოყვარულები თარიღს ტურნირებითა და დამწყებთათვის თამაშის სწავლებით აღნიშნავენ.",
+    "source": "https://www.un.org/en/observances/world-chess-day",
+    "sourceTitle": "გაერო",
+    "tone": "celebration"
+  },
+  {
+    "id": "intl-friendship",
+    "title": "მეგობრობის საერთაშორისო დღე",
+    "when": "07-30",
+    "category": "global",
+    "regions": [],
+    "context": "გაეროს გენერალურმა ასამბლეამ ეს დღე სხვადასხვა ქვეყნისა და კულტურის ადამიანებს შორის მეგობრობას მიუძღვნა. განსაკუთრებული მნიშვნელობა ენიჭება ახალგაზრდების მონაწილეობას კულტურულ გაცვლაში.",
+    "source": "https://digitallibrary.un.org/record/708162/files/A_RES_65_275-EN.pdf",
+    "sourceTitle": "გაეროს გენერალური ასამბლეა",
+    "tone": "celebration"
+  },
+  {
+    "id": "intl-youth",
+    "title": "ახალგაზრდობის საერთაშორისო დღე",
+    "when": "08-12",
+    "category": "global",
+    "regions": [],
+    "context": "საქართველოში ამ თარიღს ახალგაზრდობის კვირეულიც მიუძღვნეს. საგამოფენო პროგრამამ სხვადასხვა რეგიონში მცხოვრები ახალგაზრდების საზოგადოებრივი ინიციატივები გააცნო დამთვალიერებლებს.",
+    "source": "https://georgia.un.org/en/194690-youth-week-august-12-14",
+    "sourceTitle": "გაერო საქართველოში",
+    "tone": "ordinary"
+  },
+  {
+    "id": "intl-humanitarian",
+    "remembranceScope": "international",
+    "title": "ჰუმანიტარული დახმარების მსოფლიო დღე",
+    "when": "08-19",
+    "category": "global",
+    "regions": [],
+    "context": "თარიღი უკავშირდება 2003 წელს ბაღდადში გაეროს ოფისზე თავდასხმას. ამ დღეს იხსენებენ დაღუპულ ჰუმანიტარულ მუშაკებს და კონფლიქტით დაზარალებული ადამიანების დაცვაზე საუბრობენ.",
+    "source": "https://www.un.org/en/observances/humanitarian-day",
+    "sourceTitle": "გაერო",
+    "tone": "remembrance"
+  },
+  {
+    "id": "intl-literacy",
+    "title": "წიგნიერების საერთაშორისო დღე",
+    "when": "09-08",
+    "category": "global",
+    "regions": [],
+    "context": "იუნესკო ამ დღეს ბავშვებისა და ზრდასრულების წერა-კითხვის სწავლებას უძღვნის. წიგნიერების საერთაშორისო პრემიებით იმ პროგრამებს აჯილდოებენ, რომლებიც ადამიანებს ამ უნარების განვითარებაში ეხმარება.",
+    "source": "https://www.unesco.org/en/days/literacy",
+    "sourceTitle": "იუნესკო",
+    "tone": "ordinary"
+  },
+  {
+    "id": "intl-peace",
+    "title": "მშვიდობის საერთაშორისო დღე",
+    "when": "09-21",
+    "category": "global",
+    "regions": [],
+    "context": "გაერო ქვეყნებს ამ დღეს 24 საათით ცეცხლის შეწყვეტისა და ძალადობისგან თავის შეკავებისკენ მოუწოდებს. მშვიდობისადმი მიძღვნილი შეხვედრების ერთ-ერთი თემაა კონფლიქტების დიალოგით მოგვარება.",
+    "source": "https://www.unesco.org/en/days/peace",
+    "sourceTitle": "იუნესკო",
+    "tone": "solemn"
+  },
+  {
+    "id": "intl-tourism",
+    "title": "ტურიზმის მსოფლიო დღე",
+    "when": "09-27",
+    "category": "global",
+    "regions": [],
+    "context": "2024 წელს ტურიზმის მსოფლიო დღის საერთაშორისო ღონისძიებას თბილისმა უმასპინძლა. შეხვედრის თემა იყო ტურიზმისა და კულტურული გაცვლის როლი მშვიდობის განმტკიცებაში.",
+    "source": "https://www.untourism.int/world-tourism-day-2024",
+    "sourceTitle": "გაეროს ტურიზმის ორგანიზაცია",
+    "tone": "ordinary"
+  },
+  {
+    "id": "intl-coffee",
+    "title": "ყავის საერთაშორისო დღე",
+    "when": "10-01",
+    "category": "global",
+    "regions": [],
+    "context": "ყავის საერთაშორისო ორგანიზაციამ საერთო თარიღი სხვადასხვა ქვეყანაში ყავის მოყვარულების გასაერთიანებლად შეარჩია. დღის ერთ-ერთი თემაა იმ ფერმერების შრომა, რომლებიც ყავას აწარმოებენ.",
+    "source": "https://ico.org/international-coffee-day/",
+    "sourceTitle": "ყავის საერთაშორისო ორგანიზაცია",
+    "tone": "celebration"
+  },
+  {
+    "id": "intl-teachers",
+    "title": "მასწავლებლის მსოფლიო დღე",
+    "when": "10-05",
+    "category": "global",
+    "regions": [],
+    "context": "თარიღი უკავშირდება 1966 წელს მასწავლებელთა სტატუსის შესახებ საერთაშორისო რეკომენდაციის მიღებას. მასში მასწავლებელთა მომზადების, პროფესიული განვითარებისა და სამუშაო პირობების საკითხებია განხილული.",
+    "source": "https://www.unesco.org/en/days/teachers",
+    "sourceTitle": "იუნესკო",
+    "tone": "celebration"
+  },
+  {
+    "id": "intl-mental-health",
+    "title": "ფსიქიკური ჯანმრთელობის მსოფლიო დღე",
+    "when": "10-10",
+    "category": "global",
+    "regions": [],
+    "context": "ადამიანები ფსიქიკურ ჯანმრთელობასთან დაკავშირებულ გამოცდილებას უზიარებენ ერთმანეთს. სპეციალისტები და საზოგადოებრივი ორგანიზაციები მხარდაჭერის ხელმისაწვდომობასა და სტიგმის შემცირებაზე საუბრობენ.",
+    "source": "https://www.who.int/campaigns/world-mental-health-day",
+    "sourceTitle": "ჯანმრთელობის მსოფლიო ორგანიზაცია",
+    "tone": "ordinary"
+  },
+  {
+    "id": "intl-food",
+    "title": "სურსათის მსოფლიო დღე",
+    "when": "10-16",
+    "category": "global",
+    "regions": [],
+    "context": "ფერმერები, მეცნიერები და ადგილობრივი თემები განიხილავენ, როგორ გახდეს მრავალფეროვანი და სრულფასოვანი საკვები ყველასთვის ხელმისაწვდომი. ამ თარიღს სასკოლო კონკურსებსაც უძღვნიან.",
+    "source": "https://www.fao.org/world-food-day/en",
+    "sourceTitle": "FAO",
+    "tone": "ordinary"
+  },
+  {
+    "id": "intl-living-heritage",
+    "title": "არამატერიალური კულტურული მემკვიდრეობის საერთაშორისო დღე",
+    "when": "10-17",
+    "category": "global",
+    "regions": [],
+    "context": "სიმღერა, ცეკვა, ხელოსნობა და კერძების მომზადების წესები ცოცხალი მემკვიდრეობის ნაწილია. ამ ტრადიციებს ადამიანები ყოველდღიური პრაქტიკითა და მომდევნო თაობისთვის ცოდნის გაზიარებით ინარჩუნებენ.",
+    "source": "https://www.unesco.org/en/days/intangible-heritage",
+    "sourceTitle": "იუნესკო",
+    "tone": "celebration"
+  },
+  {
+    "id": "intl-coding",
+    "title": "პროგრამირების მსოფლიო დღე",
+    "when": "10-29",
+    "category": "global",
+    "regions": [],
+    "context": "იუნესკომ ეს დღე 2024 წელს პირველად აღნიშნა. ყურადღება ეთმობა იმას, როგორ სწავლობენ მოსწავლეები პრობლემის ნაწილებად დაყოფასა და საკუთარი პროგრამების შექმნას.",
+    "source": "https://www.unesco.org/en/days/coding",
+    "sourceTitle": "იუნესკო",
+    "tone": "ordinary"
+  },
+  {
+    "id": "intl-science",
+    "title": "მეცნიერების მსოფლიო დღე მშვიდობისა და განვითარებისთვის",
+    "when": "11-10",
+    "category": "global",
+    "regions": [],
+    "context": "მკვლევრები საზოგადოებას აცნობენ თავიანთ საქმიანობას და განმარტავენ, როგორ უკავშირდება სამეცნიერო აღმოჩენები ყოველდღიურ ცხოვრებას. იუნესკო ამ დღეს მეცნიერებასთან დაკავშირებულ საჯარო დისკუსიებს უწყობს ხელს.",
+    "source": "https://www.unesco.org/en/days/science-peace-development",
+    "sourceTitle": "იუნესკო",
+    "tone": "ordinary"
+  },
+  {
+    "id": "intl-children",
+    "title": "ბავშვთა მსოფლიო დღე",
+    "when": "11-20",
+    "category": "global",
+    "regions": [],
+    "context": "საქართველოში გაეროს ბავშვთა ფონდმა ამ დღეს ბავშვებთან და ახალგაზრდებთან ერთად განიხილა ბავშვის უფლებათა კოდექსის განხორციელება და ოჯახების წინაშე არსებული სირთულეები.",
+    "source": "https://www.unicef.org/georgia/press-releases/world-childrens-day-unicef-georgia-summarizes-results-children-over-three-decades",
+    "sourceTitle": "UNICEF საქართველო",
+    "tone": "ordinary"
+  },
+  {
+    "id": "intl-disability",
+    "title": "შეზღუდული შესაძლებლობის მქონე პირთა საერთაშორისო დღე",
+    "when": "12-03",
+    "category": "global",
+    "regions": [],
+    "context": "დღის მთავარი საკითხია საზოგადოების ცხოვრებაში თანაბარი მონაწილეობა. მისაწვდომი შენობები, ტრანსპორტი და სხვადასხვა ფორმატში მოწოდებული ინფორმაცია ბარიერების მოხსნის კონკრეტული მაგალითებია.",
+    "source": "https://www.unesco.org/en/days/international-day-persons-disabilities",
+    "sourceTitle": "იუნესკო",
+    "tone": "ordinary"
+  },
+  {
+    "id": "intl-soil",
+    "title": "ნიადაგის მსოფლიო დღე",
+    "when": "12-05",
+    "category": "global",
+    "regions": [],
+    "context": "ნიადაგის ნაყოფიერებაზეა დამოკიდებული როგორც მოსავალი, ისე საკვების წარმოება. ამ დღეს ფერმერები და მეცნიერები ნიადაგის დაცვის გზებსა და ეროზიის შედეგებზე საუბრობენ.",
+    "source": "https://www.fao.org/world-soil-day/en",
+    "sourceTitle": "FAO",
+    "tone": "ordinary"
+  },
+  {
+    "id": "intl-human-rights",
+    "title": "ადამიანის უფლებათა დაცვის საერთაშორისო დღე",
+    "when": "12-10",
+    "category": "global",
+    "regions": [],
+    "context": "1948 წელს ამ დღეს გაეროს გენერალურმა ასამბლეამ ადამიანის უფლებათა საყოველთაო დეკლარაცია მიიღო. დეკლარაციის საფუძველია ყველა ადამიანის თანასწორობა ღირსებითა და უფლებებით.",
+    "source": "https://www.unesco.org/en/days/human-rights",
+    "sourceTitle": "იუნესკო",
+    "tone": "ordinary"
+  },
+  {
+    "id": "intl-mountains",
+    "title": "მთის საერთაშორისო დღე",
+    "when": "12-11",
+    "category": "global",
+    "regions": [],
+    "context": "მთაში მცხოვრები თემებისთვის საძოვრების მოვლა, წყლის რესურსების დაცვა და ადგილობრივი მეურნეობების შენარჩუნება ერთმანეთთან მჭიდროდ არის დაკავშირებული. გაერო ამ დღეს მთიანი რეგიონების განვითარებას უძღვნის.",
+    "source": "https://www.fao.org/international-mountain-day/en/",
+    "sourceTitle": "FAO",
+    "tone": "ordinary"
+  },
+  {
+    "id": "meatfare-memorial",
+    "remembranceScope": "community",
+    "title": "ხორციელის შაბათი",
+    "when": "easter-57",
+    "category": "faith",
+    "regions": [],
+    "context": "ხორციელის კვირის წინა შაბათს მართლმადიდებელთა ეკლესიებში მიცვალებულებს იხსენიებენ. ეს დღე წინ უსწრებს დიდი მარხვის დაწყებას.",
+    "source": "https://logos.org.ge/geo/micvalebultamosaxseniebelidgeebi.php",
+    "sourceTitle": "ქრისტიანული კვლევის საერთაშორისო ცენტრი · მიცვალებულთა მოსახსენიებელი დღეები",
+    "tone": "remembrance"
+  },
+  {
+    "id": "lenten-memorial-2",
+    "remembranceScope": "community",
+    "title": "დიდი მარხვის მეორე შაბათი · მიცვალებულთა ხსენება",
+    "when": "easter-36",
+    "category": "faith",
+    "regions": [],
+    "context": "მართლმადიდებლური ტრადიციით, დიდი მარხვის მეორე შაბათი მიცვალებულთა საერთო მოხსენიების დღეა.",
+    "source": "https://logos.org.ge/geo/micvalebultamosaxseniebelidgeebi.php",
+    "sourceTitle": "ქრისტიანული კვლევის საერთაშორისო ცენტრი · მიცვალებულთა მოსახსენიებელი დღეები",
+    "tone": "remembrance"
+  },
+  {
+    "id": "lenten-memorial-3",
+    "remembranceScope": "community",
+    "title": "დიდი მარხვის მესამე შაბათი · მიცვალებულთა ხსენება",
+    "when": "easter-29",
+    "category": "faith",
+    "regions": [],
+    "context": "მართლმადიდებლური ტრადიციით, დიდი მარხვის მესამე შაბათი მიცვალებულთა საერთო მოხსენიების დღეა.",
+    "source": "https://logos.org.ge/geo/micvalebultamosaxseniebelidgeebi.php",
+    "sourceTitle": "ქრისტიანული კვლევის საერთაშორისო ცენტრი · მიცვალებულთა მოსახსენიებელი დღეები",
+    "tone": "remembrance"
+  },
+  {
+    "id": "lenten-memorial-4",
+    "remembranceScope": "community",
+    "title": "დიდი მარხვის მეოთხე შაბათი · მიცვალებულთა ხსენება",
+    "when": "easter-22",
+    "category": "faith",
+    "regions": [],
+    "context": "მართლმადიდებლური ტრადიციით, დიდი მარხვის მეოთხე შაბათი მიცვალებულთა საერთო მოხსენიების დღეა.",
+    "source": "https://logos.org.ge/geo/micvalebultamosaxseniebelidgeebi.php",
+    "sourceTitle": "ქრისტიანული კვლევის საერთაშორისო ცენტრი · მიცვალებულთა მოსახსენიებელი დღეები",
+    "tone": "remembrance"
+  },
+  {
+    "id": "thomas-memorial",
+    "remembranceScope": "community",
+    "title": "თომას კვირიაკის სამშაბათი",
+    "when": "easter+9",
+    "category": "faith",
+    "regions": [],
+    "context": "კვირაცხოვლობის მომდევნო სამშაბათს მიცვალებულთა საეკლესიო მოხსენიების დღეა. ის აღდგომის მომდევნო ორშაბათისგან განსხვავებული თარიღია.",
+    "source": "https://logos.org.ge/geo/micvalebultamosaxseniebelidgeebi.php",
+    "sourceTitle": "ქრისტიანული კვლევის საერთაშორისო ცენტრი · მიცვალებულთა მოსახსენიებელი დღეები",
+    "tone": "remembrance"
+  },
+  {
+    "id": "pentecost-memorial",
+    "remembranceScope": "community",
+    "title": "სულის შაბათი",
+    "when": "easter+48",
+    "category": "faith",
+    "regions": [],
+    "context": "სულთმოფენობის წინა შაბათს მართლმადიდებელი ეკლესია მიცვალებულებს იხსენიებს.",
+    "source": "https://logos.org.ge/geo/micvalebultamosaxseniebelidgeebi.php",
+    "sourceTitle": "ქრისტიანული კვლევის საერთაშორისო ცენტრი · მიცვალებულთა მოსახსენიებელი დღეები",
+    "tone": "remembrance"
+  },
+  {
+    "id": "dimitri-memorial",
+    "remembranceScope": "community",
+    "title": "დიმიტრის შაბათი",
+    "when": "dimitri-saturday",
+    "category": "faith",
+    "regions": [],
+    "context": "დიმიტრი თესალონიკელის ხსენების დღის წინ, შაბათს, ტაძრებში მიცვალებულთათვის ლოცულობენ. სხვა მნიშვნელოვანი მსახურების დამთხვევისას წესი შეიძლება შეიცვალოს.",
+    "source": "https://sazu.ge/calendar/texts/69",
+    "sourceTitle": "საქართველოს საპატრიარქოს საზოგადოებასთან ურთიერთობის სამსახური",
+    "tone": "remembrance"
+  },
+  {
+    "id": "catholic-all-souls",
+    "remembranceScope": "community",
+    "title": "მიცვალებულთა მოხსენიება კათოლიკურ ეკლესიაში",
+    "when": "11-02",
+    "category": "faith",
+    "regions": [],
+    "context": "ყოველთა წმინდანის დღის შემდეგ კათოლიკეები გარდაცვლილ ახლობლებს ლოცვით იხსენებენ და საფლავებს სტუმრობენ.",
+    "source": "https://www.catholic.ge/post/მორწმუნე-მიცვალებულთა-სულების-მოხსენიება-2-ნოემბერი",
+    "sourceTitle": "კათოლიკური ეკლესია საქართველოში",
+    "tone": "remembrance"
+  },
+  {
+    "id": "armenian-christmas-memorial",
+    "remembranceScope": "community",
+    "title": "მიცვალებულთა მოხსენიება სომეხთა სამოციქულო ეკლესიაში",
+    "when": "01-07",
+    "category": "faith",
+    "regions": [],
+    "context": "სომეხთა სამოციქულო ეკლესიის მრევლი შობისა და ნათლისღების მომდევნო დღეს გარდაცვლილ ახლობლებს იხსენებს.",
+    "source": "https://armenianchurch.ge/ka/2024-11-29-15-53-15/2019-05-10-22-13-34/2024-01-08-14-53-12",
+    "sourceTitle": "საქართველოს სომეხთა ეპარქია · მიცვალებულთა მოხსენიება",
+    "tone": "remembrance"
+  },
+  {
+    "id": "armenian-easter-memorial",
+    "remembranceScope": "community",
+    "title": "მიცვალებულთა ხსენება · აღდგომის მომდევნო დღე სომეხთა ეკლესიაში",
+    "when": "check:03-04",
+    "category": "faith",
+    "regions": [],
+    "context": "სომეხთა სამოციქულო ეკლესიაში ხუთი მთავარი დღესასწაულიდან თითოეულის მომდევნო დღე მიცვალებულთა ხსოვნას ეძღვნება. ეს თარიღი აღდგომის მომდევნო ორშაბათს ემთხვევა.",
+    "source": "https://armenianchurch.ge/ka/2024-11-29-15-53-15/2019-05-10-22-13-34/2024-01-08-14-53-12",
+    "sourceTitle": "საქართველოს სომეხთა ეპარქია · მიცვალებულთა მოხსენიება",
+    "tone": "remembrance",
+    "annualDates": {
+      "2026": "04-06",
+      "2027": "03-29",
+      "2028": "04-17",
+      "2029": "04-02",
+      "2030": "04-22"
+    }
+  },
+  {
+    "id": "armenian-vardavar-memorial",
+    "remembranceScope": "community",
+    "title": "მიცვალებულთა ხსენება · ვარდავარის მომდევნო დღე სომეხთა ეკლესიაში",
+    "when": "check:06-08",
+    "category": "faith",
+    "regions": [],
+    "context": "სომეხთა სამოციქულო ეკლესიაში ხუთი მთავარი დღესასწაულიდან თითოეულის მომდევნო დღე მიცვალებულთა ხსოვნას ეძღვნება. ეს თარიღი ვარდავარის მომდევნო ორშაბათს ემთხვევა.",
+    "source": "https://armenianchurch.ge/ka/2024-11-29-15-53-15/2019-05-10-22-13-34/2024-01-08-14-53-12",
+    "sourceTitle": "საქართველოს სომეხთა ეპარქია · მიცვალებულთა მოხსენიება",
+    "tone": "remembrance",
+    "annualDates": {
+      "2026": "07-13",
+      "2027": "07-05",
+      "2028": "07-24",
+      "2029": "07-09",
+      "2030": "07-29"
+    }
+  },
+  {
+    "id": "armenian-dormition-memorial",
+    "remembranceScope": "community",
+    "title": "მიცვალებულთა ხსენება · ღვთისმშობლის მიძინების მომდევნო დღე სომეხთა ეკლესიაში",
+    "when": "check:08-08",
+    "category": "faith",
+    "regions": [],
+    "context": "სომეხთა სამოციქულო ეკლესიაში ხუთი მთავარი დღესასწაულიდან თითოეულის მომდევნო დღე მიცვალებულთა ხსოვნას ეძღვნება. ეს თარიღი ღვთისმშობლის მიძინების მომდევნო ორშაბათს ემთხვევა.",
+    "source": "https://armenianchurch.ge/ka/2024-11-29-15-53-15/2019-05-10-22-13-34/2024-01-08-14-53-12",
+    "sourceTitle": "საქართველოს სომეხთა ეპარქია · მიცვალებულთა მოხსენიება",
+    "tone": "remembrance",
+    "annualDates": {
+      "2026": "08-17",
+      "2027": "08-16",
+      "2028": "08-14",
+      "2029": "08-13",
+      "2030": "08-19"
+    }
+  },
+  {
+    "id": "armenian-cross-memorial",
+    "remembranceScope": "community",
+    "title": "მიცვალებულთა ხსენება · ჯვართამაღლების მომდევნო დღე სომეხთა ეკლესიაში",
+    "when": "check:09-09",
+    "category": "faith",
+    "regions": [],
+    "context": "სომეხთა სამოციქულო ეკლესიაში ხუთი მთავარი დღესასწაულიდან თითოეულის მომდევნო დღე მიცვალებულთა ხსოვნას ეძღვნება. ეს თარიღი ჯვართამაღლების მომდევნო ორშაბათს ემთხვევა.",
+    "source": "https://armenianchurch.ge/ka/2024-11-29-15-53-15/2019-05-10-22-13-34/2024-01-08-14-53-12",
+    "sourceTitle": "საქართველოს სომეხთა ეპარქია · მიცვალებულთა მოხსენიება",
+    "tone": "remembrance",
+    "annualDates": {
+      "2026": "09-14",
+      "2027": "09-13",
+      "2028": "09-18",
+      "2029": "09-17",
+      "2030": "09-16"
+    }
+  }
+]

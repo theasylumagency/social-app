@@ -5,6 +5,7 @@ import Image from "next/image"
 import { displayDate } from "../../application/dashboard/model"
 import type { PlanningRun } from "../../blueprints/social/weekly-planning/model"
 import { type PostsBatch, type PostOutline, type PostVariant, type PostAsset, type PostChannel } from "../../blueprints/social/weekly-planning/posts"
+import { needsClientOriginal, ORIGINAL_REQUIRED } from "../../blueprints/social/weekly-planning/visual-source"
 import { changedCopyParts, postPresentation, postsPresentation } from "./weekly-posts-presentation"
 import { WeeklyPostsProgress } from "./weekly-posts-progress"
 import { VisualGenerationPanel, VisualsProvider } from "./visual-generation-panel"
@@ -18,6 +19,27 @@ function day(week: string, offset: number) {
   const date = new Date(`${week}T12:00:00Z`); date.setUTCDate(date.getUTCDate() + offset)
   const weekdays = ["კვირა", "ორშაბათი", "სამშაბათი", "ოთხშაბათი", "ხუთშაბათი", "პარასკევი", "შაბათი"]
   return `${weekdays[date.getUTCDay()]}, ${displayDate(date.toISOString())}`
+}
+
+function PostGuidance({ guidance }: { guidance: NonNullable<PostOutline["consideration"]> }) {
+  const { readerInterest, purchaseStep, boost, series } = guidance
+  const label = { test: "ფასიანი ცდის შეთავაზება", observe: "ჯერ დავაკვირდეთ", skip: "რეკლამას არ გირჩევთ" }[boost.decision]
+  return <details className="fp-post-details wp-details">
+    <summary>როგორ შევაფასოთ გამოხმაურება · {label}</summary>
+    <h4>რას გაუზიარებს მკითხველი სხვას?</h4><p>{readerInterest}</p>
+    {purchaseStep ? <><h4>ნაბიჯი შეძენისკენ</h4><p>{purchaseStep}</p></> : null}
+    <h4>{label}</h4><p>{boost.reason}</p><p>{boost.signal}</p>
+    {boost.study ? <>
+      <p>{boost.study.audience}</p><p>{boost.study.question}</p>
+      <h4>როდის შევაჩეროთ ცდა?</h4><p>{boost.study.stopRule}</p>
+      <p>პოსტის დადასტურება რეკლამას არ გაუშვებს. ცდისთვის ცალკე უნდა დაადასტუროთ თანხის ზღვარი, დასრულების თარიღი და შეჩერების წესი.</p>
+    </> : null}
+    {series ? <>
+      <h4>სერიის გაგრძელება</h4><p>{series.next}</p>
+      <h4>როდის გავაგრძელოთ?</h4><p>{series.continueWhen}</p>
+      <h4>როდის დავასრულოთ?</h4><p>{series.closeWhen}</p>
+    </> : null}
+  </details>
 }
 
 function CopyText({ variant, format }: { variant: PostVariant; format: PostOutline["format"] }) {
@@ -68,6 +90,7 @@ function PostCard({ run, post, index, state, assets, onAssets, readOnly = false,
     try { await navigator.clipboard.writeText([variant.caption, ...variant.frames.map((f) => [f.heading, f.body].filter(Boolean).join("\n")), variant.script, ...variant.onScreenText].filter(Boolean).join("\n\n")); setCopied(true) }
     catch { setError("კოპირება ვერ მოხერხდა. ტექსტის მონიშვნა და ხელით კოპირება შეგიძლიათ.") }
   }
+  const useOriginal = needsClientOriginal(post, run.payload.basis?.payload?.understanding)
   const hasUploads = ["image", "carousel", "story"].includes(post.format)
   return <article className="fp-post" id={readOnly ? `previous-post-${index + 1}` : `post-${index + 1}`}>
     <header className="fp-post-heading"><span className="fp-number">{String(index + 1).padStart(2, "0")}</span><div><p className="fp-day">{day(run.week, post.dayOffset)} <span>· შეთავაზებული დღე</span></p><h3>{post.title}</h3></div><span className="fp-format">{formats[post.format]}</span></header>
@@ -82,16 +105,18 @@ function PostCard({ run, post, index, state, assets, onAssets, readOnly = false,
       </section>
       {post.format !== "text" ? <aside className="fp-visual"><p className="wp-eyebrow">რეკომენდებული ვიზუალი</p><h4>{post.visual.kind === "video" ? "გადასაღები ვიდეო" : post.visual.kind === "photo" ? "ნამდვილი ფოტო" : post.visual.kind === "slides" ? "ვიზუალური სერია" : "მარტივი გრაფიკული გამოსახულება"} <span>{post.visual.aspectRatio}</span></h4><p>{post.visual.description}</p>
         {post.visual.frames.map((description, slot) => { const asset = assets.find((a) => a.postKey === postKey && a.slot === slot); return <div className="fp-visual-slot" key={slot}>{post.visual.frames.length > 1 ? <strong>{post.format === "reel" ? "სცენა" : "გამოსახულება"} {slot + 1}</strong> : null}{asset ? <><div className="fp-uploaded-image"><Image unoptimized width={asset.width} height={asset.height} src={`/api/weekly-planning/assets?id=${asset.id}`} alt={`${post.title} — ატვირთული გამოსახულება ${slot + 1}`} /></div><small>{asset.name} · {asset.width} × {asset.height}</small></> : <div className="fp-visual-placeholder" aria-label="გამოსახულება ჯერ არ არის"><svg viewBox="0 0 80 50" aria-hidden="true"><rect x="1" y="1" width="78" height="48" rx="5" /><circle cx="24" cy="17" r="5" /><path d="m5 44 23-18 15 12 14-17 18 23" /></svg><span>{post.format === "reel" ? "ვიდეო გადასაღებია" : "გამოსახულება დასამატებელია"}</span></div>}<p>{description}</p>{hasUploads ? <div className="fp-asset-actions"><label className="fp-upload-button" aria-disabled={busy !== null || readOnly}>{busy === slot ? "ინახება…" : asset ? "გამოსახულების შეცვლა" : "ჩემი გამოსახულების ატვირთვა"}<input type="file" accept="image/jpeg,image/png,image/webp" aria-label={`პოსტი ${index + 1}, გამოსახულება ${slot + 1}: ატვირთვა`} disabled={busy !== null || readOnly} onChange={(e) => { void upload(e.target.files?.[0], slot); e.target.value = "" }} /></label>{asset ? <button type="button" disabled={busy !== null || readOnly} onClick={() => void remove(slot)}>წაშლა</button> : null}</div> : null}</div> })}
-        {hasUploads ? <><small className="fp-file-hint">JPG, PNG ან WebP · მაქსიმუმ 8 MB თითო ფაილზე</small><VisualGenerationPanel runId={run.id} brandId={run.brandId} postKey={postKey} post={post} disabled={readOnly || busy !== null} onAssets={onAssets} /></> : <p className="fp-file-hint">რილისთვის საჭიროა ვიდეოს გადაღება. გამოსახულების გენერაცია ვიდეოს არ ქმნის.</p>}
+        {hasUploads ? <><small className="fp-file-hint">JPG, PNG ან WebP · მაქსიმუმ 8 MB თითო ფაილზე</small>{useOriginal ? <p className="fp-file-hint">{ORIGINAL_REQUIRED}</p> :
+          <VisualGenerationPanel runId={run.id} brandId={run.brandId} postKey={postKey} post={post} disabled={readOnly || busy !== null} onAssets={onAssets} />}</> : <p className="fp-file-hint">რილისთვის საჭიროა ვიდეოს გადაღება. გამოსახულების გენერაცია ვიდეოს არ ქმნის.</p>}
       </aside> : null}
     </div>
     {error ? <p className="wp-error" role="alert">{error}</p> : null}
     <details className="fp-post-details wp-details"><summary>რატომ ეს პოსტი და რას უნდა მივაღწიოთ</summary><p>{post.brief.takeaway}</p><ul>{post.brief.points.map((point) => <li key={point}>{point}</li>)}</ul><p><strong>რას ვერ დავპირდებით:</strong> {post.brief.mustNotSay.join(" · ")}</p></details>
+    {post.consideration ? <PostGuidance guidance={post.consideration} /> : null}
     <SocialScheduleControls brandId={run.brandId} runId={run.id} postKey={postKey} channels={post.channels.map((item) => item.channel)} enabled={!readOnly && approved} />
   </article>
 }
 
-export function WeeklyPostsClient({ run, batch, assets, onAssets, onStart, onRetry, onRepair, busy, readOnly = false }: { run: PlanningRun; batch: PostsBatch | null | undefined; assets: PostAsset[]; onAssets: (assets: PostAsset[]) => void; onStart: () => void; onRetry: () => void; onRepair?: () => void; busy: boolean; readOnly?: boolean }) {
+export function WeeklyPostsClient({ pendingPosts = [], run, batch, assets, onAssets, onStart, onRetry, onRepair, busy, readOnly = false }: { pendingPosts?: string[]; run: PlanningRun; batch: PostsBatch | null | undefined; assets: PostAsset[]; onAssets: (assets: PostAsset[]) => void; onStart: () => void; onRetry: () => void; onRepair?: () => void; busy: boolean; readOnly?: boolean }) {
   const [filter, setFilter] = useState<"all" | PostChannel>("all")
   const [calendar, setCalendar] = useState(false)
   const outline = batch?.payload.outline
@@ -101,14 +126,14 @@ export function WeeklyPostsClient({ run, batch, assets, onAssets, onStart, onRet
   const progress = postsPresentation(batch)
   return <VisualsProvider key={run.id} runId={run.id}><div className="fp-app">
     {progress.active && !readOnly ? <WeeklyPostsProgress key={batch.runId} batch={batch} /> : null}
-    {progress.completion ? <p className="fp-completion" role="status">{progress.completion}</p> : null}
+    {!pendingPosts.length && progress.completion ? <p className="fp-completion" role="status">{progress.completion}</p> : null}
     <WeeklyChannelPlanSummary plan={batch.payload.channelPlan} />
     {outline ? <><div className="fp-content-toolbar"><nav className="fp-channel-tabs" aria-label="პოსტების არხით გაფილტვრა">{(["all", "facebook", "instagram"] as const).map((channel) => <button key={channel} type="button" aria-pressed={filter === channel} onClick={() => setFilter(channel)}>{channel === "all" ? "ყველა" : channels[channel]} · {channel === "all" ? outline.posts.length : outline.posts.filter((p) => p.channels.some((c) => c.channel === channel)).length}</button>)}</nav><div className="fp-channel-tabs" aria-label="კონტენტის ხედი"><button type="button" aria-pressed={!calendar} onClick={() => setCalendar(false)}>სია</button><button type="button" aria-pressed={calendar} onClick={() => setCalendar(true)}>კვირის განრიგი</button></div></div>{calendar ? <section className="fp-calendar" aria-label="შეთავაზებული კვირის განრიგი">{Array.from({ length: 7 }, (_, offset) => <div key={offset}><h3>{day(run.week, offset)}</h3>{visible.filter(({ post }) => post.dayOffset === offset).map(({ post, index }) => <a key={index} href={`#${readOnly ? "previous-" : ""}post-${index + 1}`}><strong>{post.title}</strong><small>{post.channels.map((c) => channels[c.channel]).join(" · ")}</small></a>)}{!visible.some(({ post }) => post.dayOffset === offset) ? <p>პოსტი არ არის</p> : null}</div>)}</section> : null}{!visible.length ? <p className="wp-notice">{outline.posts.length ? "ამ არხისთვის ამ კვირაში პოსტები არჩეული არ არის." : "ამ კვირაში ორივე არხზე 0 პოსტია არჩეული. რაოდენობის გაზრდა კვირის ტაბში შეგიძლიათ."}</p> : null}</> : null}
     <section className="fp-week-summary"><div><p className="wp-eyebrow">თქვენი კვირა, პოსტებად</p><h2>{outline ? outline.posts.length ? `${outline.posts.length} პოსტი. ერთი მკაფიო მიზანი.` : "ამ კვირაში პოსტები შეჩერებულია." : "ვარჩევთ, რას გამოვაქვეყნებთ ამ კვირაში."}</h2><p>{outline?.summary ?? "ვაზუსტებთ პოსტების რაოდენობას, არხებსა და ფორმატებს. ტექსტები მზადყოფნისთანავე გამოჩნდება."}</p></div>{outline ? <div className="fp-week-stats"><strong>{outline.posts.length}<span>პოსტი</span></strong><strong>{outline.posts.reduce((n, p) => n + p.channels.length, 0)}<span>განთავსება</span></strong></div> : null}</section>
     {outline ? <><details className="fp-decisions-detail wp-details"><summary>რატომ {outline.posts.length} პოსტი და რატომ ეს არხები?</summary><div className="fp-decisions"><section><h3>რატომ {outline.posts.length} პოსტი?</h3><p>{outline.cadenceReason}</p></section><section><h3>სად და რატომ?</h3><p>{outline.channelReason}</p></section></div></details><p className="fp-proposal-note">არხები და დღეები შეთავაზებულია. გამოქვეყნებისთვის საჭიროა დადასტურებული კონტენტი, მოქმედი კავშირი და შენახული ზუსტი განრიგი.</p><nav className="fp-agenda" aria-label="ამ კვირის პოსტები">{visible.map(({ post: p, index: i }) => <a key={i} href={readOnly ? `#previous-post-${i + 1}` : `#post-${i + 1}`}><span>{String(i + 1).padStart(2, "0")} · {formats[p.format]}</span><strong>{p.title}</strong><small>{p.channels.map((c) => channels[c.channel]).join(" + ")}</small></a>)}</nav></> : null}
 
     {batch.status === "failed" ? <section className="wp-error" role="alert"><p>{batch.error}</p><button className="wp-button" disabled={busy} onClick={onRetry}>მომზადების გაგრძელება</button></section> : null}
-    {visible.map(({ post, index }) => <PostCard key={`${run.id}:${index}:${filter}`} run={run} post={post} index={index} state={postPresentation(batch, `p${index + 1}`)} assets={assets} onAssets={onAssets} readOnly={readOnly} approved={run.status === "approved" && Boolean(batch.approvedAt)} preferredChannel={filter === "all" ? undefined : filter} postVersion={batch.updatedAt} />)}
+    {visible.map(({ post, index }) => <PostCard key={`${run.id}:${index}:${filter}`} run={run} post={post} index={index} state={postPresentation(batch, `p${index + 1}`, pendingPosts.includes(`p${index + 1}`))} assets={assets} onAssets={onAssets} readOnly={readOnly} approved={run.status === "approved" && Boolean(batch.approvedAt) && !pendingPosts.includes(`p${index + 1}`)} preferredChannel={filter === "all" ? undefined : filter} postVersion={batch.updatedAt} />)}
     {issues.length ? <section className="wp-concerns"><h2>რა არის გასათვალისწინებელი</h2>{issues.map((issue, i) => <p key={i}><strong>{outline?.posts[Number(issue.postKey.slice(1)) - 1]?.title}:</strong> {issue.message}</p>)}{batch.status === "ready" && issues.some((i) => i.severity === "blocking") && onRepair && !readOnly ? <button className="wp-button" disabled={busy} onClick={onRepair}>მხოლოდ დასაზუსტებელი პოსტების გასწორება</button> : null}</section> : null}
     {batch.status === "ready" ? <details className="wp-details fp-copy-review"><summary>ტექსტების შემოწმება</summary><p>{batch.payload.review?.summary}</p></details> : null}
   </div></VisualsProvider>

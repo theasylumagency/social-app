@@ -1,3 +1,8 @@
+import { ACCOUNT_RULES, modelWeeks, planningModes } from "../../blueprints/social/strategy/small-account"
+import { currentProposal } from "../../blueprints/social/strategy/language"
+import { CONTRAST_RULE, productMeasurements } from "../../blueprints/social/weekly-planning/product-contrast"
+import { planningDays, CALENDAR_INSTRUCTIONS } from "./idea-bank"
+import { culturalContext } from "../../blueprints/social/calendar"
 import type { BrandId, IsoDate, IsoDateTime } from "../../core/domain"
 import type { AudienceRef } from "../../blueprints/social/audience"
 import type { PlanningRun, PlanningPayload } from "../../blueprints/social/weekly-planning/model"
@@ -16,12 +21,15 @@ export function planningAudienceRefs(p: PlanningPayload) {
 export function compilePlanningContext(run: PlanningRun) {
   const p = run.payload
   const basis = p.basis.payload
+  const strategy = currentProposal(p.socialStrategy?.payload.proposal)
+  const evidence = modelWeeks(p.evidence ?? [])
   const landscape = compileLandscapeContext(basis)
   const refs = planningAudienceRefs(p)
   const envelope = basis.envelope!
   const end = new Date(`${run.week}T12:00:00Z`); end.setUTCDate(end.getUTCDate() + 6)
   return {
-    ...landscape,
+    ...landscape, productMeasurements: productMeasurements(basis),
+    culturalCalendar: culturalContext(run.week), editorialDays: planningDays(run.week),
     selectedBrandGoals: p.socialStrategy?.payload.proposal ? [{ goalKey: "g1", title: p.socialStrategy.payload.proposal.objective, desiredChange: p.socialStrategy.payload.proposal.plan.audienceChange, rationale: p.socialStrategy.payload.proposal.rationale, progressSignals: p.socialStrategy.payload.proposal.measurement.map((m) => m.signal) }] : basis.goals.filter((g) => basis.feedback.selectedGoalIds?.includes(g.id)).map((g, i) => ({ goalKey: `g${i + 1}`, title: g.title, desiredChange: g.desiredChange, rationale: g.rationale, progressSignals: g.progressSignals })),
     communicationProfiles: basis.profiles.map((profile) => ({
       audienceKey: refs.find((r) => r.ref.source === profile.audience.source && r.ref.id === profile.audience.id)!.key,
@@ -34,13 +42,13 @@ export function compilePlanningContext(run: PlanningRun) {
     userPriority: p.priority || null, revisionNote: p.revisionNote || null,
     previousVersion: p.previousVersion, priorPlans: p.priorWeeks,
     recentEditorialWork: recentEditorialWork(p, run.week),
-    socialStrategy: p.socialStrategy?.payload.proposal ?? null,
+    socialStrategy: strategy, accountModes: p.accountModes ?? planningModes(p.evidence ?? [], strategy, run.week),
     strategyVersion: p.socialStrategy ? { id: p.socialStrategy.id, revision: p.socialStrategy.revision, approvedAt: p.socialStrategy.payload.approvedAt } : null,
-    recentResults: (p.evidence ?? []).filter((e) => e.availability === "available"),
-    recentSignals: (p.evidence ?? []).flatMap((e) => e.observations),
-    evidenceReview: p.evidence ?? [],
-    channelContext: { recommendations: p.socialStrategy?.payload.proposal?.channels ?? [], confirmedDestinations: [], publishingSchedule: null },
-    dataAvailability: { performance: p.evidence?.some((e) => e.availability === "available") ? "suppliedObservations" : "unavailable", proof: "notSupplied", priorPlansAreResults: false },
+    recentResults: evidence.filter((e) => e.availability === "available"),
+    recentSignals: evidence.flatMap((e) => e.observations),
+    evidenceReview: evidence,
+    channelContext: { recommendations: strategy?.channels ?? [], confirmedDestinations: [], publishingSchedule: null },
+    dataAvailability: { performance: evidence.some((e) => e.availability === "available") ? "suppliedObservations" : "unavailable", proof: "notSupplied", priorPlansAreResults: false },
     weeklyObjective: p.objective,
     weeklyAudienceFocus: p.focus,
     contentDirections: p.directions.map((d, i) => ({ contentDirectionKey: `d${i + 1}`, ...d })),
@@ -76,10 +84,17 @@ export async function advanceWeeklyPlanning(run: PlanningRun, reason: BrandReaso
   const runModel: BrandReasoner = (call) => reason({ ...call, validate: (value) => [...(call.validate?.(value) ?? []), ...validatePlanningProse(value, proseKeys)] })
   if (run.step === "ready") return { payload: p, step: "ready" }
   // Old in-flight stage names resume through one complete weekly proposal. No serial sub-planners.
-  const s = await runModel<CompactStrategy>({ step: "weekly_strategy", version: "current-week-v3", prompt: COMPACT_STRATEGY_PROMPT, input: context, schema: COMPACT_STRATEGY_SCHEMA, validate: (v) => validateCompactStrategy(v as CompactStrategy, audienceKeys) })
+  const s = await runModel<CompactStrategy>({ step: "weekly_strategy", version: "current-week-v8", prompt: COMPACT_STRATEGY_PROMPT + "\n" + ACCOUNT_RULES + "\n" + CONTRAST_RULE + "\n" + CALENDAR_INSTRUCTIONS, input: context, schema: COMPACT_STRATEGY_SCHEMA, validate: (v) => validateCompactStrategy(v as CompactStrategy, audienceKeys) })
   p.objective = s.weeklyObjective; p.focus = s.focus; p.directions = s.directions; p.adaptation = s.audienceDirections; p.experiment = s.experimentDecision
   // Structural checks ran on the proposal. Factual/voice/editorial review belongs to the actual copy.
-  p.review = { brandGoalKeys: context.selectedBrandGoals.map((g) => g.goalKey), progressSignals: p.socialStrategy?.payload.proposal?.measurement.map((m) => m.signal) ?? [], checks: {
+  const progressSignals = context.socialStrategy?.measurement.map(m => m.signal) ?? []
+  const caseChannels = context.accountModes.filter(({ channel, mode }) =>
+    mode === "caseReview" && p.channelPolicies?.find(c => c.channel === channel)?.active !== false &&
+    p.cadence?.[channel] !== 0 && context.socialStrategy?.channels.some(c => c.channel === channel && c.action !== "doNotUse"))
+    .map(c => c.channel === "instagram" ? "Instagram" : "Facebook")
+  if (caseChannels.length) progressSignals.unshift(
+    `${caseChannels.join(" / ")} · თითოეული მომართვა ცალკე აღვწეროთ. რა აინტერესებდა ადამიანს, საიდან მოვიდა და რა ნაბიჯი გადადგა პასუხის შემდეგ? პარტნიორთან ერთად მომზადებული მასალა ცალკე შევაფასოთ.`)
+  p.review = { brandGoalKeys: context.selectedBrandGoals.map((g) => g.goalKey), progressSignals, checks: {
     brandSpecificity: "გეგმა ეყრდნობა ბრენდის დადასტურებულ საფუძველს.", focusCoherence: "აუდიტორიისა და მიმართულებების ბმულები შემოწმებულია.", voiceCompatibility: "ტექსტების შეფასება ბრენდის ხმის წესებით მოხდება.", evidenceDiscipline: context.dataAvailability.performance === "unavailable" ? "შედეგები ჯერ უცნობია; შექმნილი კონტენტი აუდიტორიის პროგრესს არ ამტკიცებს." : "გათვალისწინებულია წყაროს მითითებით შენახული დაკვირვებები.", priorityResponse: p.priority || "დამატებითი ბიზნესკონტექსტი არ არის მითითებული.",
   }, concerns: [] }
   p.plan = assemblePlanningRun({ ...run, payload: p }, now as IsoDateTime)

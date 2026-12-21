@@ -1,3 +1,5 @@
+import { ACCOUNT_RULES, modelWeeks, planningModes } from "../../blueprints/social/strategy/small-account"
+import { currentProposal } from "../../blueprints/social/strategy/language"
 import type { PlanningRun } from "../../blueprints/social/weekly-planning/model"
 import { countPostChannels, type PostsPayload } from "../../blueprints/social/weekly-planning/posts"
 import { operatingChannels } from "../../blueprints/social/strategy/model"
@@ -13,7 +15,7 @@ export function channelPlanningContext(run: PlanningRun, existing?: PostsPayload
   const requested = run.payload.cadence ?? null
   const elapsed = Math.floor((Date.parse(`${run.payload.plannedOn}T12:00:00Z`) - Date.parse(`${run.week}T12:00:00Z`)) / 86400000)
   const remainingDays = Math.max(0, Math.min(7, 7 - elapsed))
-  const strategy = run.payload.socialStrategy?.payload.proposal
+  const strategy = currentProposal(run.payload.socialStrategy?.payload.proposal)
   const audiences = run.payload.basis.payload.landscape!.entries.filter(e => e.influence !== "none").map(entry => ({ name: entry.audience.name, situation: entry.source === "operator" ? entry.audience.buyingSituation : entry.audience.description }))
   return {
     business: run.payload.basis.payload.understanding!.summary, audiences,
@@ -24,7 +26,8 @@ export function channelPlanningContext(run: PlanningRun, existing?: PostsPayload
     week: run.week, plannedOn: run.payload.plannedOn, remainingDays,
     channels: POST_CHANNELS.map(channel => ({ channel, enabled: allowed.includes(channel), approvedRecommendation: strategy?.channels.find(c => c.channel === channel) ?? null })),
     requestedCadence: requested, retainedCounts: countPostChannels(existing?.outline?.posts ?? []),
-    recentResults: run.payload.evidence ?? [],
+    accountModes: run.payload.accountModes ?? planningModes(run.payload.evidence ?? [], strategy, run.week),
+    recentResults: modelWeeks(run.payload.evidence ?? []),
   }
 }
 
@@ -51,5 +54,5 @@ export async function createChannelPlan(run: PlanningRun, reason: BrandReasoner,
     return fixed
   }
   const referenceKeys = [...run.payload.basis.payload.landscape!.entries.map((_, i) => `a${i + 1}`), ...run.payload.directions.map((_, i) => `d${i + 1}`)]
-  return reason<WeeklyChannelPlan>({ step: "post_channel_plan", version: "post-channel-plan-v2", prompt: CHANNEL_PLAN_PROMPT, input, schema: CHANNEL_PLAN_SCHEMA, validate: value => [...validateChannelPlan(value as WeeklyChannelPlan, constraints), ...validatePlanningProse(value, referenceKeys)] })
+  return reason<WeeklyChannelPlan>({ step: "post_channel_plan", version: "post-channel-plan-v3", prompt: CHANNEL_PLAN_PROMPT + "\n" + ACCOUNT_RULES, input, schema: CHANNEL_PLAN_SCHEMA, validate: value => [...validateChannelPlan(value as WeeklyChannelPlan, constraints), ...validatePlanningProse(value, referenceKeys)] })
 }

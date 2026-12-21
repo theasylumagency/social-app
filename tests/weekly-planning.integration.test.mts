@@ -1,3 +1,6 @@
+import { creativeSituations } from "../src/blueprints/social/creative/model"
+import { preparationFixture } from "./weekly-preparation-fixture"
+import { IDEA_CHECKS } from "../src/blueprints/social/ideas"
 import { subscribeFixture, strategicBrandFixture } from "./strategic-integration-fixture"
 import { currentWeek, shiftWeek } from "../src/application/dashboard/model"
 import { approveStrategy, proposeStrategy } from "../src/infrastructure/postgres/social-strategy-store"
@@ -9,7 +12,7 @@ import { readdir, readFile } from "node:fs/promises"
 import { Pool } from "pg"
 import { ensurePersonalWorkspace } from "../src/infrastructure/postgres/workspace-store"
 import { saveDiscoveryDraft, startDiscovery, claimDiscovery, finishDiscoveryStep, confirmDiscovery } from "../src/infrastructure/postgres/brand-discovery-store"
-import { readPlanningRun, readPlanningView, beginWeeklyPlanning, claimPlanningRun, finishPlanningStep, failPlanningStep, retryPlanningRun, approvePlanningRun, changeWeeklyCadence } from "../src/infrastructure/postgres/weekly-planning-store"
+import { resolvePreparation, readPlanningRun, readPlanningView, beginWeeklyPlanning, claimPlanningRun, finishPlanningStep, failPlanningStep, retryPlanningRun, approvePlanningRun, changeWeeklyCadence } from "../src/infrastructure/postgres/weekly-planning-store"
 import { readWeeklyBrief } from "../src/infrastructure/postgres/dashboard-store"
 import { completePlanningFixture, discoveryFixture } from "./weekly-planning-fixture"
 import { beginWeeklyPosts, claimWeeklyPosts, readWeeklyPosts, saveWeeklyPosts, savePostCopy, failWeeklyPosts, mutatePostAsset, readPostAsset, listPostAssets } from "../src/infrastructure/postgres/weekly-posts-store"
@@ -18,7 +21,7 @@ import sharp from "sharp"
 import { repairWeeklyPosts } from "../src/infrastructure/postgres/weekly-posts-repair"
 import { MODEL_CALL_MAX_MS, OPERATOR_LEASE_MS, MODEL_STAGE_RESERVE_MS } from "../src/infrastructure/models/runtime-policy"
 import { runWeeklyPosts } from "../src/worker/weekly-posts"
-import { creativeProposal, creativeReviewFixture } from "./creative-fixture"
+import { audienceResearchFixture, creativeProposal, creativeReviewFixture } from "./creative-fixture"
 
 test("weekly planning is owner-scoped, durable, revisioned, foundation-bound and atomically approved", { skip: !process.env.DATABASE_URL }, async (t) => {
   const admin = new Pool({ connectionString: process.env.DATABASE_URL })
@@ -106,6 +109,23 @@ test("weekly planning is owner-scoped, durable, revisioned, foundation-bound and
   assert.equal((await listPostAssets(pool, "owner", first.id)).length, 0)
   await assert.rejects(() => approvePlanningRun(pool, "other", first.id, 1))
   await assert.rejects(() => approvePlanningRun(pool, "owner", first.id, 2))
+  const conditional = preparationFixture(brandId)
+  await pool.query("UPDATE weekly_post_batches SET payload=$2::jsonb WHERE run_id=$1", [first.id, JSON.stringify(conditional)])
+  const checks = async () => (await readPlanningView(pool, "owner", brandId, input.week)).preparation!
+  const receipt = (await checks())[0]!
+  assert.deepEqual(receipt.postKeys, ["p1", "p2"])
+  const proof = "სამუშაოს პირობები გადავამოწმეთ კონსულტანტთან."
+  await assert.rejects(() => approvePlanningRun(pool, "owner", first.id, 1), /მოსამზადებელი/)
+  await assert.rejects(() => resolvePreparation(pool, "other", first.id, 1, receipt.revision, proof))
+  await assert.rejects(() => resolvePreparation(pool, "owner", first.id, 2, receipt.revision, proof))
+  await assert.rejects(() => resolvePreparation(pool, "owner", first.id, 1, receipt.revision, "   "))
+  await resolvePreparation(pool, "owner", first.id, 1, receipt.revision, proof)
+  assert.equal((await checks())[0]?.answer, proof)
+  await mutatePostAsset(pool, "owner", first.id, "p1", 0, { content, width: 20, height: 25, name: "revised.webp" })
+  assert.equal((await checks())[0]?.answer, null)
+  await assert.rejects(() => approvePlanningRun(pool, "owner", first.id, 1), /მოსამზადებელი/)
+  await assert.rejects(() => resolvePreparation(pool, "owner", first.id, 1, receipt.revision, proof))
+  await resolvePreparation(pool, "owner", first.id, 1, (await checks())[0]!.revision, proof)
   await Promise.all([approvePlanningRun(pool, "owner", first.id, 1), approvePlanningRun(pool, "owner", first.id, 1)])
   assert.equal((await readPlanningView(pool, "owner", brandId, input.week)).approved?.id, first.id)
   assert.ok((await readWeeklyPosts(pool, "owner", first.id))?.approvedAt)
@@ -204,9 +224,10 @@ test("weekly planning is owner-scoped, durable, revisioned, foundation-bound and
   assert.equal((await readWeeklyPosts(pool, "owner", runtime.id))?.status, "queued", "insufficient execution budget must not claim")
   const runtimePosts = (await claimWeeklyPosts(pool, "owner", runtime.id))!
   await saveWeeklyPosts(pool, runtime.id, runtimePosts.token, { ...runtimePosts.batch.payload, outline: scheduleFixture(), copies: { p1: copyFixture() } }, "writing")
-  const envKeys = ["OPENAI_API_KEY", "OPENAI_POST_WRITER_MODEL", "OPENAI_POST_REVIEW_MODEL", "OPENAI_CREATIVE_MODEL", "OPENAI_CREATIVE_CRITIC_MODEL", "SOCIAL_CREATIVE_ENABLED"]
+  const envKeys = ["OPENAI_API_KEY", "OPENAI_POST_WRITER_MODEL", "OPENAI_POST_REVIEW_MODEL", "OPENAI_CREATIVE_MODEL", "OPENAI_CREATIVE_CRITIC_MODEL", "SOCIAL_CREATIVE_ENABLED", "SOCIAL_F1_ENABLED"]
   const savedEnv = envKeys.map((key) => process.env[key])
   t.after(() => { envKeys.forEach((key, i) => { if (savedEnv[i] === undefined) delete process.env[key]; else process.env[key] = savedEnv[i] }) })
+  process.env.SOCIAL_F1_ENABLED = "false" // legacy queue compatibility
   process.env.OPENAI_API_KEY = "test-only"
   process.env.OPENAI_POST_WRITER_MODEL = "test-writer"
   process.env.OPENAI_POST_REVIEW_MODEL = "test-reviewer"
@@ -216,17 +237,71 @@ test("weekly planning is owner-scoped, durable, revisioned, foundation-bound and
   const requests: { step: string; model: string }[] = []
   let providerDown = true
   let plannerDown = true
+  let explorationDown = false
+  const reviewed: string[][] = []
+  const seenSituations: string[] = []
   let pauseChannels = false
+  let explanationDown = false
   t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
     assert.equal(url, "https://api.openai.com/v1/responses")
     const body = JSON.parse(String(init.body)); const step = body.text.format.name.replace(/^brand_/, "")
     requests.push({ step, model: body.model })
     if (providerDown && step === "post_writer_p3") return new Response("temporary provider failure", { status: 503 })
+    if (step === "post_schedule" && JSON.parse(body.input).creativeDirections) {
+      const scheduled = JSON.parse(body.input)
+      assert.deepEqual(scheduled.creativeDirections.map((d: {key: string}) => d.key), ["c1","c2","c3"])
+      assert.equal(scheduled.creativeDirections[0].buyerHypothesis.moment, audienceResearchFixture().situations[0]!.moment)
+      assert.equal(scheduled.strategicReasons[0].shortlistRationale, "ასახავს მყიდველის საჭიროებას")
+    }
+    if (step.startsWith("post_writer_") && JSON.parse(body.input).creativeDirection)
+      assert.ok(JSON.parse(body.input).creativeDirection.buyerHypothesis.buyerDesire)
+    if (step === "creative_critic") assert.ok(JSON.parse(body.input).posts[0].concept.buyerHypothesis.moment)
     if (step === "post_schedule" && plannerDown) return new Response("planner unavailable", { status: 400 })
+    if (step === "creative_exploration") {
+      const { situation } = JSON.parse(body.input)
+      assert.equal(Object.keys(JSON.parse(body.input)).at(-1), "situation")
+      seenSituations.push(situation.name)
+      if (explorationDown && situation.name === audienceResearchFixture().situations[1]!.name)
+        return new Response("exploration unavailable", { status: 400 })
+    }
+    if (step === "idea_review") reviewed.push(JSON.parse(body.input).directions.map((d: {key: string}) => d.key))
     const schedule = scheduleFixture(); schedule.posts.forEach((p, i) => { p.creativeDirectionKey = `c${i + 1}`; p.channels = [p.channels[i % 2]!] })
+    if (process.env.SOCIAL_F1_ENABLED === "true") {
+      type Row = {key:string;idea:string}
+      const input = JSON.parse(body.input)
+      const reply = (value: unknown) => Response.json({status:"completed",output:[{content:[{type:"output_text",text:JSON.stringify(value)}]}]})
+      if (step === "creative_exploration") {
+        if (!input.optionalReflection) return reply({observation:"შეკეთებამდე ერთი ნაბიჯი."})
+        return reply({ideas:[0,1,2].map(n=>({anchor:"ნაკერი",idea:input.situation.name+" #"+n,series:null}))})
+      }
+      if (step === "idea_axes") return reply({scores:input.pitches.map(({key}:Row)=>({key,human:4,commercial:3,anchor:"ნაკერი",strength:2,series:null}))})
+      if (step.startsWith("jury_")) return reply(Object.fromEntries(Object.entries(input as Record<string,Row[]>).map(([g,rows])=>[g,
+        {key:rows.find(row=>row.idea.endsWith("#0"))!.key,reason:"sealed vote"}])))
+      if (step === "idea_shortlist") {
+        const rows = input.directions as {key:string;coreThought:string;situationIndex:number}[]
+        assert.doesNotMatch(JSON.stringify(rows),/sealed vote/)
+        return reply({selected:[0,1,2].map(n=>({
+          key:rows.find(r=>r.situationIndex===0 && r.coreThought.endsWith("#"+n))!.key,reason:"ასახავს მყიდველის საჭიროებას",
+        })),reserve:[{key:rows.find(r=>r.situationIndex===1)!.key,reason:"გასაგრძელებელი",trigger:"დამატებითი კითხვა"}]})
+      }
+      if (step.startsWith("why_")) {
+        if (step === "why_planner" && explanationDown) return new Response("audit unavailable",{status:400})
+        return reply({decisions:input.unplaced.map(({key}:Row)=>({key,preferred:input.fixedChoice[0].key,reason:"ავირჩიეთ სხვა მომენტი",action:"defer",revisit:"მასალის მიღება"}))})
+      }
+      schedule.posts.forEach((p,i)=>{p.consideration={
+        readerInterest:"კერვის სირთულე",purchaseStep:["იკითხოს ფასი","იკითხოს ვადა"][i] ?? null,
+        boost:{decision:"observe",signal:"ფასის კითხვები",reason:"ვნახოთ რეაქცია",study:null},series:null,
+      }})
+    }
     const channelPlan = { channels: [{ channel: "facebook", count: 2, role: "სამუშაო პროცესის ამბები", reason: "ორი განსხვავებული საკითხი", omissionReason: null }, { channel: "instagram", count: 1, role: "თვალსაჩინო მაგალითი", reason: "ერთი ვიზუალური კითხვა", omissionReason: null }] }
     const critic = creativeReviewFixture(); critic.posts = critic.posts.filter(p => schedule.posts[Number(p.postKey.slice(1)) - 1]!.channels.some(c => c.channel === p.channel))
-    const result = step === "post_channel_plan" ? pauseChannels ? { channels: channelPlan.channels.map(c => ({ ...c, count: 0, omissionReason: "თქვენი მითითებით ამ კვირაში მასალების მომზადებას ვუთმობთ დროს." })) } : channelPlan : step === "creative_exploration" ? creativeProposal() : step === "creative_critic" ? critic : step === "post_schedule" ? schedule : step === "post_review" ? { summary: "ტექსტები შემოწმებულია", issues: [] } : step === "post_editorial" ? editorialFixture() : copyFixture()
+    const result = step === "idea_shortlist" ? {
+      selected: ["c1","c2","c3"].map(key => ({ key, reason: "ასახავს მყიდველის საჭიროებას" })),
+    } : step === "audience_research" ? audienceResearchFixture() : step === "idea_review" ? { reviews: JSON.parse(body.input).directions.map(({key}:{key:string}) => ({
+      key,components:{insight:null,product:null,moment:null,audience:null,frame:null,claims:[],cta:null,measurement:"მოთხოვნები ერთ კვირაში"},
+      strategy:{priority:"use",purpose:"გაცნობა",rationale:"ასახავს მომსახურებას"},insightBasis:null,measurementScope:"campaign",
+      checks:IDEA_CHECKS,findings:[],signals:[],revisitOn:null,
+    })) } : step === "post_channel_plan" ? pauseChannels ? { channels: channelPlan.channels.map(c => ({ ...c, count: 0, omissionReason: "თქვენი მითითებით ამ კვირაში მასალების მომზადებას ვუთმობთ დროს." })) } : channelPlan : step === "creative_exploration" ? { ideas: creativeProposal().directions.slice(0, 2).map(d => JSON.parse(body.input).situation.name + " — " + d.coreThought) } : step === "creative_critic" ? critic : step === "post_schedule" ? schedule : step === "post_review" ? { summary: "ტექსტები შემოწმებულია", issues: [] } : step === "post_editorial" ? editorialFixture() : copyFixture()
     if (step.startsWith("post_writer_") && "variants" in result) {
       const input = JSON.parse(body.input)
       result.variants = result.variants.filter(v => input.task.channels.includes(v.channel))
@@ -264,10 +339,19 @@ test("weekly planning is owner-scoped, durable, revisioned, foundation-bound and
   const checkpoint = (await readWeeklyPosts(pool, "owner", creativeRun.id))!
   assert.equal(checkpoint.status, "failed")
   assert.equal(checkpoint.step, "outline")
-  assert.equal(checkpoint.payload.creative?.directions.length, 4)
+  assert.deepEqual(checkpoint.payload.audienceResearch, audienceResearchFixture())
+  assert.equal(checkpoint.payload.creative?.input.audienceHypotheses?.[1]?.buyerDesire, audienceResearchFixture().situations[1]!.buyerDesire)
+  const situations = creativeSituations(checkpoint.payload.creative!.input)
+  assert.ok(situations.length >= 2)
+  assert.equal(checkpoint.payload.creative?.directions.length, situations.length * 2)
+  assert.equal(checkpoint.payload.situationWork, undefined)
+  assert.deepEqual(checkpoint.payload.ideaShortlist?.map(s => s.key), ["c1", "c2", "c3"])
+  assert.deepEqual(checkpoint.payload.ideaBank?.map(s => s.key), ["c1", "c2", "c3"])
+  assert.deepEqual(reviewed, [["c1", "c2", "c3"]])
   assert.deepEqual(checkpoint.payload.channelPlan?.channels.map(c => c.count), [2, 1])
   assert.equal(checkpoint.payload.outline, null)
-  assert.deepEqual(requests.filter(r => r.step === "creative_exploration"), [{ step: "creative_exploration", model: "test-creative" }])
+  assert.ok(requests.filter(r => r.step === "creative_exploration").every(r => r.model === "test-creative"))
+  assert.deepEqual([...seenSituations].sort(), situations.map(s => s.name).sort())
   plannerDown = false
   await beginWeeklyPosts(pool, "owner", creativeRun.id, 1, true)
   for (let i = 0; i < 6; i++) {
@@ -282,8 +366,12 @@ test("weekly planning is owner-scoped, durable, revisioned, foundation-bound and
   assert.equal(creativeReady.payload.outline!.posts[0]!.creativeDirectionKey, "c1")
   assert.equal(creativeReady.payload.review?.creative?.posts.length, 3)
   assert.equal(requests.filter(r => r.step === "post_channel_plan").length, 1)
-  assert.ok(requests.findIndex(r => r.step === "post_channel_plan") < requests.findIndex(r => r.step === "creative_exploration"))
-  assert.equal(requests.filter(r => r.step === "creative_exploration").length, 1)
+  assert.deepEqual(requests.filter(r => r.step === "audience_research"), [{ step: "audience_research", model: "test-creative" }])
+  assert.ok(requests.findIndex(r => r.step === "post_channel_plan") < requests.findIndex(r => r.step === "audience_research"))
+  assert.ok(requests.findIndex(r => r.step === "audience_research") < requests.findIndex(r => r.step === "creative_exploration"))
+  assert.equal(requests.filter(r => r.step === "creative_exploration").length, situations.length)
+  assert.equal(requests.filter(r => r.step === "idea_shortlist").length, 1)
+  assert.deepEqual(reviewed, [["c1", "c2", "c3"]])
   assert.ok(requests.filter(r => r.step === "creative_critic").every(r => r.model === "test-critic"))
   // Simulate a new confirmed foundation version, leaving the run's captured basis untouched.
   await pool.query("UPDATE brand_dossiers SET revision=revision+1 WHERE brand_id=ANY($1::text[])", [[runtimeBrand, cadenceBrand]])
@@ -307,8 +395,82 @@ test("weekly planning is owner-scoped, durable, revisioned, foundation-bound and
   assert.deepEqual(requests.slice(pauseStart).map(r => r.step), ["post_channel_plan"])
   pauseChannels = false
   const resumedPause = await changeWeeklyCadence(pool, "owner", randomUUID(), automaticPause.id, 1, { facebook: 2, instagram: 1 })
+  // With exploration disabled an active saved channel plan goes directly to scheduling.
+  process.env.SOCIAL_CREATIVE_ENABLED = "false"
+  plannerDown = true
+  const disabledStart = requests.length
+  await runWeeklyPosts(pool, "owner", resumedPause.id)
+  assert.deepEqual(requests.slice(disabledStart).map(r => r.step), ["post_schedule"])
+  const disabledBatch = (await readWeeklyPosts(pool, "owner", resumedPause.id))!
+  assert.equal(disabledBatch.payload.audienceResearch, undefined)
+  assert.equal(disabledBatch.status, "failed")
+  plannerDown = false
+  process.env.SOCIAL_CREATIVE_ENABLED = "true"
+  await beginWeeklyPosts(pool, "owner", resumedPause.id, resumedPause.version, true)
+  // An unavailable creative director must not cause a second audience research purchase.
+  explorationDown = true
+  await runWeeklyPosts(pool, "owner", resumedPause.id)
+  const interrupted = (await readWeeklyPosts(pool, "owner", resumedPause.id))!
+  assert.equal(interrupted.status, "failed")
+  assert.deepEqual(interrupted.payload.audienceResearch, audienceResearchFixture())
+  assert.equal(interrupted.payload.creative, undefined)
+  const saved = interrupted.payload.situationWork!
+  assert.equal(saved.results[0]?.length, 2)
+  assert.equal(saved.results[1], undefined)
+  for (let i=2; i<Math.min(4, creativeSituations(saved.input).length); i++) assert.equal(saved.results[i]?.length, 2)
+  assert.equal(interrupted.payload.ideaQueue, undefined)
+  explorationDown = false
+  process.env.SOCIAL_CREATIVE_ENABLED = "false"
+  const beforeDisable = requests.length
+  await beginWeeklyPosts(pool, "owner", resumedPause.id, resumedPause.version, true)
+  await runWeeklyPosts(pool, "owner", resumedPause.id)
+  assert.equal(requests.length, beforeDisable)
+  assert.deepEqual((await readWeeklyPosts(pool, "owner", resumedPause.id))?.payload.situationWork, saved)
+  process.env.SOCIAL_CREATIVE_ENABLED = "true"
+  await beginWeeklyPosts(pool, "owner", resumedPause.id, resumedPause.version, true)
   await runWeeklyPosts(pool, "owner", resumedPause.id)
   assert.equal((await readWeeklyPosts(pool, "owner", resumedPause.id))?.status, "ready")
-  assert.equal(requests.slice(pauseStart).filter(r => r.step === "creative_exploration").length, 1)
+  assert.equal(requests.slice(pauseStart).filter(r => r.step === "audience_research").length, 1)
+  assert.equal(requests.slice(pauseStart).filter(r => r.step === "creative_exploration").length, creativeSituations(saved.input).length + 1)
   assert.equal(requests.slice(pauseStart).filter(r => r.step === "post_channel_plan").length, 1)
+
+  // Fresh F1 run. The post-selection audits cannot influence the shortlist
+  // and a failed second audit cannot buy a new schedule or skip to writing.
+  process.env.SOCIAL_F1_ENABLED = "true"
+  const f1Start = requests.length
+  await subscribeFixture(pool,"other")
+  const trial = await beginWeeklyPlanning(pool, "other", {...input, id:randomUUID(), brandId:await strategicBrandFixture(pool,"other")})
+  const trialClaim = (await claimPlanningRun(pool,"other",trial.id))!
+  const trialPlan = await completePlanningFixture(trialClaim.run)
+  await finishPlanningStep(pool,trialClaim.run,trialClaim.token,trialPlan.payload,"ready")
+  explanationDown = true
+  await runWeeklyPosts(pool,"other",trial.id)
+  const blocked = (await readWeeklyPosts(pool,"other",trial.id))!
+  assert.equal(blocked.status,"failed")
+  assert.equal(blocked.step,"writing")
+  const total = creativeSituations(blocked.payload.creative!.input).length
+  assert.equal(blocked.payload.f1!.joint!.length,total)
+  assert.equal(blocked.payload.f1!.strategyAudit!.length,total-1)
+  assert.equal(blocked.payload.f1!.reserve!.length,1)
+  assert.equal(blocked.payload.f1!.plannerAudit,undefined)
+  assert.deepEqual(blocked.payload.copies,{})
+  explanationDown = false
+  const frozen = requests.length
+  process.env.SOCIAL_CREATIVE_ENABLED = "false"
+  await beginWeeklyPosts(pool,"other",trial.id,trial.version,true)
+  await runWeeklyPosts(pool,"other",trial.id)
+  assert.equal(requests.length,frozen)
+  process.env.SOCIAL_CREATIVE_ENABLED = "true"
+  await beginWeeklyPosts(pool,"other",trial.id,trial.version,true)
+  await runWeeklyPosts(pool,"other",trial.id)
+  const done = (await readWeeklyPosts(pool,"other",trial.id))!
+  assert.equal(done.status,"ready")
+  assert.deepEqual(done.payload.outline,blocked.payload.outline)
+  assert.equal(done.payload.f1!.plannerAudit!.length,total-1)
+  assert.equal(done.payload.outline!.posts[0]!.consideration!.boost.decision,"observe")
+  const paid = requests.slice(f1Start).map(r=>r.step)
+  assert.equal(paid.filter(step=>step==="creative_exploration").length,total*2)
+  for (const step of ["idea_shortlist","why_strategist","post_schedule","post_writer_p1"])
+    assert.equal(paid.filter(s=>s===step).length,1,step)
+  assert.equal(paid.filter(step=>step==="why_planner").length,2)
 })

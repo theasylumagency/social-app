@@ -1,0 +1,150 @@
+import { createHash, randomUUID } from "node:crypto"
+import type { Pool } from "pg"
+import { currentWeek } from "../../application/dashboard/model"
+import { parseDiscoveryInput } from "../../blueprints/social/brand-discovery/model"
+import type { StudioSnapshot } from "../../lib/brand/studio-model"
+import { runBrandDiscovery } from "../../worker/brand-discovery"
+import { runSocialStrategy } from "../../worker/social-strategy"
+import { runWeeklyPlanning } from "../../worker/weekly-planning"
+import { runWeeklyPosts } from "../../worker/weekly-posts"
+import { readDiscovery, saveDiscoveryDraft, startDiscovery, confirmDiscovery, retryDiscovery } from "./brand-discovery-store"
+import { readStrategyView, proposeStrategy, approveStrategy, retryStrategy } from "./social-strategy-store"
+import { readPlanningView, beginWeeklyPlanning, retryPlanningRun } from "./weekly-planning-store"
+import { beginWeeklyPosts } from "./weekly-posts-store"
+import { studioEnabled, studioProfile, withinStudio } from "./studio-access"
+
+const headers = { "Cache-Control": "private, no-store" }
+const error = (status: number, message: string) => Response.json({ message }, { status, headers })
+const stale = () => error(409, "მონაცემები შეიცვალა. განაახლეთ გვერდი და გადაამოწმეთ მიმდინარე ეტაპი.")
+const unavailable = "მომზადება შეჩერდა. შენახული ეტაპიდან შეგიძლიათ გააგრძელოთ."
+const busy = (s?: string) => s === "queued" || s === "running"
+
+async function load(pool: Pool, owner: string, brand: string, week: string) {
+  const [open, view, planning] = await Promise.all([
+    readDiscovery(pool, owner, undefined, brand), readStrategyView(pool, owner, brand),
+    readPlanningView(pool, owner, brand, week),
+  ])
+  const dossier = planning.basis
+  const study = open ?? (dossier && { id:dossier.sessionId, revision:dossier.revision, status:"confirmed" as const, payload:dossier.payload })
+  const strategy = view.latest
+  const {run, posts} = planning
+  const token = createHash("sha256").update(JSON.stringify([brand, week, study?.id, study?.revision, study?.status,
+    open?.updatedAt, strategy?.id, strategy?.revision, strategy?.status, strategy?.updatedAt,
+    run?.id, run?.version, run?.status, run?.updatedAt, posts?.status, posts?.updatedAt])).digest("hex")
+  return { week, token, study, strategy, run, posts, planning }
+}
+type State = Awaited<ReturnType<typeof load>>
+
+function present({week, token, study, strategy, run, posts, planning}: State): StudioSnapshot {
+  const plan = run?.payload.plan
+  const outline = posts?.status === "ready" ? posts.payload.outline : null
+  const notes: string[] = []
+  const items = outline?.posts.flatMap((post, index) => {
+    const advice = post.consideration
+    if (advice) {
+      const label = { test:"რეკლამის გამოცდა", observe:"დაკვირვება", skip:"რეკლამის გარეშე" }[advice.boost.decision]
+      notes.push([post.title, advice.purchaseStep, label, advice.boost.reason, advice.boost.signal,
+        advice.boost.study?.audience, advice.boost.study?.question, advice.boost.study?.stopRule,
+        advice.series?.next, advice.series?.continueWhen, advice.series?.closeWhen].filter(Boolean).join(" · "))
+    }
+    const date = new Date(Date.parse(week + "T00:00:00Z") + post.dayOffset * 86400000).toISOString().slice(0,10)
+    return (posts?.payload.copies["p"+(index+1)]?.variants ?? []).map(v => ({
+      channel:v.channel, date, title:post.title, copy:[v.caption, ...v.frames.map(f => f.heading+"\n"+f.body),
+        v.script, ...v.onScreenText].filter(Boolean).join("\n\n"), visual:post.visual.description,
+    }))
+  }) ?? []
+  if (outline) notes.push(...(posts?.payload.review?.issues.map(i => i.message) ?? []))
+  return { week, token,
+    study: study && { id:study.id, revision:study.revision, status:study.status, summary:study.payload.understanding?.summary ?? "",
+      questions:study.payload.understanding?.openQuestions.map(q => q.question) ?? [],
+      prices:study.payload.prices?.length ?? 0, goals:study.payload.goals.map(({id,title})=>({id,title})),
+      error:study.status === "failed" ? unavailable : null },
+    strategy:strategy && { id:strategy.id, revision:strategy.revision, status:strategy.status,
+      objective:strategy.payload.proposal?.objective ?? "", rationale:strategy.payload.proposal?.rationale ?? "",
+      error:strategy.status === "failed" ? unavailable : null },
+    plan:run && { id:run.id, version:run.version, status:run.status, objective:plan?.objective.objective ?? "",
+      directions:plan?.contentDirections.map(d=>d.direction) ?? [],
+      error:planning.stale ? "ამ გეგმის საფუძველი შეიცვალა. შეამოწმეთ სტრატეგია." :
+        run.status === "failed" ? unavailable : null },
+    posts:posts ? { status:posts.status, items, tasks:(planning.preparation ?? []).filter(t=>!t.answer)
+      .map(t=>[t.deadline,t.action,t.fallback].filter(Boolean).join(" · ")), notes,
+      error:posts.status === "failed" ? unavailable : null } : null,
+  }
+}
+
+// A queued draft is resumed on open after a process restart. No read creates a job.
+// DB leases guard other processes. In-process deduplication avoids overlapping polls.
+const active = new Set<string>()
+function continueDraft(pool: Pool, owner: string, brand: string, state: State, dispatch: (work:()=>Promise<void>)=>void) {
+  const { study, strategy, run, posts, planning } = state
+  const job = study && busy(study.status) ? {id:study.id, work:runBrandDiscovery} :
+    strategy && busy(strategy.status) ? {id:strategy.id, work:runSocialStrategy} :
+    run && !planning.stale && busy(run.status) ? {id:run.id, work:runWeeklyPlanning} :
+    run && !planning.stale && busy(posts?.status) ? {id:run.id, work:runWeeklyPosts} : null
+  if (!job || !studioEnabled()) return
+  const key = [owner,brand,job.id,job.work.name].join("/")
+  if (active.has(key)) return
+  dispatch(async () => {
+    if (active.has(key)) return
+    active.add(key)
+    try {
+      await withinStudio(owner, brand, async () => {
+        if (studioEnabled() && await studioProfile(pool,owner,brand)) await job.work(pool,owner,job.id)
+      })
+    } catch { console.error("Studio draft interrupted. Its database lease permits recovery.") }
+    finally { active.delete(key) }
+  })
+}
+
+export async function cabinetStudio(pool: Pool, owner: string, form: FormData, dispatch:(work:()=>Promise<void>)=>void) {
+  const brand = form.get("id"), action = form.get("action")
+  if (typeof brand !== "string" || !brand || brand.length>160 || typeof action !== "string")
+    return error(400, "შეამოწმეთ ბრენდი.")
+  const profile = await studioProfile(pool,owner,brand)
+  if (!profile) return error(403, "გადაამოწმეთ ბრენდი და გამოწერა.")
+  return withinStudio(owner,brand,async()=>{
+    const week=currentWeek()
+    let state = await load(pool,owner,brand,week)
+    const { study, strategy, run, posts, planning } = state
+    if (action !== "studio.read") {
+      if (!studioEnabled()) return error(503, "კვლევის მომზადება დროებით მიუწვდომელია.")
+      if (action !== "studio.start" && form.get("expected") !== state.token) return stale()
+      if ([study,strategy,run,posts].some(row => busy(row?.status))) return stale()
+      try {
+        if (action === "studio.start" && (!study || study.status==="draft") && !strategy && !run) {
+          const language = form.get("language")
+          if (language !== "ka" && language !== "en") return error(400,"აირჩიეთ ენა.")
+          const notes=[profile.name,profile.notes].filter(Boolean).join("\n")
+          if ((!profile.website && notes.trim().length<40) || profile.website.length>500)
+            return error(422,"ბრენდის გვერდზე დაამატეთ ვებსაიტი ან აღწერეთ ბიზნესი სულ მცირე 40 სიმბოლოთი.")
+          const input = parseDiscoveryInput({website:profile.website,notes,language})
+          const draft = await saveDiscoveryDraft(pool,owner,study?.id ?? randomUUID(),input,brand)
+          if (draft.status !== "draft") return stale()
+          if (!await startDiscovery(pool,owner,draft.id,draft.revision,input)) return stale()
+        } else if (action === "studio.confirm" && study?.status==="ready") {
+          await confirmDiscovery(pool,owner,study.id,study.revision,form.getAll("goal"),study.payload.input.language)
+        } else if (action === "studio.strategy" && study?.status==="confirmed" && !strategy) {
+          await proposeStrategy(pool,owner,{id:randomUUID(),brandId:brand})
+        } else if (action === "studio.accept" && strategy?.status==="proposed" && study?.status==="confirmed") {
+          await approveStrategy(pool,owner,brand,strategy.id,strategy.revision)
+        } else if (action === "studio.week" && strategy?.status==="approved" && !run && study?.status==="confirmed") {
+          const priority = form.get("priority") ?? ""
+          if (typeof priority !== "string" || priority.length>1200) return error(400,"პრიორიტეტი შეამოკლეთ.")
+          await beginWeeklyPlanning(pool,owner,{id:randomUUID(),brandId:brand,week,priority})
+        } else if (action === "studio.posts" && run && ["ready","approved"].includes(run.status) && !posts && !planning.stale) {
+          if (run.payload.review?.concerns.some(c=>c.severity==="blocking")) return error(422,"ჯერ გეგმის შენიშვნებია გადასახედი.")
+          await beginWeeklyPosts(pool,owner,run.id,run.version)
+        } else if (action === "studio.retry") {
+          if (study?.status==="failed") await retryDiscovery(pool,owner,study.id,study.revision)
+          else if (strategy?.status==="failed") await retryStrategy(pool,owner,brand,strategy.id)
+          else if (run?.status==="failed" && !planning.stale) await retryPlanningRun(pool,owner,run.id,run.version)
+          else if (run && posts?.status==="failed" && !planning.stale) await beginWeeklyPosts(pool,owner,run.id,run.version,true)
+          else return stale()
+        } else return stale()
+      } catch { return error(409,"ეტაპი ვერ შესრულდა. გადაამოწმეთ მონაცემები და სცადეთ მოგვიანებით.") }
+      state = await load(pool,owner,brand,week)
+    }
+    continueDraft(pool,owner,brand,state,dispatch)
+    return Response.json(present(state),{headers})
+  })
+}

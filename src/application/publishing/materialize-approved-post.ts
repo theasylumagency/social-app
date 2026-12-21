@@ -1,6 +1,7 @@
+import { requirePostPreparation } from "../weekly-planning/preparation"
 import { createHash } from "node:crypto"
 import type { PlanningRun } from "../../blueprints/social/weekly-planning/model"
-import type { PostsBatch, PostChannel } from "../../blueprints/social/weekly-planning/posts"
+import type { PostsBatch, PostChannel, PostAsset } from "../../blueprints/social/weekly-planning/posts"
 import type { SocialContentMode } from "../../blueprints/social/tokens"
 import type { ContentBrief, ContentExecutionSpec, SocialContentDraftEvaluationAudit, SocialContentDraftEvaluationRun } from "../../blueprints/social"
 import {
@@ -16,13 +17,14 @@ const stable = (kind: string, runId: string, postKey: string, channel: string, v
 
 const format = (value: "text" | "image" | "carousel" | "story" | "reel") => value === "text" || value === "image" ? "staticPost" : value
 
-export function materializeApprovedPost(input: { readonly run: PlanningRun; readonly posts: PostsBatch; readonly postKey: string;
+export function materializeApprovedPost(input: { readonly run: PlanningRun; readonly posts: PostsBatch; readonly assets?: readonly PostAsset[]; readonly postKey: string;
   readonly channel: PostChannel; readonly contentMode: SocialContentMode }) {
   const { run, posts, postKey, channel, contentMode } = input
   if (run.status !== "approved" || !run.payload.plan || run.payload.plan.state !== "approved" || posts.status !== "ready"
     || !posts.approvedAt || !posts.approvedByUserId || posts.payload.review?.issues.some((issue) => issue.severity === "blocking")) {
     throw new Error("Only an approved weekly post may be materialized")
   }
+  requirePostPreparation(run, posts.payload, input.assets ?? [], postKey)
   const index = Number(postKey.slice(1)) - 1
   const post = /^p([1-9]|10)$/u.test(postKey) ? posts.payload.outline?.posts[index] : undefined
   const copy = posts.payload.copies[postKey]
@@ -40,7 +42,7 @@ export function materializeApprovedPost(input: { readonly run: PlanningRun; read
   const executionSpec = assembleContentExecutionSpecs({ contentBriefId: brief.id, eligibleChannels: [SOCIAL_CHANNELS[channel]],
     eligibleContentModes: [contentMode], createdAt, specs: [{ id: stable("execution", run.id, postKey, channel) as ContentExecutionSpec["id"],
       proposal: { channel: SOCIAL_CHANNELS[channel], contentMode, format: draftFormat, depth: "standard",
-        visualDependency: post.format === "text" ? "none" : "essential", executionGuidance: [post.why, post.visual.description].filter(Boolean),
+        visualDependency: post.format === "text" ? "none" : "essential", executionGuidance: [post.why, post.visual.description, ...post.visual.frames].filter(Boolean),
         constraints: post.brief.mustNotSay, rationale: post.channels.find((candidate) => candidate.channel === channel)!.reason } }] })[0]!
   const draft = assembleSocialContentDraft({ id: stable("draft", run.id, postKey, channel) as never, contentId, contentBriefId: brief.id,
     contentExecutionSpecId: executionSpec.id, format: draftFormat, version: 1, locale: run.payload.basis.payload.input.language as never, createdAt,

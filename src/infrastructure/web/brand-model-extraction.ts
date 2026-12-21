@@ -1,4 +1,11 @@
+import type { ObservedPrice } from "../../blueprints/social/brand-discovery/prices"
+import type { AssortmentLabel } from "../../blueprints/social/brand-discovery/assortment"
+
 export type WebsiteCorpusPage = {
+  readonly prices?: readonly ObservedPrice[]
+  readonly assortment?: readonly AssortmentLabel[]
+  readonly catalogOnly?: boolean
+  readonly partialCatalog?: boolean
   readonly url: string
   readonly title?: string
   readonly text: string

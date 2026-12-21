@@ -1,3 +1,6 @@
+import { currentProposal } from "../strategy/language"
+import { needsClientOriginal } from "./visual-source"
+import { commercialContext } from "../brand-discovery/commercial"
 import { compileBrandVoice } from "../brand-voice"
 import type { PlanningRun } from "./model"
 import type { PostOutline, PostVariant } from "./posts"
@@ -23,7 +26,7 @@ export function validateVariantOperatingRules(variant: PostVariant, rules: reado
 }
 
 /** The approved post job is the relevance boundary; global goals are upstream planning input. */
-export function compilePostGenerationContext(run: PlanningRun, post: PostOutline) {
+export function compilePostGenerationContext(run: PlanningRun, post: PostOutline, sharedCommercial = false) {
   const p = run.payload
   const basis = p.basis.payload
   const u = basis.understanding!
@@ -48,8 +51,13 @@ export function compilePostGenerationContext(run: PlanningRun, post: PostOutline
   if (audiences.length !== new Set(audienceKeys).size) throw Error("Unknown post audience")
   return {
     contentLanguage: basis.input.language,
-    task: { brief: post.brief, format: post.format, channels: post.channels.map((c) => c.channel), frameCount: post.visual.frames.length, framePlan: post.visual.frames },
-    internalGuidance: { business: { name: u.name, description: u.summary }, positioning: u.positioning, socialObjective: p.socialStrategy?.payload.proposal?.objective ?? null, weeklyObjective: p.objective?.objective ?? null, contentDirection: direction, audiences, adaptationBias: adaptation?.bias ?? null },
+    task: { brief: post.brief, format: post.format, channels: post.channels.map((c) => c.channel), frameCount: post.visual.frames.length, framePlan: post.visual.frames,
+      visualBrief: post.visual.description,
+      visualSource: post.format === "text" ? "none" : needsClientOriginal(post, u) ? "client_original" : "illustrative" },
+    internalGuidance: {
+      languageEvidence: currentProposal(p.socialStrategy?.payload.proposal)?.channels.filter(c => post.channels.some(v => v.channel === c.channel))
+        .flatMap(c => c.languageEvidence ? [{ channel: c.channel, ...c.languageEvidence }] : []) ?? [],
+      ...(sharedCommercial ? {} : commercialContext(basis)), business: { name: u.name, description: u.summary }, positioning: u.positioning, socialObjective: p.socialStrategy?.payload.proposal?.objective ?? null, weeklyObjective: p.objective?.objective ?? null, contentDirection: direction, audiences, adaptationBias: adaptation?.bias ?? null },
     voice: compileBrandVoice(u.voice, basis.sources),
     // These are boundaries/defaults, never additional communication jobs.
     communication: { toneRange: envelope.toneRange, terminologyRules: envelope.terminologyRules, ctaStyle: envelope.ctaStyle, salesPressure: envelope.salesPressure, inclusivityRules: envelope.inclusivityRules },
@@ -61,6 +69,6 @@ export function compilePostGenerationContext(run: PlanningRun, post: PostOutline
 }
 
 export function compilePostEditorialContext(run: PlanningRun, post: PostOutline) {
-  const { task, internalGuidance, voice, communication, operatingRules } = compilePostGenerationContext(run, post)
-  return { task, voice, communication, operatingRules, audience: internalGuidance.audiences, positioning: internalGuidance.positioning, contentDirection: internalGuidance.contentDirection }
+  const { task, internalGuidance, voice, communication, operatingRules, contentLanguage } = compilePostGenerationContext(run, post, true)
+  return { task, voice, communication, operatingRules, contentLanguage, audience: internalGuidance.audiences, positioning: internalGuidance.positioning, contentDirection: internalGuidance.contentDirection }
 }

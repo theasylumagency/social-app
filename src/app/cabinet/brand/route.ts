@@ -1,3 +1,5 @@
+import { cabinetStudio } from "../../../infrastructure/postgres/cabinet-studio-store"
+import { cabinetInsights } from "../../../infrastructure/postgres/cabinet-insights-store"
 import {callback,handleSite} from "./analytics"
 import {DiscussionConflict} from "../../../infrastructure/postgres/cabinet-discussion-store"
 import { cabinetWeek, WeekInputError } from "../../../infrastructure/postgres/cabinet-week-store"
@@ -20,6 +22,8 @@ export async function POST(request:Request){
   if(auth.error)return auth.error
   const data=await request.formData()
   const action=String(data.get("action"))
+  if(action.startsWith("studio."))return cabinetStudio(getDatabasePool(),auth.session.user.id,data,after)
+  if(action.startsWith("insights."))return cabinetInsights(getDatabasePool(),auth.session.user.id,data)
   if(action.startsWith("ga.")||action.startsWith("site."))
     return handleSite({owner:auth.session.user.id,session:auth.session.session.id},data,action)
   if(action.startsWith("weekly.")){

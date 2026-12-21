@@ -349,12 +349,15 @@ export const COMMUNICATION_ENVELOPE_OUTPUT_SCHEMA = {
 const text = (maxLength = 1200) => ({ type: "string", minLength: 1, maxLength })
 const list = (items: JsonSchema, minItems = 0, maxItems = 8) => ({ type: "array", items, minItems, maxItems })
 const object = (properties: Record<string, JsonSchema>) => ({ type: "object", additionalProperties: false, properties, required: Object.keys(properties) })
+// Business-level observations have explicit minimums and no arbitrary item ceiling.
+// Full product listings are captured deterministically outside of the model output.
+const observations = (items: JsonSchema, minItems: number) => ({ type: "array", items, minItems })
 const citation = { sourceKey: text(30), exactExcerpt: { type: "string", minLength: 12, maxLength: 700 } }
 export const BUSINESS_UNDERSTANDING_SCHEMA = object({
   name: text(120), summary: text(1000), businessModel: text(700), positioning: text(700), valueProposition: text(700),
-  offers: list(object({ name: text(140), description: text(600), ...citation }), 1, 30),
-  distinctiveSignals: list(object({ statement: text(500), ...citation }), 1, 6),
-  audienceSignals: list(object({ statement: text(500), ...citation }), 0, 6),
+  offers: observations(object({ name: text(140), description: text(600), ...citation }), 1),
+  distinctiveSignals: observations(object({ statement: text(500), ...citation }), 1),
+  audienceSignals: observations(object({ statement: text(500), ...citation }), 0),
   voice: object({ traits: list(text(120), 2, 5), principles: list(text(400), 2, 5), examples: list(object(citation), 0, 3), behaviors: list(object({ dimension: { type: "string", enum: VOICE_DIMENSIONS }, instruction: text(400), ...citation }), 0, 8) }),
   constraints: list(text(400), 0, 8),
   openQuestions: list(object({ question: text(250), whyItMatters: text(400) }), 0, 3),

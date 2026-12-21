@@ -1,4 +1,5 @@
 "use client"
+import { OwnerInsights } from "./owner-insights"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { useEffect, useRef, useState } from "react"
@@ -50,6 +51,7 @@ export function StrategyClient({ brandId, initial }: { brandId: string; initial:
     } catch (e) { setError(e instanceof Error ? e.message : "სცადეთ ხელახლა.") } finally { setBusy(false) }
   }
   return <div className="strategy-client"><div className="ws-heading"><p className="eyebrow">ბრენდის გაცნობა → სოციალური გარემო → შეთანხმებული სტრატეგია</p><h1>მიზანი, რომელიც კვირებს აერთიანებს.</h1></div>
+    <OwnerInsights key={brandId} brandId={brandId} />
     {!latest ? <section className="ws-card"><h2>UNDA შემოგთავაზებთ სოციალურ მიზანს.</h2><p>შევაფასებთ ხელმისაწვდომ საჯარო გვერდებს, ავირჩევთ არხების როლებს და ჩამოვაყალიბებთ სტრატეგიასა და პროგრესის ნიშნებს.</p>{initial.legacy ? <p>ძველი გეგმები შენარჩუნებულია. მათი მიზნები ავტომატურად ახალ სტრატეგიად არ გადაგვაქვს.</p> : null}<button className="ws-button ws-button-green" disabled={busy} onClick={() => void act("propose")}>კვლევა და რეკომენდაციის მომზადება →</button></section> : null}
     {working ? <section className="ws-card" role="status"><h2>რეკომენდაცია მზადდება…</h2><p>საჯარო წყაროების შემოწმება და ერთი სტრატეგიული რეკომენდაცია. დასრულებული კვლევა ინახება; შეგიძლიათ მოგვიანებით დაბრუნდეთ.</p></section> : null}
     {latest?.status === "failed" ? <section className="ws-card"><p>{latest.error}</p><button className="ws-button ws-button-green" disabled={busy} onClick={() => void act("retry")}>ხელახლა ცდა</button></section> : null}

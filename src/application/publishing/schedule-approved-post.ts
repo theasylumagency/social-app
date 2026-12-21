@@ -1,3 +1,4 @@
+import { requireCalendarReview, selectedCommunityEvents } from "./calendar-review"
 import { createHash } from "node:crypto"
 import type { PlanningRun } from "../../blueprints/social/weekly-planning/model"
 import type { PostsBatch, PostAsset } from "../../blueprints/social/weekly-planning/posts"
@@ -24,6 +25,7 @@ export async function scheduleApprovedPost(input: {
   readonly posts: PostsBatch
   readonly assets: readonly PostAsset[]
   readonly postKey: string
+  readonly calendarConfirmations?: readonly string[]
   readonly destinations: readonly ScheduleDestination[]
   readonly now: string
 }, store: SocialPublicationStore) {
@@ -34,7 +36,7 @@ export async function scheduleApprovedPost(input: {
     const key = `${destination.channel}:${destination.publishingAccountId}`
     if (unique.has(key)) throw new Error("A publishing destination may only be scheduled once")
     unique.add(key)
-    const publication = materializeApprovedPost({ run: input.run, posts: input.posts, postKey: input.postKey,
+    const publication = materializeApprovedPost({ run: input.run, posts: input.posts, assets: input.assets, postKey: input.postKey,
       channel: destination.channel, contentMode: destination.contentMode })
     const post = input.posts.payload.outline!.posts[Number(input.postKey.slice(1)) - 1]!
     const required = expectedAssets(post.format, post.visual.frames.length)
@@ -50,8 +52,11 @@ export async function scheduleApprovedPost(input: {
       draft: publication.bundle.draft, contentExecutionSpec: publication.bundle.contentExecutionSpec, eligibility,
       publishAt: createIsoDateTime(destination.publishAt), scheduledAt,
     })
-    return { publication, schedule, publishingAccountId: destination.publishingAccountId }
+    const communityEventIds = selectedCommunityEvents(schedule.publishAt, destination.communityEventIds)
+    requireCalendarReview({ communityEventIds, scheduleId: schedule.id, revision: 0, publishAt: schedule.publishAt, bundle: publication.bundle,
+      assetIds: found.map(asset => asset.id) }, input.calendarConfirmations)
+    return { publication, schedule, publishingAccountId: destination.publishingAccountId, communityEventIds }
   })
   return store.saveSchedules({ ownerId: input.ownerId, actorId: input.actorId, brandId: input.run.brandId,
-    sourceRunId: input.run.id, approvalAt: input.posts.approvedAt!, approvalActorId: input.posts.approvedByUserId!, records })
+    calendarConfirmations: input.calendarConfirmations ?? [], sourceRunId: input.run.id, approvalAt: input.posts.approvedAt!, approvalActorId: input.posts.approvedByUserId!, records })
 }

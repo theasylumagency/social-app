@@ -13,6 +13,7 @@ export const PAIRWISE_PROMPT = `Compare anonymous social drafts A and B for this
 
 export async function runCreativePair(input: CreativeEvaluationCase, reasons: { creative: BrandReasoner; writer: BrandReasoner; critic: BrandReasoner }, swap = randomInt(2) === 1) {
   const exploration = await exploreCreativeDirections(input.creativeInput, reasons.creative)
+  if (!exploration.directions.length) throw Error("No idea available for this comparison")
   const selection = await reasons.creative<{ key: string }>({ step: "creative_eval_selection", version: "creative-eval-selection-v1", prompt: "Select the creative direction most useful for the supplied fixed post job, audience and format. Prefer a mechanism the Writer can actually express in this caption/these frames without changing the job, adding facts or relying on unprovided media. This is selection, not a rewrite or safety review. Return only its key.", input: { directions: exploration.directions, post: input.post }, schema: { type: "object", additionalProperties: false, properties: { key: { type: "string", enum: exploration.directions.map(d => d.key) } }, required: ["key"] } })
   const concept = exploration.directions.find(d => d.key === selection.key)!
   if (!concept) throw Error("Evaluation selected an unknown concept")

@@ -13,6 +13,11 @@ import { permittedWeek } from "../../lib/brand/week"
 import "./week.css"
 import "./discussion.css"
 import { Strategy } from "./strategy"
+import { CabinetInsights } from "./insights"
+import "./insights.css"
+import "./research-studio.css"
+import { ResearchStudio } from "./research-studio"
+import { studioEnabled } from "../../infrastructure/postgres/studio-access"
 import "./strategy.css"
 import { Portrait } from "./portrait"
 import { ResearchArchive } from "./research-archive"
@@ -176,6 +181,10 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
       </form>
       {notes.filter(n=>n.period!==period).map(n=><details key={n.period}><summary>{n.period}</summary><p style={{whiteSpace:"pre-wrap"}}>{n.body}</p></details>)}
     </section>:null}
+    {m&&brand&&(tab==="strategy"||tab==="brand"&&!!editing||tab==="week"&&start===week||tab==="content")&&
+      <ResearchStudio key={"studio-"+brand.id} brandId={brand.id} tab={tab} enabled={studioEnabled()}/>}
+    {m&&brand&&(tab==="strategy"||tab==="week"&&start>=week)&&
+      <CabinetInsights key={brand.id+tab} brandId={brand.id} owner={user.id} pool={pool} week={tab==="week"?start:week} strategy={tab==="strategy"}/>}
     {m&&brand&&["strategy","week"].includes(tab)&&<PrintReport/>}
   </Frame>
 }

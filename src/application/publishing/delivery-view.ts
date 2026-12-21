@@ -3,7 +3,7 @@ import type { SocialContentPublishResult } from "../../blueprints/social/content
 import type { SocialContentPublishReconciliationOutcome } from "../../blueprints/social/content-publish-reconciliation"
 
 export type DeliveryAttempt = {
-  number: number; attemptedAt: string; requestState: ProviderRequestState | null
+  calendarHold?: boolean; number: number; attemptedAt: string; requestState: ProviderRequestState | null
   result: SocialContentPublishResult["status"] | null; recordedAt: string | null; retryAfter: string | null
   publishedAt: string | null; reconciliation: SocialContentPublishReconciliationOutcome["status"] | null
   reconciledAt: string | null; reconciledPublishedAt: string | null; failureType: "retryable" | "permanent" | null
@@ -26,6 +26,7 @@ const attentionStates = new Set<DeliveryState>(["unconfirmed", "failed", "delaye
 export function deliveryItem(record: DeliveryRecord, policy: DeliveryPolicy | null, now: string): DeliveryItem {
   const attempts = [...record.attempts].sort((a, b) => b.number - a.number)
   const latest = attempts[0]
+  const held = attempts.filter(a => a.calendarHold === true).length
   const published = attempts.find((a) => a.reconciliation === "publicationFound" || a.result === "published")
   const unresolved = attempts.find((a) => (!a.reconciliation || a.reconciliation === "inconclusive") &&
     (a.result === "unknownOutcome" || (!a.result && (a.requestState === "dispatchStarted" || a.requestState === "responseReceived"))))
@@ -39,9 +40,10 @@ export function deliveryItem(record: DeliveryRecord, policy: DeliveryPolicy | nu
   else if (record.cancelled) state = "cancelled"
   else if (latest?.result === "permanentFailure" || (latest?.reconciliation === "publicationFailed" && latest.failureType === "permanent")) state = "failed"
   else if (!policy) state = "unavailable"
-  else if (latest && latest.number >= policy.maxAttempts) state = "failed"
+  else if (latest && latest.number - held >= policy.maxAttempts) state = "failed"
   else if (!policy.enabled) state = "disabled"
   else if (!record.canPublish) state = "disconnected"
+  else if (latest?.calendarHold) state = age(record.publishAt) < 0 ? "scheduled" : "delayed"
   else if (latest) {
     const next = latest.retryAfter ?? latest.reconciledAt ?? latest.recordedAt ?? latest.attemptedAt
     // A rescheduled retry must also wait until the new scheduled instant.
@@ -51,7 +53,7 @@ export function deliveryItem(record: DeliveryRecord, policy: DeliveryPolicy | nu
   else state = late(record.publishAt) ? "delayed" : "queued"
   const { attempts: _attempts, canPublish: _canPublish, ...identity } = record
   void _attempts; void _canPublish
-  return { ...identity, state, attention: attentionStates.has(state) || Boolean(published && unresolved), unresolvedAttempt: Boolean(unresolved), attempts: attempts.length,
+  return { ...identity, state, attention: attentionStates.has(state) || Boolean(published && unresolved), unresolvedAttempt: Boolean(unresolved), attempts: attempts.length - held,
     publishedAt: published ? published.reconciledPublishedAt ?? published.publishedAt : null,
     lastActivityAt: latest?.reconciledAt ?? latest?.recordedAt ?? latest?.attemptedAt ?? null }
 }

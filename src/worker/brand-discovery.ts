@@ -1,4 +1,4 @@
-import { hasSubscription } from "../infrastructure/postgres/subscription-store"
+import { hasDraftSubscription as hasSubscription } from "../infrastructure/postgres/studio-access"
 import { MODEL_STAGE_RESERVE_MS, OPERATOR_WORKER_BUDGET_MS, modelFailure } from "../infrastructure/models/runtime-policy"
 import type { Pool } from "pg"
 import { advanceDiscovery } from "../application/brand-discovery/advance"
@@ -25,6 +25,7 @@ export async function runBrandDiscovery(pool: Pool, ownerId: string, id: string,
     try {
       const next = await advanceDiscovery(session, {
         capture: captureBrandWebsite,
+        researchDecisions: true,
         reason: createBrandReasoner((run) => recordDiscoveryModelRun(pool, session, run)),
       })
       if (!await finishDiscoveryStep(pool, session, token, next.payload, next.step) || next.step === "ready") return

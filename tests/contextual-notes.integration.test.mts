@@ -11,6 +11,7 @@ import { copyFixture, scheduleFixture } from "./weekly-posts-fixture"
 import { currentWeek } from "../src/application/dashboard/model"
 import { applyNote, listNotes, resolveNote, submitNote } from "../src/infrastructure/postgres/contextual-notes-store"
 import { readBrandDossier } from "../src/infrastructure/postgres/brand-discovery-store"
+import { readOwnerInsights, readWeekEvidence, saveOwnerInsights, saveWeekEvidence } from "../src/infrastructure/postgres/social-strategy-store"
 import { targetHash, type Interpretation, type NoteContext } from "../src/application/contextual-notes/model"
 import type { BrandReasoner } from "../src/infrastructure/models/brand-reasoning"
 import { emptyPosts } from "../src/blueprints/social/weekly-planning/posts"
@@ -142,4 +143,39 @@ test("notes persist with tenant isolation, idempotent execution, review, conflic
   await assert.rejects(() => resolveNote(pool, "owner", unsafeRevision.id, "undo"), /შეიქმნა კონტენტი/)
   const ledger = (await pool.query("SELECT confirmed_at,snapshot,result FROM contextual_notes WHERE id=$1", [draft.id])).rows[0]
   assert.ok(ledger.confirmed_at && ledger.snapshot && ledger.result)
+
+  await t.test("Results notes never forward private owner reviews, even after the original evidence form saves", async () => {
+    const week = currentWeek()
+    await saveOwnerInsights(pool, "owner", brandId, {
+      week, inquiries: [{ caseRef: "case-abcd1234", contactRef: "contact-cdef3456", channel: "instagram",
+        product: "private-item", question: "viewing", privateSummary: "private-summary", source: "collaboration", followUp: "pending" }],
+      followerLocations: [{ channel: "instagram", profileUrl: "https://www.instagram.com/privatehandle/", source: "client_screenshot",
+        confirmed: true, asOf: week, unit: "count", countries: [{ name: "Georgia", value: 14 }], cities: [] }],
+    })
+    await saveWeekEvidence(pool, "owner", brandId, {
+      week, availability: "available", reviewedAt: "", observations: [{ level: "public", observation: "review-visible", source: "studio" }],
+      execution: [], unknowns: [], businessContext: "",
+    })
+    const privateRow = await readOwnerInsights(pool, "owner", brandId, week)
+    assert.equal(privateRow?.inquiries[0]?.privateSummary, "private-summary")
+    assert.equal(privateRow?.followerLocations.length, 1)
+    assert.equal(await readOwnerInsights(pool, "other", brandId, week), null)
+    const forbidden = /private-item|private-summary|case-abcd1234|contact-cdef3456|privatehandle/
+    const results = JSON.stringify(await readWeekEvidence(pool, "owner", brandId))
+    assert.match(results, /review-visible/)
+    assert.doesNotMatch(results, forbidden)
+    const text = "რა გვიჩვენა კვირის შედეგებმა?"
+    const inputs: string[] = []
+    const reply = await submitNote(pool, "owner", { id: randomUUID(), text, source: "text",
+      context: { brandId, week, section: "results", postKey: null, channel: null, runId: null } },
+    async <T,>(call: { input: unknown }) => {
+      inputs.push(JSON.stringify(call.input))
+      return { statements: [{ quote: text, meaning: text, kind: "question", scope: "screen", actionable: false }],
+        response: "დაკვირვება შენახულია.", clarification: "", action: "none", instruction: "", ambiguous: false } as T
+    })
+    assert.equal(reply.status, "answered", reply.message)
+    assert.equal(inputs.length, 1)
+    assert.match(inputs[0]!, /review-visible/)
+    assert.doesNotMatch(inputs[0]!, forbidden)
+  })
 })

@@ -322,6 +322,16 @@ function absoluteInstant(
 // Orchestration
 // -----------------------------------------------------------------------------
 
+// The attempt is already durable, but calendar checks ran before dispatch.
+// Give the same decision on resume. The queue independently verifies journal
+// evidence and rechecks the applicable dates before permitting a new attempt.
+function retryPolicyAfterCalendarCheck(policy: SocialContentPublishRetryPolicy, result: SocialContentPublishResult) {
+    return result.status === "retryableFailure" &&
+        (result.errorCode === "calendarReviewRequired" || result.errorCode === "calendarReviewUnavailable")
+        ? { maxAttempts: policy.maxAttempts + 1 }
+        : policy
+}
+
 export async function runDurableSocialContentPublish(
     input:
         RunDurableSocialContentPublishInput,
@@ -519,7 +529,7 @@ export async function runDurableSocialContentPublish(
                     claim.result,
 
                 policy:
-                    input.retryPolicy,
+                    retryPolicyAfterCalendarCheck(input.retryPolicy, claim.result),
             })
 
         return {
@@ -601,7 +611,7 @@ export async function runDurableSocialContentPublish(
                 canonicalResult,
 
             policy:
-                input.retryPolicy,
+                retryPolicyAfterCalendarCheck(input.retryPolicy, canonicalResult),
         })
 
     return {

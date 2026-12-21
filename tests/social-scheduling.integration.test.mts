@@ -1,3 +1,5 @@
+import { preparationFixture } from "./weekly-preparation-fixture"
+import { preparationView, recordPreparation } from "../src/application/weekly-planning/preparation"
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import test from "node:test"
@@ -41,6 +43,22 @@ test("approved weekly post fans out to independent canonical-account schedules w
   await pool.query(`INSERT INTO weekly_post_assets(id,run_id,post_key,slot,name,width,height,content)
     VALUES($1,$2,'p1',0,'image.webp',10,10,$3)`, [assetId, planning.id, Buffer.from("image")])
   const store = new PostgresSocialPublicationStore(pool)
+  // A previously loaded browser snapshot must not bypass a newer media revision.
+  const conditional = preparationFixture(planning.brandId, true)
+  const pending = { ...posts, payload: conditional }
+  const assets = [{ id: assetId, postKey: "p1", slot: 0, width: 10, height: 10, name: "image.webp" }]
+  const attempt = () => scheduleApprovedPost({ ownerId: "owner", actorId: "owner", run: planning, posts: pending,
+    assets, postKey: "p1", destinations: [{ channel: "facebook", publishingAccountId: "account",
+      publishAt: "2026-09-09T11:00:00.000Z", contentMode: SOCIAL_CONTENT_MODES.educational }], now: createdAt }, store)
+  await assert.rejects(attempt, /მოსამზადებელი/)
+  const revision = preparationView(planning, conditional, assets)[0]!.revision
+  conditional.preparationEvidence = recordPreparation(planning, conditional, assets, revision, "თანხმობა მიღებულია.")!
+  await pool.query("UPDATE weekly_post_batches SET payload=$2::jsonb WHERE run_id=$1", [planning.id, JSON.stringify(conditional)])
+  await pool.query("UPDATE weekly_post_assets SET id=$2 WHERE run_id=$1", [planning.id, randomUUID()])
+  await assert.rejects(attempt, /პირობები შეიცვალა/)
+  assert.equal((await pool.query("SELECT 1 FROM social_content_schedules")).rowCount, 0)
+  await pool.query("UPDATE weekly_post_assets SET id=$2 WHERE run_id=$1", [planning.id, assetId])
+  await pool.query("UPDATE weekly_post_batches SET payload=$2::jsonb WHERE run_id=$1", [planning.id, JSON.stringify(posts.payload)])
   const schedules = await scheduleApprovedPost({ ownerId: "owner", actorId: "owner", run: planning, posts: approvedPosts,
     assets: [{ id: assetId, postKey: "p1", slot: 0, width: 10, height: 10, name: "image.webp" }], postKey: "p1",
     destinations: [{ channel: "facebook", publishingAccountId: "account", publishAt: "2026-09-09T11:00:00.000Z", contentMode: SOCIAL_CONTENT_MODES.educational },

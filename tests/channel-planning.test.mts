@@ -26,8 +26,8 @@ function independentSchedule() {
   const outline = scheduleFixture(), post = outline.posts[0]!
   // One idea, two independently executable formats, including their own media requirements.
   outline.posts = [
-    { ...post, channels: [post.channels[0]!], format: "text", visual: { kind: "none", description: "ვიზუალი საჭირო არ არის", aspectRatio: "none", frames: [] } },
-    { ...structuredClone(post), channels: [post.channels[1]!], format: "carousel", visual: { kind: "slides", description: "კითხვა და ორი ხედი", aspectRatio: "4:5", frames: ["კითხვა", "დეტალი"] } },
+    { ...post, channels: [post.channels[0]!], format: "text", visual: { source: "none", kind: "none", description: "ვიზუალი საჭირო არ არის", aspectRatio: "none", frames: [] } },
+    { ...structuredClone(post), channels: [post.channels[1]!], format: "carousel", visual: { source: "illustrative", kind: "slides", description: "კითხვა და ორი ხედი", aspectRatio: "4:5", frames: ["კითხვა", "დეტალი"] } },
   ]
   return outline
 }

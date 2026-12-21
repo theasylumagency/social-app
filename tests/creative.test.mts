@@ -1,9 +1,10 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { compileCreativeInput } from "../src/blueprints/social/creative/context"
-import { CREATIVE_EXPLORATION_SCHEMA, CREATIVE_REVIEW_SCHEMA, selectedCreativeDirection, validateCreativeProposal, validateCreativeReview } from "../src/blueprints/social/creative/model"
+import { CREATIVE_EXPLORATION_SCHEMA, CREATIVE_REVIEW_SCHEMA, selectedCreativeDirection, validateCreativeReview } from "../src/blueprints/social/creative/model"
 import { validateSchema } from "../src/blueprints/social/brand-discovery/validation"
-import { exploreCreativeDirections } from "../src/application/weekly-planning/creative"
+import { exploreCreativeDirections, researchAudienceSituations } from "../src/application/weekly-planning/creative"
+import { buildAssortment } from "../src/blueprints/social/brand-discovery/assortment"
 import { createPostSchedule, writePost, reviewPosts, creativeReviewInput, postChannels } from "../src/application/weekly-planning/posts"
 import { applyPostReview, creativePostScheduleSchema, POST_SCHEDULE_SCHEMA, type PostsPayload } from "../src/blueprints/social/weekly-planning/posts"
 import { resizePostSchedule } from "../src/blueprints/social/weekly-planning/cadence"
@@ -11,7 +12,7 @@ import { creativeExplorationEnabled, creativeStageModel } from "../src/infrastru
 import type { BrandReasoner, BrandModelCall } from "../src/infrastructure/models/brand-reasoning"
 import { planningFixture, completePlanningFixture } from "./weekly-planning-fixture"
 import { scheduleFixture, copyFixture, editorialFixture } from "./weekly-posts-fixture"
-import { creativeFixture, creativeProposal, creativeReviewFixture } from "./creative-fixture"
+import { audienceResearchFixture, creativeFixture, creativeProposal, creativeReviewFixture } from "./creative-fixture"
 
 const payloadFixture = (): PostsPayload => {
   const outline = scheduleFixture()
@@ -41,23 +42,91 @@ test("exploration works before strategy and excludes voice, rules, proof and fou
   changed.payload.sources = []
   changed.payload.evidence = []
   assert.deepEqual(compileCreativeInput(changed, input.platforms), input)
-  assert.deepEqual(Object.keys(input).sort(), ["audiences", "business", "platforms"])
+  assert.deepEqual(Object.keys(input).sort(), ["audiences", "business", "observations", "offers", "platforms"])
   const exploration = await exploreCreativeDirections(input, mockReasoner(call => {
     assert.equal(call.step, "creative_exploration")
-    assert.deepEqual(call.input, input)
-    return creativeProposal()
+    assert.equal(Object.hasOwn(call.input as object, "platforms"), false)
+    assert.equal(call.openText, true)
+    return { ideas: creativeProposal().directions.map(d => d.coreThought) }
   }))
   assert.equal(exploration.directions.length, 4)
   assert.match(exploration.id, /^[a-f0-9-]{36}$/)
   assert.deepEqual(exploration.directions.map(d => d.key), ["c1", "c2", "c3", "c4"])
 })
 
-test("concept contracts reject duplicates, unknown platforms and incomplete reviews", async () => {
-  const pool = creativeFixture(), proposal = creativeProposal()
-  assert.deepEqual(validateSchema(proposal, CREATIVE_EXPLORATION_SCHEMA), [])
-  proposal.directions[1]!.mechanism = proposal.directions[0]!.mechanism
-  assert.ok(validateCreativeProposal(proposal, pool.input).some(e => e.includes("mechanism")))
-  assert.ok(validateCreativeProposal(creativeProposal(), { ...pool.input, platforms: ["facebook"] }).length)
+test("fresh research sees observations and catalog only, then enriches free exploration without replacing discovery", async () => {
+  const { payload: { basis }, week } = await planningFixture()
+  const brand = basis.payload
+  brand.input.notes = "private-sentinel"
+  brand.understanding!.voice.traits = ["voice-sentinel"]
+  brand.understanding!.positioning = "strategy-sentinel"
+  Object.assign(brand.landscape!.entries[0]!.audience, { name: "earlier-audience" })
+  Object.assign(brand.profiles[0]!, { preferredFraming: ["framing-sentinel"] })
+  brand.assortment = buildAssortment([{ url: "https://example.invalid/", assortment: [
+    { name: "ჩანთის სახელური", category: "აქსესუარები", sku: "sku-sentinel" },
+  ] }])
+  const original = structuredClone(basis)
+  const expected = audienceResearchFixture()
+  expected.situations[1]!.basis = "ჩანთის სახელური"
+  const research = await researchAudienceSituations(basis, mockReasoner(call => {
+    assert.equal(call.step, "audience_research")
+    assert.deepEqual(Object.keys(call.input as object).sort(), ["assortment", "business", "observations", "offers"])
+    assert.doesNotMatch(JSON.stringify(call.input), /sentinel|earlier-audience|example\.invalid|sourceKey|exactExcerpt|calendar/)
+    assert.match(JSON.stringify(call.input), /ჩანთის სახელური/)
+    assert.doesNotMatch(call.prompt, /example|calendar|campaign|platform|facebook|instagram|creative|post ideas/i)
+    assert.deepEqual(call.validate!({ situations: [] }), [])
+    const first = expected.situations[0]!
+    const many = { situations: Array.from({ length: 38 }, (_, i) => ({ ...first, name: `სეგმენტი ${i}` })) }
+    assert.deepEqual(validateSchema(many, call.schema), [])
+    assert.deepEqual(call.validate!(many), [])
+    for (const invalid of [{ moment: " " }, { buyerDesire: "" }, { roles: [] }, { roles: ["unknown"] }, { target: true }, { claim: "fact" }]) {
+      assert.ok(validateSchema({ situations: [{ ...first, ...invalid }] }, call.schema).length)
+    }
+    for (const invalid of [{ basis: "invented" }, { roles: ["user", "user"] }, { buyerDesire: first.moment }]) {
+      assert.ok(call.validate!({ situations: [{ ...first, ...invalid }] }).length)
+    }
+    assert.ok(call.validate!({ situations: [first, first] }).length)
+    assert.deepEqual(call.validate!({ situations: [{ ...first, basis: "აქსესუარები" }] }), [])
+    return expected
+  }))
+  const oldInput = compileCreativeInput(basis, ["facebook"], { week })
+  const input = compileCreativeInput(basis, ["facebook"], { week }, research)
+  assert.deepEqual(input.audiences, oldInput.audiences)
+  assert.deepEqual(input.calendar, oldInput.calendar)
+  assert.deepEqual(basis, original)
+  assert.equal(input.audienceHypotheses?.length, 2)
+  const extra = input.audienceHypotheses!.map(s => ({ ...s, priority: "priority-sentinel" }))
+  const exploration = await exploreCreativeDirections({ ...input, audienceHypotheses: extra }, mockReasoner(call => {
+    assert.equal(call.prompt, "You are the creative director. Explore freely. The supplied material is background. Return your ideas in your own words.")
+    assert.equal(call.openText, true)
+    const context = call.input as typeof input
+    assert.deepEqual(context.audienceHypotheses, input.audienceHypotheses)
+    assert.deepEqual(context.audiences, oldInput.audiences)
+    assert.deepEqual(context.audienceHypotheses![1], {
+      name: expected.situations[1]!.name, kind: "latent", roles: ["chooser", "payer"],
+      moment: expected.situations[1]!.moment, buyerDesire: expected.situations[1]!.buyerDesire,
+    })
+    assert.doesNotMatch(JSON.stringify(context), /sentinel|"basis"|"platforms"/)
+    return { ideas: [] }
+  }))
+  assert.deepEqual(exploration.directions, [])
+})
+
+test("exploration accepts fragments and leaves selection and channel mapping to the planner", async () => {
+  const input = creativeFixture().input
+  for (const ideas of [[], ["ა"], ["ა", "ა"], Array(40).fill("ა".repeat(2001))]) {
+    const result = await exploreCreativeDirections(input, async <T,>(call: BrandModelCall) => {
+      assert.deepEqual(validateSchema({ ideas }, call.schema, "output", !call.openText), [])
+      assert.ok(validateSchema({ ideas: [1] }, call.schema, "output", !call.openText).length)
+      return { ideas } as T
+    })
+    assert.deepEqual(result.directions.map(d => d.coreThought), ideas)
+    assert.ok(result.directions.every(d => d.platforms.length === 2))
+  }
+  assert.ok(validateSchema({ ideas: 4 }, CREATIVE_EXPLORATION_SCHEMA).length)
+})
+
+test("critic contracts reject duplicates and incomplete reviews", async () => {
   const run = await completePlanningFixture(await planningFixture()), payload = payloadFixture()
   const input = creativeReviewInput(run, payload), review = creativeReviewFixture()
   assert.deepEqual(validateSchema(review, CREATIVE_REVIEW_SCHEMA), [])
@@ -153,7 +222,9 @@ test("legacy posts skip the critic; failed creative reviews are not silently mar
 
 test("resizing preserves concept identity and model routing has an independent opt-out", async () => {
   const payload = payloadFixture()
+  payload.audienceResearch = audienceResearchFixture()
   const resized = resizePostSchedule(payload, { facebook: 4, instagram: 0 })
+  assert.deepEqual(resized.payload.audienceResearch, payload.audienceResearch)
   assert.deepEqual(resized.payload.creative, payload.creative)
   assert.equal(resized.payload.outline!.posts[0]!.creativeDirectionKey, "c1")
   assert.deepEqual(resized.payload.copies.p1!.variants.map(v => v.channel), ["facebook"])

@@ -1,13 +1,43 @@
+import type { CommercialContext } from "../brand-discovery/commercial"
+import type { AssortmentContext } from "../brand-discovery/assortment"
+import { describeSituation, type AudienceSituation } from "./audience-research"
+import type { culturalContext } from "../calendar"
 import type { JsonSchema } from "../brand-discovery/schemas"
-import { validateReferences } from "../brand-discovery/validation"
+import { normalizeExcerpt, validateReferences } from "../brand-discovery/validation"
 import type { PostChannel, PostCopy, PostOutline, PostsPayload, PostsReview } from "../weekly-planning/posts"
 
 /** Ideas are private creative material, never facts, policy or publication authority. */
-export type CreativeInput = {
+export type CreativeInput = CommercialContext & {
   business: string
+  offers?: { name: string; description: string }[]
+  observations?: string[]
+  assortment?: AssortmentContext
+  calendar?: ReturnType<typeof culturalContext>
   audiences: { name: string; situation: string }[]
+  audienceHypotheses?: AudienceSituation[]
   platforms: PostChannel[]
 }
+/** Index order is stable across a JSONB round trip. Never collapse different moments for the same buyer. */
+export function creativeSituations(input: CreativeInput) {
+  const seen = new Set<string>()
+  const situations: (AudienceSituation | CreativeInput["audiences"][number])[] = [
+    ...(input.audienceHypotheses ?? []).map(describeSituation),
+    ...input.audiences.map(({ name, situation }) => ({ name, situation })),
+  ]
+  return situations.filter(s => {
+    const identity = JSON.stringify(("moment" in s ? [s.name, s.moment, s.buyerDesire, s.kind, ...s.roles] : [s.name, s.situation]).map(normalizeExcerpt))
+    if (seen.has(identity)) return false
+    seen.add(identity)
+    return true
+  })
+}
+export type SituationWork = {
+  input: CreativeInput
+  results: Record<string, string[] | import("./f1").Pitch[]>
+  /** Presence is a durable protocol choice. Old batches never switch mid-wave. */
+  reflections?: Record<string, string>
+}
+
 export type CreativeConcept = {
   title: string
   coreThought: string
@@ -17,9 +47,12 @@ export type CreativeConcept = {
   platforms: PostChannel[]
 }
 export type CreativeProposal = { directions: CreativeConcept[] }
-export type CreativeDirection = CreativeConcept & { key: string }
+// Persisted v1 concepts still carry their channel mapping. New ideas are free text.
+export type CreativeDirection = { anchor?: string; series?: string | null; situationIndex?: number; key: string; coreThought: string; platforms: PostChannel[] } & Partial<CreativeConcept>
+export type CreativeIdeas = { ideas: string[] }
 export type CreativeExploration = {
   id: string
+  mode?: "open"
   input: CreativeInput
   directions: CreativeDirection[]
 }
@@ -44,26 +77,14 @@ const text = (maxLength = 650, minLength = 1) => ({ type: "string", minLength, m
 const obj = (properties: Record<string, JsonSchema>): JsonSchema => ({ type: "object", additionalProperties: false, properties, required: Object.keys(properties) })
 const list = (items: JsonSchema, minItems: number, maxItems: number) => ({ type: "array", items, minItems, maxItems })
 const channel = { type: "string", enum: ["facebook", "instagram"] }
-export const CREATIVE_EXPLORATION_SCHEMA = obj({ directions: list(obj({
-  title: text(130), coreThought: text(), whyAudienceCares: text(), mechanism: text(),
-  manifestations: list(text(400), 2, 3), platforms: list(channel, 1, 2),
-}), 4, 6) })
+export const CREATIVE_EXPLORATION_SCHEMA = obj({
+  ideas: { type: "array", items: { type: "string" } },
+})
 export const CREATIVE_REVIEW_SCHEMA = obj({ posts: list(obj({
   postKey: text(10), channel,
   assessment: { type: "string", enum: ["strong", "acceptable", "diluted", "lost"] },
   reason: text(), repairDirection: text(650, 0),
 }), 1, 20) })
-
-export function validateCreativeProposal(value: CreativeProposal, input: CreativeInput): string[] {
-  const errors: string[] = []
-  const normalize = (text: string) => text.normalize("NFKC").trim().toLocaleLowerCase().replace(/\s+/gu, " ")
-  for (const field of ["coreThought", "mechanism"] as const) {
-    if (new Set(value.directions.map(d => normalize(d[field]))).size !== value.directions.length) errors.push(`Creative directions must have distinct ${field}`)
-  }
-  for (const direction of value.directions) errors.push(...validateReferences(direction.platforms, input.platforms, "creative platforms"))
-  if (input.platforms.some(platform => !value.directions.some(d => d.platforms.includes(platform)))) errors.push("Explore every requested platform")
-  return errors
-}
 
 export function selectedCreativeDirection(payload: PostsPayload, post: PostOutline): CreativeDirection | null {
   if (!post.creativeDirectionKey) return null // Backward-compatible saved posts.
@@ -75,6 +96,7 @@ export function selectedCreativeDirection(payload: PostsPayload, post: PostOutli
 
 export function validateCreativeSelection(posts: PostOutline[], exploration: CreativeExploration): string[] {
   return posts.flatMap(post => {
+    if (exploration.mode === "open" && post.creativeDirectionKey === null) return []
     const direction = exploration.directions.find(d => d.key === post.creativeDirectionKey)
     if (!direction) return ["Select a supplied creative direction for every new post"]
     return post.channels.some(c => !direction.platforms.includes(c.channel)) ? ["Selected creative direction must support every post channel"] : []

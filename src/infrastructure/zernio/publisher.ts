@@ -25,6 +25,7 @@ function mediaRequirement(input: SocialContentPublisherInput, assets: readonly {
 
 /** Immediate-only adapter at the existing SocialContentPublisher boundary. */
 export function createZernioPublisher(deps: { client: ReturnType<typeof createZernioClient>; journal: ProviderDeliveryStore;
+  beforeDispatch?: (attempt: SocialContentPublisherInput["attempt"]) => Promise<string | null>
   assets: PublicationAssetSource; media: ReturnType<typeof createZernioMediaUploader>; now?: () => IsoDateTime }): SocialContentPublisher {
   const now = deps.now ?? (() => createIsoDateTime(new Date().toISOString()))
   return async (input): Promise<SocialContentPublishProviderOutcome> => {
@@ -66,6 +67,15 @@ export function createZernioPublisher(deps: { client: ReturnType<typeof createZe
       platforms: [{ platform: input.publishingAccount.channel, accountId: input.publishingAccount.providerAccountRef }],
       publishNow: true,
       metadata: { undaAttemptId: input.attempt.id, undaScheduleId: input.attempt.scheduleId },
+    }
+    if (deps.beforeDispatch) {
+      try {
+        const hold = await deps.beforeDispatch(input.attempt)
+        if (hold) return { status: "retryableFailure", errorCode: "calendarReviewRequired", message: hold }
+      } catch {
+        return { status: "retryableFailure", errorCode: "calendarReviewUnavailable",
+          retryAfter: createIsoDateTime(new Date(Date.parse(now()) + 300_000).toISOString()) }
+      }
     }
     await deps.journal.transition(input.attempt.id, ["readyToDispatch"], "dispatchStarted")
     try {

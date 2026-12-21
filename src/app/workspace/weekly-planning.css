@@ -130,3 +130,8 @@
 .wp-cadence-save p { line-height: 1.8; }
 .wp-cadence-save button { margin: 4px 12px 4px 0; }
 @media (max-width: 700px) { .wp-cadence { padding: 18px; } .wp-cadence-heading { flex-direction: column; gap: 8px; } .wp-cadence-channels { grid-template-columns: 1fr; } }
+
+.wp-preparation { overflow-wrap:anywhere; }
+.wp-preparation ul { list-style:none; margin:8px 0; padding:0; }
+.wp-preparation form { margin-top:12px; }
+.wp-preparation .wp-button { margin-top:10px; white-space:normal; }

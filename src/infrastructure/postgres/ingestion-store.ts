@@ -1,3 +1,4 @@
+import { studioBrand, hasDraftSubscription } from "./studio-access"
 import type { Pool, PoolClient } from "pg"
 import { assertBrandCapacity } from "./subscription-store"
 import { assertWorkspaceAccess, type WorkspaceAccess } from "./workspace-store"
@@ -215,6 +216,16 @@ async function persistBrand(
   brand: PersistedBrand,
   access?: WorkspaceAccess,
 ): Promise<void> {
+  // The cabinet can attach research only to a pre-existing, entitled profile.
+  // Do not upsert it or round its PostgreSQL creation timestamp to milliseconds.
+  if (studioBrand()) {
+    if (!access || studioBrand() !== brand.id || !await hasDraftSubscription(client, access.userId, brand.id))
+      throw new Error("Inactive studio profile")
+    const owned = await client.query(
+      "SELECT id FROM brands WHERE id=$1 AND workspace_id=$2 FOR UPDATE", [brand.id, access.workspaceId])
+    if (owned.rowCount !== 1) throw new Error("Missing studio profile")
+    return
+  }
   if (access) await assertBrandCapacity(client, access.workspaceId, brand.id)
   const result = await client.query(
     `

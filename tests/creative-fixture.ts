@@ -1,4 +1,17 @@
 import type { CreativeProposal, CreativeExploration, CreativeReview } from "../src/blueprints/social/creative/model"
+import type { AudienceResearch } from "../src/blueprints/social/creative/audience-research"
+export const audienceResearchFixture = (): AudienceResearch => ({ situations: [
+  {
+    name: "ჩანთის მფლობელი", roles: ["user", "chooser", "payer"], kind: "direct",
+    moment: "ჩანთის სახელური გაიხა და მის შეცვლას აპირებს.",
+    buyerDesire: "სურს ჩანთა ისევ გამოიყენოს და ძველი იერი შეუნარჩუნოს.", basis: "ფაქტურის შენარჩუნება",
+  },
+  {
+    name: "სხვისი ნივთის მომვლელი", roles: ["chooser", "payer"], kind: "latent",
+    moment: "ნათხოვარი ჩანთის დაბრუნების წინ ნაკერზე დაზიანებას ამჩნევს.",
+    buyerDesire: "სურს პატრონს ნივთი დაუბრუნოს ისე, რომ მისი გარეგნობა არ შეცვალოს.", basis: "Leather bags, shoes, and accessories repair",
+  },
+] })
 export const creativeProposal = (): CreativeProposal => ({ directions: [
   ["ნივთის პასპორტი", "ნივთის ნიშნები მისი ისტორიის ნაწილებია", "წარმოსახვითი პასპორტის გვერდები გამოყოფს კვალს და დაზიანებას"],
   ["ფოტოს საზღვარს მიღმა", "კადრის გარეთ დარჩენილი დეტალი გადაწყვეტილებას ცვლის", "ახლო ხედისა და გამოტოვებული კონტექსტის ვიზუალური შეპირისპირება"],

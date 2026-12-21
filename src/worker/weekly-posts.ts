@@ -1,15 +1,19 @@
-import { hasSubscription } from "../infrastructure/postgres/subscription-store"
+import { auditOmissions, advanceAssessment, freshF1, nextWave, exploreF1 } from "../application/weekly-planning/f1"
+import { advanceIdeaQueue, startIdeaQueue } from "../application/weekly-planning/idea-bank"
+import { hasDraftSubscription as hasSubscription } from "../infrastructure/postgres/studio-access"
 import { MODEL_STAGE_RESERVE_MS, OPERATOR_WORKER_BUDGET_MS, modelFailure, postStageModel, creativeExplorationEnabled, creativeStageModel } from "../infrastructure/models/runtime-policy"
 import type { Pool } from "pg"
 import { createPostSchedule, writePost, reviewPosts, postChannels } from "../application/weekly-planning/posts"
-import { exploreCreativeDirections } from "../application/weekly-planning/creative"
+import { completeSituations, exploreCreativeDirections, exploreSituation, nextSituations, researchAudienceSituations } from "../application/weekly-planning/creative"
 import { compileCreativeInput } from "../blueprints/social/creative/context"
 import { createChannelPlan } from "../application/weekly-planning/channel-plan"
 import { channelPlanCadence } from "../blueprints/social/weekly-planning/channel-plan"
 import { applyPostReview } from "../blueprints/social/weekly-planning/posts"
 import { createBrandReasoner } from "../infrastructure/models/brand-reasoning"
 import { readPlanningRun, recordPlanningModelRun } from "../infrastructure/postgres/weekly-planning-store"
-import { claimWeeklyPosts, saveWeeklyPosts, savePostCopy, failWeeklyPosts, readWeeklyPosts } from "../infrastructure/postgres/weekly-posts-store"
+import { shortlistIdeas } from "../application/weekly-planning/shortlist"
+import { creativeSituations, type SituationWork } from "../blueprints/social/creative/model"
+import { saveSituationIdeas, priorBank, claimWeeklyPosts, saveWeeklyPosts, savePostCopy, failWeeklyPosts, readWeeklyPosts } from "../infrastructure/postgres/weekly-posts-store"
 
 export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, budgetMs = OPERATOR_WORKER_BUDGET_MS) {
   const deadline = Date.now() + budgetMs
@@ -26,6 +30,20 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
       const payload = structuredClone(claim.batch.payload)
       const reason = createBrandReasoner((r) => recordPlanningModelRun(pool, id, r), { model, reasoningEffort: "low" })
       let step = claim.batch.step
+      if (payload.f1 && !payload.f1.plannerAudit && !creativeExplorationEnabled()) {
+        // An operator pause freezes incomplete F1 selection and audit as well
+        // as discovery. Preserve locked choices for an explicit retry.
+        await failWeeklyPosts(pool,id,claim.token)
+        return
+      }
+      if ((step === "writing" || step === "review") && payload.f1 && !payload.f1.plannerAudit) {
+        // The original schedule is already persisted. A failed explanation can
+        // never cause a replacement plan, new shortlist, or duplicate writing.
+        const planner = createBrandReasoner((r)=>recordPlanningModelRun(pool,id,r), {model:postStageModel("outline"),reasoningEffort:"low"})
+        await auditOmissions(payload, "plannerAudit", {objective:run.payload.objective, focus:run.payload.focus}, planner)
+        if (!await saveWeeklyPosts(pool, id, claim.token, payload, step)) throw Error("MODEL_LOST_LEASE")
+        continue
+      }
       if (step === "outline") {
         if (!payload.channelPlan) {
           payload.channelPlan = await createChannelPlan(run, reason, payload)
@@ -33,12 +51,79 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
           continue
         }
         if (exploring) {
-          payload.creative = await exploreCreativeDirections(compileCreativeInput(run.payload.basis, postChannels(run, true)), reason)
+          if (!payload.audienceResearch) {
+            payload.audienceResearch = await researchAudienceSituations(run.payload.basis, reason)
+          } else {
+            const input = payload.situationWork?.input ?? compileCreativeInput(
+              run.payload.basis, postChannels(run, true), { week: run.week }, payload.audienceResearch)
+            if (!creativeSituations(input).length) {
+              // A brand with no defensible audience still gets one free exploration.
+              payload.creative = await exploreCreativeDirections(input, reason)
+            } else if (!payload.situationWork) {
+              // Persist the shared snapshot before spending on its first situation.
+              const f1 = process.env.SOCIAL_F1_ENABLED?.trim().toLowerCase() !== "false"
+              payload.situationWork = { input, results: {}, ...(f1 ? {reflections:{}} : {}) }
+            } else {
+              const work: SituationWork = payload.situationWork
+              const outcomes = await Promise.allSettled(nextWave(work).map(async index => {
+                const ideas = work.reflections ? await exploreF1(work, index, reason) : await exploreSituation(work.input, index, reason)
+                if (!await saveSituationIdeas(pool, id, claim.token, index, ideas)) throw Error("MODEL_LOST_LEASE")
+                if (typeof ideas === "string") work.reflections![index] = ideas
+                else work.results[index] = ideas
+              }))
+              const failure = outcomes.find(o => o.status === "rejected")
+              if (failure?.status === "rejected") throw failure.reason
+              if (!nextSituations(work).length) {
+                payload.creative = completeSituations(work)
+                if (work.reflections) payload.f1 = freshF1()
+                delete payload.situationWork
+              }
+            }
+          }
           // A durable checkpoint and a fresh claim before the next paid call: no lease/budget doubling.
           if (!await saveWeeklyPosts(pool, id, claim.token, payload, "outline")) throw Error("MODEL_LOST_LEASE")
           continue
         }
-        if (!creativeExplorationEnabled()) payload.creative ??= null
+        if (!creativeExplorationEnabled() && payload.creative === undefined) {
+          // A disabled worker must neither spend on a new wave nor discard completed siblings.
+          if (payload.situationWork) {
+            await failWeeklyPosts(pool, id, claim.token)
+            return
+          }
+          payload.creative = null
+        }
+        if (payload.creative?.mode === "open" && !payload.ideaBank) {
+          const ctx = {brandId:run.brandId,week:run.week,at:new Date().toISOString(),
+            strategy:{objective:run.payload.objective,focus:run.payload.focus,profiles:run.payload.basis.payload.profiles,
+              rules:run.payload.operatingRules,positioning:run.payload.basis.payload.understanding?.positioning}}
+          if (!payload.ideaQueue) {
+            if (payload.f1 && !await advanceAssessment(payload.f1, payload.creative, reason)) {
+              if (!await saveWeeklyPosts(pool, id, claim.token, payload, "outline")) throw Error("MODEL_LOST_LEASE")
+              continue
+            }
+            const {history,usedIds} = await priorBank(pool,ownerId,run.brandId,id)
+            const candidates = startIdeaQueue(payload.creative, ctx, history, usedIds)
+            const selection = await shortlistIdeas(candidates, payload.creative, ctx, payload.channelPlan, reason, payload.f1)
+            payload.ideaQueue = selection.queue
+            payload.ideaShortlist = selection.selected
+            if (payload.f1) payload.f1.reserve = selection.reserve ?? []
+            if (!await saveWeeklyPosts(pool, id, claim.token, payload, "outline")) throw Error("MODEL_LOST_LEASE")
+            continue
+          }
+          if (payload.f1 && !payload.f1.strategyAudit) {
+            await auditOmissions(payload,"strategyAudit",ctx.strategy,reason)
+            if (!await saveWeeklyPosts(pool, id, claim.token, payload, "outline")) throw Error("MODEL_LOST_LEASE")
+            continue
+          }
+          const reviewer = createBrandReasoner(r=>recordPlanningModelRun(pool,id,r),{
+            model:payload.ideaQueue.pending.length ? creativeStageModel("critic") : creativeStageModel("exploration"), reasoningEffort:"low"})
+          if (await advanceIdeaQueue(payload.ideaQueue,payload.creative,ctx,reviewer)) {
+            payload.ideaBank = payload.ideaQueue.reviewed
+            delete payload.ideaQueue
+          }
+          if (!await saveWeeklyPosts(pool,id,claim.token,payload,"outline")) throw Error("MODEL_LOST_LEASE")
+          continue
+        }
         payload.outline = await createPostSchedule(run, reason, payload)
         delete payload.sequenceReview
         const cadence = channelPlanCadence(payload.channelPlan)

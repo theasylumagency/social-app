@@ -5,7 +5,7 @@ import { isDiscoveryId } from "../../../infrastructure/postgres/brand-discovery-
 import { approvePlanningRun, beginWeeklyPlanning, PlanningConflict, readPlanningRun, readPlanningView, retryPlanningRun, type BeginPlanningInput } from "../../../infrastructure/postgres/weekly-planning-store"
 import { beginWeeklyPosts } from "../../../infrastructure/postgres/weekly-posts-store"
 import { repairWeeklyPosts } from "../../../infrastructure/postgres/weekly-posts-repair"
-import { changeWeeklyCadence } from "../../../infrastructure/postgres/weekly-planning-store"
+import { changeWeeklyCadence, resolvePreparation } from "../../../infrastructure/postgres/weekly-planning-store"
 import { isPostCadence } from "../../../blueprints/social/weekly-planning/posts"
 
 export const runtime = "nodejs"
@@ -46,6 +46,12 @@ export async function POST(request: Request) {
       run = await readPlanningRun(pool, ownerId, body.id)
       if (!run) return Response.json({ message: "გეგმა ვერ მოიძებნა." }, { status: 404 })
       if (body.action === "approve") await approvePlanningRun(pool, ownerId, body.id, body.version as number)
+      else if (body.action === "preparation") {
+        if (typeof body.revision !== "string" || !/^[a-f0-9]{64}$/.test(body.revision)
+          || (body.text !== null && (typeof body.text !== "string" || body.text.trim().length < 4 || body.text.length > 600)))
+          throw new Error("მიუთითეთ გადამოწმების შედეგი 4–600 სიმბოლოთი.")
+        await resolvePreparation(pool, ownerId, body.id, Number(body.version), body.revision, body.text)
+      }
       else if (body.action === "posts" || body.action === "retry-posts") await beginWeeklyPosts(pool, ownerId, body.id, body.version as number, body.action === "retry-posts")
       else if (body.action === "repair-posts") await repairWeeklyPosts(pool, ownerId, body.id, body.version as number)
       else if (body.action === "retry") await retryPlanningRun(pool, ownerId, body.id, body.version as number)

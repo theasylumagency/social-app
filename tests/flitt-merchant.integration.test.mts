@@ -13,9 +13,9 @@ process.env.FLITT_TEST_KEY=randomBytes(22).toString("hex")
 process.env.FLITT_VAULT_KEY=randomBytes(32).toString("hex")
 function signed<T extends object>(fields:T){return {...fields,signature:gateway.sign(fields,mid)}}
 function provider(t:import("node:test").TestContext){
-  const orders=new Map<string,any>(), requests:any[]=[]
+  const orders=new Map<string,Record<string,string|number>>(), requests:{url:string;r:Record<string,string|number>}[]=[]
   let live=false
-  t.mock.method(globalThis,"fetch",async (url:string,options:any)=>{
+  t.mock.method(globalThis,"fetch",async (url:string,options:{body:string})=>{
     assert.ok(url.startsWith("https://pay.flitt.com/api/"))
     const {request:r}=JSON.parse(options.body)
     requests.push({url,r})
@@ -29,6 +29,7 @@ function provider(t:import("node:test").TestContext){
       orders.set(r.order_id,p)
       return send(r.rectoken?p:{payment_id:p.payment_id,checkout_url:"https://pay.flitt.com/merchants/x?token="+randomUUID()})
     }
+    assert.ok(order)
     if(url.endsWith("/reverse/order_id")){
       assert.equal(r.reverse_id,'r-'+order.order_id)
       Object.assign(order,{order_status:'reversed',reversal_amount:r.amount})
@@ -72,6 +73,7 @@ test("merchant switch, signed callbacks, consent, disputes, renewal race and ref
     assert.equal(req.server_callback_url,gateway.links.callback)
     assert.equal(req.response_url,"https://app.unda.pro/payment/result")
     const remote=orders.get(order.id)
+    assert.ok(remote)
     remote.order_status="approved"
     remote.rectoken="a-test-only-mocked-recurring-token"
     const event=signed({...remote,response_status:"success"})
@@ -121,8 +123,8 @@ test("merchant switch, signed callbacks, consent, disputes, renewal race and ref
   assert.equal(after.demo_renew,true)
   const recurring=requests.filter(x=>x.url.endsWith("/recurring"))
   assert.equal(recurring.length,1)
-  assert.equal(recurring[0].r.server_callback_url,gateway.links.subscription)
-  assert.equal(recurring[0].r.rectoken,"a-test-only-mocked-recurring-token")
+  assert.equal(recurring[0]!.r.server_callback_url,gateway.links.subscription)
+  assert.equal(recurring[0]!.r.rectoken,"a-test-only-mocked-recurring-token")
   const c=await pay("c",true)
   await store.manage("c",c.id,"stop")
   await pool.query("UPDATE sandbox_checkouts SET cycle_end=now()-interval '1 second' WHERE id=$1",[c.id])

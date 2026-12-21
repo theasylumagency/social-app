@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "test:channels": "node --import tsx --test tests/channel-planning.test.mts tests/weekly-posts-ux.test.mts",
-    "test:creative": "node --import tsx --test tests/creative.test.mts tests/creative-eval.test.mts",
+    "test:creative": "node --import tsx --test tests/creative.test.mts tests/creative-eval.test.mts tests/cultural-calendar.test.mts tests/editorial-calendar.test.mts tests/idea-bank.test.mts tests/idea-workflow.test.mts tests/idea-shortlist.test.mts tests/situation-creative.test.mts tests/weekly-preparation.test.mts tests/assortment.test.mts tests/publication-calendar.test.mts",
     "eval:creative": "node --env-file=.env.local --import tsx evals/creative/cli.ts",
     "test:notes": "node --import tsx --test tests/contextual-notes.test.mts tests/voice-silence.test.mts",
     "test:notes:integration": "node --env-file=.env.local --import tsx --test tests/contextual-notes.integration.test.mts",
