@@ -161,3 +161,17 @@ test("first-party page view on an actual route change and no duplication after h
   assert.equal(events(w,"page_view").length,2)
   assert.equal(events(w,"page_view")[1][2].page_location,"https://app.unda.pro/research")
 })
+
+test("a signed-in policy page is also excluded from Clarity", async t=>{
+  const w=await page(t,{url:"https://app.unda.pro/privacy",choice:"10"})
+  w.document.body.insertAdjacentHTML("afterbegin",'<main class="cab-body"><nav class="cab-profile"></nav></main>')
+  triggerTags(w)
+  expectVendors(w,{analytics:true,ads:false,replay:false})
+})
+test("public policy screens can load masked analytics without an account", async t=>{
+  const w=await page(t,{url:"https://app.unda.pro/privacy",choice:"10"})
+  w.document.body.insertAdjacentHTML("afterbegin",'<div class="cab-public"><main class="cab-main"><section class="cab-panel" id="part-1"></section></main></div>')
+  triggerTags(w)
+  expectVendors(w,{analytics:true,ads:false,replay:true})
+  assert.equal(w.document.documentElement.dataset.clarityMask,"true")
+})

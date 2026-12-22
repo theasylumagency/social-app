@@ -79,7 +79,11 @@
     } catch {return false}
   }
   const firstPath=safePath()
-  const replaySafe=()=>firstPath===safePath() && vendorSafe() && (!app || ["/terms","/privacy","/refunds"].includes(safePath()))
+  const replaySafe=()=>firstPath===safePath() && vendorSafe() && (!app || (
+    ["/terms","/privacy","/refunds"].includes(safePath()) &&
+    Boolean(document.querySelector(".cab-public > main.cab-main > section.cab-panel#part-1")) &&
+    !document.querySelector(".cab-body,.cab-menu,.cab-profile")
+  ))
   function script(src) {
     const node=document.createElement("script")
     node.async=true
@@ -172,6 +176,9 @@
     }
   })
   // Keep public legal-page replays in a separate document from private app views.
+  if(app)window.addEventListener("popstate",e=>{
+    if(replay && !replaySafe()){e.stopImmediatePropagation();location.reload()}
+  },true)
   if(app)document.addEventListener("click",e=>{
     if(!replay || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button!==0)return
     const link=e.target.closest?.("a[href]")

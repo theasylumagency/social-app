@@ -150,10 +150,10 @@ if [[ $cmd == prepare ]]; then
   phase=config
   # Keep the live allowlist, limits and all pre-existing headers intact.
   # App requests reach Next's public directory through the existing proxy.
-  python3 - "$backup" "$previous" "$original" "$release" "$public" <<'PY'
+  python3 - "$backup" "$previous" "$original" "$release" "$public" "$tmp" <<'PY'
 from pathlib import Path
-import re, sys
-backup, previous, original, release, public = sys.argv[1:]
+import base64, hashlib, re, sys
+backup, previous, original, release, public = sys.argv[1:6]
 root = Path(backup)
 for name in ('unit','worker','site','public'):
     source = (root/name).read_text()
@@ -168,6 +168,25 @@ for name in ('unit','worker','site','public'):
         marker = 'root ' + original + ';'
         if source.count(marker) != 1 or 'unda-analytics' in source: raise SystemExit('Unexpected public configuration')
         target = source.replace(marker, 'root ' + public + ';\n    location = /unda-analytics.js { try_files $uri =404; }')
+        # Only the UNDA loader's exact shadow styles and GTM's three fixed
+        # dispatcher bodies. No generic allowance for inline code or eval.
+        policy = "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+        if source.count(policy) != 1: raise SystemExit('Review changed public CSP before deployment')
+        def digest(text):
+            return "'sha256-" + base64.b64encode(hashlib.sha256(text.encode()).digest()).decode() + "'"
+        controller = Path(sys.argv[6], 'public/unda-analytics.js').read_text()
+        styles = re.findall(r'<style>(.*?)</style>', controller, re.S)
+        if len(styles) != 1: raise SystemExit('Missing exact consent styles')
+        tags = ('G-W0BNR107W7', '1146997304874892', 'zwx5vmbr80')
+        if not all(item in controller for item in tags): raise SystemExit('Review changed GTM tags')
+        dispatch = [digest('window.dispatchEvent(new CustomEvent("unda:tag",{detail:"'+item+'"}));') for item in tags]
+        scripts = "https://www.googletagmanager.com https://www.clarity.ms https://scripts.clarity.ms https://connect.facebook.net"
+        resources = ("https://www.googletagmanager.com https://*.google-analytics.com https://*.analytics.google.com "
+                     "https://*.clarity.ms https://c.bing.com https://www.facebook.com https://connect.facebook.net")
+        extended = (policy + "; script-src 'self' " + scripts + ' ' + ' '.join(dispatch)
+                    + "; style-src 'self' " + digest(styles[0]) + "; img-src 'self' " + resources
+                    + "; connect-src 'self' " + resources)
+        target = target.replace(policy,extended)
     (root/('next-'+name)).write_text(target)
 PY
   cp "$backup/next-site" "$tmp/scripts/auth/accounts.conf"
