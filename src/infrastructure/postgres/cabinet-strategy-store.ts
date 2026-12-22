@@ -124,7 +124,7 @@ export async function cabinetStrategy(pool:Pool,owner:string,brand:string,cmd:St
       const latest=rows[0]
       const triggered=latest?.kind==="review"&&latest.assessment?.state==="change"&&latest.frame.weeks.at(-1)?.date===end
       let draft:Plan|null=null
-      if(proposal?.account_set==="initial-study"&&live.updated_at?.toISOString()===proposal.date){
+      if(proposal?.account_set==="initial-study"&&live.updated_at&&live.updated_at.toISOString()<=proposal.date){
         // Carry over the original recommendation, still pending approval.
         // Once an account is linked, only present real channels as connected.
         draft={...proposal.plan}

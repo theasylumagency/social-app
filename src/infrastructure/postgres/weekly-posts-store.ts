@@ -1,5 +1,5 @@
 import { markedGenerated, needsClientOriginal, ORIGINAL_REQUIRED, type VisualBrand } from "../../blueprints/social/weekly-planning/visual-source"
-import { draftOperation } from "./studio-access"
+import { draftOperation, freeGrant, studioBrand } from "./studio-access"
 import { OPERATOR_LEASE_MS } from "../models/runtime-policy"
 import { randomUUID } from "node:crypto"
 import type { Pool, PoolClient } from "pg"
@@ -19,6 +19,12 @@ export async function beginWeeklyPosts(pool: Pool, ownerId: string, runId: strin
     const r = await c.query(`SELECT r.id FROM weekly_planning_runs r WHERE ${access} AND ${draftOperation(ownerId).sql} AND r.id=$2 AND r.version=$3 AND r.status IN ('ready','approved') AND NOT EXISTS(SELECT 1 FROM weekly_planning_runs n WHERE n.brand_id=r.brand_id AND n.week_start=r.week_start AND n.version>r.version) FOR UPDATE`, [ownerId, runId, version, ...draftOperation(ownerId).params])
     if (!r.rowCount) throw Error("მხოლოდ მიმდინარე დასრულებული გეგმის პოსტების მომზადებაა შესაძლებელი.")
     await c.query("INSERT INTO weekly_post_batches(run_id,status,step,payload) VALUES($1,'queued','outline',$2::jsonb) ON CONFLICT(run_id) DO NOTHING", [runId, JSON.stringify(emptyPosts())])
+    if (studioBrand() && !freeGrant() && !retry) {
+      // Reuse the durable F1 outline, including all receipts and conditions.
+      await c.query(`UPDATE weekly_post_batches SET status='queued', step='writing',
+        payload=payload-'outlineOnly',updated_at=now() WHERE run_id=$1 AND status='ready'
+        AND payload->>'outlineOnly'='true' AND step='writing' AND approved_at IS NULL`,[runId])
+    }
     if (retry) {
       const attempts = await c.query<{ n: number }>("SELECT count(*)::int n FROM weekly_planning_events WHERE run_id=$1 AND kind='posts-retried' AND created_at>now()-interval '1 hour'", [runId])
       if (attempts.rows[0]!.n >= 5) throw Error("ხელახლა ცდის ლიმიტი ამოიწურა. ცოტა ხანში გააგრძელეთ.")
@@ -34,7 +40,7 @@ export async function claimWeeklyPosts(pool: Pool, ownerId: string, runId: strin
   return rows.rows[0] ? { batch: fromRow(rows.rows[0]), token } : null
 }
 export async function saveWeeklyPosts(pool: Pool, runId: string, token: string, payload: PostsPayload, step: PostsBatch["step"]) {
-  const r = await pool.query("UPDATE weekly_post_batches SET payload=$3::jsonb,step=$4,status=$5,lease_token=NULL,lease_until=NULL,error=NULL,updated_at=now() WHERE run_id=$1 AND lease_token=$2 RETURNING run_id", [runId, token, JSON.stringify(payload), step, step === "ready" ? "ready" : "queued"])
+  const r = await pool.query("UPDATE weekly_post_batches SET payload=$3::jsonb,step=$4,status=$5,lease_token=NULL,lease_until=NULL,error=NULL,updated_at=now() WHERE run_id=$1 AND lease_token=$2 RETURNING run_id", [runId, token, JSON.stringify(payload), step, step === "ready" || payload.outlineOnly ? "ready" : "queued"])
   return !!r.rowCount
 }
 /** Save each completed sibling immediately. A failed sibling never erases paid work. */

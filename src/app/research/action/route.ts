@@ -1,6 +1,11 @@
+import { after } from "next/server"
+import { queueFreeResearch, runFreeResearch } from "../../../lib/brand/free-research"
+import { studyPreview, validStudyPreview } from "../../../lib/brand/study-preview"
+import { studioEnabled } from "../../../infrastructure/postgres/studio-access"
+import { creativeExplorationEnabled } from "../../../infrastructure/models/runtime-policy"
 import { authOrigin } from "../../../lib/auth/environment"
 import { claim } from "../../../lib/preview/store"
-import { canStartStudy, getFreeStudy, retryFreeStudy, startFreeStudy, validateStudy } from "../../../lib/brand/free-study"
+import { canStartStudy, getFreeStudy, validateStudy } from "../../../lib/brand/free-study"
 import { admitStudy, recordFriendVisit, recordStudyShare } from "../../../lib/brand/study-metrics"
 import { subscribed } from "../../../lib/brand/access"
 import { currentSession } from "../../_server/auth"
@@ -51,19 +56,24 @@ export async function POST(request:Request){
     return new Response(null,{status:await recordStudyShare(pool,owner,kind)?204:403})
   }
   if(paid)return returnTo("/cabinet?tab=brand")
-  if(action!=="start"&&action!=="retry")return new Response(null,{status:400})
-  if(field("confirm")!=="yes")return returnTo("/research?issue=confirm")
+  if(action!=="start"&&action!=="preview"&&action!=="retry"&&action!=="upgrade")return new Response(null,{status:400})
   try{
     const study=await getFreeStudy(pool,owner)
-    if(study&&study.status!=="failed")return returnTo("/research")
-    const input=action==="start"?validateStudy({name:field("name"),website:field("website"),
+    const intake=action==="start"||action==="preview"
+    const input=intake?validateStudy({name:field("name"),website:field("website"),
       notes:field("notes"),topic:field("topic"),voice:field("voice")}):null
-    if(action==="start"&&(!input||study||!(await canStartStudy(pool,owner))))return returnTo("/research?issue=invalid")
-    if(action==="retry"&&(!study||study.status!=="failed"))return returnTo("/research")
+    if(intake&&(!input||study||!(await canStartStudy(pool,owner))))return returnTo("/research?issue=invalid")
+    if(action==="preview")return input?studyPreview(owner,input):new Response(null,{status:400})
+    if(field("confirm")!=="yes"||input&&!validStudyPreview(owner,input,data))return returnTo("/research?issue=confirm")
+    if(action==="retry"&&study?.status!=="failed"||action==="upgrade"&&(study?.status!=="ready"||study.result?.engine))
+      return returnTo("/research")
+    if(!studioEnabled()||!creativeExplorationEnabled()||process.env.SOCIAL_F1_ENABLED?.trim().toLowerCase()==="false")
+      return returnTo("/research?issue=unavailable")
     if(!await admitStudy(pool,owner,await visitor(true)))return returnTo("/research?issue=busy")
-    const result=input?await startFreeStudy(pool,owner,input):await retryFreeStudy(pool,owner,field("notes"))
-    if(!result)return returnTo("/research?issue=invalid")
-    if(result.brandId)await rememberBrand(result.brandId)
+    const job=await queueFreeResearch(pool,owner,action,input,action==="retry"?field("notes"):"")
+    if(!job)return returnTo("/research")
+    after(()=>runFreeResearch(pool,job))
+    await rememberBrand(job.brand)
     return returnTo("/research")
   }catch{
     return returnTo("/research?issue=technical")

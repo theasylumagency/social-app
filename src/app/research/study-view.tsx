@@ -1,4 +1,5 @@
 import Link from "next/link"
+import type { StudyBuyer,StudyPlacement } from "../../lib/brand/initial-study"
 import type { FreeStudy } from "../../lib/brand/free-study"
 import { shift } from "../../application/analytics/brand-overview"
 import { priorities, networks, measures, shortDate } from "../../lib/brand/strategy"
@@ -20,24 +21,68 @@ export function FreeOverview({study,eligible}:{study:FreeStudy|null;eligible:boo
     <p>შენახული შედეგები შეგიძლია ნებისმიერ დროს ნახო. ბრენდზე მუშაობის გასაგრძელებლად განაახლე გამოწერა.</p>
     <div className="cab-actions"><Link href="/research">ჩემი კვლევები →</Link><Link href={prefix}>გამოწერის მართვა →</Link></div>
   </section>
-  if(study.status==="running")return <Waiting/>
+  if(study.status==="running")return <Waiting stage={study.stage}/>
   if(!study.result)return <section className="cab-panel"><h2>კვლევა შესასრულებელია</h2>
     <p>კვლევა შეჩერდა. ამავე ბრენდზე გაგრძელება უფასოდ შეგიძლია.</p>
     <Link href="/research" className="cab-button">კვლევის გაგრძელება →</Link></section>
   const {result:r}=study
   return <>
-    <section className="cab-focus"><span>ბრენდის პირველადი დიაგნოსტიკა · შენახულია</span>
+    <section className="cab-focus"><span>{r.research?"ბრენდის კვლევა":"ბრენდის პირველადი დიაგნოსტიკა"} · შენახულია</span>
       <h2>{study.name}</h2><p>{r.summary}</p><Link href="/research" className="cab-button">სრული კვლევის ნახვა →</Link></section>
     <div className="cab-grid fs-links">
-      <Link href="/research#strategy"><span>სტრატეგია</span><strong>{priorities[r.plan.priority]} →</strong><p>{r.plan.objective}</p></Link>
+      <Link href="/research#strategy"><span>სტრატეგია</span><strong>{r.research?"მიზანი და მოქმედების გეგმა":priorities[r.plan.priority]} →</strong><p>{r.plan.objective}</p></Link>
       <Link href="/research#week"><span>პირველი კვირა · {shortDate(r.start)} – {shortDate(shift(r.start,6))}</span><strong>კვირის გეგმა →</strong><p>{r.week.focus}</p></Link>
     </div>
   </>
 }
 
-export function StudyView({study,paid=false,invite=false}:{study:FreeStudy;paid?:boolean;invite?:boolean}){
+const priceLabels={listed:"მითითებული ფასი",regular:"სტანდარტული ფასი",sale:"ფასდაკლებით",from:"საწყისი ფასი",range_low:"დიაპაზონის ქვედა ზღვარი",range_high:"დიაპაზონის ზედა ზღვარი"}
+const actionLabels={continue:"გაგრძელება",activate:"გააქტიურება",add:"დამატება",deprioritize:"დაბალი პრიორიტეტი",doNotUse:"არ გამოვიყენოთ"}
+const levelLabels={public:"საჯარო გამოხმაურება",connected:"ანგარიშის სტატისტიკა",downstream:"შემდგომი მოქმედება"}
+const boostLabels={test:"რეკლამის მცირე ცდა",observe:"ჯერ დავაკვირდეთ",skip:"რეკლამას არ გირჩევთ"}
+
+function BuyerCard({buyer:b}:{buyer:StudyBuyer}){
+  return <section className="fs-buyer">
+    {b.offers.length>0&&<span className="cab-tag">{b.offers.join(" · ")}</span>}
+    <h3>{b.question}</h3><p>{b.buyer}</p>
+    <p>{b.value}</p>
+    {b.prices.length>0&&<ul>{b.prices.map((p,i)=><li key={i}>
+      {p.name}{p.sku?" · "+p.sku:""} · {priceLabels[p.kind]} · <strong>{p.amount} {p.currency}</strong>
+      {p.capturedAt&&<> · <time dateTime={p.capturedAt}>{new Date(p.capturedAt).toLocaleDateString("ka-GE",{timeZone:"Asia/Tbilisi"})}</time></>}
+    </li>)}</ul>}
+    <p>{b.priceReasoning}</p>
+    <details className="fs-detail">
+      <summary>რას ადარებს მყიდველი და როგორ შევამოწმოთ ეს ვარაუდი</summary>
+      {b.alternatives.length>0&&<ul>{b.alternatives.map((a,i)=><li key={i}>{a}</li>)}</ul>}
+      <h4>რამ შეიძლება გადააფიქრებინოს</h4><p>{b.noPurchase}</p>
+      <h4>როდის და რატომ გენდობა</h4><p>{b.timing}</p><p>{b.trust}</p>
+      <h4>სად ვეძებოთ მყიდველი</h4><p>{b.marketComparison}</p>
+      <h4>პირველი შემოწმება</h4><p>{b.firstTest}</p><p>{b.disconfirm}</p>
+    </details>
+  </section>
+}
+
+function Guidance({item}:{item:StudyPlacement}){
+  const c=item.consideration
+  return <>
+    {!!item.checks?.length&&<><h4>რა მოვამზადოთ</h4><ul>{item.checks.map((t,i)=><li key={i}>{shortDate(t.deadline)} · {t.action}</li>)}</ul></>}
+    {item.fallback&&<p><strong>თუ ვერ მოვასწრებთ</strong> · {item.fallback}</p>}
+    {c&&<>
+      {c.purchaseStep&&<p><strong>ნაბიჯი შეძენისკენ</strong> · {c.purchaseStep}</p>}
+      <details className="fs-detail">
+        <summary>{boostLabels[c.boost.decision]} · როგორ შევაფასოთ გამოხმაურება</summary>
+        <p>{c.readerInterest}</p><p>{c.boost.reason}</p><p>{c.boost.signal}</p>
+        {c.boost.study&&<><p>{c.boost.study.audience}</p><p>{c.boost.study.question}</p>
+          <h4>როდის შევაჩეროთ ცდა</h4><p>{c.boost.study.stopRule}</p></>}
+        {c.series&&<><h4>სერიის გაგრძელება</h4><p>{c.series.next}</p><p>{c.series.continueWhen}</p><p>{c.series.closeWhen}</p></>}
+      </details>
+    </>}
+  </>
+}
+
+export function StudyView({study,paid=false,invite=false,archived=false}:{study:FreeStudy;paid?:boolean;invite?:boolean;archived?:boolean}){
   const {result:r}=study
-  if(study.status==="running")return <Waiting/>
+  if(study.status==="running")return <Waiting stage={study.stage}/>
   if(!r){
     const siteIssue=study.error==="unavailable"||study.error==="insufficient"
     return <section className="cab-panel" role="status"><h2>{study.name}</h2>
@@ -46,42 +91,60 @@ export function StudyView({study,paid=false,invite=false}:{study:FreeStudy;paid?
       {!paid&&<Retry supplement={siteIssue&&study.notes.length<12}/>}
     </section>
   }
-  const {plan,week,evidence}=r
+  const {plan,week,evidence,research}=r
   return <article className="fs-report">
     <header className="fs-head">
-      <span className="cab-tag">ბრენდის პირველადი დიაგნოსტიკა · {new Date(study.createdAt).toLocaleDateString("ka-GE",{timeZone:"Asia/Tbilisi"})}</span>
+      <span className="cab-tag">{r.research?"ბრენდის კვლევა":"ბრენდის პირველადი დიაგნოსტიკა"} · {new Date(study.createdAt).toLocaleDateString("ka-GE",{timeZone:"Asia/Tbilisi"})}</span>
       <h2>{study.name}</h2>
       <p>{r.summary}</p>
-      <div className="cab-actions fs-no-print"><a href="#strategy">სტრატეგია ↓</a><a href="#week">პირველი კვირის გეგმა ↓</a><PrintReport/></div>
+      <div className="cab-actions fs-no-print">{!!research?.buyers.length&&<a href="#buyers">მყიდველი ↓</a>}<a href="#strategy">სტრატეგია ↓</a><a href="#week">პირველი კვირის გეგმა ↓</a><PrintReport/></div>
     </header>
-    <section className="fs-evidence">
-      <div><h3>ძლიერი მხარეები</h3><ul>{r.strengths.map(s=><li key={s}>{s}</li>)}</ul></div>
-      <div><h3>რა გვაქვს დასაზუსტებელი</h3><ul>{r.gaps.map(s=><li key={s}>{s}</li>)}</ul></div>
-    </section>
-    <details className="cab-panel fs-sources"><summary>რას ეყრდნობა შეფასება</summary>
+    {research?.positioning&&research.positioning!==r.summary&&<p>{research.positioning}</p>}
+    {(r.strengths.length>0||r.gaps.length>0)&&<section className="fs-evidence">
+      {r.strengths.length>0&&<div><h3>{research?"რით გამოირჩევა ბრენდი":"ძლიერი მხარეები"}</h3><ul>{r.strengths.map(s=><li key={s}>{s}</li>)}</ul></div>}
+      {r.gaps.length>0&&<div><h3>რა გვაქვს დასაზუსტებელი</h3><ul>{r.gaps.map(s=><li key={s}>{s}</li>)}</ul></div>}
+    </section>}
+    {(evidence.site||study.notes||research?.pages.length||r.findings.length>0)&&<details className="cab-panel fs-sources"><summary>რას ეყრდნობა შეფასება</summary>
       {evidence.site&&<p>ვებსაიტის მთავარი გვერდი · <a href={evidence.site.url} target="_blank" rel="noreferrer">{evidence.host} ↗</a> · {evidence.observed}</p>}
+      {!!research?.pages.length&&<p>შესწავლილი გვერდები · {research.pages.join(" · ")}</p>}
       {study.notes&&<p>შენი აღწერა · {study.notes}</p>}
       {r.findings.map(f=><div key={f.key}><h3>{f.name}</h3><p>{f.title}</p><p>{f.why}</p></div>)}
-    </details>
+    </details>}
+    {!!research?.buyers.length&&<section id="buyers" className="fs-block">
+      <span className="cab-tag">მყიდველის თვალით</span><h2>როგორ მიიღებს გადაწყვეტილებას?</h2>
+      <p className="cab-help">ეს კითხვები მყიდველის შესაძლო მოტივებს ასახავს.{research.buyers.some(b=>b.prices.length>0)?" ფასები კვლევის დროს საიტზე იყო მითითებული.":""}</p>
+      {research.buyers.map((buyer,i)=><BuyerCard key={i} buyer={buyer}/>)}
+    </section>}
     <section id="strategy" className="fs-block">
-      <span className="cab-tag">სტრატეგია</span><h2>{priorities[plan.priority]}</h2>
+      <span className="cab-tag">სტრატეგია</span><h2>{research?"რის მიღწევას ვგეგმავთ":priorities[plan.priority]}</h2>
       <p className="fs-lead">{plan.objective}</p><p>{plan.rationale}</p>
-      <ol>{plan.path.map(s=><li key={s}>{s}</li>)}</ol>
-      <p className="cab-help">პირველი მაჩვენებელი · {measures[plan.signal]}</p>
+      {research?.horizon&&<p>{research.horizon}</p>}
+      {plan.path.length>0&&<ol>{plan.path.map(s=><li key={s}>{s}</li>)}</ol>}
+      {!!research?.channels.length&&<details className="fs-detail"><summary>რომელი არხი გამოვიყენოთ და რატომ</summary>
+        {research.channels.map((c,i)=><div key={i}><h4>{c.channel==="instagram"||c.channel==="facebook"?networks[c.channel]:c.channel} · {actionLabels[c.action]}</h4>
+          <p>{c.role}</p><p>{c.reason}</p></div>)}
+      </details>}
+      {!!research?.measurement.length&&<><h3>როგორ შევაფასებთ წინსვლას</h3>
+        {research.measurement.map((m,i)=><div key={i}><span className="cab-tag">{levelLabels[m.level]}</span>
+          <p><strong>{m.signal}</strong></p><p>{m.interpretation}</p></div>)}</>}
+      {!research&&<p className="cab-help">პირველი მაჩვენებელი · {measures[plan.signal]}</p>}
     </section>
     <section id="week" className="fs-block">
       <span className="cab-tag">{shortDate(r.start)} – {shortDate(shift(r.start,6))}</span>
       <h2>პირველი კვირის გეგმა</h2>
       <p className="fs-lead">{week.focus}</p><p>{week.basis}</p>
-      <p className="cab-help">თარიღები და არხები ჩვენი რეკომენდაციაა. ავტომატური გამოქვეყნება გამორთულია.</p>
+      {research?.audience&&<p><strong>ვის მივმართავთ</strong> · {research.audience}</p>}
+      {research?.schedule&&research.schedule!==week.focus&&<p>{research.schedule}</p>}
+      {week.items.length>0&&<p className="cab-help">თარიღები და არხები ჩვენი რეკომენდაციაა. კვლევა პოსტებს არ აქვეყნებს და რეკლამას არ უშვებს.</p>}
       {week.items.map((item,i)=><section key={i} className="fs-item">
-        <div><time dateTime={item.date}>{day(item.date)}</time><span>{networks[item.channel]} · {formats[item.format]}</span></div>
-        <div><h3>{item.title}</h3><p>{item.why}</p></div>
+        <div><time dateTime={item.date}>{day(item.date)}</time><span>{(item.channels??[item.channel]).map(c=>networks[c]).join(" · ")} · {formats[item.format]}</span></div>
+        <div><h3>{item.title}</h3><p>{item.why}</p><Guidance item={item}/></div>
       </section>)}
       {week.preparation&&<p>{week.preparation}</p>}
-      <h3>როგორ შევაფასებთ შედეგს</h3><p>{week.watch}</p>
+      {research?.progress.length?<><h3>რას დავაკვირდებით პირველ კვირაში</h3>
+        <ul>{research.progress.map(s=><li key={s}>{s}</li>)}</ul></>:!research&&week.watch&&<><h3>როგორ შევაფასებთ შედეგს</h3><p>{week.watch}</p></>}
     </section>
-    {paid?<Link className="fs-no-print" href="/cabinet?tab=week">მიმდინარე კვირის ნახვა →</Link>:
+    {archived?null:paid?<Link className="fs-no-print" href="/cabinet?tab=week">მიმდინარე კვირის ნახვა →</Link>:
       <section className="cab-panel fs-no-print"><h2>გავაგრძელოთ ამ გეგმით?</h2>
         <p>პოსტების მომზადება ფასიან ტარიფში შედის. ბრენდის მონაცემები, სტრატეგია და გეგმა შენარჩუნდება.</p>
         <Link className="cab-button" href={prefix+"#plans"}>პირველი კვირის პოსტების მომზადება →</Link>

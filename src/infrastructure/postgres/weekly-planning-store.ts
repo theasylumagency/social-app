@@ -3,7 +3,7 @@ import { preparationView, recordPreparation } from "../../application/weekly-pla
 import { currentWeeklyOperation } from "./weekly-operation-access"
 import { operatingChannels } from "../../blueprints/social/strategy/model"
 import { readStrategyView, readPrivatePlanningReviews } from "./social-strategy-store"
-import { hasDraftSubscription as hasSubscription, draftOperation, studioBrand } from "./studio-access"
+import { hasDraftSubscription as hasSubscription, draftOperation, studioBrand, freeGrant } from "./studio-access"
 import { copyTexts } from "../../blueprints/social/weekly-planning/duplicate-hygiene"
 import { OPERATOR_LEASE_MS } from "../models/runtime-policy"
 import { randomUUID } from "node:crypto"
@@ -103,11 +103,15 @@ export async function beginWeeklyPlanning(pool: Pool, ownerId: string, input: Be
     if (input.parentId && (!previous || previous.id !== input.parentId || previous.version !== input.parentVersion || !["ready", "approved", "failed"].includes(previous.status))) throw new PlanningConflict("გეგმა სხვა ჩანართში შეიცვალა ან ჯერ მზადდება. განაახლეთ გვერდი.")
     if (input.week !== currentWeek()) throw new Error("ახალი გეგმა მხოლოდ მიმდინარე კვირისთვის იქმნება. ძველი კვირები ისტორიად რჩება.")
     if (!await hasSubscription(c, ownerId, input.brandId)) throw new Error("განაახლეთ გამოწერა.")
-    const strategy = (await readStrategyView(c, ownerId, input.brandId)).active
+    const view = await readStrategyView(c, ownerId, input.brandId)
+    const grant = freeGrant()
+    const strategy = grant ? (grant.id===input.id && view.latest?.status==="proposed" &&
+      view.latest.id===grant.id && view.latest.payload.basis.sessionId===grant.id ? view.latest : null) : view.active
     if (!strategy?.payload.proposal) throw new Error("ჯერ სოციალური სტრატეგიის მიზანი დაადასტურეთ.")
     const reviewed = (await readPrivatePlanningReviews(c, ownerId, input.brandId)).filter((e) => e.week <= input.week)
     const { socialStrategy, evidence, accountModes } = planningEvidenceSnapshot(strategy, reviewed, new Date().toISOString(), input.week)
-    const foundation = await basis(c, ownerId, input.brandId)
+    const foundation = grant ? {...strategy.payload.basis, payload:planningDiscoveryPayload(strategy.payload.basis.payload)}
+      : await basis(c, ownerId, input.brandId)
     const [operatingRules, channelPolicies] = await Promise.all([listOperatingRules(c, ownerId, input.brandId), listChannelPolicies(c, ownerId, input.brandId)])
     assertBasis(foundation)
     // Execution history is not evidence of exposure or performance.

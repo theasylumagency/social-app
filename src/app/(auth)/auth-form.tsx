@@ -18,7 +18,6 @@ type Props = {
   github?: boolean
   token?: string
   initialError?: string
-  verified?: boolean
 }
 
 const copy: Record<Mode, { title: string; intro: string; action: string }> = {
@@ -28,7 +27,7 @@ const copy: Record<Mode, { title: string; intro: string; action: string }> = {
   reset: { title: "დააყენე ახალი პაროლი", intro: "ეს პაროლი იმავე UNDA ანგარიშში შესასვლელად გამოგადგება.", action: "პაროლის შენახვა" },
 }
 
-export function AuthForm({ mode, next = "/", newUserNext = next, google = false, github = false, token, initialError, verified }: Props) {
+export function AuthForm({ mode, next = "/", newUserNext = next, google = false, github = false, token, initialError }: Props) {
   const destination = new URL(next, "https://app.unda.pro")
   const plan = destination.searchParams.get("plan")
   const yearly = destination.searchParams.get("period") === "year"
@@ -61,11 +60,16 @@ export function AuthForm({ mode, next = "/", newUserNext = next, google = false,
     setSuccess("")
     try {
       if (mode === "login") {
-        const result = await authClient.signIn.email({ email: email.trim(), password, rememberMe })
+        // Only a public research or checkout choice belongs in an automatic
+        // verification resend. Keep private cabinet destinations in this tab.
+        const publicChoice = research || (picked && destination.pathname === "/sandbox" && !destination.searchParams.has("result")) || next === "/cabinet?tab=subscription"
+        const result = await authClient.signIn.email({ email: email.trim(), password, rememberMe,
+          ...(publicChoice ? { callbackURL: next } : {}),
+        })
         if (result.error) {
           setNeedsVerification(result.error.code === "EMAIL_NOT_VERIFIED")
           setError(authErrorMessage(result.error.status === 429 ? "TOO_MANY_REQUESTS" : result.error.code))
-        } else { router.replace(next); router.refresh() }
+        } else if (!result.data?.redirect) { router.replace(next); router.refresh() }
       } else if (mode === "register") {
         const result = await authClient.signUp.email({ name: String(values.get("name") || "").trim(), email: email.trim(), password, callbackURL: verificationCallback })
         if (result.error) setError(authErrorMessage(result.error.status === 429 ? "TOO_MANY_REQUESTS" : result.error.code))
@@ -116,7 +120,6 @@ export function AuthForm({ mode, next = "/", newUserNext = next, google = false,
         : picked && isEntry ? "შესვლის შემდეგ გადაამოწმებ არჩეულ ტარიფს და გადახდის პირობებს." : details.intro}</p>
       {picked && isEntry ? <p className="auth-selection">UNDA Social · {picked.name} · {yearly ? picked.annualPriceGel : picked.monthlyPriceGel} ₾ {yearly ? "წელიწადში" : "თვეში"}</p> : null}
       {research && destination.searchParams.get("website") && <p className="auth-selection">{destination.searchParams.get("website")}</p>}
-      {verified && !error ? <p className="auth-message success" role="status">ელფოსტა დადასტურებულია. ახლა შეგიძლია შეხვიდე.</p> : null}
       {error ? <p className="auth-message error" role="alert">{error}</p> : null}
       {success ? <p className="auth-message success" role="status">{success}</p> : null}
 

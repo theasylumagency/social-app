@@ -49,6 +49,8 @@ export type PostsReview = { summary: string; issues: { postKey: string; severity
 export type PostRepairFeedback = { issues: PostsReview["issues"]; instructions: string[] }
 export type PostsPayload = { outline: PostSchedule | null; copies: Record<string, PostCopy>; repairDrafts?: Record<string, PostCopy>; review: PostsReview | null; repairs: number; cadence?: PostCadence
   /** A durable channel decision, made before formats and individual post briefs. */
+  /** Creative selection and schedule finished. Explicit paid action required before writing. */
+  outlineOnly?: boolean
   channelPlan?: WeeklyChannelPlan
   audienceResearch?: import("../creative/audience-research").AudienceResearch
   /** Undefined: not explored; null: disabled for this batch. Stored outside factual knowledge. */

@@ -51,3 +51,23 @@ test("same portrait and planning engines, evidence changes the first-week strate
   assert.equal(result.week.strategy,null)
   assert.equal(result.week.items[0]?.date,"2026-12-21")
 })
+
+test("F1 carry keeps future dates, respects destinations and never duplicates a past placement on refresh",()=>{
+  const result=initialStudy(simple,null,now)
+  result.engine="f1"
+  result.week.items=[
+    {title:"A",why:"A",date:"2026-12-21",format:"image",channel:"instagram",channels:["instagram","facebook"]},
+    {title:"B",why:"B",date:"2026-12-24",format:"image",channel:"facebook",channels:["facebook"]},
+    {title:"C",why:"C",date:"2026-12-26",format:"image",channel:"instagram",channels:["instagram"]},
+  ]
+  const original=structuredClone(result)
+  const first=carryWeek(result,result.start,"2026-12-22",["facebook"],"approved")
+  assert.deepEqual(first.items.map(p=>[p.title,p.date,p.channel]),[
+    ["A","2026-12-22","facebook"],["B","2026-12-24","facebook"]
+  ])
+  assert.ok(first.deferred.some(row=>row.includes("C")))
+  assert.deepEqual(carryWeek(result,result.start,"2026-12-22",["facebook"],"approved",first),first)
+  const refreshed=carryWeek(result,result.start,"2026-12-23",["facebook"],"approved",first)
+  assert.deepEqual(refreshed.items.map(p=>p.title),["B"])
+  assert.deepEqual(result,original)
+})

@@ -10,6 +10,8 @@ import {validAnswer} from "./portrait"
 export type {StudyInput, StudyResult} from "./initial-study"
 type Failure="unavailable"|"insufficient"|"busy"|"technical"
 export type FreeStudy=StudyInput & {
+  previous?:StudyResult
+  stage?:string
   status:"running"|"ready"|"failed"
   error:""|Failure
   createdAt:string
@@ -44,14 +46,14 @@ const eligible=`SELECT 1 FROM auth_user u LEFT JOIN workspaces w ON w.owner_user
     AND NOT EXISTS (SELECT 1 FROM sandbox_checkouts c WHERE c.workspace_id=w.id
       AND (c.cycle_start IS NOT NULL OR c.state IN ('approved','reversed')))`
 
-export async function canStartStudy(pool:Pool,owner:string):Promise<boolean>{
+export async function canStartStudy(pool:Pool|PoolClient,owner:string):Promise<boolean>{
   const r=await pool.query(eligible+" AND NOT EXISTS(SELECT 1 FROM free_studies WHERE owner_id=u.id)",[owner])
   return r.rowCount===1
 }
 
 type Row={
   brand_id:string|null
-  input:StudyInput
+  input:StudyInput & {flow?:{previous?:StudyResult;stage:string}}
   result:StudyResult|null
   error:FreeStudy["error"]
   status:FreeStudy["status"]
@@ -66,11 +68,14 @@ export async function getFreeStudy(pool:Pool|PoolClient,owner:string):Promise<Fr
     FROM free_studies s JOIN workspaces w ON w.id=s.workspace_id AND w.owner_user_id=s.owner_id
     WHERE s.owner_id=$1`,[owner])).rows[0]
   if(!row)return null
-  return {...row.input,brandId:row.brand_id,result:row.result,error:row.stale?"technical":row.error,
+  const {flow,...publicInput}=row.input
+  return {...publicInput,...(flow?.previous?{previous:flow.previous}:{}),...(flow?{stage:flow.stage}:{}),brandId:row.brand_id,result:row.result,error:row.stale?"technical":row.error,
     status:row.stale?"failed":row.status,createdAt:row.created_at.toISOString(),
     retryAt:row.stale?null:row.lease_until?.toISOString()??null,durationMs:row.duration_ms}
 }
 
+// Legacy report format, retained for compatibility and migration fixtures only.
+// All application launches go through queueFreeResearch, with no template fallback.
 type Reservation={workspace:string;owner:string;token:string;input:StudyInput}
 type Mode={start:StudyInput}|{extra:string}
 async function reserve(pool:Pool,owner:string,mode:Mode):Promise<Reservation|FreeStudy|null>{

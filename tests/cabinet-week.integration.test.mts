@@ -1,4 +1,5 @@
 import {cabinetWeek,WeekInputError} from "../src/infrastructure/postgres/cabinet-week-store"
+import {initialStudy,initialFrame} from "../src/lib/brand/initial-study"
 import type {WeekAction} from "../src/lib/brand/week"
 import test from "node:test"
 import assert from "node:assert/strict"
@@ -79,6 +80,44 @@ test("weekly outlines: ownership, versioned edits, archive and review",{skip:!pr
   assert.equal(reviewed.conclusion,"lesson")
   assert.equal(reviewed.changes.length,3)
   assert.equal(reviewed.changes.at(-1)!.body.focus,a!.plan!.focus)
+  await t.test("adopt only the matching F1 planning run and keep the two explicitly planned placements",async()=>{
+    const brand="b",id=randomUUID(),input={name:"Two",website:"",notes:"Small workshop for ceramics"}
+    const report=initialStudy(input,null,now)
+    report.engine="f1"
+    report.start=start
+    report.week.items=[{title:"From the kiln",why:"See the transformation",date:"2026-12-18",
+      format:"image",channel:"instagram",channels:["instagram","facebook"]}]
+    await pool.query(`INSERT INTO free_studies(owner_id,workspace_id,brand_id,status,input,result,completed_at,attempt_id)
+      VALUES('u','w','b','ready',$1,$2,now(),$3)`,[{...input,flow:{id}},report,randomUUID()])
+    await pool.query(`INSERT INTO cabinet_strategy_events(brand_id,actor_id,kind,period_end,account_set,plan,frame,reason)
+      VALUES('b','u','proposal','2026-12-13','initial-study',$1,$2,'proposal')`,[report.plan,initialFrame(now)])
+    await pool.query(`INSERT INTO weekly_planning_runs(id,owner_user_id,brand_id,week_start,version,status,step,payload)
+      VALUES($1,'u','b',$2,1,'ready','ready',$3)`,[id,start,{objective:{objective:"study"}}])
+    await pool.query(`INSERT INTO weekly_post_batches(run_id,status,step,payload) VALUES($1,'ready','writing',$2)`,
+      [id,{outlineOnly:true,outline:{posts:[]}}])
+    const week=()=>run(undefined,start,now,"u",brand)
+    const preview=await week()
+    assert.equal(preview?.legacy,false)
+    assert.equal(preview?.changes.length,0)
+    assert.equal(preview?.plan?.goal,report.week.goal)
+    assert.deepEqual(preview?.plan?.items.map(i=>i.channel),["instagram","facebook"])
+    await pool.query("UPDATE free_studies SET input=jsonb_set(input,'{flow,id}',to_jsonb($1::text)) WHERE brand_id='b'",[randomUUID()])
+    assert.equal((await week())?.legacy,true)
+    await pool.query("UPDATE free_studies SET input=jsonb_set(input,'{flow,id}',to_jsonb($1::text)) WHERE brand_id='b'",[id])
+    await pool.query(`
+      INSERT INTO social_provider_profiles(id,brand_id,provider,provider_profile_ref) VALUES('pb','b','zernio','profb');
+      INSERT INTO social_publishing_accounts(id,brand_id,channel,display_name) VALUES('fb','b','facebook','Shop'),('ig','b','instagram','Shop');
+      INSERT INTO social_provider_account_bindings(id,publishing_account_id,brand_id,channel,provider,provider_profile_ref,provider_account_ref,connection_status,can_fetch_analytics)
+        VALUES('bfb','fb','b','facebook','zernio','profb','fb','connected',false),('big','ig','b','instagram','zernio','profb','ig','connected',false);
+    `)
+    const view=await strategy({action:"read"},now,"u",brand)
+    const approved=await strategy({action:"approve",version:view!.version},now,"u",brand)
+    const saved=await week()
+    assert.equal(saved?.plan?.strategy,approved?.current?.id)
+    assert.deepEqual(saved?.plan?.items.map(i=>[i.date,i.channel]),[["2026-12-18","instagram"],["2026-12-18","facebook"]])
+    assert.equal((await week())?.version,saved?.version)
+    assert.equal((await week())?.changes.length,1)
+  })
   await pool.query("UPDATE sandbox_checkouts SET cycle_end=now()")
   assert.equal(await run(),null)
 })

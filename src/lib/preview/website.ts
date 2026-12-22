@@ -1,9 +1,10 @@
 import { resolve4 } from "node:dns/promises"
 import { isIP, BlockList } from "node:net"
 import { request } from "node:https"
-import { loadBuffer } from "cheerio"
+import { load, loadBuffer, type CheerioAPI } from "cheerio"
+import sharp from "sharp"
 
-// Read only the public HTTPS home page. No provider tokens, LLM calls or subresources.
+// Pinned public HTTPS only. Optional review artwork uses the same guard; no cookies or scripts.
 const blocked = new BlockList()
 for(const [net, bits] of [
   ["0.0.0.0",8],["10.0.0.0",8],["100.64.0.0",10],["127.0.0.0",8],
@@ -27,18 +28,18 @@ export function homepage(input:string) {
 const domainOf=(u:URL)=>u.hostname.replace(/^www\./,"")
 export function domain(input:string){return domainOf(homepage(input))}
 
-async function readSite(url:URL,signal:AbortSignal) {
+async function readSite(url:URL,signal:AbortSignal,artwork=false) {
   const ips=await resolve4(url.hostname)
   signal.throwIfAborted()
   if(!ips.length||!ips.every(publicIPv4)) throw Error("unavailable")
   // Pin the checked address. Host/SNI still use the original DNS name for HTTPS.
   return new Promise<Buffer|URL>((resolve,reject)=>{
     const req=request(url,{signal,agent:false,family:4,lookup:(_host,_opts,done)=>done(null,ips[0]!,4),
-      headers:{"User-Agent":"UNDA Business Preview/1.0 (+https://unda.pro/privacy)",Accept:"text/html","Accept-Encoding":"identity"}
+      headers:{"User-Agent":"UNDA Business Preview/1.0 (+https://unda.pro/privacy)",Accept:artwork?"image/jpeg,image/png,image/webp,image/svg+xml":"text/html","Accept-Encoding":"identity"}
     },res=>{
       const stop=()=>{res.destroy();reject(Error("unavailable"))}
       const code=res.statusCode??0
-      if([301,302,303,307,308].includes(code)&&res.headers.location){
+      if(!artwork&&[301,302,303,307,308].includes(code)&&res.headers.location){
         try {
           const next=new URL(res.headers.location,url)
           if(next.protocol!=="https:"||next.port||next.username||next.password||next.search||domainOf(next)!==domainOf(url)||
@@ -47,10 +48,11 @@ async function readSite(url:URL,signal:AbortSignal) {
         } catch {stop()}
         return
       }
-      if(code!==200||!/^text\/html\b/i.test(res.headers["content-type"]??""))return stop()
+      const mime=(res.headers["content-type"]??"").split(";")[0]!.trim().toLowerCase()
+      if(code!==200||(artwork?!["image/png","image/jpeg","image/webp","image/svg+xml"].includes(mime):mime!=="text/html"))return stop()
       const chunks:Buffer[]=[]
       let size=0
-      res.on("data",(b:Buffer)=>{size+=b.length;if(size>1_500_000)return stop();chunks.push(b)})
+      res.on("data",(b:Buffer)=>{size+=b.length;if(size>(artwork?900_000:1_500_000))return stop();chunks.push(b)})
       res.on("end",()=>resolve(Buffer.concat(chunks)))
       res.on("error",reject)
       res.on("aborted",()=>reject(Error("incomplete")))
@@ -62,9 +64,15 @@ async function readSite(url:URL,signal:AbortSignal) {
 
 export type Snapshot={url:string;name:string;description:string;topics:string[];contact:boolean}
 export function summarize(html:Buffer, url:string):Snapshot{
-  const $=loadBuffer(html,{encoding:{defaultEncoding:"utf-8"}})
+  return summarizePage(loadBuffer(html,{encoding:{defaultEncoding:"utf-8"}}),url)
+}
+function summarizePage($:CheerioAPI,url:string):Snapshot{
   $("script,style,noscript,template,svg,nav,dialog,[hidden]").remove()
-  const clean=(s:string|undefined,n=240)=>(s??"").replace(/\s+/g," ").trim().slice(0,n)
+  // text() concatenates the two sides of a line break. Keep authored line/word
+  // boundaries before reducing whitespace, without adding gaps before punctuation.
+  $("br").replaceWith(" ")
+  $("h1 span,h2 span,main p span,article p span").each((_i,node)=>{$(node).before(" ").after(" ")})
+  const clean=(s:string|undefined,n=240)=>(s??"").replace(/\s+/g," ").replace(/ +([.,!?;:…»])/gu,"$1").trim().slice(0,n)
   const name=clean($('meta[property="og:site_name"]').attr("content")||$("title").first().text()||$("h1").first().text(),112)
   const desc=clean($('meta[name="description"],meta[property="og:description"]').first().attr("content")||
     $("main p,article p").toArray().map(p=>clean($(p).text())).find(t=>t.length>=40))
@@ -101,4 +109,73 @@ export function inspect(input:string){
   const task=readHomepage(input).then(({html,url})=>summarize(html,url)).finally(()=>loading.delete(key))
   loading.set(key,task)
   return task
+}
+
+// Only draw basic icon geometry. The submitted SVG itself is never rendered,
+// and external references, resource loaders, fonts and styles cannot survive.
+function simpleIcon(bytes:Buffer) {
+  if (bytes.length>24_000) return null
+  const source=bytes.toString("utf8")
+  if(!/^\s*(?:<\?xml[^?]*\?>\s*)?<svg\b/i.test(source)||/<[!?](?!\?xml)|&/i.test(source))return null
+  const $=load(source,{xml:true})
+  const svg=$("svg").first()
+  const view=svg.attr("viewBox")??("0 0 "+svg.attr("width")+" "+svg.attr("height"))
+  const coords=view.trim().split(/[\s,]+/).map(Number)
+  if(coords.length!==4||!coords.every(n=>Number.isFinite(n)&&Math.abs(n)<=8192)||coords[2]!<1||coords[3]!<1)return null
+  const shapes=svg.children().toArray()
+  if(!shapes.length||shapes.length>64)return null
+  const paths:string[]=[]
+  for(const shape of shapes){
+    if(!["rect","path","circle","ellipse","polygon","polyline","line"].includes(shape.name)||shape.children.length)return null
+    const attrs:string[]=[]
+    for(const [key,value] of Object.entries(shape.attribs)){
+      if(key==="fill"||key==="stroke"){
+        if(!/^(?:#[0-9a-f]{3,8}|[a-z]{1,22})$/i.test(value))return null
+      }else if(key==="d"){
+        if(!/^[a-z0-9., +\-]+$/i.test(value))return null
+      }else if(!/^(?:stroke-width|x[12]?|y[12]?|c[xy]|r[xy]?|points|width|height)$/.test(key)||!/^[0-9., +\-]+$/.test(value))return null
+      attrs.push(key+'="'+value+'"')
+    }
+    paths.push("<"+shape.name+" "+attrs.join(" ")+"/>")
+  }
+  return Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="'+coords.join(" ")+'">'+paths.join("")+'</svg>')
+}
+
+async function imagePreview(home:URL,raw:string|undefined,icon:boolean):Promise<string|null>{
+  if(!raw||raw.length>360||/[?#\\@%]|[\u0000-\u001f]/.test(raw))return null
+  const url=new URL(raw,home)
+  if(url.origin!==home.origin||url.username||url.password||!/^\/[a-zA-Z0-9._/-]+\.(?:webp|png|jpe?g|svg)$/i.test(url.pathname))return null
+  if(/\.svg$/i.test(url.pathname)&&!icon)return null
+  const controller=new AbortController()
+  let timer:ReturnType<typeof setTimeout>|undefined
+  try{
+    const timeout=new Promise<never>((_resolve,reject)=>{timer=setTimeout(()=>{controller.abort();reject(Error("timeout"))},2500)})
+    const bytes=await Promise.race([readSite(url,controller.signal,true),timeout])
+    if(!Buffer.isBuffer(bytes))return null
+    // Check raster signatures before invoking the decoder. Never feed it a raw SVG.
+    const bitmap=bytes.subarray(0,8).equals(Buffer.from("89504e470d0a1a0a","hex"))||
+      bytes.subarray(0,3).equals(Buffer.from([255,216,255]))||
+      (bytes.toString("ascii",0,4)==="RIFF"&&bytes.toString("ascii",8,12)==="WEBP")
+    const input=bitmap?bytes:icon?simpleIcon(bytes):null
+    if(!input)return null
+    const size=icon?64:480
+    const image=await sharp(input,{limitInputPixels:10_000_000,failOn:"warning"}).rotate()
+      .resize({width:size,height:icon?size:330,fit:"inside",withoutEnlargement:true})
+      .webp({quality:76}).timeout({seconds:2}).toBuffer()
+    return image.length>100_000?null:"data:image/webp;base64,"+image.toString("base64")
+  }finally{clearTimeout(timer)}
+}
+
+export type HomepageCard={site:Snapshot;title:string;icon:string|null;image:string|null}
+export async function homepageCard(input:string):Promise<HomepageCard>{
+  const {html,url}=await readHomepage(input),home=new URL(url)
+  const $=loadBuffer(html,{encoding:{defaultEncoding:"utf-8"}})
+  const site=summarizePage($,url)
+  const title=$("title").first().text().replace(/\s+/g," ").trim().slice(0,140)||site.name
+  const logo=$('link[rel~="apple-touch-icon"],link[rel~="icon"]').first().attr("href")||
+    $('header img[alt*="logo" i],header img[src*="logo" i]').first().attr("src")
+  const photo=$('meta[property="og:image"],meta[name="twitter:image"]').first().attr("content")||
+    $("main img[src],article img[src]").first().attr("src")
+  const [icon,image]=await Promise.all([imagePreview(home,logo,true).catch(()=>null),imagePreview(home,photo,false).catch(()=>null)])
+  return {site,title,icon,image}
 }

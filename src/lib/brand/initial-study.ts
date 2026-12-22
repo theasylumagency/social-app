@@ -2,18 +2,44 @@ import { currentWeek } from "../../application/dashboard/model"
 import { days, shift, type Channel } from "../../application/analytics/brand-overview"
 import { findings, type Evidence, type Finding } from "./portrait"
 import { lastSunday, propose, weekly, type Frame, type Plan, type StrategyScreen } from "./strategy"
-import { localDate, recommend, type Outline } from "./week"
+import { localDate, recommend, type Outline, type Placement } from "./week"
+import type { BuyerDecision, PriceRecord } from "../../blueprints/social/brand-discovery/commercial"
+import type { SocialStrategyProposal } from "../../blueprints/social/strategy/model"
+import type { PostConsideration } from "../../blueprints/social/weekly-planning/posts"
 import type { Snapshot } from "../preview/website"
 
 export type StudyInput = { name:string; website:string; notes:string; voice?:string; topic?:string }
+export type StudyBuyer = Omit<BuyerDecision,"offerKeys"|"priceIds"> & {
+  offers:string[]
+  prices:Pick<PriceRecord,"name"|"sku"|"kind"|"amount"|"currency"|"capturedAt">[]
+}
+export type StudyPlacement = Placement & {
+  channels?:Channel[]
+  consideration?:PostConsideration
+  checks?:{deadline:string;action:string}[]
+  fallback?:string
+}
 export type StudyResult = {
+  // Older saved reports retain their original shape.
+  engine?:"f1"
+  research?:{
+    positioning:string
+    buyers:StudyBuyer[]
+    pages:string[]
+    horizon:string
+    channels:Omit<SocialStrategyProposal["channels"][number],"languageEvidence">[]
+    measurement:SocialStrategyProposal["measurement"]
+    audience?:string
+    progress:string[]
+    schedule:string
+  }
   summary:string
   evidence:Evidence
   findings:Omit<Finding,"sample">[]
   strengths:string[]
   gaps:string[]
   plan:Plan
-  week:Outline
+  week:Omit<Outline,"items"> & {items:StudyPlacement[]}
   start:string
 }
 
@@ -26,17 +52,20 @@ function fragment(s:string,limit=100){
   return sentence.length<=limit?sentence:sentence.slice(0,limit-1).replace(/\s+\S*$/u,"")+"…"
 }
 
-// A suggested network is a planning hypothesis. Keep measured channels empty
-// until the owner really connects an account.
-export function initialStudy(input:StudyInput,site:Snapshot|null,now:Date):StudyResult{
-  const {name,notes,website,topic,voice}=input
+// Keep measured channels empty until the owner connects an account.
+export function studyEvidence({website,topic,voice}:StudyInput,site:Snapshot|null,now:Date):Evidence{
   const host=website?new URL(website).hostname.replace(/^www\./,""):""
   const observed=now.toLocaleDateString("ka-GE",{timeZone:"Asia/Tbilisi"})
-  const evidence:Evidence={
+  return {
     host,site,observed:site?observed:"",saved:false,accounts:[],history:[],
     status:site?"ready":website?"unavailable":"absent",
     answers:{topic:topic?{value:topic,version:"initial"}:null,voice:voice?{value:voice,version:"initial"}:null}
   }
+}
+
+export function initialStudy(input:StudyInput,site:Snapshot|null,now:Date):StudyResult{
+  const {name,notes,topic,website}=input
+  const evidence=studyEvidence(input,site,now)
   const conclusions=findings(name,evidence).map(({name,key,short,title,links,state,why})=>({name,key,short,title,links,state,why}))
   const offer=fragment(notes||site?.description||site?.topics[0]||"")
   const summary=offer?(notes?"შენი აღწერიდან":"საიტის მთავარი გვერდიდან")+" ჩანს, რას სთავაზობს „"+name+"“ აუდიტორიას — „"+offer+"“.":"პირველ ეტაპზე „"+name+"“-ის შეთავაზება ერთი კონკრეტული მაგალითით გავაცნოთ აუდიტორიას."
@@ -88,9 +117,26 @@ export function initialStudy(input:StudyInput,site:Snapshot|null,now:Date):Study
 
 // Transfer the same editorial decisions into the first paid calendar exactly
 // once, keeping the immutable report and adapting old dates if necessary.
-export function carryWeek(result:StudyResult,start:string,today:string,channels:Channel[],strategy:string|null):Outline {
+export function carryWeek(result:StudyResult,start:string,today:string,channels:Channel[],strategy:string|null,saved?:Outline):Outline {
   const first=start<today?today:start
   const last=shift(start,6)
+  if(result.engine==="f1"&&result.start===start){
+    const deferred=[...result.week.deferred]
+    const items=result.week.items.flatMap(item=>{
+      // The F1 dates already account for the day planning began. Refresh
+      // keeps past placements from the saved version and must not add them again.
+      const date=item.date<first?first:item.date
+      const selected=[...new Set(item.channels?.length?item.channels:[item.channel])]
+      const connected=selected.filter(channel=>!channels.length||channels.includes(channel))
+      if(!connected.length)deferred.push(item.title+" · დაგეგმილი არხი დასაკავშირებელია.")
+      // The report groups one idea across channels. The cabinet edits a
+      // placement per destination, without inventing a substitute channel.
+      return connected.filter(channel=>item.date>=first||!saved?.items.some(p=>
+        p.date<first&&p.channel===channel&&p.title===item.title
+      )).map(channel=>({...item,date,channel,channels:[channel]}))
+    })
+    return {...result.week,strategy,items,deferred}
+  }
   const items=result.week.items.map(item=>{
     const date=shift(first,Math.max(0,days(result.start,item.date)-1))
     const channel=channels.includes(item.channel)?item.channel:channels[0]??item.channel

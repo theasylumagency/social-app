@@ -19,6 +19,7 @@ export const metadata={title:"ბრენდის კვლევა — UNDA"
 const errors:Record<string,string>={
   invalid:"გადაამოწმე ვებსაიტის მისამართი და ბრენდის მონაცემები.",
   confirm:"კვლევის დაწყებამდე დაადასტურე ინფორმაცია.",
+  unavailable:"კვლევის დაწყება დროებით შეუძლებელია. შენი უფასო კვლევა შენარჩუნებულია.",
   technical:"შენახვისას შეფერხება მოხდა. განაახლე გვერდი და შეამოწმე კვლევის მდგომარეობა.",
   stale:"დროებითი კვლევა ამ ბრაუზერში აღარ იძებნება. გადაამოწმე შენახული შედეგები.",
   busy:"ახლა ბევრი მოთხოვნაა. ცოტა ხანში სცადე ხელახლა. შენი უფასო კვლევა არ დაგიკარგავს."
@@ -46,7 +47,8 @@ export default async function Research({searchParams}:{searchParams:Promise<Reco
   const v=await visitor()
   if(ref)await recordFriendVisit(db,v,user.id)
   const [paid,study]=await Promise.all([subscribed(db,user.id),getFreeStudy(db,user.id)])
-  if(paid&&(!study?.result||args.view!=="initial"))redirect("/cabinet?tab=brand&library=1#research")
+  const archived=!!study?.previous&&args.view==="previous"
+  if(paid&&!archived&&(!study?.result||args.view!=="initial"))redirect("/cabinet?tab=brand&library=1#research")
   const [eligible,previous,pending,first]=await Promise.all([
     !study&&!paid&&canStartStudy(db,user.id),homeState(db,user.id),getPending(db,v.browser),orders().first(user.id)
   ])
@@ -56,7 +58,20 @@ export default async function Research({searchParams}:{searchParams:Promise<Reco
       <h1>{study?"ჩემი კვლევა":eligible?"ბრენდის კვლევა":"ჩემი კვლევები"}</h1>
       {!study&&eligible&&<p>უფასოდ მიიღებ ერთი ბრენდის პირველად დიაგნოსტიკას, სტრატეგიას და პირველი კვირის გეგმას. ბარათი საჭირო არ არის.</p>}</div>
     {typeof args.issue==="string"&&Object.hasOwn(errors,args.issue)&&<p className="cab-alert" role="alert">{errors[args.issue]}</p>}
-    {study?<StudyView study={study} paid={paid} invite={!paid&&!first}/>:eligible?<StudyForm website={site}/>:
+    {archived&&<p className="cab-alert">ეს წინა შეფასებაა. მიმდინარე კვლევა ცალკეა შენახული.</p>}
+    {study?.previous&&<Link className="fs-no-print" href={archived?(paid?"/research?view=initial":"/research"):"/research?view=previous"} prefetch={false}>
+      {archived?"← მიმდინარე კვლევაზე დაბრუნება":"წინა შეფასების ნახვა →"}</Link>}
+    {study&&!paid&&!first&&!archived&&study.status==="ready"&&study.result&&!study.result.engine&&
+      <section className="cab-panel fs-no-print">
+        <h2>მიიღე სიღრმისეული კვლევა</h2>
+        <p>ამავე ბრენდისთვის უფასოდ შევისწავლით მყიდველის გადაწყვეტილებას, შევარჩევთ იდეებს და შევადგენთ პირველი კვირის გეგმას. წინა შეფასება შენარჩუნდება.</p>
+        <p><strong>{study.name}</strong> · {study.website||study.notes}</p>
+        <form action="/research/action" method="post">
+          <input type="hidden" name="action" value="upgrade"/><input type="hidden" name="confirm" value="yes"/>
+          <button className="cab-button">სიღრმისეული კვლევის დაწყება</button>
+        </form>
+      </section>}
+    {study?<StudyView study={archived&&study.previous?{...study,result:study.previous,status:"ready"}:study} paid={paid} archived={archived} invite={!paid&&!first&&!archived}/>:eligible?<StudyForm website={site}/>:
       <p>ამ ანგარიშით ახალი უფასო კვლევა მიუწვდომელია. <Link href="/cabinet?tab=subscription">გამოწერის მართვა →</Link></p>}
     {!paid&&(previous.list.length>0||pending)&&<section className="cab-panel fs-no-print" id="research">
       <h2>ადრე შენახული კვლევები</h2>

@@ -1,6 +1,6 @@
 import { auditOmissions, advanceAssessment, freshF1, nextWave, exploreF1 } from "../application/weekly-planning/f1"
 import { advanceIdeaQueue, startIdeaQueue } from "../application/weekly-planning/idea-bank"
-import { hasDraftSubscription as hasSubscription } from "../infrastructure/postgres/studio-access"
+import { freeGrant, hasDraftSubscription as hasSubscription } from "../infrastructure/postgres/studio-access"
 import { MODEL_STAGE_RESERVE_MS, OPERATOR_WORKER_BUDGET_MS, modelFailure, postStageModel, creativeExplorationEnabled, creativeStageModel } from "../infrastructure/models/runtime-policy"
 import type { Pool } from "pg"
 import { createPostSchedule, writePost, reviewPosts, postChannels } from "../application/weekly-planning/posts"
@@ -19,6 +19,8 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
   const deadline = Date.now() + budgetMs
   while (Date.now() < deadline - MODEL_STAGE_RESERVE_MS) {
     if (!await hasSubscription(pool, ownerId)) return
+    const grant=freeGrant()
+    if (grant && (grant.id!==id || !creativeExplorationEnabled() || process.env.SOCIAL_F1_ENABLED==="false")) return
     const claim = await claimWeeklyPosts(pool, ownerId, id)
     if (!claim) return
     const channelPlan = claim.batch.payload.channelPlan
@@ -43,6 +45,12 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
         await auditOmissions(payload, "plannerAudit", {objective:run.payload.objective, focus:run.payload.focus}, planner)
         if (!await saveWeeklyPosts(pool, id, claim.token, payload, step)) throw Error("MODEL_LOST_LEASE")
         continue
+      }
+      if (grant && step!=="outline") {
+        if (step!=="writing" || !payload.outline || Object.keys(payload.copies).length) throw Error("Unexpected free study phase")
+        payload.outlineOnly = true
+        await saveWeeklyPosts(pool,id,claim.token,payload,step)
+        return
       }
       if (step === "outline") {
         if (!payload.channelPlan) {
@@ -128,6 +136,7 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
         delete payload.sequenceReview
         const cadence = channelPlanCadence(payload.channelPlan)
         step = cadence.facebook + cadence.instagram ? "writing" : "ready"
+        if (grant && step==="writing" && (!payload.f1 || payload.f1.plannerAudit)) payload.outlineOnly=true
         if (step === "ready") payload.review = { summary: "ამ კვირაში პოსტები არ იგეგმება. თითოეული არხის მიზეზი გეგმაშია მითითებული.", issues: [] }
       }
       else if (step === "writing") {
@@ -146,7 +155,7 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
         step = applyPostReview(payload, await reviewPosts(run, payload, reason, critic))
       }
       if (!await saveWeeklyPosts(pool, id, claim.token, payload, step)) throw Error("MODEL_LOST_LEASE")
-      if (step === "ready") return
+      if (step === "ready" || payload.outlineOnly) return
     } catch (error) {
       console.error("Weekly posts failed", { runId: id, step: claim.batch.step, model, ...modelFailure(error) })
       await failWeeklyPosts(pool, id, claim.token)

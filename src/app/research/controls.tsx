@@ -2,6 +2,8 @@
 
 import {useEffect,useRef,useState,type FormEvent} from "react"
 import {useRouter} from "next/navigation"
+import Image from "next/image"
+import type {CheckedSite} from "../../lib/brand/study-preview"
 import {brandWebsite} from "../../lib/brand/website"
 
 type Mic={
@@ -49,12 +51,36 @@ function VoiceInput({value,change,disabled}:{value:string;change:(v:string)=>voi
 }
 
 const busyMessage="ვამზადებთ კვლევას, სტრატეგიას და პირველი კვირის გეგმას…"
-export function Waiting(){
+const stages:Record<string,string>={
+  discovery:"ვსწავლობთ ბრენდს, შეთავაზებებს და მყიდველის არჩევანს…",
+  strategy:"ვარჩევთ აუდიტორიას და ვამზადებთ სტრატეგიას…",
+  planning:"ვადგენთ პირველი კვირის მიზანს და მოქმედების გეგმას…",
+  creative:"ვამუშავებთ იდეებს და ვარჩევთ პირველი კვირის თემებს…",
+  report:"ვამზადებთ კვლევის საბოლოო ანგარიშს…"
+}
+export function Waiting({stage}:{stage?:string|undefined}={}){
   const router=useRouter()
   useEffect(()=>{const timer=setInterval(()=>router.refresh(),4000);return ()=>clearInterval(timer)},[router])
-  return <div className="cab-panel" role="status"><progress aria-label="კვლევა მიმდინარეობს"/><p>{busyMessage}</p>
+  return <div className="cab-panel" role="status"><progress aria-label="კვლევა მიმდინარეობს"/><p>{stages[stage??""]??busyMessage}</p>
     <p>შეგიძლია მოგვიანებითაც დაბრუნდე. შედეგი ამ ანგარიშზე შეინახება.</p></div>
 }
+function PreviewCard({info}:{info:CheckedSite}){
+  return <section className="fs-check" aria-label="ვებსაიტის წინასწარი ხედი">
+    <div className="fs-check-head">
+      {info.icon&&<Image unoptimized src={info.icon} alt="" width={32} height={32}/>}
+      <bdi dir="ltr">{new URL(info.url).hostname}</bdi>
+      <span>საიტის წინასწარი ხედი</span>
+    </div>
+    <div className="fs-check-main">
+      <div><h3>{info.title}</h3>
+        {info.heading&&info.heading!==info.title&&<p>{info.heading}</p>}
+        {info.description&&<p>{info.description}</p>}
+      </div>
+      {info.image&&<Image unoptimized src={info.image} alt="გამოსახულება საიტის მთავარი გვერდიდან" width={240} height={165}/>}
+    </div>
+  </section>
+}
+
 export function StudyForm({website}:{website:string}){
   const [site,setSite]=useState(website),[name,setName]=useState(""),[notes,setNotes]=useState("")
   const [topic,setTopic]=useState(""),[voice,setVoice]=useState("")
@@ -63,8 +89,36 @@ export function StudyForm({website}:{website:string}){
   const top=useRef<HTMLHeadingElement>(null)
   const websiteHost=domain(site)
   const label=name.trim()||websiteHost.replace(/^www\./,"").slice(0,100)
+  const [preview,setPreview]=useState<CheckedSite|null>(null)
+  const [ack,setAck]=useState(false)
+  const [attempt,setAttempt]=useState(0)
+  const checked=!websiteHost||!!(preview&&(!preview.warning||ack))
+  useEffect(()=>{
+    if(!review||!websiteHost)return
+    const controller=new AbortController()
+    let active=true
+    const expired=setTimeout(()=>{
+      setPreview(null);setAck(false)
+      setError("წინასწარი შემოწმების ვადა გავიდა. გადაამოწმე ინფორმაცია ხელახლა.")
+    },14*60_000)
+    const timeout=setTimeout(()=>controller.abort(),22_000)
+    const start=setTimeout(async()=>{
+      try{
+        const response=await fetch("/research/action",{method:"POST",redirect:"error",cache:"no-store",
+          body:new URLSearchParams({action:"preview",website:websiteHost,name:label,notes,topic,voice}),signal:controller.signal})
+        const result=await response.json()
+        if(!active)return
+        if(response.ok&&result.token)setPreview(result)
+        else setError(result.message||"საიტის შემოწმება ვერ მოხერხდა. სცადე ხელახლა.")
+      }catch{
+        if(active)setError("ვებსაიტი ვერ შევამოწმეთ. გადაამოწმე მისამართი და სცადე ხელახლა. უფასო კვლევა არ დაგიხარჯავს.")
+      }finally{clearTimeout(timeout)}
+    },0)
+    return ()=>{active=false;controller.abort();clearTimeout(start);clearTimeout(timeout);clearTimeout(expired)}
+  },[review,websiteHost,label,notes,topic,voice,attempt])
+
   function advance(event:FormEvent<HTMLFormElement>){
-    if(busy||speaking){event.preventDefault();return}
+    if(busy||speaking||(review&&!checked)){event.preventDefault();return}
     if(review){setBusy(true);return}
     event.preventDefault()
     if(site.trim()&&!websiteHost){setError("შეიყვანე ბიზნესის საჯარო ვებსაიტის მისამართი, მაგალითად unda.pro. სოციალური ქსელის გვერდს ვერ გამოვიყენებთ.");return}
@@ -78,12 +132,22 @@ export function StudyForm({website}:{website:string}){
       <input type="hidden" name="website" value={websiteHost}/><input type="hidden" name="name" value={label}/>
       <input type="hidden" name="notes" value={notes}/><input type="hidden" name="topic" value={topic}/>
       <input type="hidden" name="voice" value={voice}/>
+      {websiteHost&&<>{preview?<><PreviewCard info={preview}/>
+        <input type="hidden" name="preview" value={preview.token}/>
+        {preview.warning&&<div className="fs-check-alert cab-alert">
+          <p role="alert">{preview.warning}</p>
+          <label><input required type="checkbox" name="websiteVerified" value="yes" checked={ack} onChange={e=>setAck(e.target.checked)}/>
+            <span>ვადასტურებ, რომ <bdi dir="ltr">{websiteHost}</bdi> სწორი მისამართია.</span></label>
+        </div>}
+      </>:error?<div className="cab-alert"><p role="alert">{error}</p>
+        <button type="button" className="cab-tool" onClick={()=>{setError("");setAttempt(n=>n+1)}}>ხელახლა შემოწმება</button>
+      </div>:<p role="status">ვკითხულობთ საიტის მთავარ გვერდს…</p>}</>}
       <div className="fs-review"><strong>{label}</strong>
         {websiteHost&&<p>{'https://'+websiteHost}</p>}{notes&&<p>{notes}</p>}
         {topic&&<p>პირველი თემა · {topic}</p>}{voice&&<p>{voice==="formal"?"თქვენობით":"შენობით"}</p>}</div>
       <p>უფასო ტარიფი ერთ ბრენდს მოიცავს. დადასტურების შემდეგ ამ ტარიფზე ბრენდსა და ვებსაიტს ვეღარ შეცვლი. კვლევის შედეგი, სტრატეგია და ერთი კვირის გეგმა შენს კაბინეტში დარჩება.</p>
-      <div className="cab-actions"><button type="submit" className="cab-button" disabled={busy}>კვლევის დაწყება →</button>
-        <button type="button" className="cab-tool" disabled={busy} onClick={()=>{setReview(false);requestAnimationFrame(()=>top.current?.focus())}}>ინფორმაციის შესწორება</button></div>
+      <div className="cab-actions"><button type="submit" className="cab-button" disabled={busy||!checked}>კვლევის დაწყება →</button>
+        <button type="button" className="cab-tool" disabled={busy} onClick={()=>{setPreview(null);setError("");setAck(false);setReview(false);requestAnimationFrame(()=>top.current?.focus())}}>ინფორმაციის შესწორება</button></div>
       {busy&&<p role="status">{busyMessage}</p>}
     </>:<>
       <p>შეიყვანე ვებსაიტი ან მოგვიყევი შენი ბიზნესის შესახებ. შეგიძლია ორივე წყაროც გამოიყენო.</p>
@@ -111,7 +175,30 @@ export function Retry({supplement}:{supplement:boolean}){
 }
 
 export function PrintReport(){
-  return <button type="button" className="cab-tool fs-no-print" onClick={()=>window.print()}>ბეჭდვა ან PDF-ად შენახვა</button>
+  const ref=useRef<HTMLButtonElement>(null)
+  useEffect(()=>{
+    const report=ref.current?.closest(".fs-report")
+    if(!report)return
+    const closed=new Set<HTMLDetailsElement>()
+    function expand(){
+      report?.querySelectorAll<HTMLDetailsElement>("details:not([open])").forEach(el=>{
+        closed.add(el)
+        el.open=true
+      })
+    }
+    function restore(){
+      closed.forEach(el=>{el.open=false})
+      closed.clear()
+    }
+    window.addEventListener("beforeprint",expand)
+    window.addEventListener("afterprint",restore)
+    return ()=>{
+      window.removeEventListener("beforeprint",expand)
+      window.removeEventListener("afterprint",restore)
+      restore()
+    }
+  },[])
+  return <button ref={ref} type="button" className="cab-tool fs-no-print" onClick={()=>window.print()}>ბეჭდვა ან PDF-ად შენახვა</button>
 }
 
 export function Invite(){

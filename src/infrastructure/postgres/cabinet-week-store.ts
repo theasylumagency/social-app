@@ -46,12 +46,12 @@ export async function cabinetWeek(pool:Pool,owner:string,brand:string,start:stri
     const notes=(await db.query<{period:string;body:string}>(`SELECT period,body FROM brand_work_notes
       WHERE brand_id=$1 AND section='week' ORDER BY period DESC`,[brand])).rows
     const brief=(await db.query(`SELECT objective FROM weekly_briefs WHERE updated_by=$1 AND brand_id=$2 AND week_start=$3`,args)).rows[0]
-    const old=(await db.query<{objective:string;rationale:string;outline:PostSchedule|null}>(`
-      SELECT r.payload#>>'{objective,objective}' AS objective,r.payload#>>'{objective,rationale}' AS rationale,
+    const old=(await db.query<{id:string;objective:string;rationale:string;outline:PostSchedule|null}>(`
+      SELECT r.id,r.payload#>>'{objective,objective}' AS objective,r.payload#>>'{objective,rationale}' AS rationale,
       t.payload->'outline' AS outline FROM weekly_planning_runs r LEFT JOIN weekly_post_batches t ON t.run_id=r.id AND t.status='ready'
       WHERE r.owner_user_id=$1 AND r.brand_id=$2 AND r.week_start=$3 AND r.status IN ('approved','ready')
       ORDER BY (r.status='approved') DESC,r.version DESC LIMIT 1`,args)).rows[0]
-    const legacy:Outline|null=old?{strategy:null,goal:"",priority:"awareness",signal:"views",brief:"",stage:0,focus:old.objective||"კვირის ჩანაწერი",
+    let legacy:Outline|null=old?{strategy:null,goal:"",priority:"awareness",signal:"views",brief:"",stage:0,focus:old.objective||"კვირის ჩანაწერი",
       basis:old.outline?.cadenceReason||old.rationale||"",watch:"",deferred:[],items:(old.outline?.posts??[]).flatMap(post=>post.channels.map(c=>({
         date:shift(start,post.dayOffset),title:post.title,channel:c.channel,format:post.format,why:post.why||c.reason
       }))).filter(p=>Object.hasOwn(formats,p.format))}:null
@@ -72,15 +72,23 @@ export async function cabinetWeek(pool:Pool,owner:string,brand:string,start:stri
     let proposal=past?null:recommend(strategy,start,today,live.name,previous)
     // Only offer a study as the first paid week's starting point. The
     // approval and connected-channel checks below also apply to this draft.
-    if(proposal&&start===thisWeek&&strategy.archive.length&&
-      (!history.length||(history.length===1&&history[0]===start&&changes[0]?.source==="suggested"))){
+    // F1 already has a planning row for this week when the customer upgrades.
+    // Only that exact row can be adopted. Keep unrelated plans as history.
+    const firstWeek=!history.length||(history.length===1&&history[0]===start&&changes[0]?.source==="suggested")
+    const firstF1=old&&!changes.length&&history.length===1&&history[0]===start
+    if(proposal&&start===thisWeek&&strategy.archive.length&&(firstWeek||firstF1)){
       const original=(await db.query<{result:StudyResult}>(`SELECT s.result FROM free_studies s
-        JOIN brand_profiles p ON p.brand_id=s.brand_id AND p.updated_at=s.completed_at
-        WHERE s.owner_id=$1 AND s.brand_id=$2 AND s.status='ready'`,[owner,brand])).rows[0]?.result
+        JOIN brand_profiles p ON p.brand_id=s.brand_id
+        WHERE s.owner_id=$1 AND s.brand_id=$2 AND s.status='ready' AND (
+          ($3::boolean AND s.result->>'engine' IS NULL AND p.updated_at=s.completed_at) OR
+          (s.result->>'engine'='f1' AND s.input#>>'{flow,id}'=$4 AND s.result->>'start'=$5
+            AND p.updated_at<=s.completed_at))`,[owner,brand,firstWeek,old?.id??null,start])).rows[0]?.result
       const plan=strategy.current?.plan??strategy.draft
       if(original&&plan&&plan.priority===original.plan.priority&&plan.format===original.plan.format&&
-        plan.topic===original.plan.topic&&plan.brief===original.plan.brief)
-        proposal=carryWeek(original,start,today,available,proposal.strategy)
+        plan.topic===original.plan.topic&&plan.brief===original.plan.brief){
+        proposal=carryWeek(original,start,today,available,proposal.strategy,changes[0]?.body)
+        if(original.engine==="f1")legacy=null
+      }
     }
     const saved=()=>changes[0]?.body??legacy
     const proposalKey=()=>hash([owner,brand,start,today,changes[0]?.id,proposal,strategy.version,accounts,old?.objective])

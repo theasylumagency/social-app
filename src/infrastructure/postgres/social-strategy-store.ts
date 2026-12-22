@@ -4,9 +4,9 @@ import { assertStrategyRevision, type SocialStrategy, type StrategyPayload, type
 import { currentProposal, intakeLocations, type LocationSummary } from "../../blueprints/social/strategy/language"
 import { modelWeeks, validateCaseReview } from "../../blueprints/social/strategy/small-account"
 import { currentWeek, isWeek } from "../../application/dashboard/model"
-import { readBrandDossier } from "./brand-discovery-store"
+import { readDiscovery, readBrandDossier } from "./brand-discovery-store"
 import { OPERATOR_LEASE_MS } from "../models/runtime-policy"
-import { hasDraftSubscription as hasSubscription, studioBrand } from "./studio-access"
+import { hasDraftSubscription as hasSubscription, studioBrand, freeGrant } from "./studio-access"
 
 type Row = { id: string; brand_id: string; owner_user_id: string; revision: number; status: SocialStrategy["status"]; payload: StrategyPayload; error: string | null; created_at: Date; updated_at: Date }
 const owned = "s.owner_user_id=$1 AND EXISTS(SELECT 1 FROM brands b JOIN workspaces w ON w.id=b.workspace_id WHERE b.id=s.brand_id AND w.owner_user_id=$1)"
@@ -29,7 +29,12 @@ async function transaction<T>(pool: Pool, ownerId: string, brandId: string, fn: 
   } catch (error) { await c.query("ROLLBACK"); throw error } finally { c.release() }
 }
 export async function proposeStrategy(pool: Pool, ownerId: string, input: { id: string; brandId: string; parentId?: string; reason?: unknown; comment?: unknown }) {
-  const basis = await readBrandDossier(pool, ownerId, input.brandId)
+  const grant = freeGrant()
+  const open = grant && grant.id===input.id ? await readDiscovery(pool,ownerId,input.id) : null
+  // A proposal may be modelled before confirmation. Never write a fictitious owner approval.
+  const basis = grant ? (open && open.brandId===input.brandId && open.status==="ready" ? {
+    sessionId:open.id, revision:open.revision, confirmedAt:"", payload:open.payload
+  } : null) : await readBrandDossier(pool, ownerId, input.brandId)
   if (!basis?.payload.understanding || !basis.payload.envelope) throw Error("ჯერ ბრენდის საფუძველი დაადასტურეთ.")
   return transaction(pool, ownerId, input.brandId, async (c) => {
     const duplicate = await c.query<Row>(`SELECT s.* FROM social_strategies s WHERE ${owned} AND s.id=$2 AND s.brand_id=$3`, [ownerId, input.id, input.brandId])

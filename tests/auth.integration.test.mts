@@ -9,6 +9,7 @@ import { createAuth } from "../src/lib/auth/create-auth"
 import { authOrigin } from "../src/lib/auth/environment"
 import { createEmailSender, type AuthEmail } from "../src/lib/auth/email"
 import { safeReturnPath } from "../src/lib/auth/policy"
+import { addVerificationNotice, verificationCookie, verificationState } from "../src/app/_server/verification"
 import { entryPaths, verificationReturn } from "../src/lib/auth/entry"
 import { ensurePersonalWorkspace } from "../src/infrastructure/postgres/workspace-store"
 import { PostgresIngestionStore } from "../src/infrastructure/postgres/ingestion-store"
@@ -100,6 +101,14 @@ test("authentication and workspace isolation against PostgreSQL", { skip: !proce
     finally { globalThis.fetch = originalFetch }
   }
 
+  function notice(link: URL, response: Response) {
+    addVerificationNotice(new Request(link), response, origin)
+    const url = new URL(response.headers.get("location")!, origin)
+    const cookie = response.headers.getSetCookie().find(v => v.startsWith(verificationCookie + "="))
+    const state = verificationState(Object.fromEntries(url.searchParams), cookie?.split(";")[0]?.split("=")[1])
+    return { state, url }
+  }
+
   await t.test("checked-in migration matches the installed auth schema", async () => {
     const migration = await getMigrations(auth.options)
     assert.equal(migration.toBeCreated.length, 0)
@@ -119,6 +128,7 @@ test("authentication and workspace isolation against PostgreSQL", { skip: !proce
     const link = emailURL(email, "დაადასტურე")
     const verified = await owner.request(link.pathname + link.search)
     assert.equal(verified.status, 302)
+    assert.equal(notice(link, verified).state, "success")
     assert.equal(owner.cookies.has("unda.session_token"), false)
     const welcome = messages.findLast((item) => item.to === email && item.subject.includes("რეგისტრაცია წარმატებით"))
     assert.ok(welcome, "Expected welcome email after verification")
@@ -137,10 +147,43 @@ test("authentication and workspace isolation against PostgreSQL", { skip: !proce
       const link = emailURL(to, "დაადასტურე")
       const result = await client.request(link.pathname + link.search)
       assert.equal(result.status, 302)
-      const login = new URL(result.headers.get("location")!, origin)
+      const { state, url: login } = notice(link, result)
+      assert.equal(state, "success")
+      assert.equal(client.cookies.has("unda.session_token"), false)
       assert.equal(login.pathname, "/login")
       assert.equal(entryPaths(login.searchParams.get("next"), true).next, dest === "/" ? "/cabinet?tab=subscription" : dest)
     }
+  })
+
+  await t.test("an invalid link cannot show success and resending preserves the selected free research", async () => {
+    const client = browser()
+    const to = "resend@example.test"
+    const next = "/research?website=example.org&via=friend"
+    const callbackURL = verificationReturn(next)
+    await client.request("/sign-up/email", { name:"Resend", email:to, password, callbackURL })
+    const invalid = emailURL(to, "დაადასტურე")
+    invalid.searchParams.set("token", "unusable")
+    const rejected = notice(invalid, await client.request(invalid.pathname + invalid.search))
+    assert.equal(rejected.state, "error")
+    assert.equal(rejected.url.searchParams.get("next"), next)
+    const unverified = await client.request("/sign-in/email", { email:to, password, callbackURL:next })
+    assert.equal(unverified.status, 403)
+    const automatic = emailURL(to, "დაადასტურე")
+    assert.equal(automatic.searchParams.get("callbackURL"), next)
+    const resend = await client.request("/send-verification-email", { email:to, callbackURL })
+    assert.equal(resend.status, 200)
+    const manual = emailURL(to, "დაადასტურე")
+    for (const link of [automatic,manual]) {
+      const result = notice(link, await client.request(link.pathname + link.search))
+      assert.equal(result.state, "success")
+      assert.equal(result.url.searchParams.get("next"), next)
+      assert.equal(client.cookies.has("unda.session_token"), false)
+    }
+    const signin = await client.request("/sign-in/email", { email:to, password, callbackURL:next, rememberMe:false })
+    assert.equal(signin.status, 200)
+    const data = await signin.json()
+    assert.equal(data.redirect, true)
+    assert.equal(data.url, next)
   })
 
   await t.test("Google redirects first-time visitors by intent and returning visitors to their own destination", async () => {

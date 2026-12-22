@@ -27,7 +27,12 @@ async function load(pool: Pool, owner: string, brand: string, week: string) {
   const dossier = planning.basis
   const study = open ?? (dossier && { id:dossier.sessionId, revision:dossier.revision, status:"confirmed" as const, payload:dossier.payload })
   const strategy = view.latest
-  const {run, posts} = planning
+  // A free study can have a provisional run even before the owner reviews
+  // its basis. An interrupted run must not mask those two decisions.
+  const provisional = strategy && strategy.id===study?.id && strategy.id===planning.run?.id
+    && (study.status!=="confirmed" || strategy.status!=="approved")
+  const run = provisional ? null : planning.run
+  const posts = provisional || planning.posts?.payload.outlineOnly ? null : planning.posts
   const token = createHash("sha256").update(JSON.stringify([brand, week, study?.id, study?.revision, study?.status,
     open?.updatedAt, strategy?.id, strategy?.revision, strategy?.status, strategy?.updatedAt,
     run?.id, run?.version, run?.status, run?.updatedAt, posts?.status, posts?.updatedAt])).digest("hex")
@@ -64,7 +69,7 @@ function present({week, token, study, strategy, run, posts, planning}: State): S
       error:strategy.status === "failed" ? unavailable : null },
     plan:run && { id:run.id, version:run.version, status:run.status, objective:plan?.objective.objective ?? "",
       directions:plan?.contentDirections.map(d=>d.direction) ?? [],
-      error:planning.stale ? "ამ გეგმის საფუძველი შეიცვალა. შეამოწმეთ სტრატეგია." :
+      error:planning.stale && study?.status==="confirmed" && strategy?.status==="approved" ? "ამ გეგმის საფუძველი შეიცვალა. შეამოწმეთ სტრატეგია." :
         run.status === "failed" ? unavailable : null },
     posts:posts ? { status:posts.status, items, tasks:(planning.preparation ?? []).filter(t=>!t.answer)
       .map(t=>[t.deadline,t.action,t.fallback].filter(Boolean).join(" · ")), notes,
