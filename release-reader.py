@@ -16,7 +16,10 @@ import tempfile
 import time
 
 BASE = 'b7897fb90b35f86c59110653daf04dde780a3550'
-FIRST_READER = '2cf96a8f0d760cb8f27a3036f42dc734c2cc0e84'
+PRIOR_READERS = (
+    '2cf96a8f0d760cb8f27a3036f42dc734c2cc0e84',
+    'af0234b71c1882224d472266aea4d95e10421bc0',
+)
 SCRIPT = Path(__file__).resolve()
 ROOT = Path('/srv/unda/releases')
 BACKUPS = Path('/var/backups')
@@ -93,8 +96,8 @@ def smoke(directory, reader):
 def check_sources(directory, commit):
     files = set(git('diff', '--no-renames', '--name-only', BASE, commit, '--').decode().splitlines())
     require(files == UPDATED | ADDED | {SCRIPT.name}, 'review changed file list')
-    upgrading = directory.name == FIRST_READER[:12]
-    base = FIRST_READER if upgrading else BASE
+    base = next((sha for sha in PRIOR_READERS if directory.name == sha[:12]), BASE)
+    upgrading = base != BASE
     for name in (UPDATED | ADDED if upgrading else UPDATED):
         path = directory / name
         require(path.is_file() and path.resolve() == path and path.read_bytes() == git('cat-file', 'blob', base + ':' + name),
