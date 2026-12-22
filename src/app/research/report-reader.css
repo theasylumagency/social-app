@@ -4,7 +4,6 @@
   padding: clamp(24px,4vh,52px) 0 0;
 }
 .cab-reading .cab-main { max-width: none }
-.cab-reading .policy-links { padding-block: 24px; font-size: 12px }
 .cab-reading .fs-reader { --spacing: clamp(14px,1.5vw,22px); gap: clamp(20px,3vh,32px); scroll-margin-top: 70px }
 .cab-reading .fs-reader .fs-no-print a[href],
 .cab-reading .fs-reader .fs-no-print button { text-decoration: none }
@@ -252,7 +251,6 @@
   .fs-reader .fs-lead { font-size: 16px }
   .fs-reader .fs-item { padding: 16px }
   .fs-reader .fs-item p { margin-block: 0 }
-  .cab-reading .policy-links { gap: 4px 16px }
 }
 @media (max-width: 390px) {
   .fs-title span { font-size: 0; gap: 0 }

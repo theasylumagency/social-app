@@ -19,6 +19,7 @@ BASE = 'b7897fb90b35f86c59110653daf04dde780a3550'
 PRIOR_READERS = (
     '2cf96a8f0d760cb8f27a3036f42dc734c2cc0e84',
     'af0234b71c1882224d472266aea4d95e10421bc0',
+    '51db8e7facb6bdb02de69e040f26cc950b1c2893',
 )
 SCRIPT = Path(__file__).resolve()
 ROOT = Path('/srv/unda/releases')

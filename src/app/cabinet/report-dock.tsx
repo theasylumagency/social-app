@@ -15,8 +15,8 @@ function DockIcon({name}:{name:string}){
 }
 
 // The shared cookie panel is mounted independently on document.body.
-// Only move its small launcher into the policy area. Leave the dialog fixed.
-function usePolicyLauncher(){
+// Keep the launcher below the report while the expanded dialog stays fixed.
+function useCookieLauncher(){
   useEffect(()=>{
     if(typeof ResizeObserver==="undefined")return
     let host:HTMLElement|null=null
@@ -38,7 +38,7 @@ function usePolicyLauncher(){
 }
 
 export function ReportDock({name,logo,theme,signOut}:Props){
-  usePolicyLauncher()
+  useCookieLauncher()
   const initials=name.trim().split(/\s+/).slice(0,2).map(word=>[...word][0]).join("")
   const links=navigation(false)
   return <footer className="report-dock">

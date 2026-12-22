@@ -4,13 +4,16 @@
     --dock-height: calc(76px + env(safe-area-inset-bottom, 0px));
     scroll-padding-bottom: calc(var(--dock-height) + 12px);
   }
-  .cab.cab-reading { padding-bottom: var(--dock-height); }
+  /* Leave room for the cookie control past the last card, above the mobile bar. */
+  .cab.cab-reading { padding-bottom: calc(var(--dock-height) + 64px); }
   body:has(.cab-reading) { position: relative; }
   body:has(.cab-reading) > #unda-choices[data-report-inline] {
     position: absolute;
     z-index: 1;
-    left: max(4vw, (100% - 1160px) / 2);
-    bottom: calc(var(--dock-height) + 17px);
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: calc(var(--dock-height) + 16px);
+    width: max-content;
   }
 }
 .report-dock {
@@ -98,15 +101,6 @@
 @media (max-width: 1220px) {
   .dock-account .dock-long { display: none; }
 }
-@media screen and (max-width: 1024px) {
-  .cab.cab-reading .policy-links { padding-bottom: 58px; }
-  body:has(.cab-reading) > #unda-choices[data-report-inline] {
-    left: 50%;
-    transform: translateX(-50%);
-    bottom: calc(var(--dock-height) + 12px);
-    width: max-content;
-  }
-}
 @media (max-width: 960px) {
   .report-dock-inner { grid-template-columns: auto 1fr auto; }
   .report-dock nav { justify-content: center; }
@@ -148,27 +142,23 @@
     --rail-width: clamp(198px, 15vw, 232px);
     --rail-gap: clamp(22px, 2.45vw, 42px);
     --rail-space: calc(var(--rail-width) + var(--rail-gap));
-    --reading-left: clamp(var(--rail-gap), 100% - 1160px - var(--rail-space), var(--rail-space));
+    --reading-right: clamp(var(--rail-gap), 100% - 1160px - var(--rail-space), var(--rail-space));
   }
   .cab.cab-reading {
-    display: flex;
-    flex-direction: column;
-    padding-inline: var(--reading-left) var(--rail-space);
+    padding-inline: var(--rail-space) var(--reading-right);
   }
-  .cab-reading .cab-body, .cab-reading .policy-links { width: 100%; }
-  .cab-reading .policy-links { margin-top: auto; }
   body:has(.cab-reading) > #unda-choices[data-report-inline] {
-    left: max(var(--reading-left), (100% - 1160px) / 2);
+    left: auto;
+    right: max(var(--reading-right), (100% - 1160px) / 2);
     transform: none;
-    bottom: 17px;
   }
   .report-dock {
-    inset: 0 0 0 auto;
+    inset: 0 auto 0 0;
     width: var(--rail-width);
     padding: 0;
     overflow-y: auto;
     border-top: 0;
-    border-left: 1px solid var(--line);
+    border-right: 1px solid var(--line);
     box-shadow: none;
   }
   .report-dock-inner {
@@ -189,10 +179,10 @@
   .dock-tools > .cab-theme button { flex: 1; min-height: 38px; }
   .dock-account { min-width: 0; gap: 8px; }
   .dock-account .dock-long { display: block; text-align: left; min-width: 0; }
-  .dock-account svg { margin-left: auto; transform: rotate(90deg); }
-  .dock-tools:has(:popover-open) .dock-account svg { transform: rotate(-90deg); }
+  .dock-account svg { margin-left: auto; transform: rotate(-90deg); }
+  .dock-tools:has(:popover-open) .dock-account svg { transform: rotate(90deg); }
   .dock-panel {
-    inset: auto calc(var(--rail-width) + 10px) 18px auto;
+    inset: auto auto 18px calc(var(--rail-width) + 10px);
     width: 280px;
     max-height: calc(100dvh - 36px);
   }
@@ -203,13 +193,6 @@
   .cab-reading .fs-index strong { font-size: 14px; }
   .cab-reading .fs-index small { font-size: 12px; }
   .cab-reading .fs-index a > svg:first-child { width: 20px; }
-  .cab.cab-reading .policy-links { padding-bottom: 58px; }
-  body:has(.cab-reading) > #unda-choices[data-report-inline] {
-    left: calc((100% - var(--rail-width)) / 2);
-    transform: translateX(-50%);
-    bottom: 12px;
-    width: max-content;
-  }
 }
 @media print {
   body:has(.cab-reading) > #unda-choices, .report-dock, .report-dock .dock-panel { display: none !important; }
