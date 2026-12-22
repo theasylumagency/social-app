@@ -223,8 +223,12 @@ def register(release,env):
     require(ident,'missing v2 subscription')
     step('provider-test')
     test=remote(env['ZERNIO_API_KEY'],'webhooks/'+ident+'/tests',{'event':'post.published'})
-    print('ZERNIO_TEST',test.get('delivered') is True,test.get('statusCode') if type(test.get('statusCode'))==int else '-',flush=True)
-    require(test.get('delivered') is True and test.get('statusCode')==204 and test.get('event')=='post.published','provider test delivery')
+    # WebhookTest reports null statusCode on success. The delivery log holds the
+    # actual response code. The separate signed loopback test requires HTTP 204.
+    require(test.get('webhookId')==ident and test.get('event')=='post.published'
+            and test.get('delivered') is True and test.get('errorMessage','missing') is None
+            and test.get('statusCode','missing') in (None,204),'provider test delivery')
+    print('ZERNIO_TEST delivered',flush=True)
 
 def stage(previous,release,backup,env):
     step('stage')
