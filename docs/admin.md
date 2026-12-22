@@ -20,6 +20,14 @@
 
 ## სერვერზე გაშვება
 
-1. მიგრაცია `0036_model_usage.sql`. ის ისტორიასაც შეავსებს.
-2. `UNDA_ADMIN_EMAILS` აპის გარემოში.
-3. nginx: `/admin` მისამართები `scripts/auth/accounts.conf`-ის ნებადართულ სიაში. სერვერის ფაილს ბუღალტერიის თავისი ცვლილებები აქვს, ამიტომ მხოლოდ ეს ნაწილი გადადის.
+`release-admin.py` სამივე ნაბიჯს თავად აკეთებს: მიგრაცია `0036_model_usage.sql` (ისტორიასაც შეავსებს), `UNDA_ADMIN_EMAILS` ცალკე systemd ფაილში და `/admin` მისამართები nginx-ის ნებადართულ სიაში.
+
+```bash
+sudo python3 -I release-admin.py <SHA> check     # მხოლოდ კითხულობს
+sudo python3 -I release-admin.py <SHA> prepare   # ტესტები და build ცოცხალი აპის გვერდით
+sudo python3 -I release-admin.py <SHA> switch    # ასლი, მიგრაცია, შემოწმება, გადართვა
+sudo python3 -I release-admin.py <SHA> verify    # მხოლოდ კითხულობს
+sudo python3 -I release-admin.py <SHA> rollback  # წინა ვერსია
+```
+
+თუ გადართვა ვერ გამოვიდა, წინა ვერსია თავად ბრუნდება. მიგრაცია მხოლოდ ამატებს, ამიტომ უკან დაბრუნების შემდეგაც რჩება. ყველა ცდის ჩანაწერი და ბაზის ასლი `/var/backups/unda-admin-<SHA>`-შია და მხოლოდ root ხედავს.
