@@ -208,6 +208,16 @@
   .dock-extra { display: none; }
   .report-dock[data-main="4"] .dock-account .dock-short { display: inline; }
   .dock-area { display: none; }
+  /* Four pages need the width, so the theme choice moves into the panel. */
+  .report-dock[data-main="4"] nav a { white-space: nowrap; }
+  .report-dock[data-main="4"] .dock-tools > .cab-theme { display: none; }
+  .report-dock[data-main="4"] .dock-color { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 4px 8px 10px 12px; }
+}
+@media (min-width: 641px) and (max-width: 860px) {
+  .report-dock[data-main="4"] nav { gap: 2px; }
+  .report-dock[data-main="4"] nav a { padding-inline: 10px; }
+  .report-dock[data-main="4"] nav a:has(.dock-short) .dock-long { display: none; }
+  .report-dock[data-main="4"] nav .dock-short { display: inline; }
 }
 @media (min-width: 1024px) {
   .dock-panel-extra { display: none; }
