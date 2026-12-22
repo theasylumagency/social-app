@@ -197,7 +197,7 @@ export function Retry({supplement}:{supplement:boolean}){
   </form>
 }
 
-export function PrintReport(){
+export function PrintReport({compact=false}:{compact?:boolean}={}){
   const ref=useRef<HTMLButtonElement>(null)
   useEffect(()=>{
     const report=ref.current?.closest(".fs-report")
@@ -221,6 +221,12 @@ export function PrintReport(){
       restore()
     }
   },[])
+  if(compact)return <button ref={ref} type="button" onClick={()=>window.print()}
+    aria-label="ბეჭდვა ან PDF-ად შენახვა" title="ბეჭდვა ან PDF-ად შენახვა">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M6 8V3h12v5M6 17H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v7H6zM18 11h.1"/>
+    </svg>PDF
+  </button>
   return <button ref={ref} type="button" className="cab-tool fs-no-print" onClick={()=>window.print()}>ბეჭდვა ან PDF-ად შენახვა</button>
 }
 

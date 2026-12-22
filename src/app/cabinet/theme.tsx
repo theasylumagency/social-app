@@ -1,5 +1,6 @@
 "use client"
 import { useSyncExternalStore } from "react"
+import { ReportDock, type DockOptions } from "./report-dock"
 
 const options = [["auto","სისტემის მიხედვით"],["light","ღია თემა"],["dark","მუქი თემა"]] as const
 type Mode = typeof options[number][0]
@@ -16,20 +17,20 @@ function choose(mode:Mode) {
   document.cookie="unda-theme="+mode+"; Path=/; SameSite=Lax; Max-Age="+(mode==="auto"?0:31536000)+(location.protocol==="https:"?"; Secure":"")
   window.dispatchEvent(new Event("unda-theme"))
 }
-export function CabinetShell({initial,header,children}:{initial:string;header:React.ReactNode;children:React.ReactNode}){
+export function CabinetShell({initial,header,children,dock}:{initial:string;header:React.ReactNode;children:React.ReactNode;dock?:DockOptions|null}){
   const mode=useSyncExternalStore(subscribe,current,()=>initial)
-  return <div className="cab" data-theme={mode}>
-    <header className="cab-top">
-      <a href="/cabinet" aria-label="UNDA მთავარი გვერდი" className="unda-logo">UNDA</a>
-      <div className="cab-theme" role="group" aria-label="ფერის თემა">
-        {options.map(([id,label])=><button key={id} type="button" title={label} aria-label={label} aria-pressed={mode===id} onClick={()=>choose(id)}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            {id==="light"?<><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19"/></>:
-            id==="dark"?<path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/>:<><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M12 17v3m-4 0h8"/></>}
-          </svg>
-        </button>)}
-      </div>{header}
-    </header>
+  const logo=<a href="/cabinet" aria-label="UNDA მთავარი გვერდი" className="unda-logo">UNDA</a>
+  const theme=<div className="cab-theme" role="group" aria-label="ფერის თემა">
+    {options.map(([id,label])=><button key={id} type="button" title={label} aria-label={label} aria-pressed={mode===id} onClick={()=>choose(id)}>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        {id==="light"?<><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19"/></>:
+        id==="dark"?<path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/>:<><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M12 17v3m-4 0h8"/></>}
+      </svg>
+    </button>)}
+  </div>
+  return <div className={dock?"cab cab-reading":"cab"} data-theme={mode}>
+    {!dock&&<header className="cab-top">{logo}{theme}{header}</header>}
     {children}
+    {dock&&<ReportDock {...dock} logo={logo} theme={theme} signOut={header}/>}
   </div>
 }

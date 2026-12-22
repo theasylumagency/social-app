@@ -1,7 +1,8 @@
 import assert from "node:assert/strict"
 import {test} from "node:test"
 import {JSDOM} from "jsdom"
-import {createElement} from "react"
+import {act,createElement} from "react"
+import {createRoot} from "react-dom/client"
 import {renderToStaticMarkup} from "react-dom/server"
 import {Waiting} from "../src/app/research/controls"
 import {StudyView,FreeOverview} from "../src/app/research/study-view"
@@ -47,7 +48,50 @@ function fixture(){
   return {d,posts,run,strategy,report:()=>researchReport(input,null,d,strategy,run,posts)}
 }
 const study=(result:StudyResult):FreeStudy=>({...input,result,status:"ready",brandId,durationMs:1000,retryAt:null,createdAt:at,error:""})
-const render=(result:StudyResult)=>JSDOM.fragment(renderToStaticMarkup(createElement(StudyView,{study:study(result)})))
+const renderView=(props:Parameters<typeof StudyView>[0])=>JSDOM.fragment(renderToStaticMarkup(createElement(StudyView,props)))
+const render=(result:StudyResult)=>renderView({study:study(result)})
+
+function checkAnchors(doc:DocumentFragment){
+  const ids=Array.from(doc.querySelectorAll("[id]"),node=>node.id)
+  assert.equal(new Set(ids).size,ids.length,"every report target has a unique id")
+  for(const link of doc.querySelectorAll('a[href^="#"]')){
+    const id=link.getAttribute("href")!.slice(1)
+    assert.ok(id&&doc.getElementById(id),"missing target #"+id)
+  }
+}
+
+test("the free F1 reader links to each section, each topic and the saved previous assessment",()=>{
+  const result=fixture().report()
+  const current=study(result)
+  const doc=renderView({study:{...current,previous:result},invite:true})
+  assert.ok(doc.querySelector(".fs-reader"))
+  checkAnchors(doc)
+  for(const id of ["brief","brand","buyers","strategy","week",...result.week.items.map((_,i)=>"topic-"+(i+1))]){
+    assert.ok(doc.getElementById(id),"missing section "+id)
+    assert.ok(doc.querySelector('a[href="#'+id+'"]'),"missing link to "+id)
+  }
+  const previous='a[href="/research?view=previous"]'
+  assert.ok(doc.querySelector(previous))
+  assert.equal(render(result).querySelector(previous),null)
+  assert.equal(doc.querySelectorAll(".fs-invite").length,1)
+  assert.ok(doc.querySelector('a[href="/cabinet?tab=subscription#plans"]'))
+})
+
+test("paid, archived and pre-F1 reports keep the original report layout",()=>{
+  const result=fixture().report()
+  const current=study(result)
+  const paid=renderView({study:current,paid:true,invite:true})
+  assert.ok(paid.querySelector('a[href="/cabinet?tab=week"]'))
+  assert.equal(paid.querySelector(".fs-reader,.fs-invite"),null)
+  for(const paid of [true,false]){
+    const archived=renderView({study:current,paid,archived:true})
+    assert.ok(archived.querySelector(".fs-report #week"))
+    assert.equal(archived.querySelector('.fs-reader,.fs-invite,a[href*="tab=subscription"],a[href*="tab=week"]'),null)
+  }
+  delete result.engine
+  delete result.research
+  assert.equal(render(result).querySelector(".fs-reader"),null)
+})
 
 test("F1 projects actual buyer, strategy and schedule without copying the private corpus, other variants or drafts",()=>{
   const {report,strategy,run}=fixture()
@@ -96,6 +140,8 @@ test("no evidence or no chosen schedule never fabricates a suggestion or a buyer
   posts.payload.outline!.summary="ამ კვირაში გამოქვეყნება არ იგეგმება."
   const doc=render(report())
   assert.equal(doc.querySelector("#buyers,.fs-evidence,.fs-sources,.fs-item"),null)
+  assert.equal(doc.querySelector('a[href="#buyers"],a[href^="#topic-"],[id^="topic-"]'),null)
+  checkAnchors(doc)
   assert.match(doc.textContent,/ამ კვირაში გამოქვეყნება არ იგეგმება/)
   assert.doesNotMatch(doc.textContent,/თარიღები და არხები ჩვენი რეკომენდაციაა/)
 })
@@ -118,4 +164,32 @@ test("both cabinet and detailed report show the actual active step while a study
     assert.equal(screen.type,Waiting)
     assert.equal(screen.props.stage,"strategy")
   }
+})
+
+test("printing expands the entire report and restores the reader's open sections",async t=>{
+  const {window}=new JSDOM('<div id="root"></div><details id="outside"></details>',{url:"https://app.unda.pro/research"})
+  const {document}=window
+  const globals={window,document,self:window,IS_REACT_ACT_ENVIRONMENT:true}
+  const saved=Object.keys(globals).map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)] as const)
+  for(const [key,value] of Object.entries(globals))Object.defineProperty(globalThis,key,{configurable:true,value})
+  const root=createRoot(document.getElementById("root")!)
+  t.after(async()=>{
+    await act(async()=>root.unmount())
+    window.close()
+    for(const [key,v] of saved)if(v)Object.defineProperty(globalThis,key,v);else Reflect.deleteProperty(globalThis,key)
+  })
+  await act(async()=>root.render(createElement(StudyView,{study:study(fixture().report())})))
+  const details=Array.from(document.querySelectorAll<HTMLDetailsElement>(".fs-report details"))
+  assert.ok(details.length>=3)
+  // Exercise a closed disclosure inside another closed disclosure even for a short report.
+  const nested=document.createElement("details")
+  details[1]!.append(nested)
+  details.push(nested)
+  details.forEach((el,i)=>{el.open=i===0})
+  const before=details.map(el=>el.open)
+  window.dispatchEvent(new window.Event("beforeprint"))
+  assert.ok(details.every(el=>el.open))
+  assert.equal(document.querySelector<HTMLDetailsElement>("#outside")!.open,false)
+  window.dispatchEvent(new window.Event("afterprint"))
+  assert.deepEqual(details.map(el=>el.open),before)
 })

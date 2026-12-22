@@ -1,0 +1,265 @@
+.cab-reading .cab-body {
+  display: block;
+  max-width: 1160px;
+  padding: clamp(24px,5vh,60px) 0 0;
+}
+.cab-reading .cab-main { max-width: none }
+.cab-reading .policy-links { padding-block: 24px; font-size: 12px }
+.cab-reading .fs-reader { --spacing: clamp(14px,1.5vw,22px); gap: clamp(20px,3vh,32px); scroll-margin-top: 70px }
+.cab-reading .fs-reader .fs-no-print a[href],
+.cab-reading .fs-reader .fs-no-print button { text-decoration: none }
+.fs-reader svg { flex: none }
+.fs-mast, .fs-title, .fs-title span, .fs-metadata, .fs-actions, .fs-actions > *,
+.fs-direction > span, .fs-agenda-head, .fs-agenda .fs-more, .fs-chapter-nav, .fs-chapter-nav a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.fs-mast { justify-content: space-between; gap: 16px; flex-wrap: wrap }
+.fs-metadata { color: var(--muted); font-size: 14px; font-weight: 500 }
+.fs-title { flex-wrap: wrap; gap: 4px 18px }
+.cab .fs-title h1 { margin: 2px 0 0; letter-spacing: -.04em; font-size: clamp(31px,3vw,42px); font-weight: 700; line-height: 1.2 }
+.fs-title span { font-size: 13px; color: var(--green); gap: 5px }
+.fs-title svg { width: 16px; height: 16px }
+.fs-actions > * {
+  color: var(--muted);
+  min-height: 42px;
+  padding-inline: 14px;
+  border-radius: 12px;
+  cursor: pointer;
+  font-weight: 550;
+  font-size: 14px;
+}
+.fs-actions button { border: 1px solid var(--line); background: var(--paper); color: var(--ink) }
+.fs-actions > :hover { background: var(--tint); color: var(--ink) }
+.fs-brief, .fs-spread, .fs-index { display: grid; gap: var(--spacing); grid-template-columns: minmax(0,1fr) }
+.fs-spread { grid-template-columns: minmax(0,1fr) minmax(0,1.04fr) }
+.fs-spread > section { border-radius: 23px }
+.fs-direction {
+  isolation: isolate;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  padding: clamp(28px,2.75vw,40px);
+  color: #f6faff;
+  background: radial-gradient(ellipse at 100% 100%,#305b8a,transparent 68%),linear-gradient(127deg,#192e48,#192f51);
+  border: 1px solid #3c5575;
+}
+.fs-wave { position: absolute; z-index: -1; inset: auto 0 0; width: 100%; height: 136px; color: #80c1ff; opacity: .52; pointer-events: none }
+.fs-direction > span { color: #abd4ff; font-size: 15px; font-weight: 560; gap: 10px }
+.cab .fs-direction h2 { margin: 14px 0 26px; line-height: 1.42; font-size: clamp(22px,2.08vw,30px); text-wrap: balance }
+.cab .fs-direction h3 { color: #abd4ff; font-size: 14px; font-weight: 540; letter-spacing: 0 }
+.cab .fs-direction p { font-size: 16px; line-height: 1.72; color: #e7f0fc; margin: 8px 0 34px }
+.cab .fs-direction .cab-button {
+  gap: 14px;
+  margin-top: auto;
+  background: #f3f9ff;
+  color: #132941;
+  padding: 13px 20px;
+  border-radius: 13px;
+  font-weight: 640;
+}
+.cab .fs-direction .cab-button:hover { background: #dcedff }
+.fs-agenda { padding: 24px clamp(20px,2.2vw,32px) 12px; display: flex; flex-direction: column; border: 1px solid var(--line); background: var(--paper) }
+.fs-agenda-head { justify-content: space-between; flex-wrap: wrap; padding-bottom: 10px }
+.cab .fs-agenda h2 { font-size: 21px }
+.fs-agenda-head > span { color: var(--muted); font-size: 14px }
+.fs-agenda ol { display: flex; flex-direction: column; flex: 1; padding: 0; margin: 0; list-style: none }
+.fs-agenda li { display: grid; flex: 1; grid-template-columns: minmax(0,1fr) }
+.fs-agenda li + li { border-top: 1px solid var(--line) }
+.fs-agenda li a, .fs-index a { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 16px; align-items: center; border-radius: 12px }
+.fs-agenda li a { padding: 13px 9px; margin-inline: -9px }
+.fs-agenda li a:hover { background: var(--tint) }
+.fs-agenda time {
+  display: grid;
+  width: 50px;
+  min-height: 56px;
+  align-content: center;
+  gap: 2px;
+  text-align: center;
+  line-height: 1.2;
+  font-size: 12px;
+  font-weight: 550;
+  border-radius: 13px;
+  background: var(--tint);
+  color: var(--muted);
+}
+.fs-agenda b { color: var(--ink); font-weight: 650; font-size: 20px }
+.fs-brief small, .fs-brief strong { display: block; line-height: 1.52 }
+.fs-brief small { color: var(--muted); font-size: 13px; font-weight: 450 }
+.fs-brief strong { margin-block: 3px; font-size: 16px; font-weight: 600; letter-spacing: -.012em }
+.fs-agenda small { display: flex; gap: 6px; align-items: center }
+.fs-agenda small svg { width: 15px; height: 15px; color: var(--blue); stroke-width: 1.9 }
+.fs-agenda small .fs-instagram { color: light-dark(#ad4078,#f2a8ce) }
+.fs-reader:focus, .fs-reader .fs-block:focus, .fs-reader .fs-item:focus { outline: none }
+.fs-index a > svg:last-child, .fs-agenda li a > svg { color: var(--muted); width: 17px }
+.fs-agenda .fs-more { font-size: 14px; color: var(--blue); padding-block: 10px; font-weight: 550 }
+.fs-agenda > p { margin-block: auto; padding: 15px 0 }
+.fs-index { grid-template-columns: repeat(auto-fit,minmax(min(270px,100%),1fr)) }
+.fs-index a {
+  padding: clamp(16px,1.5vw,22px);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 17px;
+  gap: 13px;
+}
+.fs-index a > svg:first-child { color: var(--blue); width: 25px; height: 25px }
+.fs-index a:hover { background: var(--tint); border-color: var(--blue) }
+.fs-index strong { margin-top: 0 }
+
+/* Native fragment links keep chapters addressable without hiding the print document. */
+@media screen {
+  .fs-reader > .fs-block:not(:target,:has(.fs-item:target)),
+  .fs-reader:not(:has(> .fs-block:target,.fs-item:target)) .fs-chapter-nav,
+  .fs-reader:has(> .fs-block:target,.fs-item:target) > .fs-brief,
+  .fs-reader:not(:has(#week:target,.fs-item:target)) > :is(.fs-invite,.fs-proposal) { display: none }
+  .fs-reader:has(> .fs-block:target,.fs-item:target) { max-width: 930px; width: 100%; margin: auto }
+  .fs-reader > .fs-block { padding: 0; border: 0; scroll-margin-top: 190px; grid-template-columns: minmax(0,1fr) }
+  .fs-reader .fs-lead { font-size: 18px; max-width: 78ch; margin-bottom: 12px }
+  .fs-reader .fs-item {
+    scroll-margin-top: 88px;
+    border-radius: 16px;
+    border: 1px solid var(--line);
+    padding: 22px;
+    background: var(--paper);
+    grid-template-columns: minmax(0,1fr) minmax(0,2.45fr);
+  }
+  .fs-reader .fs-item:target { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue) }
+  .fs-reader .fs-block > details {
+    border-radius: 14px;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    padding: 0 22px;
+  }
+  .fs-reader .fs-block > details[open] { padding-bottom: 18px }
+  .fs-reader .fs-block > details > summary {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto;
+    align-items: center;
+    gap: 6px 12px;
+    padding: 18px 0;
+    color: var(--ink);
+    line-height: 1.6;
+    list-style: none;
+  }
+  .fs-reader .fs-block > details > summary::-webkit-details-marker { display: none }
+  .fs-reader .fs-block > details > summary > * { grid-column: 1 }
+  .fs-reader .fs-block > details > summary::after {
+    content: "";
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    width: 10px;
+    height: 10px;
+    border: solid var(--muted);
+    border-width: 0 1.7px 1.7px 0;
+    transform: rotate(45deg);
+    margin-right: 4px;
+  }
+  .fs-reader .fs-block > details[open] > summary::after { transform: rotate(225deg) }
+  .fs-reader .fs-block > details > summary:hover { color: var(--blue) }
+  .fs-reader .fs-fold p { margin-block: 0 12px }
+  .fs-reader .fs-decision h3 { font-size: 17px; line-height: 1.6; letter-spacing: -.015em }
+  .fs-reader .fs-decision ul { margin-block: 0 16px }
+  .fs-reader .fs-decision .fs-detail { margin-top: 12px }
+}
+.fs-chapter-nav {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--canvas);
+  gap: 4px;
+  font-size: 14px;
+  padding-block: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.fs-chapter-nav a { min-height: 44px; padding: 6px 12px; border-radius: 10px; color: var(--muted); font-weight: 540 }
+.fs-chapter-nav a:first-child { margin-right: auto; color: var(--blue) }
+.fs-chapter-nav a:hover { background: var(--tint); color: var(--ink) }
+.fs-reader:has(#brand:target) a[href="#brand"],
+.fs-reader:has(#buyers:target) a[href="#buyers"],
+.fs-reader:has(#strategy:target) a[href="#strategy"],
+.fs-reader:has(#week:target,.fs-item:target) .fs-chapter-nav a[href="#week"] { background: var(--accent-soft); color: var(--blue) }
+@media (min-width: 1041px) and (max-height: 800px) {
+  .cab-reading .cab-body { padding-top: 24px }
+  .cab-reading .fs-reader { gap: 18px; --spacing: 16px }
+  .fs-reader .fs-direction { padding: 28px 32px }
+  .cab .fs-direction h2 { margin-block: 10px 18px; font-size: 26px }
+  .cab .fs-direction p { margin-bottom: 24px }
+  .fs-agenda { padding-top: 18px }
+  .fs-agenda li a { padding-block: 9px }
+  .fs-index a { padding-block: 15px }
+}
+@media (max-width: 1040px) {
+  .fs-index a { gap: 10px; padding: 15px }
+  .fs-index small { font-size: 12px }
+  .fs-brief strong { font-size: 15px }
+  .fs-agenda li a { gap: 12px }
+  .fs-chapter-nav a { font-size: 13px; padding-inline: 9px }
+}
+@media (max-width: 940px) {
+  .fs-index { grid-template-columns: repeat(auto-fit,minmax(min(215px,100%),1fr)) }
+  .fs-index small { display: none }
+  .fs-index strong { margin: 0 }
+  .fs-index a > svg:first-child { width: 21px }
+  .fs-reader .fs-direction { padding: 24px }
+}
+@media (max-width: 840px) {
+  .fs-spread, .fs-index { grid-template-columns: minmax(0,1fr) }
+  .fs-index small { display: block; font-size: 13px }
+  .fs-index a { gap: 14px; padding: 16px 18px }
+  .cab-reading .cab-body { max-width: 660px }
+  .fs-agenda { padding: 20px 22px 8px }
+  .fs-chapter-nav a:not(:first-child) { display: none }
+  .fs-chapter-nav { padding-block: 4px }
+  .fs-chapter-nav a:first-child { padding-inline: 0 }
+  .fs-reader .fs-item { grid-template-columns: minmax(0,1fr); gap: 12px }
+  .fs-reader .fs-item > div:first-child { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline }
+  .fs-reader .fs-wave { width: 75%; height: 98px }
+  .cab .fs-direction h2 { font-size: clamp(22px,4vw,26px); margin: 10px 0 20px }
+  .cab .fs-direction p { margin-bottom: 24px }
+  .fs-reader > .fs-block { scroll-margin-top: 220px }
+}
+@media (max-width: 600px) {
+  .cab-reading .cab-body { padding-top: 20px }
+  .cab .fs-reader { gap: 16px }
+  .fs-mast { gap: 12px; align-items: start }
+  .fs-title { gap: 6px 12px }
+  .fs-title span, .fs-metadata { font-size: 12px }
+  .fs-actions { width: 100%; gap: 8px; justify-content: space-between }
+  .fs-actions > * { font-size: 13px; padding-inline: 10px; min-height: 44px }
+  .fs-actions a { padding-left: 0 }
+  .fs-mast:not(:has(.fs-actions a)) { display: grid; grid-template-columns: minmax(0,1fr) auto }
+  .fs-reader .fs-direction { padding: 22px 20px }
+  .fs-direction > span { font-size: 14px }
+  .cab .fs-direction h2 { font-size: 21px; line-height: 1.46; text-wrap: pretty }
+  .cab .fs-direction p { font-size: 15px }
+  .cab .fs-direction .cab-button { font-size: 14px; padding-inline: 16px }
+  .fs-spread > section { border-radius: 18px }
+  .fs-agenda { padding: 18px 16px 6px }
+  .fs-agenda li a { gap: 10px; padding-block: 14px }
+  .fs-agenda time { width: 42px; min-height: 49px; font-size: 11px; border-radius: 10px }
+  .fs-agenda-head { padding-bottom: 4px }
+  .cab .fs-agenda h2 { font-size: 18px }
+  .fs-agenda-head > span, .fs-brief small { font-size: 12px }
+  .fs-agenda li svg { width: 14px }
+  .fs-reader .fs-block > details { padding-inline: 16px }
+  .fs-reader .fs-decision h3 { font-size: 15px }
+  .fs-reader .fs-lead { font-size: 16px }
+  .fs-reader .fs-item { padding: 16px }
+  .fs-reader .fs-item p { margin-block: 0 }
+  .cab-reading .policy-links { gap: 4px 16px }
+}
+@media screen {
+  html:has(.cab-reading) { scroll-behavior: auto }
+}
+@media print {
+  .cab.cab-reading[data-theme] { color-scheme: light; padding: 0 }
+  .cab-reading .fs-reader .fs-block, .fs-reader .fs-fold, .fs-reader .fs-fold > div { display: block }
+  .fs-reader details, .fs-reader .fs-evidence, .fs-reader .fs-item { margin: 12pt 0 }
+  .fs-reader summary { break-after: avoid; list-style: none }
+  .fs-reader .fs-block p { font-size: 11pt; color: #222; margin: 6pt 0 }
+  .fs-reader .fs-evidence, .fs-reader .fs-item { display: block }
+  .fs-reader .fs-evidence > div { padding: 14px }
+}

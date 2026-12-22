@@ -10,9 +10,12 @@ import { canStartStudy, getFreeStudy } from "../../lib/brand/free-study"
 import { recordFriendVisit } from "../../lib/brand/study-metrics"
 import { entryPaths } from "../../lib/auth/entry"
 import { Frame } from "../cabinet/frame"
+import { ReportFrame } from "./report-frame"
 import { StudyForm } from "./controls"
 import { StudyView } from "./study-view"
+import { hasReportLayout } from "./report-brief"
 import "./study.css"
+import "./report-reader.css"
 
 export const dynamic="force-dynamic"
 export const metadata={title:"ბრენდის კვლევა — UNDA",robots:{index:false,follow:false}}
@@ -53,13 +56,15 @@ export default async function Research({searchParams}:{searchParams:Promise<Reco
     !study&&!paid&&canStartStudy(db,user.id),homeState(db,user.id),getPending(db,v.browser),orders().first(user.id)
   ])
   const site=new URL(next,"https://app.unda.pro").searchParams.get("website")??""
-  return <Frame name={user.name||"ანგარიში"} tab={paid?"brand":"research"} paid={paid}>
-    <div><span className="cab-tag">UNDA Social{!paid&&!first?" · უფასო ტარიფი":""}</span>
+  const reader=hasReportLayout(study,paid,archived)
+  const name=user.name||"ანგარიში"
+  const contents=<>
+    {!reader&&<div><span className="cab-tag">UNDA Social{!paid&&!first?" · უფასო ტარიფი":""}</span>
       <h1>{study?"ჩემი კვლევა":eligible?"ბრენდის კვლევა":"ჩემი კვლევები"}</h1>
-      {!study&&eligible&&<p>უფასოდ მიიღებ ერთი ბრენდის პირველად დიაგნოსტიკას, სტრატეგიას და პირველი კვირის გეგმას. ბარათი საჭირო არ არის.</p>}</div>
+      {!study&&eligible&&<p>უფასოდ მიიღებ ერთი ბრენდის პირველად დიაგნოსტიკას, სტრატეგიას და პირველი კვირის გეგმას. ბარათი საჭირო არ არის.</p>}</div>}
     {typeof args.issue==="string"&&Object.hasOwn(errors,args.issue)&&<p className="cab-alert" role="alert">{errors[args.issue]}</p>}
     {archived&&<p className="cab-alert">ეს წინა შეფასებაა. მიმდინარე კვლევა ცალკეა შენახული.</p>}
-    {study?.previous&&<Link className="fs-no-print" href={archived?(paid?"/research?view=initial":"/research"):"/research?view=previous"} prefetch={false}>
+    {!reader&&study?.previous&&<Link className="fs-no-print" href={archived?(paid?"/research?view=initial":"/research"):"/research?view=previous"} prefetch={false}>
       {archived?"← მიმდინარე კვლევაზე დაბრუნება":"წინა შეფასების ნახვა →"}</Link>}
     {study&&!paid&&!first&&!archived&&study.status==="ready"&&study.result&&!study.result.engine&&
       <section className="cab-panel fs-no-print">
@@ -78,6 +83,8 @@ export default async function Research({searchParams}:{searchParams:Promise<Reco
       {pending&&<Previous row={pending} pending/>}
       {previous.list.map(row=><Previous key={row.id} row={row}/>)}
     </section>}
-    <Link href={paid?"/cabinet?tab=brand":"/cabinet"} className="fs-no-print">← კაბინეტში დაბრუნება</Link>
-  </Frame>
+    {!reader&&<Link href={paid?"/cabinet?tab=brand":"/cabinet"} className="fs-no-print">← კაბინეტში დაბრუნება</Link>}
+  </>
+  return reader?<ReportFrame name={name}>{contents}</ReportFrame>:
+    <Frame name={name} tab={paid?"brand":"research"} paid={paid}>{contents}</Frame>
 }

@@ -1,0 +1,129 @@
+/* Only reserve space while a report with the bottom navigation is visible. */
+@media screen {
+  html:has(.cab-reading) {
+    --dock-height: calc(76px + env(safe-area-inset-bottom, 0px));
+    scroll-padding-bottom: calc(var(--dock-height) + 12px);
+  }
+  .cab.cab-reading { padding-bottom: var(--dock-height); }
+}
+.report-dock {
+  --dock-gutter: max(4vw, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+  position: fixed;
+  z-index: 40;
+  inset: auto 0 0;
+  padding: 0 var(--dock-gutter) env(safe-area-inset-bottom, 0px);
+  border-top: 1px solid var(--line);
+  background: var(--paper);
+  box-shadow: 0 -4px 24px rgb(0 12 24 / 5%);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.report-dock-inner {
+  max-width: 1160px;
+  min-height: 75px;
+  margin: auto;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+}
+.report-dock .unda-logo { padding-left: 41px; font-size: 21px; line-height: 44px; }
+.report-dock .unda-logo:before { width: 32px; height: 32px; }
+.report-dock nav, .dock-tools, .dock-account, .report-dock nav a, .dock-panel a {
+  display: flex;
+  align-items: center;
+}
+.report-dock nav { gap: 5px; }
+.report-dock nav a, .dock-account, .dock-panel a {
+  gap: 9px;
+  min-height: 44px;
+  border-radius: 12px;
+  font-weight: 550;
+  color: var(--muted);
+}
+.report-dock nav a { padding: 0 clamp(10px, 1.18vw, 18px); }
+.report-dock nav a:hover, .dock-account:hover, .dock-panel a:hover { background: var(--tint); color: var(--ink); }
+.report-dock nav a[aria-current] { background: var(--accent-soft); color: var(--blue); font-weight: 650; }
+.dock-tools { justify-self: end; gap: 12px; }
+.dock-account { cursor: pointer; padding-inline: 6px; color: var(--ink); }
+.dock-account .dock-long { max-width: 132px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dock-account svg { width: 16px; transform: rotate(180deg); color: var(--muted); }
+.dock-tools:has(:popover-open) .dock-account svg { transform: none; }
+.dock-avatar {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  font-size: 13px;
+  background: var(--tint);
+  border: 1px solid var(--line);
+  border-radius: 50%;
+}
+.dock-panel {
+  position: fixed;
+  inset: auto max(var(--dock-gutter), (100vw - 1160px) / 2) calc(var(--dock-height) + 8px) auto;
+  width: min(300px, 100% - var(--dock-gutter) * 2);
+  max-height: calc(100dvh - var(--dock-height) - 20px);
+  overflow: auto;
+  margin: 0;
+  padding: 10px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 8px 36px rgb(0 12 24 / 17%);
+}
+.dock-panel strong { display: block; padding: 10px 12px 14px; border-bottom: 1px solid var(--line); }
+.dock-panel a { margin-block: 4px; padding-inline: 12px; color: var(--ink); }
+.dock-exit { position: relative; }
+.dock-exit svg { position: absolute; top: 12px; left: 12px; pointer-events: none; color: var(--danger); }
+.dock-panel .auth-text-button {
+  min-height: 44px;
+  width: 100%;
+  padding-inline: 41px 12px;
+  border-radius: 12px;
+  color: var(--danger);
+  font-size: 14px;
+  font-weight: 550;
+}
+.dock-panel .auth-text-button:hover { background: var(--danger-soft); }
+.dock-panel .sign-out-control > span { padding: 0 12px 10px; font-size: 13px; }
+.dock-color, .dock-short { display: none; }
+@media (max-width: 1220px) {
+  .dock-account .dock-long { display: none; }
+}
+@media (max-width: 960px) {
+  .report-dock-inner { grid-template-columns: auto 1fr auto; }
+  .report-dock nav { justify-content: center; }
+  .report-dock .unda-logo { width: 44px; font-size: 0; }
+  .report-dock .unda-logo:before { left: 6px; }
+}
+@media (max-width: 800px) {
+  .dock-tools > .cab-theme { display: none; }
+  .dock-color { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 4px 8px 10px 12px; }
+  .dock-color .cab-theme button { width: 44px; height: 44px; }
+}
+@media (max-width: 640px) {
+  .report-dock {
+    --dock-gutter: max(2vw, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+    font-size: clamp(11px, 3.2vw, 13px);
+  }
+  .report-dock-inner { grid-template-columns: 44px minmax(0, 1fr) 20%; }
+  .report-dock .unda-logo:before { width: 28px; height: 28px; left: 8px; }
+  .report-dock nav { display: grid; grid-template-columns: 1.2fr .86fr 1.14fr; gap: 0; }
+  .report-dock nav a, .dock-account {
+    flex-direction: column;
+    justify-content: center;
+    padding: 0;
+    gap: 4px;
+    min-height: 56px;
+  }
+  .dock-account .dock-short, .report-dock nav .dock-short { display: inline; }
+  .report-dock .dock-long, .dock-account svg { display: none; }
+  .dock-tools { justify-self: stretch; }
+  .dock-account { width: 100%; }
+  .dock-avatar { width: 22px; height: 22px; font-size: 10px; }
+  .dock-panel { font-size: 14px; }
+}
+@media print {
+  .report-dock, .report-dock .dock-panel { display: none !important; }
+}
