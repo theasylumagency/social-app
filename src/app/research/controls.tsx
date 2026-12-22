@@ -53,15 +53,38 @@ function VoiceInput({value,change,disabled}:{value:string;change:(v:string)=>voi
 const busyMessage="ვამზადებთ კვლევას, სტრატეგიას და პირველი კვირის გეგმას…"
 const stages:Record<string,string>={
   discovery:"ვსწავლობთ ბრენდს, შეთავაზებებს და მყიდველის არჩევანს…",
+  "discovery-sources":"ვაგროვებთ ინფორმაციას შენს ბრენდზე…",
+  "discovery-understanding":"ვსწავლობთ, რას სთავაზობ მომხმარებელს და რა გამოარჩევს შენს ბრენდს…",
+  "discovery-audiences":"ვარკვევთ, ვის და როდის შეიძლება დასჭირდეს შენი შეთავაზება…",
+  buyer:"ვსწავლობთ, რას ადარებს მყიდველი და რა უშლის ხელს გადაწყვეტილების მიღებაში…",
+  "discovery-profiles":"ვარჩევთ, როგორ მივმართოთ აუდიტორიის სხვადასხვა ჯგუფს…",
+  "discovery-envelope":"ვაზუსტებთ ბრენდის საუბრის ტონს და სტილს…",
+  "discovery-ready":"ბრენდის კვლევა დასრულდა. გადავდივართ სტრატეგიაზე…",
   strategy:"ვარჩევთ აუდიტორიას და ვამზადებთ სტრატეგიას…",
   planning:"ვადგენთ პირველი კვირის მიზანს და მოქმედების გეგმას…",
   creative:"ვამუშავებთ იდეებს და ვარჩევთ პირველი კვირის თემებს…",
+  channels:"ვარჩევთ სოციალურ ქსელებს და გამოქვეყნების სიხშირეს…",
+  situations:"ვეძებთ ყოველდღიურ სიტუაციებს, რომლებშიც შენი შეთავაზება ადამიანს გამოადგება…",
+  observations:"ვარკვევთ, რა არის ადამიანისთვის მნიშვნელოვანი თითოეულ სიტუაციაში…",
+  ideas:"თითოეული სიტუაციისთვის პოსტების იდეებს ვამუშავებთ…",
+  assessment:"ვაფასებთ, რომელი იდეა გააჩენს ინტერესს და რომელი დაეხმარება მყიდველს არჩევანში…",
+  commercial:"ვადარებთ იდეებს შენი ბიზნესის მიზნების მიხედვით…",
+  selection:"ვარჩევთ ყველაზე საინტერესო იდეებს პირველი კვირისთვის…",
+  editor:"ვამოწმებთ შერჩეულ იდეებს და ვაზუსტებთ, რა დაგვჭირდება მათ განსახორციელებლად…",
+  schedule:"შერჩეულ თემებს კვირის დღეებსა და სოციალურ ქსელებზე ვანაწილებთ…",
+  "schedule-review":"ვადარებთ კვირის გეგმას შერჩეულ იდეებს…",
   report:"ვამზადებთ კვლევის საბოლოო ანგარიშს…"
+}
+const counts:Record<string,string>={
+  observations:"განხილული სიტუაციები",ideas:"სიტუაციები, რომლებისთვისაც იდეები უკვე გვაქვს",
+  assessment:"შეფასებული იდეები",editor:"შემოწმებული იდეები"
 }
 export function Waiting({stage}:{stage?:string|undefined}={}){
   const router=useRouter()
+  const [key="",count]=(stage??"").split("/")
   useEffect(()=>{const timer=setInterval(()=>router.refresh(),4000);return ()=>clearInterval(timer)},[router])
-  return <div className="cab-panel" role="status"><progress aria-label="კვლევა მიმდინარეობს"/><p>{stages[stage??""]??busyMessage}</p>
+  return <div className="cab-panel" role="status"><progress aria-label="კვლევა მიმდინარეობს"/><p>{stages[key]??busyMessage}</p>
+    {count&&/^[1-9]\d*$/.test(count)&&counts[key]&&<p>{counts[key]} · {count}</p>}
     <p>შეგიძლია მოგვიანებითაც დაბრუნდე. შედეგი ამ ანგარიშზე შეინახება.</p></div>
 }
 function PreviewCard({info}:{info:CheckedSite}){

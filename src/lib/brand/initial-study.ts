@@ -25,6 +25,7 @@ export type StudyResult = {
   research?:{
     positioning:string
     buyers:StudyBuyer[]
+    priceReview?:{source:string;capturedAt:string;prices:{name:string;amount:string;currency:string}[]}
     pages:string[]
     horizon:string
     channels:Omit<SocialStrategyProposal["channels"][number],"languageEvidence">[]

@@ -2,6 +2,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { captureBrandWebsite } from "../src/infrastructure/web/website-discovery"
 import { buildAssortment, projectAssortment } from "../src/blueprints/social/brand-discovery/assortment"
+import { capturePrices, priceContext } from "../src/blueprints/social/brand-discovery/commercial"
 
 const capture = (html: string, extra: Record<string, string> = {}) => captureBrandWebsite("https://store.example/", {
   resolveAddresses: async () => ["93.184.216.34"],
@@ -131,4 +132,56 @@ test("OfferCatalog service prices and nested named options keep parent associati
   assert.deepEqual(pages[0]?.assortment?.map(p => [p.name,p.kind]), [
     ["Repairs","category"], ["Tuneup","service"], ["Frame","product"],
   ])
+})
+
+test("service quote survives discovery, prose truncation and the price projection without calculating other tiers", async () => {
+  const pages = await capture('<a href="/offer/#pricing">View options</a><a href="/choices">ტარიფები</a>', {
+    "/offer/": `<main>${Array.from({length:40},(_,i)=>"<p>"+i+" "+"x".repeat(550)+"</p>").join("")}
+      <section id="pricing">
+        <article><h3>კვლევა</h3><div class="quote"><p>საწყისი · 1 გუნდი</p><strong>0 ₾</strong></div></article>
+        <div class="calculator">
+          <fieldset><label><input type="radio" checked>ერთი</label><label><input type="radio">ორი</label></fieldset>
+          <div class="quote"><div aria-live="polite">
+            <div id="plan">Plus · 1 გუნდი</div><div class="cost"><strong>229 ₾</strong><span>თვეში</span></div>
+            <p>წლიური გადახდით დაზოგავთ 458 ლარს.</p>
+          </div></div>
+          <div hidden><div class="quote"><p>წლიური</p><strong>2 290 ₾ წელიწადში</strong></div></div>
+          <script>const unselected = { annual: 2290, other: 499 }</script>
+        </div>
+      </section></main>`,
+    "/choices": '<article class="pricing-card"><h3>Team</h3><span class="price">€1,199.50</span><span class="period">/year</span></article>',
+  })
+  const quote = pages.find(p => p.url.endsWith("/offer/"))!
+  assert.match(quote.text, /საწყისი · 1 გუნდი 0 ₾\nPlus · 1 გუნდი 229 ₾ თვეში/u)
+  assert.ok(quote.text.length <= 18_000)
+  assert.deepEqual(quote.prices?.map(p => [p.name,p.amount,p.currency,p.kind]), [
+    ["საწყისი · 1 გუნდი","0","GEL","listed"],["Plus · 1 გუნდი · თვეში","229","GEL","listed"],
+  ])
+  assert.deepEqual(quote.assortment?.map(a=>a.kind),["service","service"])
+  const selected = priceContext(capturePrices(pages,"2026-12-22T12:00:00Z"))!.items
+  assert.deepEqual(selected.map(p=>[p.amount,p.currency,p.name]).sort(),[
+    ["0","GEL","საწყისი · 1 გუნდი"],["1199.5","EUR","Team · /year"],["229","GEL","Plus · 1 გუნდი · თვეში"],
+  ])
+})
+
+test("no plan is invented from financing, sale, savings, ambiguous or hidden amounts",async()=>{
+  const card = (cost:string,title="Starter")=>`<div class="pricing-card"><h3>${title}</h3>${cost}</div>`
+  const [page]=await capture([
+    card('<div class="price">10 GEL per month</div>',"Installments"),
+    card('<div class="cost">10 GEL თვეში</div>',"დაზოგეთ"),
+    card('<div class="cost"><del>50 GEL</del> 35 GEL თვეში</div>'),
+    card('<div class="price">31 GEL per unit</div>'),
+    card('<strong>$49/month</strong>'),
+    card('<div class="price">21 GEL თვეში</div><div class="price">201 GEL წელიწადში</div>'),
+    card('<div class="price" style="display: none">99 GEL თვეში</div>'),
+    '<div class="quote"><p>Outside pricing</p><strong>59 GEL monthly</strong></div>',
+    '<section class="pricing"><div class="quote"><p>Unknown</p><strong>Call for pricing</strong></div></section>',
+    '<section class="pricing"><div class="product-card"><h3>Installment</h3><span class="price">19 GEL monthly</span></div></section>',
+  ].join(""))
+  assert.equal(page!.prices,undefined)
+})
+
+test("a one-time service in a pricing section still takes its standalone price",async()=>{
+  const [page]=await capture('<section class="pricing"><article class="service-card"><h3>Repair</h3><span class="price">29 GEL</span></article></section>')
+  assert.deepEqual(page?.prices?.map(p=>[p.name,p.amount,p.currency]),[["Repair","29","GEL"]])
 })

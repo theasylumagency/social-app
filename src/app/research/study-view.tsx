@@ -65,8 +65,11 @@ function BuyerCard({buyer:b}:{buyer:StudyBuyer}){
 function Guidance({item}:{item:StudyPlacement}){
   const c=item.consideration
   return <>
-    {!!item.checks?.length&&<><h4>რა მოვამზადოთ</h4><ul>{item.checks.map((t,i)=><li key={i}>{shortDate(t.deadline)} · {t.action}</li>)}</ul></>}
-    {item.fallback&&<p><strong>თუ ვერ მოვასწრებთ</strong> · {item.fallback}</p>}
+    {!!item.checks?.length&&<details className="fs-detail">
+      <summary>რა მოვამზადოთ · {shortDate(item.checks.map(t=>t.deadline).sort()[0]!)}{item.checks.some(c=>c.deadline===item.date)?" · გამოქვეყნებამდე":""}</summary><ul>{item.checks.map((t,i)=><li key={i}>{shortDate(t.deadline)} · {t.action}</li>)}</ul>
+      {item.fallback&&<p><strong>თუ ვერ მოვასწრებთ</strong> · {item.fallback}</p>}
+    </details>}
+    {!item.checks?.length&&item.fallback&&<p><strong>თუ ვერ მოვასწრებთ</strong> · {item.fallback}</p>}
     {c&&<>
       {c.purchaseStep&&<p><strong>ნაბიჯი შეძენისკენ</strong> · {c.purchaseStep}</p>}
       <details className="fs-detail">
@@ -113,6 +116,12 @@ export function StudyView({study,paid=false,invite=false,archived=false}:{study:
     {!!research?.buyers.length&&<section id="buyers" className="fs-block">
       <span className="cab-tag">მყიდველის თვალით</span><h2>როგორ მიიღებს გადაწყვეტილებას?</h2>
       <p className="cab-help">ეს კითხვები მყიდველის შესაძლო მოტივებს ასახავს.{research.buyers.some(b=>b.prices.length>0)?" ფასები კვლევის დროს საიტზე იყო მითითებული.":""}</p>
+      {research.priceReview&&<details className="fs-detail">
+        <summary>გადამოწმებული ტარიფები · {new Date(research.priceReview.capturedAt).toLocaleDateString("ka-GE",{timeZone:"Asia/Tbilisi"})}</summary>
+        <p>მყიდველის შეფასება განახლდა ტარიფების ცალკე გადამოწმების შემდეგ. სტრატეგია და კვირის თემები უცვლელია.</p>
+        <ul>{research.priceReview.prices.map(p=><li key={p.name}>{p.name} · {p.amount} {p.currency}</li>)}</ul>
+        <a href={research.priceReview.source} target="_blank" rel="noreferrer">ტარიფების წყარო ↗</a>
+      </details>}
       {research.buyers.map((buyer,i)=><BuyerCard key={i} buyer={buyer}/>)}
     </section>}
     <section id="strategy" className="fs-block">

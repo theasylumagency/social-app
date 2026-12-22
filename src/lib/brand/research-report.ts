@@ -41,7 +41,7 @@ export function researchReport(input:StudyInput,site:Snapshot|null,d:DiscoverySe
     (outline.posts.length&&!posts.payload.outlineOnly))throw Error("Incomplete research report")
 
   const start=run.week
-  const tasks=preparationTasks(posts.payload,start,run.brandId,posts.updatedAt)
+  const tasks=preparationTasks(posts.payload,start,run.brandId,posts.updatedAt,run.payload.plannedOn)
   // Keep the original post index until after joining preparation tasks.
   const items=outline.posts.map((p,i):StudyPlacement=>{
     const channels=p.channels.map(c=>c.channel)

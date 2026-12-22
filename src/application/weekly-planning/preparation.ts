@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import { markedGenerated, needsClientOriginal, type VisualBrand } from "../../blueprints/social/weekly-planning/visual-source"
-import { preparationTasks, type PreparationTask } from "../../blueprints/social/ideas/preparation"
+import { preparationDeadline, preparationTasks, type PreparationTask } from "../../blueprints/social/ideas/preparation"
 import type { PlanningRun } from "../../blueprints/social/weekly-planning/model"
 import type { PostsPayload, PostAsset } from "../../blueprints/social/weekly-planning/posts"
 
@@ -18,6 +18,8 @@ function digest(snapshot: unknown) {
 
 export function preparationView(run: Run, payload: PostsPayload, assets: readonly PostAsset[], at = new Date().toISOString()) {
   const { id, version, week, brandId, ownerId } = run
+  // Hash the reviewed deadline exactly as before. Dispatch rechecks the same
+  // receipt with a minimal run snapshot, without scheduling metadata.
   const tasks = preparationTasks(payload, week, brandId, at)
   // Every visual execution needs its own receipt, including legacy plans,
   // direct posts without an idea bank, and retained cross-channel versions.
@@ -53,7 +55,9 @@ export function preparationView(run: Run, payload: PostsPayload, assets: readonl
     )
     const answer = !task.invalid && !needsMedia && posts.every(p => p.copy) && saved?.by === ownerId && saved.revision === revision
       && Date.parse(saved.at) <= Date.parse(at) && validNote(saved.text) ? saved.text : null
-    return { ...task, revision, answer, needsMedia }
+    // Shared checks always refer to placements on the same day.
+    const deadline = preparationDeadline(task.deadline, week, posts[0]!.outline.dayOffset, run.payload?.plannedOn)
+    return { ...task, deadline, revision, answer, needsMedia }
   })
 }
 

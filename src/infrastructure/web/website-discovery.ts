@@ -1,7 +1,7 @@
 import { readMeasurement, type Measurement } from "../../blueprints/social/brand-discovery/measurements"
 import { publicLanguages } from "./social-language"
 import type { PublicLanguages } from "../../blueprints/social/strategy/language"
-import { createPriceCollector } from "./price-capture"
+import { createPriceCollector, servicePlanPrices } from "./price-capture"
 import type { AssortmentLabel } from "../../blueprints/social/brand-discovery/assortment"
 import { createHash } from "node:crypto"
 import { lookup } from "node:dns/promises"
@@ -617,6 +617,10 @@ function corpusDocument(html: Buffer, url: string): WebsiteCorpusPage {
   }
 
   add(title)
+  // A plan selector often uses only div, strong and span. Preserve the active
+  // quote together, before prose deduplication or truncation loses its unit.
+  const plans = servicePlanPrices($)
+  for (const plan of plans) add(plan.evidence)
   const scope = $("main").first().length > 0 ? $("main").first() : $("body")
   scope.find("h1,h2,h3,h4,h5,li,a[href],p").each((_index, element) => {
     // Cheerio's text() joins adjacent nested elements without a separator. That
@@ -634,13 +638,14 @@ function corpusDocument(html: Buffer, url: string): WebsiteCorpusPage {
     url,
     ...(title === undefined ? {} : { title }),
     text: blocks.join("\n"),
+    ...(plans.length && { prices: plans }),
   }
 }
 
 const PRIORITY_LINK_PATTERNS: readonly [RegExp, number][] = [
   [/services?|service|servicios|servizi|услуг|сервис|მომსახურ|სერვის/iu, 120],
   [/products?|solutions?|capabilit|expertise|what[-_ ]?we[-_ ]?do|პროდუქტ|გადაწყვეტ/iu, 100],
-  [/\b(?:collections?|editions?)\b|კოლექცი|კატალოგ|ფასები|\bpricing\b/iu, 90],
+  [/\b(?:collections?|editions?)\b|კოლექცი|კატალოგ|ფასები|ტარიფ|\bpricing\b/iu, 90],
   [/\bworks\b/iu, 65],
   [/\barchive\b/iu, 40],
   [/about|agency|company|studio|о[-_ ]?нас|компани|ჩვენ[-_ ]?შესახებ|ჩვენს[-_ ]?შესახებ/iu, 60],
@@ -681,6 +686,7 @@ function priorityLinks(html: Buffer, baseUrl: string): readonly URL[] {
     ) {
       return
     }
+    const fragment = url.hash
     url.hash = ""
     for (const key of [...url.searchParams.keys()]) {
       if (/^(utm_|fbclid|gclid)/iu.test(key)) {
@@ -692,7 +698,7 @@ function priorityLinks(html: Buffer, baseUrl: string): readonly URL[] {
     }
 
     const label = cleanText($(element).text(), 180) ?? ""
-    const searchable = `${url.pathname} ${label}`
+    const searchable = `${url.pathname} ${label} ${/^#pricing$/iu.test(fragment) ? "pricing" : ""}`
     let score = 0
     for (const [pattern, weight] of PRIORITY_LINK_PATTERNS) {
       if (pattern.test(searchable)) {
@@ -1170,7 +1176,7 @@ const CATALOG_NAV = /^(?:მეტის ნახვა|დამატებ�
 
 function readCatalog(page: CrawledWebsitePage, rootOrigin: string) {
   const $ = loadBuffer(page.html, { baseURI: page.url, encoding: { defaultEncoding: "utf-8" } })
-  const prices = createPriceCollector($)
+  const prices = createPriceCollector($, page.prices)
   const rows: AssortmentLabel[] = []
   const links = new Set<string>()
   const clean = (s: unknown) => typeof s === "string" ? s.replace(/\s+/gu, " ").trim() : ""
@@ -1264,6 +1270,7 @@ function readCatalog(page: CrawledWebsitePage, rootOrigin: string) {
     }
     if (category || CATALOG_INDEX.test(path) || (anchor.is('[rel~="next"]') && rows.length > 0 && /\/(?:page\/\d+|shop|products?|catalog)\/?$/iu.test(path))) links.add(link.href)
   })
+  for (const plan of page.prices ?? []) add("service", plan.name)
   const listed = new Set(rows.map(r => r.name))
   prices.otherCards(cardSelector, (name, sku) => {
     if (!listed.has(name)) {

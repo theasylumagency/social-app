@@ -238,6 +238,30 @@ COMMIT;
 PILOT
   exit 0
 fi
+# A tightly scoped operator action. Explicitly supply the independently
+# observed month/year pairs. Use the active root-owned release and keep all
+# secrets in the same service environment as the production app.
+if [[ $cmd == prices ]]; then
+  [[ $(realpath -e "$active/release-research.sh") == "$active/release-research.sh" ]]
+  cmp "$script" "$active/release-research.sh"
+  services "$active"
+  presence >/dev/null
+  systemd-run --quiet --wait --pipe --collect --uid=unda --gid=unda --working-directory="$active" \
+    -p EnvironmentFile=/etc/unda-social/openai.env -p NoNewPrivileges=true -p PrivateTmp=true \
+    -p ProtectSystem=strict -p ProtectHome=yes -p LimitCORE=0 -p RuntimeMaxSec=600 \
+    --setenv=OPENAI_BRAND_MODEL=gpt-6.3-astra \
+    /usr/local/bin/node --import tsx --input-type=module <<'PRICES'
+import pg from "pg"
+import { reviewFirstPartyPrices } from "./src/worker/first-party-price-review.ts"
+const pool = new pg.Pool({database:"unda",host:"/var/run/postgresql",user:"unda"})
+try {
+  const ok = await reviewFirstPartyPrices(pool,"249,2490,599,5990,1590,15900")
+  console.log(ok?"UNDA_PRICES_REVIEWED":"UNDA_PRICES_NO_CHANGE")
+} catch(e) {console.error("UNDA_PRICE_REVIEW_ERROR",e.name, e.code?.match(/^[0-9A-Z]{5}$/)?.[0]??"");process.exitCode=1}
+finally {await pool.end()}
+PRICES
+  exit 0
+fi
 if [[ $cmd == inspect ]]; then
   echo "UNDA_ACTIVE $active"
   presence

@@ -2,10 +2,35 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { preparationView, recordPreparation, requirePostPreparation } from "../src/application/weekly-planning/preparation"
 import { preparationFixture } from "./weekly-preparation-fixture"
+import { planningFixture } from "./weekly-planning-fixture"
 
 const run = { id: "run", brandId: "brand", ownerId: "owner", version: 1, week: "2026-12-21" }
 const asset = { id: "asset", postKey: "p1", slot: 0, width: 100, height: 100, name: "test.webp" }
 const note = "მომსახურების პირობები გადამოწმებულია მენეჯერთან."
+
+test("same-day checks and originals use the saved planning day and retain the exact dispatch receipt", async () => {
+  const planned = { ...run, payload: (await planningFixture()).payload, visualBrand: null }
+  planned.payload.plannedOn = "2026-12-22"
+  const payload = preparationFixture(run.brandId)
+  const posts = payload.outline!.posts
+  posts[0]!.dayOffset = posts[1]!.dayOffset = 1
+  posts[0]!.visual.source = posts[2]!.visual.source = "client_original"
+  const at = "2026-12-22T09:00:00Z", later = "2027-01-01T00:00:00Z"
+  const tasks = preparationView(planned, payload, [asset], at)
+  assert.deepEqual(tasks.map(t => t.deadline), ["2026-12-22", "2026-12-22", "2026-12-24"])
+  assert.deepEqual(tasks[0]!.postKeys, ["p1", "p2"])
+  assert.deepEqual(preparationView(planned, payload, [asset], later), tasks)
+  assert.deepEqual(preparationView(run, payload, [asset], at).map(t => t.revision), tasks.map(t => t.revision))
+  for (const task of tasks.filter(t => t.postKeys.includes("p1"))) {
+    payload.preparationEvidence = recordPreparation(planned, payload, [asset], task.revision, note, at)!
+  }
+  const receipt = preparationView(run, payload, [asset], later).find(t => t.id === "p1-original")
+  assert.equal(receipt?.answer, note)
+  assert.equal(preparationView(run, payload, [], later).find(t => t.id === "p1-original")?.answer, null)
+  planned.payload.plannedOn = "2026-12-26"
+  assert.deepEqual(preparationView(planned, payload, [asset], later).map(t => t.deadline),
+    ["2026-12-22", "2026-12-22", "2026-12-25"])
+})
 
 test("one private answer covers identical checks and only the current selected posts", () => {
   const payload = preparationFixture(run.brandId)

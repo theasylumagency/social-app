@@ -77,6 +77,15 @@ test("F1 projects actual buyer, strategy and schedule without copying the privat
   assert.doesNotMatch(doc.textContent,/პირველი მაჩვენებელი|მთავარი გვერდიდან ჩანს/)
 })
 
+test("a report never puts preparation before the day the plan was made or after the post",()=>{
+  const {run,posts,report}=fixture()
+  run.payload.plannedOn="2026-01-07"
+  posts.payload.ideaBank![0]!.verdict.unlock[0]!.deadline="2026-01-04"
+  assert.deepEqual(report().week.items.flatMap(i=>i.checks?.map(c=>c.deadline)??[]),["2026-01-07","2026-01-07"])
+  run.payload.plannedOn="2026-01-08"
+  assert.deepEqual(report().week.items.flatMap(i=>i.checks?.map(c=>c.deadline)??[]),["2026-01-07","2026-01-07"])
+})
+
 test("no evidence or no chosen schedule never fabricates a suggestion or a buyer",()=>{
   const {d,posts,report}=fixture()
   delete d.payload.buyerResearch

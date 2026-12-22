@@ -52,7 +52,7 @@ function withBuyer(direction: CreativeDirection, input?: CreativeInput) {
 }
 
 function draftPreparation(run: PlanningRun, payload: PostsPayload, key?: string) {
-  const tasks = preparationTasks(payload, run.week, run.brandId, new Date().toISOString())
+  const tasks = preparationTasks(payload, run.week, run.brandId, new Date().toISOString(), run.payload.plannedOn)
     .filter(t => !key || t.postKeys.includes(key))
   if (tasks.some(t => t.invalid)) throw Error("Selected creative direction needs a fresh review")
   const preparation = tasks.map(({ postKeys, owner, action, deadline, fallback }) => ({ postKeys, owner, action, deadline, fallback }))

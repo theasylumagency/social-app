@@ -34,13 +34,63 @@ function parsePrice(value: string, dollar: string | undefined, explicit?: string
   return { amount, currency, from: Boolean(parts[1] || parts[5]) }
 }
 
-export function createPriceCollector($: CheerioAPI) {
+const planGroup = "#pricing,.pricing,.pricing-table,.subscription-plans,[data-pricing]"
+const planCard = ".pricing-card,.price-card,.plan-card,.pricing-plan,.subscription-plan,[data-plan]"
+const isPlanBox = (box: Selection) => box.is(planCard) ||
+  (!!box.closest(planGroup).length && !!box.children(".cost,.price,.plan-price,.amount,[data-price],strong").length)
+const billingUnit = /((?:\/\s*|per\s+)(?:month|year|mo|yr|თვე|წელი)|monthly|annually|yearly|თვეში|წელიწადში|წელში|ყოველთვიურად|ყოველწლიურად)$/iu
+// Leave ordinary one-off listings inside a pricing section to the existing
+// retail parser. Only subscription rows need protection from a second read.
+const hasBillingUnit = ($: CheerioAPI, box: Selection) => isPlanBox(box) &&
+  box.children().toArray().some(node => billingUnit.test(normalize($(node).text())))
+const excludedPlan = ".installment,.installments,.financing,.shipping,.delivery,.savings,.old-price,.product-card,.product-item,li.product,[itemtype$='/Product']"
+const hiddenStyle = /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\s*(?:!important\s*)?(?:;|$)/iu
+
+/** A selected subscription quote is not a retail installment. Only pair
+ * siblings in one explicitly labeled pricing block. Do not evaluate scripts,
+ * switch billing controls or extrapolate the prices of unselected options.
+ * Keep the period in the variant name: that is the field carried through all
+ * downstream price projections, whereas raw evidence stays private. */
+export function servicePlanPrices($: CheerioAPI): ObservedPrice[] {
+  const plans = new Map<string, ObservedPrice>()
+  const dollar = dollarCurrency($("body").text())
+  $(planCard + ",.quote,article,.plan,.service-card,[aria-live]").each((_i, element) => {
+    const box = $(element)
+    if (!isPlanBox(box)) return
+    if (box.closest(excludedPlan).length || box.children().length > 30) return
+    const label = box.children("h2,h3,h4,.plan-name,.plan-title,#plan,[data-plan-name]")
+    const title = label.length ? label : box.filter(".quote").children("p:first-child")
+    const cost = box.children(".price,.cost,.plan-price,.amount,[data-price],strong")
+    if (title.length !== 1 || cost.length !== 1 || cost.find("del,s,ins," + excludedPlan).length || cost.is(excludedPlan)) return
+    const unit = cost.next(".period,.billing-period,.unit,[data-period]")
+    const hidden = title.add(cost).add(unit).add(cost.find("[style]")).add(box.parents()).add(box)
+      .toArray().some(node => hiddenStyle.test($(node).attr("style") ?? ""))
+    if (hidden) return
+    const name = normalize(title.text())
+    if (!name || name.length > 190 || /განვადებ|დაზოგ|\b(?:save|savings|installments?|financing)\b/iu.test(name)) return
+    const raw = normalize(cost.text() + " " + unit.text())
+    if (raw.length > 120) return
+    const cadence = raw.match(billingUnit)?.[0]
+    const amount = cadence ? raw.slice(0, -cadence.length).trim() : raw
+    const price = parsePrice(amount, dollar)
+    if (!price || (!cadence && price.amount !== "0")) return
+    const variant = cadence ? name + " · " + cadence : name
+    const evidence = [name, amount, cadence].filter(Boolean).join(" ")
+    plans.set(evidence, { name: variant, amount: price.amount, currency: price.currency, kind: price.from ? "from" : "listed", evidence })
+  })
+  return [...plans.values()]
+}
+
+function dollarCurrency(text: string) {
+  return /\b(?:USD|US dollars?)\b/iu.test(text) && !/\b(?:CAD|AUD|NZD|HKD|SGD|Canadian dollars?|Australian dollars?)\b/iu.test(text) ? "USD" : undefined
+}
+
+export function createPriceCollector($: CheerioAPI, plans: readonly ObservedPrice[] = []) {
   const observations = new Map<string, ObservedPrice>()
   // Bare $ is ambiguous. Only resolve it when the document explicitly says US dollars.
   const visible = $("body").clone()
   visible.find("script,style,template,noscript,[hidden],[aria-hidden='true']").remove()
-  const text = visible.text()
-  const dollar = /\b(?:USD|US dollars?)\b/iu.test(text) && !/\b(?:CAD|AUD|NZD|HKD|SGD|Canadian dollars?|Australian dollars?)\b/iu.test(text) ? "USD" : undefined
+  const dollar = dollarCurrency(visible.text())
   function add(name: string, sku: string, amount: string, currency: string, kind: PriceKind, evidence: string) {
     if (!name || name.length > 240 || sku.length > 240 || !amount || !currency) return
     const id = [name.toLowerCase(), sku, amount, currency]
@@ -50,6 +100,7 @@ export function createPriceCollector($: CheerioAPI) {
     const key = JSON.stringify([...id, kind])
     if (!observations.has(key)) observations.set(key, { name, ...(sku && { sku }), amount, currency, kind, evidence })
   }
+  for (const p of plans) add(p.name, "", p.amount, p.currency, p.kind, p.evidence)
   function structured(product: Record<string, unknown>, parentOffer?: Record<string, unknown>) {
     const base = normalize(product.name)
     if (!base) return
@@ -70,6 +121,9 @@ export function createPriceCollector($: CheerioAPI) {
     }
   }
   function card(box: Selection, label: string, rawSku?: string) {
+    // A billing period can sit in a sibling next to the price; never
+    // reclassify a subscription as a one-time product price.
+    if (hasBillingUnit($, box) && box.is(".service-card,[itemtype$='/Service']")) return
     const name = normalize(label)
     const sku = normalize(rawSku)
     const currencies = box.find('[itemprop="priceCurrency"]')
@@ -110,7 +164,7 @@ export function createPriceCollector($: CheerioAPI) {
     // Portfolio cards without retail markup. Require one heading and one adjacent amount.
     $("article").each((_i, el) => {
       const box = $(el)
-      if (box.closest(selector).length || box.find(selector + ", article").length) return
+      if (box.closest(selector).length || box.find(selector + ", article").length || hasBillingUnit($, box)) return
       const heading = box.find("h2,h3,h4")
       if (heading.length !== 1) return
       const name = normalize(heading.find("a").first().text() || heading.text())

@@ -61,15 +61,46 @@ type Row={
   lease_until:Date|null
   duration_ms:number|null
   stale:boolean
+  checkpoint:string|null
 }
+
+// Use the worker's saved checkpoints only while its lease is live. The two
+// indexed lookups expose only a label and, where useful, a completed count.
+// A missing batch (e.g. before the first claim) keeps the broader stage.
+const checkpoint=`CASE WHEN s.status='running' AND s.lease_until>now() THEN
+  CASE s.input#>>'{flow,stage}'
+    WHEN 'discovery' THEN (
+      SELECT CASE WHEN d.step='profiles' AND NOT (d.payload ? 'buyerResearch') THEN 'buyer'
+        ELSE 'discovery-'||d.step END
+      FROM brand_discovery_sessions d WHERE d.id=(s.input#>>'{flow,id}')::uuid
+        AND d.owner_user_id=s.owner_id AND d.brand_id=s.brand_id)
+    WHEN 'creative' THEN (
+      SELECT CASE
+        WHEN p.step<>'outline' THEN 'schedule-review'
+        WHEN p.payload ? 'ideaBank' THEN 'schedule'
+        WHEN p.payload ? 'ideaQueue' THEN 'editor/'||jsonb_array_length(p.payload#>'{ideaQueue,reviewed}')
+        WHEN p.payload#>'{f1,owner}'->0 IS NOT NULL THEN 'selection'
+        WHEN p.payload#>'{f1,reader}'->0 IS NOT NULL THEN 'commercial'
+        WHEN p.payload ? 'f1' THEN 'assessment/'||jsonb_array_length(p.payload#>'{f1,scores}')
+        WHEN p.payload ? 'creative' THEN 'selection'
+        WHEN p.payload#>'{situationWork,results}'<>'{}'::jsonb THEN 'ideas/'||
+          (SELECT count(*) FROM jsonb_object_keys(p.payload#>'{situationWork,results}'))
+        WHEN p.payload#>'{situationWork,reflections}' IS NOT NULL THEN 'observations/'||
+          (SELECT count(*) FROM jsonb_object_keys(p.payload#>'{situationWork,reflections}'))
+        WHEN p.payload ? 'audienceResearch' THEN 'ideas'
+        WHEN p.payload ? 'channelPlan' THEN 'situations'
+        ELSE 'channels' END
+      FROM weekly_planning_runs r JOIN weekly_post_batches p ON p.run_id=r.id
+      WHERE r.id=(s.input#>>'{flow,id}')::uuid AND r.owner_user_id=s.owner_id AND r.brand_id=s.brand_id)
+  END END`
 export async function getFreeStudy(pool:Pool|PoolClient,owner:string):Promise<FreeStudy|null>{
   const row=(await pool.query<Row>(`SELECT s.brand_id,s.input,s.result,s.error,s.status,s.created_at,s.lease_until,s.duration_ms,
-    s.status='running' AND s.lease_until<=now() AS stale
+    s.status='running' AND s.lease_until<=now() AS stale, ${checkpoint} AS checkpoint
     FROM free_studies s JOIN workspaces w ON w.id=s.workspace_id AND w.owner_user_id=s.owner_id
     WHERE s.owner_id=$1`,[owner])).rows[0]
   if(!row)return null
   const {flow,...publicInput}=row.input
-  return {...publicInput,...(flow?.previous?{previous:flow.previous}:{}),...(flow?{stage:flow.stage}:{}),brandId:row.brand_id,result:row.result,error:row.stale?"technical":row.error,
+  return {...publicInput,...(flow?.previous?{previous:flow.previous}:{}),...(flow?{stage:row.checkpoint??flow.stage}:{}),brandId:row.brand_id,result:row.result,error:row.stale?"technical":row.error,
     status:row.stale?"failed":row.status,createdAt:row.created_at.toISOString(),
     retryAt:row.stale?null:row.lease_until?.toISOString()??null,durationMs:row.duration_ms}
 }

@@ -74,11 +74,20 @@ export function planningConditions(row: BankIdea) {
   return row.verdict.findings.map(f => ({ reason: f.reason, ...assignment(row, f) }))
 }
 
+// Use the saved Tbilisi planning date, never the date the screen is opened.
+// A retained post may predate a replan, so its day is still the upper bound.
+export function preparationDeadline(deadline: string, week: string, dayOffset: number, plannedOn?: string) {
+  if (!plannedOn || !validDay(plannedOn) || plannedOn <= deadline || !validDay(week) ||
+      !Number.isInteger(dayOffset) || dayOffset < 0 || dayOffset > 6) return deadline
+  const postDay = new Date(Date.parse(week) + dayOffset * 86400000).toISOString().slice(0, 10)
+  return plannedOn < postDay ? plannedOn : postDay
+}
+
 /**
  * Recompute on read, edit and approval. Copy, asset or version changes invalidate
  * saved evidence in the server revision check. No proof is created by selection.
  */
-export function preparationTasks(payload: PostsPayload, week: string, brandId: string, at: string): PreparationTask[] {
+export function preparationTasks(payload: PostsPayload, week: string, brandId: string, at: string, plannedOn?: string): PreparationTask[] {
   const creative = payload.creative
   if (!payload.outline || (creative && creative.mode !== "open" && !payload.ideaBank)) return []
   const candidates = planningCandidates(payload, at, brandId)
@@ -113,7 +122,7 @@ export function preparationTasks(payload: PostsPayload, week: string, brandId: s
       const scope = shareable ? [day, claim.type, claim.kind, claim.evidenceRef, row.components.audience, row.components.moment] : [postKey, n]
       const group = JSON.stringify([owner, f.reason, action, row.components.product, scope])
       const due = row.verdict.unlock[n]?.deadline
-      const date = due && validDay(due) && due < deadline ? due : deadline
+      const date = preparationDeadline(due && validDay(due) && due < deadline ? due : deadline, week, post.dayOffset, plannedOn)
       const existing = groups.get(group)
       if (existing) {
         if (!existing.postKeys.includes(postKey)) existing.postKeys.push(postKey)

@@ -159,6 +159,7 @@ test("only actual selections create tasks, sharing identical scoped claims but n
 
 test("the schedule, writer and three independent reviews receive the same private open checks", async () => {
   const run = await completePlanningFixture(await planningFixture())
+  run.payload.plannedOn = "2026-09-08"
   run.payload.cadence = { facebook: 1, instagram: 0 }
   const payload = provisional(run.brandId)
   const outline = scheduleFixture()
@@ -169,7 +170,7 @@ test("the schedule, writer and three independent reviews receive the same privat
   const calls: string[] = []
   const reason: BrandReasoner = async <T,>(call: BrandModelCall) => {
     calls.push(call.step)
-    const input = call.input as { strategicReasons: { key: string; status: string; preparation: unknown[] }[]; preparation: unknown[] }
+    const input = call.input as { strategicReasons: { key: string; status: string; preparation: unknown[] }[]; preparation: { deadline: string }[] }
     let response: unknown
     if (call.step === "post_schedule") {
       assert.deepEqual(input.strategicReasons.map(r => r.key), ["c1"])
@@ -180,6 +181,7 @@ test("the schedule, writer and three independent reviews receive the same privat
       response = outline
     } else {
       assert.equal(input.preparation.length, 2)
+      assert.ok(input.preparation.every(t => t.deadline === run.payload.plannedOn))
       assert.match(call.prompt, /private, outstanding/)
       if (call.step === "post_writer_p1") response = { variants: copyFixture().variants.slice(0, 1) }
       else if (call.step === "post_review") response = { summary: "შეფასება", issues: [] }

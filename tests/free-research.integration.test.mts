@@ -1,3 +1,5 @@
+import {reviewFirstPartyPrices} from "../src/worker/first-party-price-review"
+import type {BrandReasoner} from "../src/infrastructure/models/brand-reasoning"
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { readdir, readFile } from "node:fs/promises"
@@ -30,6 +32,7 @@ const workers = {
   async runBrandDiscovery(pool: Pool, owner: string, id: string) {
     const claim = await claimDiscovery(pool, owner, id)
     assert.ok(claim)
+    assert.equal((await getFreeStudy(pool, owner))?.stage, "discovery-sources")
     const result = await completeFixture(claim.session)
     assert.ok(await finishDiscoveryStep(pool, claim.session, claim.token, result.payload, "ready"))
   },
@@ -50,6 +53,26 @@ const workers = {
   async runWeeklyPosts(pool: Pool, owner: string, id: string) {
     const claim = await claimWeeklyPosts(pool, owner, id)
     assert.ok(claim)
+    if (owner === "legacy") {
+      // Simulate durable, partial waves. Only counts and labels reach the view.
+      const marker = "private-observation"
+      const checkpoint = async (data: object, expected: string) => {
+        await pool.query("UPDATE weekly_post_batches SET payload=$2 WHERE run_id=$1 AND lease_token=$3",
+          [id, { ...claim.batch.payload, ...data }, claim.token])
+        const current = await getFreeStudy(pool, owner)
+        assert.equal(current?.stage, expected)
+        assert.ok(!JSON.stringify(current).includes(marker))
+      }
+      await checkpoint({}, "channels")
+      await checkpoint({ channelPlan: {} }, "situations")
+      await checkpoint({ situationWork: { results: {}, reflections: { 0: marker, 1: marker } } }, "observations/2")
+      await checkpoint({ situationWork: { results: { 1: [marker] }, reflections: { 0: marker, 1: marker } } }, "ideas/1")
+      await checkpoint({ f1: { scores: [marker, marker] } }, "assessment/2")
+      await checkpoint({ f1: { reader: [marker] } }, "commercial")
+      await checkpoint({ f1: { owner: [marker] } }, "selection")
+      await checkpoint({ ideaQueue: { reviewed: [marker] } }, "editor/1")
+      await checkpoint({ ideaBank: [marker] }, "schedule")
+    }
     const payload = { ...claim.batch.payload, outline: scheduleFixture() }
     assert.ok(await saveWeeklyPosts(pool, id, claim.token, payload, "writing"))
     await runWeeklyPosts(pool, owner, id)
@@ -135,6 +158,7 @@ test("free research runs once, without granting paid access or producing posts",
     await runFreeResearch(pool, job, workers)
     const done = await getFreeStudy(pool, owner)
     assert.equal(done?.status, "ready", done?.error)
+    assert.equal(done.stage, "report")
     assert.equal(done.brandId, old.brandId)
     assert.equal(done.result?.engine, "f1")
     assert.equal(done.result.summary, understanding.summary)
@@ -225,6 +249,7 @@ test("free research runs once, without granting paid access or producing posts",
     assert.equal((await readWeeklyPosts(pool, owner, job.id))?.status, "failed")
     const failed = await getFreeStudy(pool, owner)
     assert.equal(failed?.status, "failed")
+    assert.equal(failed.stage, "creative")
     assert.equal(failed.result, null)
     assert.equal(await upgrade(owner), null)
     const next = await retry(owner)
@@ -245,6 +270,41 @@ test("free research runs once, without granting paid access or producing posts",
 
   assert.equal((await pool.query("SELECT 1 FROM brand_dossiers")).rowCount, 0)
   assert.equal((await pool.query("SELECT 1 FROM sandbox_checkouts")).rowCount, 2)
+
+  await t.test("a verified calculator update affects only its eligible study once, preserving the work and original report", async () => {
+    const owner="first-party"
+    const site={...input,name:"UNDA",website:"https://unda.pro/"}
+    const initial={...await inspect(),url:site.website}
+    await pool.query(`INSERT INTO auth_user(id,name,email,"emailVerified") VALUES($1,'User','first-party@example.test',true)`,[owner])
+    const original=await startFreeStudy(pool,owner,site,async()=>initial)
+    const job=await upgrade(owner)
+    assert.ok(job)
+    await runFreeResearch(pool,job,{...workers,inspect:async()=>initial})
+    const before=await getFreeStudy(pool,owner)
+    assert.ok(before?.result?.research)
+    await pool.query("UPDATE brand_discovery_sessions SET payload=jsonb_set(payload,'{buyerResearch}',$2) WHERE id=$1",[job.id,{decisions:[]}])
+    const rates="249,2490,599,5990,1590,15900"
+    let calls=0
+    const reason:BrandReasoner=async <T,>()=>{
+      calls++
+      return {decisions:[{offerKeys:understanding.offers.map((o,i)=>"o"+(i+1)),priceIds:["p1","p2"],
+        buyer:"Owner",question:"How much?",priceReasoning:"Compare terms",alternatives:[],trust:"",value:"",
+        noPurchase:"",timing:"",marketComparison:"",firstTest:"",disconfirm:""}]} as T
+    }
+    assert.equal(await reviewFirstPartyPrices(pool,"wrong",reason),false)
+    assert.equal(calls,0)
+    await assert.rejects(reviewFirstPartyPrices(pool,rates,async()=>{throw Error("interrupted")}))
+    assert.deepEqual(await getFreeStudy(pool,owner),before)
+    assert.equal(await reviewFirstPartyPrices(pool,rates,reason),true)
+    const after=await getFreeStudy(pool,owner)
+    assert.deepEqual(after?.previous,original?.result)
+    assert.deepEqual(after?.result?.week,before.result.week)
+    assert.deepEqual(after?.result?.plan,before.result.plan)
+    assert.equal(after?.result?.research?.priceReview?.prices.length,6)
+    assert.deepEqual(after?.result?.research?.buyers[0]?.prices.map(p=>p.amount),["249","2490"])
+    assert.equal(await reviewFirstPartyPrices(pool,rates,reason),false)
+    assert.equal(calls,1)
+  })
 
   await t.test("a paid conversion reuses the upgraded report and outline only after both explicit approvals", async () => {
     const owner = "legacy"
