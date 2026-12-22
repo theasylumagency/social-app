@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import test from "node:test"
 import { monthlyGel, monthRange, orderToday, segmentOf, summarizeCosts, type PathFacts, type TodayItem, type UsageRow } from "../src/application/admin-console/model"
 import { MODEL_PRICES, priceFor, usageCost, type UsageCounts } from "../src/application/admin-console/prices"
@@ -31,11 +31,14 @@ test("a very long request costs more, and audio without tokens is billed by the 
 test("a past month keeps the price that was valid then", () => {
   near(usageCost(call({ model: "gpt-5.6-sol", day: "2026-11-30", output: 1_000_000 })), 20)
   near(usageCost(call({ model: "gpt-5.6-sol", day: "2026-12-01", output: 1_000_000 })), 30)
+  near(usageCost(call({ model: "gpt-6.3-astra", day: "2026-12-22", input: 1_000_000, cached: 500_000, output: 1_000_000 })), 44.2)
   assert.equal(priceFor("gpt-5.6-sol-2026-07-09", "2026-12-02")?.output, 30)
   assert.equal(new Set(MODEL_PRICES.map(p => p.model + p.from)).size, MODEL_PRICES.length)
 })
-test("every model that the example settings name has a price", () => {
-  const names = [...readFileSync(new URL("../.env.example", import.meta.url), "utf8").matchAll(/^OPENAI_[A-Z_]*MODEL=(\S+)/gm)].map(m => m[1]!)
+// A server release carries no .env files, not even the example.
+const example = new URL("../.env.example", import.meta.url)
+test("every model that the example settings name has a price", { skip: !existsSync(example) }, () => {
+  const names = [...readFileSync(example, "utf8").matchAll(/^OPENAI_[A-Z_]*MODEL=(\S+)/gm)].map(m => m[1]!)
   assert.ok(names.length > 5)
   assert.deepEqual(names.filter(name => !priceFor(name, "2026-12-22")), [])
 })

@@ -17,8 +17,15 @@ export const MODEL_PRICES: readonly ModelPrice[] = [
   { model: "gpt-5.6-sol", from: "2026-12-01", input: 5, cached: 0.5, cacheWrite: 6.25, output: 30 },
   { model: "gpt-5.6-terra", from: "2026-07-30", input: 2, cached: 0.2, cacheWrite: 2.5, output: 12 },
   { model: "gpt-5.4-nano", from: "2026-01-01", input: 0.2, cached: 0.02, cacheWrite: 0.2, output: 1.25 },
-  { model: "gpt-6.2-sol", from: "2026-12-01", input: 2, cached: 0.1, cacheWrite: 2.5, output: 10 },
-  { model: "gpt-6.1-terra", from: "2026-12-01", input: 1, cached: 0.05, cacheWrite: 1.25, output: 5 },
+  // The GPT-6 family. A row starts on the release day, or on 1 September 2026 when the
+  // model is older: UNDA made its first model call on 6 September.
+  { model: "gpt-6-astra", from: "2026-09-01", input: 10, cached: 1, cacheWrite: 12.5, output: 50 },
+  { model: "gpt-6.2-astra", from: "2026-11-17", input: 8, cached: 0.4, cacheWrite: 10, output: 40 },
+  { model: "gpt-6.3-astra", from: "2026-12-11", input: 8, cached: 0.4, cacheWrite: 10, output: 40 },
+  { model: "gpt-6.1-sol", from: "2026-09-01", input: 2, cached: 0.1, cacheWrite: 2.5, output: 10 },
+  { model: "gpt-6.2-sol", from: "2026-11-17", input: 2, cached: 0.1, cacheWrite: 2.5, output: 10 },
+  { model: "gpt-6.1-terra", from: "2026-10-26", input: 1, cached: 0.05, cacheWrite: 1.25, output: 5 },
+  { model: "gpt-6-luna", from: "2026-09-01", input: 0.1, cached: 0.01, cacheWrite: 0.125, output: 0.5 },
   // Text prompts in, image tokens out.
   { model: "gpt-image-2.5-sunburst", from: "2026-09-08", input: 5, cached: 1.25, cacheWrite: 5, output: 30 },
   { model: "gpt-4o-mini-transcribe", from: "2026-01-01", input: 1.25, cached: 1.25, cacheWrite: 1.25, output: 5, perMinute: 0.003 },
