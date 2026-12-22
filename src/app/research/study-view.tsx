@@ -1,4 +1,6 @@
 import Link from "next/link"
+import { ResearchResult } from "../measurement"
+import { studyKey } from "../../lib/measurement-receipts"
 import type { StudyBuyer,StudyPlacement } from "../../lib/brand/initial-study"
 import type { FreeStudy } from "../../lib/brand/free-study"
 import { shift } from "../../application/analytics/brand-overview"
@@ -27,6 +29,7 @@ export function FreeOverview({study,eligible}:{study:FreeStudy|null;eligible:boo
     <Link href="/research" className="cab-button">კვლევის გაგრძელება →</Link></section>
   const {result:r}=study
   return <>
+    {study.status==="ready"&&study.brandId&&<ResearchResult receipt={studyKey(study.brandId)}/>}
     <section className="cab-focus"><span>{r.research?"ბრენდის კვლევა":"ბრენდის პირველადი დიაგნოსტიკა"} · შენახულია</span>
       <h2>{study.name}</h2><p>{r.summary}</p><Link href="/research" className="cab-button">სრული კვლევის ნახვა →</Link></section>
     <div className="cab-grid fs-links">
@@ -96,6 +99,7 @@ export function StudyView({study,paid=false,invite=false,archived=false}:{study:
   }
   const {plan,week,evidence,research}=r
   return <article className="fs-report">
+    {!archived&&study.status==="ready"&&study.brandId&&<ResearchResult receipt={studyKey(study.brandId)} full/>}
     <header className="fs-head">
       <span className="cab-tag">{r.research?"ბრენდის კვლევა":"ბრენდის პირველადი დიაგნოსტიკა"} · {new Date(study.createdAt).toLocaleDateString("ka-GE",{timeZone:"Asia/Tbilisi"})}</span>
       <h2>{study.name}</h2>

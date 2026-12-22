@@ -5,6 +5,7 @@ import { existsSync, lstatSync, readFileSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { pages } from "./policies.mjs"
+import { addDisclosure } from "./analytics.mjs"
 
 const digest = text => createHash("sha256").update(text).digest("hex")
 const styles = readFileSync(new URL("launch.css", import.meta.url),"utf8")
@@ -107,6 +108,7 @@ export function refreshPolicy(html, slug) {
     html = once(html, block, next)
   }
   const oldDate = "განახლებულია 2026 წლის " + (slug === "terms" ? "12" : "18") + " დეკემბერს."
+  if (slug === "privacy") return addDisclosure(html.replace(oldDate, page.updated))
   return once(html, "<br>"+(html.includes(page.updated) ? page.updated : oldDate)+"</p>", "<br>"+page.updated+"</p>")
 }
 

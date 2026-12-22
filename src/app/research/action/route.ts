@@ -1,4 +1,5 @@
 import { after } from "next/server"
+import { researchStarted } from "../../../lib/measurement-receipts"
 import { queueFreeResearch, runFreeResearch } from "../../../lib/brand/free-research"
 import { studyPreview, validStudyPreview } from "../../../lib/brand/study-preview"
 import { studioEnabled } from "../../../infrastructure/postgres/studio-access"
@@ -74,7 +75,9 @@ export async function POST(request:Request){
     if(!job)return returnTo("/research")
     after(()=>runFreeResearch(pool,job))
     await rememberBrand(job.brand)
-    return returnTo("/research")
+    const response=returnTo("/research")
+    if(action==="start")researchStarted(request,response,job.brand)
+    return response
   }catch{
     return returnTo("/research?issue=technical")
   }

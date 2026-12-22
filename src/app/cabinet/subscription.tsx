@@ -1,4 +1,5 @@
 import Link from "next/link"
+import { PlanLink } from "../measurement"
 import { SUBSCRIPTION_PLANS } from "../../application/subscriptions/policy"
 import { selection, upgradeAmount, type Membership, type Order, type Choice } from "../../lib/billing/orders"
 import { SiteBenefit } from "./site-benefit"
@@ -63,7 +64,8 @@ export function Subscription({readAt,current:m,pending,last,first,count,pick,que
           <h3>უფასო</h3><span>1 ბრენდი</span>
           <div><strong>0 ₾</strong><p className="cab-help">{hasStudy?"მიმდინარე ტარიფი":"ბარათის გარეშე"}</p></div>
           <p className="cab-help">{hasStudy?"ერთი ბრენდის კვლევა, სტრატეგია და გეგმა შენს კაბინეტში რჩება.":"ერთი კვლევა, სტრატეგია და პირველი კვირის გეგმა."}</p>
-          <Link className="cab-button" href="/research" prefetch={false}>{hasStudy?"ჩემი კვლევა":"დაიწყე უფასოდ"} →</Link>
+          {hasStudy?<Link className="cab-button" href="/research" prefetch={false}>ჩემი კვლევა →</Link>:
+            <PlanLink href="/research" plan="free">დაიწყე უფასოდ →</PlanLink>}
         </article>}
         {Object.entries(SUBSCRIPTION_PLANS).map(([plan,details])=>{
         const q=selection(plan,period)!
@@ -77,8 +79,8 @@ export function Subscription({readAt,current:m,pending,last,first,count,pick,que
           {period==="year"&&<p className="cab-help">{plan==="solo"?"საინფორმაციო საიტი და ჰოსტინგი შედის ფასში.":"ვებსაიტის შექმნა ცალკე შეთანხმებით."}</p>}
           {refundPending?<span>დაბრუნება მიმდინარეობს</span>:same?<b className="cab-tag">მიმდინარე ტარიფი</b>:scheduled?<b className="cab-tag">დაგეგმილია</b>:pending?<span>გადახდა მიმდინარეობს</span>:
             count>details.brandLimit?<p className="cab-help">აქტიურია {count} ბრენდი. ჯერ გადაიტანე ზედმეტი ბრენდები <Link href="/cabinet?tab=brand">არქივში</Link>.</p>:
-            !m?<Link className="cab-button" href={checkout(q)} prefetch={false} aria-label={q.name+" · "+q.price+" ₾ "+fee(period)+" · არჩევა"}>არჩევა →</Link>:higher?
-              diff?<><p className="cab-help">დარჩენილი პერიოდის სხვაობა <b>{(diff/100).toFixed(2)} ₾</b></p><Link className="cab-button" href={checkout(q)} prefetch={false}>გაზრდა →</Link></>:
+            !m?<PlanLink href={checkout(q)} plan={plan} label={q.name+" · "+q.price+" ₾ "+fee(period)+" · არჩევა"}>არჩევა →</PlanLink>:higher?
+              diff?<><p className="cab-help">დარჩენილი პერიოდის სხვაობა <b>{(diff/100).toFixed(2)} ₾</b></p><PlanLink href={checkout(q)} plan={plan}>გაზრდა →</PlanLink></>:
               <p className="cab-help">{m.access_period!==period?"ჯერ გაზარდე ტარიფი მიმდინარე პერიოდით, შემდეგ შეცვალე პერიოდი.":"გაზრდა შესაძლებელი იქნება განახლების შემდეგ."}</p>:
               !canRenew?<p>შემდეგი პერიოდისთვის ტარიფის არჩევა ამ პაკეტის ვადის გასვლისთანავე შეგიძლია.</p>:
               <details><summary>{plan===m.access_plan?"პერიოდის შეცვლა":"შემცირება"}</summary>

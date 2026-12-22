@@ -3,6 +3,7 @@ import { createAuthMiddleware, getOAuthState } from "better-auth/api"
 import { expireCookie, setSessionCookie } from "better-auth/cookies"
 import type { Pool } from "pg"
 import type { SendAuthEmail } from "./email"
+import { registered } from "../measurement-receipts"
 import { passwordEmail, verificationEmail, welcomeEmail, RESET_SECONDS, VERIFICATION_SECONDS } from "./email-messages"
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, REMEMBERED_SESSION_SECONDS, TEMPORARY_SESSION_SECONDS } from "./policy"
 
@@ -95,6 +96,7 @@ export function createAuth({ pool, origin, secret, providers, sendEmail }: AuthC
         create: {
           after: async (user, ctx) => {
             if (user.emailVerified) {
+              if (ctx?.path.startsWith("/callback/") || ctx?.path === "/sign-in/social") registered(ctx, "social")
               await sendEmail(welcomeEmail(user, origin, "social", ctx?.params?.id))
                 .catch(() => console.error("Welcome email delivery failed"))
             }
@@ -103,6 +105,9 @@ export function createAuth({ pool, origin, secret, providers, sendEmail }: AuthC
         update: {
           after: async (user, ctx) => {
             if (ctx?.path === "/verify-email" && user.emailVerified) {
+              // Only the first verification writes the user. An anonymous
+              // sign-up response also looks successful for an existing email.
+              registered(ctx, "email")
               await sendEmail(welcomeEmail(user, origin, "email"))
                 .catch(() => console.error("Welcome email delivery failed"))
             }

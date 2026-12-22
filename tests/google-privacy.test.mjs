@@ -10,8 +10,8 @@ test("Google notice explains access, tag check, temporary data, reports and remo
     "ტეგის შემოწმებას","არჩევანს თქვენ ადასტურებთ","15 წუთი","ვადაგასულ","დაშიფრულ",
     "არქივში","https://myaccount.google.com/connections","Google-მა დაადასტურა","ხელოვნური ინტელექტის"])
     assert.ok(html.includes(term),term)
-  assert.equal(pages.privacy.sections.length,10)
-  assert.equal(pages.privacy.updated,"განახლებულია 2026 წლის 20 დეკემბერს.")
+  assert.equal(pages.privacy.sections.length,11)
+  assert.equal(pages.privacy.updated,"განახლებულია 2026 წლის 22 დეკემბერს.")
 })
 test("reject missing, duplicate or different sections and refuse a second application",()=>{
   const prefix = '<a href="#part-9">GA4</a>'

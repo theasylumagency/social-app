@@ -3,7 +3,8 @@
 import Link from "next/link"
 import { Policies } from "../policy-links"
 import { useRouter } from "next/navigation"
-import { useState, type FormEvent } from "react"
+import { useRef, useState, type FormEvent } from "react"
+import { measure } from "../measurement"
 import { SUBSCRIPTION_PLANS } from "../../application/subscriptions/policy"
 import { authClient } from "../../lib/auth/client"
 import { verificationReturn } from "../../lib/auth/entry"
@@ -46,9 +47,14 @@ export function AuthForm({ mode, next = "/", newUserNext = next, google = false,
   const details = copy[mode]
   const verificationCallback = verificationReturn(newUserNext)
   const research = isEntry && destination.pathname === "/research"
+  const started = useRef(false)
+  function registrationStarted() {
+    if (mode === "register" && !started.current) started.current = measure({ name: "registration_start" })
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    registrationStarted()
     const values = new FormData(event.currentTarget)
     const password = String(values.get("password") || "")
     if (mode === "reset" && password !== values.get("confirmPassword")) {
@@ -92,6 +98,7 @@ export function AuthForm({ mode, next = "/", newUserNext = next, google = false,
   }
 
   async function social(provider: "google" | "github") {
+    registrationStarted()
     setBusy(true)
     setError("")
     try {
@@ -132,7 +139,7 @@ export function AuthForm({ mode, next = "/", newUserNext = next, google = false,
         {google || github ? <div className="auth-divider"><span>ან ელფოსტით</span></div> : null}
       </> : null}
 
-      {!success && !invalidReset ? <form className="auth-form" onSubmit={submit} aria-busy={busy}>
+      {!success && !invalidReset ? <form className="auth-form" onSubmit={submit} onInput={registrationStarted} aria-busy={busy}>
         {mode === "register" ? <label htmlFor="name">შენი სახელი<input id="name" name="name" autoComplete="name" required minLength={2} maxLength={80} disabled={busy} /></label> : null}
         {mode !== "reset" ? <label htmlFor="email">ელფოსტა<input id="email" name="email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required maxLength={254} disabled={busy} /></label> : null}
         {hasPassword ? <label htmlFor="password">პაროლი<div className="auth-password"><input id="password" name="password" type={visible ? "text" : "password"} autoComplete={mode === "login" ? "current-password" : "new-password"} required minLength={mode === "login" ? 1 : PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} disabled={busy} aria-describedby={mode !== "login" ? "password-hint" : undefined} /><button type="button" onClick={() => setVisible(!visible)} aria-label={visible ? "პაროლის დამალვა" : "პაროლის ჩვენება"} aria-pressed={visible}>{visible ? "დამალვა" : "ჩვენება"}</button></div>{mode !== "login" ? <small id="password-hint">სულ მცირე {PASSWORD_MIN_LENGTH} სიმბოლო. შეგიძლია გამოიყენო გრძელი ფრაზა.</small> : null}</label> : null}

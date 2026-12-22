@@ -48,7 +48,7 @@ test("privacy updates refuse drift and match the shared cabinet notices and date
   const d = page.window.document
   const nav = [...d.querySelectorAll(".policy-nav a")]
   const sections = [...d.querySelectorAll(".policy article section")]
-  assert.equal(nav.length, 10)
+  assert.equal(nav.length, pages.privacy.sections.length)
   assert.equal(sections.length, pages.privacy.sections.length)
   pages.privacy.sections.forEach(([title, ...paragraphs],i) => {
     assert.equal(nav[i].getAttribute("href"),"#part-"+(i+1))
