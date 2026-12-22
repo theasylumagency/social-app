@@ -244,16 +244,31 @@ def allowlist(env):
     return True
 
 
+def node(directory, *args, log=subprocess.DEVNULL, timeout=60):
+    """Run a reviewed read-only check with the same database access as the live app."""
+    owner, env = pwd.getpwnam('unda'), environment()
+    child = {'PATH': os.environ['PATH'], 'HOME': owner.pw_dir, 'USER': 'unda', 'LOGNAME': 'unda', 'NODE_ENV': 'production', 'LANG': 'C.UTF-8'}
+    # The address may leave the name to USER or PGUSER, so those come from the service too.
+    child.update({k: v for k, v in env.items() if k in ('DATABASE_URL', 'USER', 'LOGNAME') or re.fullmatch('PG[A-Z]+', k)})
+    require(child.get('DATABASE_URL'), 'database setting')
+    return subprocess.run(['node', *args], cwd=directory, env=child, user=owner.pw_uid, group=owner.pw_gid, extra_groups=[],
+                          stdout=subprocess.PIPE, stderr=log, timeout=timeout)
+
+
+def connection(directory):
+    p = node(directory, '-e', "const {Pool}=require('pg');const p=new Pool({connectionString:process.env.DATABASE_URL});"
+             "p.query('SELECT 1').then(()=>console.log('OK'),e=>console.log(e.code||'error')).finally(()=>p.end())")
+    answer = p.stdout.decode().strip()
+    require(p.returncode == 0 and answer == 'OK', 'no database access for the data check: '
+            + (answer if re.fullmatch('[A-Za-z0-9_]{1,30}', answer) else 'error'))
+    print('ADMIN_DATABASE OK', flush=True)
+
+
 def data_check(release, backup):
     step('data')
-    owner = pwd.getpwnam('unda')
-    child = {'PATH': os.environ['PATH'], 'HOME': owner.pw_dir, 'NODE_ENV': 'production', 'LANG': 'C.UTF-8',
-             'DATABASE_URL': environment().get('DATABASE_URL', '')}
-    require(child['DATABASE_URL'], 'database setting')
     # Details of a failure can quote customer data. They go to the root-only checkpoint, never to the console.
     with (backup / 'data.log').open('wb') as log:
-        p = subprocess.run(['node', '--import', 'tsx', 'scripts/check-admin.mts'], cwd=release, env=child, user=owner.pw_uid,
-                           group=owner.pw_gid, extra_groups=[], stdout=subprocess.PIPE, stderr=log, timeout=180)
+        p = node(release, '--import', 'tsx', 'scripts/check-admin.mts', log=log, timeout=180)
     for line in p.stdout.decode().splitlines():
         if re.fullmatch(r'ADMIN_[A-Z_]+[A-Za-z0-9 ._:=-]*', line):
             print(line, flush=True)
@@ -422,6 +437,7 @@ def execute(mode, sha):
         proxy(SITE.read_text())
         env = environment()
         print('ADMIN_ALLOWLIST', 'will be added' if allowlist(env) else 'already set', flush=True)
+        connection(active)
         account()
         models(commit, env)
         print('ADMIN_MIGRATION', 'already applied' if migrated() else 'pending', flush=True)
