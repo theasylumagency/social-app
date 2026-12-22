@@ -1,7 +1,7 @@
 .cab-reading .cab-body {
   display: block;
   max-width: 1160px;
-  padding: clamp(24px,5vh,60px) 0 0;
+  padding: clamp(24px,4vh,52px) 0 0;
 }
 .cab-reading .cab-main { max-width: none }
 .cab-reading .policy-links { padding-block: 24px; font-size: 12px }
@@ -216,7 +216,7 @@
   .fs-chapter-nav a:first-child { padding-inline: 0 }
   .fs-reader .fs-item { grid-template-columns: minmax(0,1fr); gap: 12px }
   .fs-reader .fs-item > div:first-child { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline }
-  .fs-reader .fs-wave { width: 75%; height: 98px }
+  .fs-reader .fs-wave { width: 100%; height: 98px }
   .cab .fs-direction h2 { font-size: clamp(22px,4vw,26px); margin: 10px 0 20px }
   .cab .fs-direction p { margin-bottom: 24px }
   .fs-reader > .fs-block { scroll-margin-top: 220px }
@@ -224,13 +224,16 @@
 @media (max-width: 600px) {
   .cab-reading .cab-body { padding-top: 20px }
   .cab .fs-reader { gap: 16px }
-  .fs-mast { gap: 12px; align-items: start }
+  .fs-mast { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 5px 8px }
+  .fs-mast > div:first-child { display: contents }
+  .fs-metadata { grid-column: 1 / -1 }
   .fs-title { gap: 6px 12px }
   .fs-title span, .fs-metadata { font-size: 12px }
-  .fs-actions { width: 100%; gap: 8px; justify-content: space-between }
+  .fs-actions { gap: 4px }
   .fs-actions > * { font-size: 13px; padding-inline: 10px; min-height: 44px }
-  .fs-actions a { padding-left: 0 }
-  .fs-mast:not(:has(.fs-actions a)) { display: grid; grid-template-columns: minmax(0,1fr) auto }
+  .fs-actions a { min-width: 44px; justify-content: center }
+  .fs-actions a span { display: none }
+
   .fs-reader .fs-direction { padding: 22px 20px }
   .fs-direction > span { font-size: 14px }
   .cab .fs-direction h2 { font-size: 21px; line-height: 1.46; text-wrap: pretty }
@@ -250,6 +253,12 @@
   .fs-reader .fs-item { padding: 16px }
   .fs-reader .fs-item p { margin-block: 0 }
   .cab-reading .policy-links { gap: 4px 16px }
+}
+@media (max-width: 390px) {
+  .fs-title span { font-size: 0; gap: 0 }
+  .cab .fs-direction h2 { font-size: 20px; margin-block: 8px 16px }
+  .fs-reader .fs-direction { padding: 19px 17px }
+  .cab .fs-direction p { margin-bottom: 18px }
 }
 @media screen {
   html:has(.cab-reading) { scroll-behavior: auto }

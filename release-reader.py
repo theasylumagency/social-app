@@ -16,6 +16,7 @@ import tempfile
 import time
 
 BASE = 'b7897fb90b35f86c59110653daf04dde780a3550'
+FIRST_READER = '2cf96a8f0d760cb8f27a3036f42dc734c2cc0e84'
 SCRIPT = Path(__file__).resolve()
 ROOT = Path('/srv/unda/releases')
 BACKUPS = Path('/var/backups')
@@ -92,12 +93,15 @@ def smoke(directory, reader):
 def check_sources(directory, commit):
     files = set(git('diff', '--no-renames', '--name-only', BASE, commit, '--').decode().splitlines())
     require(files == UPDATED | ADDED | {SCRIPT.name}, 'review changed file list')
-    for name in UPDATED:
+    upgrading = directory.name == FIRST_READER[:12]
+    base = FIRST_READER if upgrading else BASE
+    for name in (UPDATED | ADDED if upgrading else UPDATED):
         path = directory / name
-        require(path.is_file() and path.resolve() == path and path.read_bytes() == git('cat-file', 'blob', BASE + ':' + name),
+        require(path.is_file() and path.resolve() == path and path.read_bytes() == git('cat-file', 'blob', base + ':' + name),
                 'live source differs: ' + name)
-    for name in ADDED:
-        require(not os.path.lexists(directory / name), 'unexpected live file: ' + name)
+    if not upgrading:
+        for name in ADDED:
+            require(not os.path.lexists(directory / name), 'unexpected live file: ' + name)
     for name in UPDATED | ADDED:
         require(git('ls-tree', commit, '--', name).startswith(b'100644 blob '), 'review file type: ' + name)
 

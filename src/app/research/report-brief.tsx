@@ -34,7 +34,7 @@ function Wave() {
 }
 
 const chapters = [
-  ["brand", "ბრენდის შეფასება", "ძლიერი მხარეები და კითხვები"],
+  ["brand", "ბრენდის შეფასება", "როგორ ჩანს შენი ბრენდი"],
   ["buyers", "მყიდველის თვალით", "რა გავლენას ახდენს არჩევანზე"],
   ["strategy", "სტრატეგია", "მიზანი და მოქმედების გეგმა"],
 ] as const
@@ -56,7 +56,7 @@ export function ReportBrief({ study, result }: {study: FreeStudy; result: StudyR
         </div>
       </div>
       <div className="fs-actions fs-no-print">
-        {study.previous && <Link href="/research?view=previous" prefetch={false} title="წინა შეფასების ნახვა"><Icon name="history"/>წინა შეფასება</Link>}
+        {study.previous && <Link href="/research?view=previous" prefetch={false} title="წინა შეფასების ნახვა" aria-label="წინა შეფასება"><Icon name="history"/><span>წინა შეფასება</span></Link>}
         <PrintReport compact/>
       </div>
     </header>

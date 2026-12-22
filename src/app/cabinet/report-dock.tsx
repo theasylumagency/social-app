@@ -1,4 +1,5 @@
 import Link from "next/link"
+import { useEffect } from "react"
 import { navigation } from "../../lib/brand/access"
 import { Icon } from "../workspace/icons"
 
@@ -13,7 +14,31 @@ function DockIcon({name}:{name:string}){
   </svg>
 }
 
+// The shared cookie panel is mounted independently on document.body.
+// Only move its small launcher into the policy area. Leave the dialog fixed.
+function usePolicyLauncher(){
+  useEffect(()=>{
+    if(typeof ResizeObserver==="undefined")return
+    let host:HTMLElement|null=null
+    const observer=new ResizeObserver(([entry])=>{
+      if(entry&&host)host.toggleAttribute("data-report-inline",entry.contentRect.height<70)
+    })
+    function observe(){
+      host=document.getElementById("unda-choices")
+      if(host)observer.observe(host)
+    }
+    if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",observe)
+    else observe()
+    return ()=>{
+      document.removeEventListener("DOMContentLoaded",observe)
+      observer.disconnect()
+      host?.removeAttribute("data-report-inline")
+    }
+  },[])
+}
+
 export function ReportDock({name,logo,theme,signOut}:Props){
+  usePolicyLauncher()
   const initials=name.trim().split(/\s+/).slice(0,2).map(word=>[...word][0]).join("")
   const links=navigation(false)
   return <footer className="report-dock">
