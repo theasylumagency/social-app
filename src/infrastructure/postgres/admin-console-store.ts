@@ -1,423 +1,348 @@
-import type { Pool } from "pg"
+import type { Pool, PoolClient } from "pg"
 import { effectivePublishResults } from "./social-reconciliation-store"
-
 import {
-  deriveWorkspaceHealth,
-  subscriptionLifecycle,
-  type AdminAuditEvent,
-  type AdminCustomer,
+  planName, requestLabels, segmentOf, stageLabels, summarizeCosts, CLIENT_COST_LIMIT_USD, NO_OWNER,
+  type CostSummary, type Month, type Segment, type Stage, type TodayItem, type UsageRow,
 } from "../../application/admin-console/model"
+import { LONG_CONTEXT_TOKENS } from "../../application/admin-console/prices"
 
-type BaseRow = {
-  id: string
-  name: string
-  email: string
-  email_verified: boolean
-  joined_at: Date
-  workspace_id: string | null
-  workspace_created_at: Date | null
-  plan: string | null
-  paid_at: Date | null
-  expires_at: Date | null
-  payment_count: number
+type Db = Pool | PoolClient
+const iso = (value: Date | null) => value?.toISOString() ?? null
+
+// Entitlement as the cabinet reads it. The admin never expires, renews or refunds
+// anything by looking, so it repeats the condition instead of calling membership().
+const CURRENT = `c.state='approved' AND c.demo_refund_at IS NULL AND c.demo_expired_at IS NULL AND c.cycle_end>now()`
+
+// ---- Model usage --------------------------------------------------------------
+
+export async function readUsage(db: Db, scope: { from?: string; to?: string; owner?: string; freeStudy?: boolean } = {}): Promise<UsageRow[]> {
+  const { rows } = await db.query<{
+    day: string; owner_id: string | null; brand_id: string | null; stage: Stage; model: string
+    outcome: UsageRow["outcome"]; free_study: boolean; metered: boolean; long: boolean; calls: number
+    input: string; cached: string; written: string; output: string; seconds: string
+  }>(`SELECT to_char(occurred_at AT TIME ZONE 'Asia/Tbilisi','YYYY-MM-DD') AS day, owner_id, brand_id, stage, model, outcome,
+      free_study, metered, input_tokens>$5 AS long, count(*)::int AS calls, sum(input_tokens) AS input, sum(cached_tokens) AS cached,
+      sum(cache_write_tokens) AS written, sum(output_tokens) AS output, coalesce(sum(audio_seconds),0) AS seconds
+    FROM model_usage
+    WHERE ($1::timestamptz IS NULL OR occurred_at>=$1) AND ($2::timestamptz IS NULL OR occurred_at<$2)
+      AND ($3::text IS NULL OR owner_id=$3) AND ($4::boolean IS NULL OR free_study=$4)
+    GROUP BY 1,2,3,4,5,6,7,8,9`,
+  [scope.from ?? null, scope.to ?? null, scope.owner ?? null, scope.freeStudy ?? null, LONG_CONTEXT_TOKENS])
+  return rows.map(r => ({
+    day: r.day, ownerId: r.owner_id, brandId: r.brand_id, stage: r.stage, model: r.model, outcome: r.outcome,
+    freeStudy: r.free_study, metered: r.metered, long: r.long, calls: r.calls,
+    input: Number(r.input), cached: Number(r.cached), cacheWrite: Number(r.written), output: Number(r.output), seconds: Number(r.seconds),
+  }))
 }
 
-type BrandRow = {
-  workspace_id: string
-  id: string
-  name: string
-  ready: boolean
-  created_at: Date
+export type MonthCosts = {
+  summary: CostSummary; previousUsd: number
+  people: Map<string, { name: string; email: string; plan: string | null; period: string | null }>
+  /** Free studies finished this month and everything their models cost, failed attempts included. */
+  studies: { finished: number; usd: number }
+  /** People whose first payment came this month after a free study. */
+  converted: number
 }
-
-type WorkspaceCountRow = { workspace_id: string; count: number }
-type ActivityRow = { workspace_id: string; last_activity_at: Date }
-type PublishingRow = {
-  workspace_id: string
-  affected_schedule_count: number
-  unknown_outcome_count: number
-  failed_publication_count: number
-}
-type AnalyticsRow = { workspace_id: string; last_observed_at: Date }
-type WorkflowRow = { workspace_id: string; count: number }
-
-export type AdminSubscriptionHistoryItem = {
-  id: string
-  plan: string
-  brandLimit: number
-  paidAt: string
-  expiresAt: string
-  mode: string
-}
-
-export type AdminBrandDetail = {
-  id: string
-  name: string
-  ready: boolean
-  createdAt: string
-  strategyStatus: string | null
-  planningStatus: string | null
-  contentStatus: string | null
-}
-
-export type AdminConnectionDetail = {
-  id: string
-  channel: string
-  displayName: string | null
-  username: string | null
-  connectionStatus: string
-  canPublish: boolean
-  lastKnownAt: string
-  lastErrorCode: string | null
-}
-
-export type AdminPublishingSummary = {
-  scheduled: number
-  published: number
-  unresolved: number
-  failed: number
-}
-
-export type AdminCustomerDetail = {
-  customer: AdminCustomer
-  brands: AdminBrandDetail[]
-  subscriptionHistory: AdminSubscriptionHistoryItem[]
-  connections: AdminConnectionDetail[]
-  publishing: AdminPublishingSummary
-}
-
-function dateIso(value: Date | null): string | null {
-  return value ? value.toISOString() : null
-}
-
-function numeric(value: number | string | null | undefined): number {
-  const parsed = Number(value ?? 0)
-  return Number.isFinite(parsed) ? parsed : 0
-}
-
-export async function listAdminCustomers(pool: Pool, now = new Date()): Promise<AdminCustomer[]> {
-  const [baseResult, brandResult, connectionResult, publishingResult, activityResult, analyticsResult, workflowResult] = await Promise.all([
-    pool.query<BaseRow>(`
-      SELECT u.id, u.name, u.email, u."emailVerified" AS email_verified, u."createdAt" AS joined_at,
-        w.id AS workspace_id, w.created_at AS workspace_created_at,
-        s.plan, s.paid_at, s.expires_at,
-        COALESCE(payments.payment_count, 0)::int AS payment_count
-      FROM auth_user u
-      LEFT JOIN workspaces w ON w.owner_user_id = u.id
-      LEFT JOIN workspace_subscriptions s ON s.workspace_id = w.id
-      LEFT JOIN LATERAL (
-        SELECT count(*)::int AS payment_count FROM subscription_payments p WHERE p.workspace_id = w.id
-      ) payments ON true
-      ORDER BY u."createdAt" DESC, u.id
-    `),
-    pool.query<BrandRow>(`
-      SELECT b.workspace_id, b.id,
-        COALESCE(latest.knowledge #>> '{identityName}', 'ახალი ბრენდი') AS name,
-        COALESCE(latest.ready, false) AS ready, b.created_at
-      FROM brands b
-      LEFT JOIN LATERAL (
-        SELECT ss.content #> '{data,knowledge}' AS knowledge,
-          (ir.minimum_viable_brand->>'satisfied')::boolean AS ready
-        FROM ingestion_runs ir
-        JOIN source_snapshots ss ON ss.id = ir.snapshot_id AND ss.brand_id = b.id
-        WHERE ir.brand_id = b.id
-        ORDER BY ir.completed_at DESC, ir.id DESC LIMIT 1
-      ) latest ON true
-      WHERE b.workspace_id IS NOT NULL
-      ORDER BY b.created_at, b.id
-    `),
-    pool.query<WorkspaceCountRow>(`
-      SELECT b.workspace_id, count(*) FILTER (
-        WHERE binding.id IS NULL OR binding.connection_status <> 'connected' OR NOT binding.can_publish
-      )::int AS count
-      FROM brands b
-      JOIN social_publishing_accounts account ON account.brand_id = b.id
-      LEFT JOIN social_provider_account_bindings binding
-        ON binding.publishing_account_id = account.id AND binding.binding_status = 'active'
-      WHERE b.workspace_id IS NOT NULL
-      GROUP BY b.workspace_id
-    `),
-    pool.query<PublishingRow>(`
-      WITH ${effectivePublishResults()}
-      SELECT w.id AS workspace_id,
-        (SELECT count(*)::int
-          FROM social_content_schedules schedule
-          JOIN brands b ON b.id = schedule.brand_id
-          LEFT JOIN social_provider_account_bindings binding
-            ON binding.publishing_account_id = schedule.publishing_account_id AND binding.binding_status = 'active'
-          WHERE b.workspace_id = w.id
-            AND NOT EXISTS (SELECT 1 FROM social_content_schedule_events event WHERE event.schedule_id = schedule.id AND event.event_type = 'cancelled')
-            AND NOT EXISTS (
-              SELECT 1 FROM social_publish_attempts attempt JOIN publish_outcomes result ON result.attempt_id = attempt.id
-              WHERE attempt.schedule_id = schedule.id AND result.status IN ('published','permanentFailure')
-            )
-            AND (binding.id IS NULL OR binding.connection_status <> 'connected' OR NOT binding.can_publish)
-        ) AS affected_schedule_count,
-        (SELECT count(*)::int
-          FROM publish_outcomes result
-          JOIN social_publish_attempts attempt ON attempt.id = result.attempt_id
-          JOIN social_content_schedules schedule ON schedule.id = attempt.schedule_id
-          JOIN brands b ON b.id = schedule.brand_id
-          WHERE b.workspace_id = w.id AND result.status = 'unknownOutcome'
-        ) AS unknown_outcome_count,
-        (SELECT count(*)::int
-          FROM publish_outcomes result
-          JOIN social_publish_attempts attempt ON attempt.id = result.attempt_id
-          JOIN social_content_schedules schedule ON schedule.id = attempt.schedule_id
-          JOIN brands b ON b.id = schedule.brand_id
-          WHERE b.workspace_id = w.id AND result.status IN ('retryableFailure','permanentFailure')
-        ) AS failed_publication_count
-      FROM workspaces w
-    `),
-    pool.query<ActivityRow>(`
-      WITH activity AS (
-        SELECT id AS workspace_id, created_at AS occurred_at FROM workspaces
-        UNION ALL SELECT workspace_id, created_at FROM brands WHERE workspace_id IS NOT NULL
-        UNION ALL SELECT b.workspace_id, d.confirmed_at FROM brand_dossiers d JOIN brands b ON b.id = d.brand_id WHERE b.workspace_id IS NOT NULL
-        UNION ALL SELECT b.workspace_id, s.updated_at FROM social_strategies s JOIN brands b ON b.id = s.brand_id WHERE b.workspace_id IS NOT NULL
-        UNION ALL SELECT b.workspace_id, p.updated_at FROM weekly_planning_runs p JOIN brands b ON b.id = p.brand_id WHERE b.workspace_id IS NOT NULL
-        UNION ALL SELECT b.workspace_id, batch.updated_at FROM weekly_post_batches batch JOIN weekly_planning_runs plan ON plan.id = batch.run_id JOIN brands b ON b.id = plan.brand_id WHERE b.workspace_id IS NOT NULL
-        UNION ALL SELECT b.workspace_id, schedule.scheduled_at FROM social_content_schedules schedule JOIN brands b ON b.id = schedule.brand_id WHERE b.workspace_id IS NOT NULL
-        UNION ALL SELECT b.workspace_id, attempt.attempted_at FROM social_publish_attempts attempt JOIN social_content_schedules schedule ON schedule.id = attempt.schedule_id JOIN brands b ON b.id = schedule.brand_id WHERE b.workspace_id IS NOT NULL
-        UNION ALL SELECT b.workspace_id, analytics.observed_at FROM social_post_analytics analytics JOIN social_publishing_accounts account ON account.id = analytics.publishing_account_id JOIN brands b ON b.id = account.brand_id WHERE b.workspace_id IS NOT NULL
-      )
-      SELECT workspace_id, max(occurred_at) AS last_activity_at FROM activity GROUP BY workspace_id
-    `),
-    pool.query<AnalyticsRow>(`
-      SELECT b.workspace_id, max(analytics.observed_at) AS last_observed_at
-      FROM social_post_analytics analytics
-      JOIN social_publishing_accounts account ON account.id = analytics.publishing_account_id
-      JOIN brands b ON b.id = account.brand_id
-      WHERE b.workspace_id IS NOT NULL
-      GROUP BY b.workspace_id
-    `),
-    pool.query<WorkflowRow>(`
-      SELECT b.workspace_id, count(*) FILTER (
-        WHERE strategy.status='failed' OR planning.status='failed' OR content.status='failed'
-      )::int AS count
-      FROM brands b
-      LEFT JOIN LATERAL (SELECT status FROM social_strategies WHERE brand_id=b.id ORDER BY updated_at DESC, revision DESC LIMIT 1) strategy ON true
-      LEFT JOIN LATERAL (SELECT status, id FROM weekly_planning_runs WHERE brand_id=b.id ORDER BY updated_at DESC, version DESC LIMIT 1) planning ON true
-      LEFT JOIN LATERAL (SELECT status FROM weekly_post_batches WHERE run_id=planning.id) content ON true
-      WHERE b.workspace_id IS NOT NULL
-      GROUP BY b.workspace_id
-    `),
+export async function readMonthCosts(pool: Pool, month: Month, previous: Month): Promise<MonthCosts> {
+  const [rows, before, free, studies, people] = await Promise.all([
+    readUsage(pool, month),
+    readUsage(pool, previous),
+    readUsage(pool, { freeStudy: true }),
+    pool.query<{ owner_id: string }>("SELECT owner_id FROM free_studies WHERE status='ready' AND completed_at>=$1 AND completed_at<$2", [month.from, month.to]),
+    pool.query<{ id: string; name: string; email: string; plan: string | null; period: string | null; converted: boolean }>(`
+      SELECT u.id,u.name,u.email,c.access_plan AS plan,c.access_period AS period,
+        coalesce(first.at>=$1 AND first.at<$2 AND f.completed_at<=first.at,false) AS converted
+      FROM auth_user u LEFT JOIN workspaces w ON w.owner_user_id=u.id
+      LEFT JOIN sandbox_checkouts c ON c.workspace_id=w.id AND ${CURRENT}
+      LEFT JOIN LATERAL (SELECT min(cycle_start) AS at FROM sandbox_checkouts WHERE workspace_id=w.id AND state='approved') first ON true
+      LEFT JOIN free_studies f ON f.owner_id=u.id`, [month.from, month.to]),
   ])
-
-  const brandsByWorkspace = new Map<string, BrandRow[]>()
-  for (const brand of brandResult.rows) {
-    const brands = brandsByWorkspace.get(brand.workspace_id) ?? []
-    brands.push(brand)
-    brandsByWorkspace.set(brand.workspace_id, brands)
+  const finished = new Set(studies.rows.map(r => r.owner_id))
+  const studyRows = free.filter(row => row.ownerId && finished.has(row.ownerId))
+  return {
+    summary: summarizeCosts(rows), previousUsd: summarizeCosts(before).usd,
+    people: new Map(people.rows.map(p => [p.id, p])),
+    studies: { finished: finished.size, usd: summarizeCosts(studyRows).usd },
+    converted: people.rows.filter(p => p.converted).length,
   }
-  const connectionIssues = new Map(connectionResult.rows.map((row) => [row.workspace_id, numeric(row.count)]))
-  const publishing = new Map(publishingResult.rows.map((row) => [row.workspace_id, row]))
-  const activity = new Map(activityResult.rows.map((row) => [row.workspace_id, row.last_activity_at]))
-  const analytics = new Map(analyticsResult.rows.map((row) => [row.workspace_id, row.last_observed_at]))
-  const workflowFailures = new Map(workflowResult.rows.map((row) => [row.workspace_id, numeric(row.count)]))
+}
 
-  return baseResult.rows.map((row) => {
-    const workspaceBrands = row.workspace_id ? brandsByWorkspace.get(row.workspace_id) ?? [] : []
-    const workspacePublishing = row.workspace_id ? publishing.get(row.workspace_id) : undefined
-    const lifecycle = subscriptionLifecycle(row.plan ? { paidAt: row.paid_at, expiresAt: row.expires_at } : null, now)
-    const lastActivity = row.workspace_id ? activity.get(row.workspace_id) ?? row.workspace_created_at ?? row.joined_at : row.joined_at
-    const lastObserved = row.workspace_id ? analytics.get(row.workspace_id) ?? null : null
-    const health = deriveWorkspaceHealth({
-      hasWorkspace: row.workspace_id !== null,
-      brandCount: workspaceBrands.length,
-      readyBrandCount: workspaceBrands.filter((brand) => brand.ready).length,
-      subscriptionLifecycle: lifecycle,
-      connectionIssueCount: row.workspace_id ? connectionIssues.get(row.workspace_id) ?? 0 : 0,
-      affectedScheduleCount: numeric(workspacePublishing?.affected_schedule_count),
-      unknownOutcomeCount: numeric(workspacePublishing?.unknown_outcome_count),
-      failedPublicationCount: numeric(workspacePublishing?.failed_publication_count),
-      workflowFailureCount: row.workspace_id ? workflowFailures.get(row.workspace_id) ?? 0 : 0,
-      analyticsLastObservedAt: dateIso(lastObserved),
-      lastMeaningfulActivityAt: lastActivity.toISOString(),
-      now,
-    })
+// ---- People --------------------------------------------------------------------
+
+export type Person = {
+  id: string; name: string; email: string; joinedAt: string; segment: Segment
+  brands: string[]; plan: string | null; period: string | null; renewsAt: string | null; renews: boolean
+  lastSeenAt: string | null; monthUsd: number; totalUsd: number
+}
+export async function listPeople(pool: Pool, month: Month, id?: string): Promise<Person[]> {
+  const [{ rows }, usage] = await Promise.all([
+    pool.query<{
+      id: string; name: string; email: string; verified: boolean; joined: Date; brands: string[]
+      study: "running" | "ready" | "failed" | null; stale: boolean; plan: string | null; period: string | null
+      cycle_end: Date | null; renews: boolean; refund: boolean; ever: boolean; seen: Date | null
+    }>(`SELECT u.id,u.name,u.email,u."emailVerified" AS verified,u."createdAt" AS joined,
+        coalesce((SELECT array_agg(p.name ORDER BY b.created_at) FROM brands b JOIN brand_profiles p ON p.brand_id=b.id
+          WHERE b.workspace_id=w.id AND NOT p.archived),'{}') AS brands,
+        f.status AS study, coalesce(f.status='running' AND f.lease_until<=now(),false) AS stale,
+        c.access_plan AS plan,c.access_period AS period,c.cycle_end,coalesce(c.demo_renew,false) AS renews,
+        EXISTS(SELECT 1 FROM sandbox_checkouts x WHERE x.workspace_id=w.id AND x.refund_requested_at IS NOT NULL AND x.demo_refund_at IS NULL) AS refund,
+        EXISTS(SELECT 1 FROM sandbox_checkouts x WHERE x.workspace_id=w.id AND x.cycle_start IS NOT NULL) AS ever,
+        (SELECT max(s."updatedAt") FROM auth_session s WHERE s."userId"=u.id) AS seen
+      FROM auth_user u LEFT JOIN workspaces w ON w.owner_user_id=u.id LEFT JOIN free_studies f ON f.owner_id=u.id
+      LEFT JOIN sandbox_checkouts c ON c.workspace_id=w.id AND ${CURRENT}
+      WHERE $1::text IS NULL OR u.id=$1 ORDER BY u."createdAt" DESC,u.id`, [id ?? null]),
+    readUsage(pool, id ? { owner: id } : {}),
+  ])
+  const perOwner = Map.groupBy(usage, row => row.ownerId)
+  return rows.map(r => {
+    const own = perOwner.get(r.id) ?? []
     return {
-      id: row.id,
-      name: row.name,
-      email: row.email,
-      emailVerified: row.email_verified,
-      joinedAt: row.joined_at.toISOString(),
-      workspaceId: row.workspace_id,
-      workspaceCreatedAt: dateIso(row.workspace_created_at),
-      brandIds: workspaceBrands.map((brand) => brand.id),
-      brandNames: workspaceBrands.map((brand) => brand.name),
-      readyBrandCount: workspaceBrands.filter((brand) => brand.ready).length,
-      subscription: {
-        lifecycle,
-        plan: row.plan,
-        paidAt: dateIso(row.paid_at),
-        expiresAt: dateIso(row.expires_at),
-        paymentCount: numeric(row.payment_count),
-      },
-      health: health.status,
-      healthReasons: health.reasons,
-      lastMeaningfulActivityAt: lastActivity.toISOString(),
-      affectedScheduleCount: numeric(workspacePublishing?.affected_schedule_count),
-      unknownOutcomeCount: numeric(workspacePublishing?.unknown_outcome_count),
-      failedPublicationCount: numeric(workspacePublishing?.failed_publication_count),
-      workflowFailureCount: row.workspace_id ? workflowFailures.get(row.workspace_id) ?? 0 : 0,
-      analyticsLastObservedAt: dateIso(lastObserved),
+      id: r.id, name: r.name, email: r.email, joinedAt: r.joined.toISOString(), brands: r.brands,
+      segment: segmentOf({ emailVerified: r.verified, study: r.study ? { status: r.study, stale: r.stale } : null,
+        paying: !!r.plan, refundWaiting: r.refund, everPaid: r.ever }),
+      plan: r.plan, period: r.period, renewsAt: iso(r.cycle_end), renews: r.renews, lastSeenAt: iso(r.seen),
+      monthUsd: summarizeCosts(own.filter(row => row.day.startsWith(month.key))).usd, totalUsd: summarizeCosts(own).usd,
     }
   })
 }
 
-export async function readAdminCustomerDetail(pool: Pool, customerId: string): Promise<AdminCustomerDetail | null> {
-  const customers = await listAdminCustomers(pool)
-  const customer = customers.find((item) => item.id === customerId)
-  if (!customer) return null
-  if (!customer.workspaceId) return {
-    customer, brands: [], subscriptionHistory: [], connections: [],
-    publishing: { scheduled: 0, published: 0, unresolved: 0, failed: 0 },
-  }
+export type Order = {
+  id: string; ownerId: string; person: string; plan: string; period: string; amountGel: number
+  state: "created" | "processing" | "approved" | "declined" | "expired" | "reversed"
+  createdAt: string; cycleStart: string | null; cycleEnd: string | null; renewal: boolean; renews: boolean
+  current: boolean; refundRequestedAt: string | null; refundedAt: string | null
+}
+async function listOrders(db: Db, where: string, params: unknown[]): Promise<Order[]> {
+  const { rows } = await db.query<{
+    id: string; owner: string; person: string; plan: string; period: string; amount: number; state: Order["state"]
+    created_at: Date; cycle_start: Date | null; cycle_end: Date | null; renewal: boolean; renews: boolean; current: boolean
+    refund_requested_at: Date | null; demo_refund_at: Date | null
+  }>(`SELECT c.id,u.id AS owner,u.name AS person,c.plan,c.period,c.amount,c.state,c.created_at,c.cycle_start,c.cycle_end,
+      c.renewal_of IS NOT NULL AS renewal,c.demo_renew AS renews,(${CURRENT}) IS TRUE AS current,c.refund_requested_at,c.demo_refund_at
+    FROM sandbox_checkouts c JOIN workspaces w ON w.id=c.workspace_id JOIN auth_user u ON u.id=w.owner_user_id ${where}`, params)
+  return rows.map(r => ({ id: r.id, ownerId: r.owner, person: r.person, plan: r.plan, period: r.period, amountGel: r.amount / 100, state: r.state,
+    createdAt: r.created_at.toISOString(), cycleStart: iso(r.cycle_start), cycleEnd: iso(r.cycle_end), renewal: r.renewal, renews: r.renews,
+    current: r.current, refundRequestedAt: iso(r.refund_requested_at), refundedAt: iso(r.demo_refund_at) }))
+}
 
-  const [brandResult, subscriptionResult, connectionResult, publishingResult] = await Promise.all([
-    pool.query<{
-      id: string; name: string; ready: boolean; created_at: Date
-      strategy_status: string | null; planning_status: string | null; content_status: string | null
-    }>(`
-      SELECT b.id, COALESCE(latest.knowledge #>> '{identityName}', 'ახალი ბრენდი') AS name,
-        COALESCE(latest.ready, false) AS ready, b.created_at,
-        strategy.status AS strategy_status, planning.status AS planning_status, content.status AS content_status
-      FROM brands b
-      LEFT JOIN LATERAL (
-        SELECT ss.content #> '{data,knowledge}' AS knowledge, (ir.minimum_viable_brand->>'satisfied')::boolean AS ready
-        FROM ingestion_runs ir JOIN source_snapshots ss ON ss.id = ir.snapshot_id AND ss.brand_id = b.id
-        WHERE ir.brand_id = b.id ORDER BY ir.completed_at DESC, ir.id DESC LIMIT 1
-      ) latest ON true
-      LEFT JOIN LATERAL (SELECT status FROM social_strategies WHERE brand_id=b.id ORDER BY updated_at DESC, revision DESC LIMIT 1) strategy ON true
-      LEFT JOIN LATERAL (SELECT status, id FROM weekly_planning_runs WHERE brand_id=b.id ORDER BY updated_at DESC, version DESC LIMIT 1) planning ON true
-      LEFT JOIN LATERAL (SELECT status FROM weekly_post_batches WHERE run_id=planning.id) content ON true
-      WHERE b.workspace_id=$1 ORDER BY b.created_at, b.id
-    `, [customer.workspaceId]),
-    pool.query<{ id: string; plan: string; brand_limit: number; paid_at: Date; expires_at: Date; mode: string }>(`
-      SELECT id::text, plan, brand_limit, paid_at, expires_at, mode
-      FROM subscription_payments WHERE workspace_id=$1 ORDER BY paid_at DESC, id DESC
-    `, [customer.workspaceId]),
-    pool.query<{
-      id: string; channel: string; display_name: string | null; username: string | null
-      connection_status: string | null; can_publish: boolean | null; last_known_at: Date; last_error_code: string | null
-    }>(`
-      SELECT account.id, account.channel, account.display_name, account.username,
-        binding.connection_status, binding.can_publish,
-        COALESCE(binding.health_checked_at, binding.updated_at, account.updated_at) AS last_known_at,
-        COALESCE(binding.capabilities->>'lastErrorCode', profile.last_error_code) AS last_error_code
-      FROM social_publishing_accounts account
-      JOIN brands b ON b.id=account.brand_id
-      LEFT JOIN social_provider_account_bindings binding
-        ON binding.publishing_account_id=account.id AND binding.binding_status='active'
-      LEFT JOIN social_provider_profiles profile ON profile.brand_id=b.id AND profile.provider=binding.provider
-      WHERE b.workspace_id=$1 ORDER BY account.channel, account.created_at
-    `, [customer.workspaceId]),
-    pool.query<{ scheduled: number; published: number; unresolved: number; failed: number }>(`
-      WITH ${effectivePublishResults()}
-      SELECT
-        count(DISTINCT schedule.id) FILTER (
-          WHERE NOT EXISTS (SELECT 1 FROM social_content_schedule_events event WHERE event.schedule_id=schedule.id AND event.event_type='cancelled')
-            AND NOT EXISTS (SELECT 1 FROM social_publish_attempts a JOIN publish_outcomes r ON r.attempt_id=a.id WHERE a.schedule_id=schedule.id AND r.status IN ('published','permanentFailure'))
-        )::int AS scheduled,
-        count(DISTINCT result.id) FILTER (WHERE result.status='published')::int AS published,
-        count(DISTINCT result.id) FILTER (WHERE result.status='unknownOutcome')::int AS unresolved,
-        count(DISTINCT result.id) FILTER (WHERE result.status IN ('retryableFailure','permanentFailure'))::int AS failed
-      FROM brands b
-      LEFT JOIN social_content_schedules schedule ON schedule.brand_id=b.id
-      LEFT JOIN social_publish_attempts attempt ON attempt.schedule_id=schedule.id
-      LEFT JOIN publish_outcomes result ON result.attempt_id=attempt.id
-      WHERE b.workspace_id=$1
-    `, [customer.workspaceId]),
+export type PersonDetail = {
+  person: Person
+  study: { status: string; stale: boolean; error: string; startedAt: string; finishedAt: string | null; attempts: number; stage: string } | null
+  brands: { id: string; name: string; website: string; archived: boolean; strategy: string | null; week: string | null; posts: string | null; usd: number }[]
+  orders: Order[]
+  requests: { id: string; kind: string; status: string; brand: string; note: string; createdAt: string }[]
+  connections: { channel: string; name: string; status: string | null; canPublish: boolean }[]
+  publishing: { published: number; unresolved: number; failed: number }
+  costs: CostSummary; months: { key: string; usd: number }[]
+}
+export async function readPerson(pool: Pool, id: string, month: Month): Promise<PersonDetail | null> {
+  const person = (await listPeople(pool, month, id))[0]
+  if (!person) return null
+  const [usage, study, brands, orders, requests, connections, publishing] = await Promise.all([
+    readUsage(pool, { owner: id }),
+    pool.query(`SELECT status,status='running' AND lease_until<=now() AS stale,error,created_at,completed_at,attempts,
+      coalesce(input#>>'{flow,stage}','') AS stage FROM free_studies WHERE owner_id=$1`, [id]),
+    pool.query(`SELECT b.id,coalesce(p.name,'უსახელო ბრენდი') AS name,coalesce(p.website,'') AS website,coalesce(p.archived,false) AS archived,
+        s.status AS strategy,r.status AS week,x.status AS posts
+      FROM brands b JOIN workspaces w ON w.id=b.workspace_id LEFT JOIN brand_profiles p ON p.brand_id=b.id
+      LEFT JOIN LATERAL (SELECT status FROM social_strategies WHERE brand_id=b.id ORDER BY updated_at DESC,revision DESC LIMIT 1) s ON true
+      LEFT JOIN LATERAL (SELECT id,status FROM weekly_planning_runs WHERE brand_id=b.id ORDER BY updated_at DESC,version DESC LIMIT 1) r ON true
+      LEFT JOIN weekly_post_batches x ON x.run_id=r.id
+      WHERE w.owner_user_id=$1 ORDER BY 4,b.created_at`, [id]),
+    listOrders(pool, "WHERE u.id=$1 ORDER BY c.created_at DESC,c.id", [id]),
+    pool.query("SELECT id,kind,status,brand_name,note,created_at FROM cabinet_site_requests WHERE owner_id=$1 ORDER BY created_at DESC", [id]),
+    pool.query(`SELECT a.channel,coalesce(a.display_name,a.username,'') AS name,b.connection_status AS status,coalesce(b.can_publish,false) AS can_publish
+      FROM social_publishing_accounts a JOIN brands d ON d.id=a.brand_id JOIN workspaces w ON w.id=d.workspace_id
+      LEFT JOIN social_provider_account_bindings b ON b.publishing_account_id=a.id AND b.binding_status='active'
+      WHERE w.owner_user_id=$1 ORDER BY a.channel,a.created_at`, [id]),
+    readPublishing(pool, id),
   ])
-
+  const costs = summarizeCosts(usage), s = study.rows[0]
+  const perBrand = new Map(costs.byBrand.map(b => [b.key, b.usd]))
+  const perMonth = Map.groupBy(usage, row => row.day.slice(0, 7))
   return {
-    customer,
-    brands: brandResult.rows.map((row) => ({
-      id: row.id, name: row.name, ready: row.ready, createdAt: row.created_at.toISOString(),
-      strategyStatus: row.strategy_status, planningStatus: row.planning_status, contentStatus: row.content_status,
-    })),
-    subscriptionHistory: subscriptionResult.rows.map((row) => ({
-      id: row.id, plan: row.plan, brandLimit: row.brand_limit,
-      paidAt: row.paid_at.toISOString(), expiresAt: row.expires_at.toISOString(), mode: row.mode,
-    })),
-    connections: connectionResult.rows.map((row) => ({
-      id: row.id, channel: row.channel, displayName: row.display_name, username: row.username,
-      connectionStatus: row.connection_status ?? "disconnected", canPublish: row.can_publish === true,
-      lastKnownAt: row.last_known_at.toISOString(), lastErrorCode: row.last_error_code,
-    })),
-    publishing: {
-      scheduled: numeric(publishingResult.rows[0]?.scheduled),
-      published: numeric(publishingResult.rows[0]?.published),
-      unresolved: numeric(publishingResult.rows[0]?.unresolved),
-      failed: numeric(publishingResult.rows[0]?.failed),
-    },
+    person, costs, orders, publishing,
+    study: s ? { status: s.status, stale: s.stale, error: s.error, startedAt: s.created_at.toISOString(), finishedAt: iso(s.completed_at), attempts: s.attempts, stage: s.stage } : null,
+    brands: brands.rows.map(b => ({ id: b.id, name: b.name, website: b.website, archived: b.archived, strategy: b.strategy, week: b.week, posts: b.posts, usd: perBrand.get(b.id) ?? 0 })),
+    requests: requests.rows.map(r => ({ id: r.id, kind: r.kind, status: r.status, brand: r.brand_name, note: r.note, createdAt: r.created_at.toISOString() })),
+    connections: connections.rows.map(c => ({ channel: c.channel, name: c.name, status: c.status, canPublish: c.can_publish })),
+    months: [...perMonth].map(([key, rows]) => ({ key, usd: summarizeCosts(rows).usd })).sort((a, b) => b.key.localeCompare(a.key)),
   }
 }
 
-export async function readAdminAudit(pool: Pool, limit = 80): Promise<AdminAuditEvent[]> {
-  const result = await pool.query<{
-    id: string; occurred_at: Date; category: AdminAuditEvent["category"]; title: string; detail: string
-    customer_id: string; customer_name: string; actor: string
-  }>(`
-    WITH ${effectivePublishResults()}, brand_names AS (
-      SELECT b.id, COALESCE(latest.knowledge #>> '{identityName}', 'ახალი ბრენდი') AS name
-      FROM brands b
-      LEFT JOIN LATERAL (
-        SELECT ss.content #> '{data,knowledge}' AS knowledge
-        FROM ingestion_runs ir JOIN source_snapshots ss ON ss.id=ir.snapshot_id AND ss.brand_id=b.id
-        WHERE ir.brand_id=b.id ORDER BY ir.completed_at DESC, ir.id DESC LIMIT 1
-      ) latest ON true
-    ), events AS (
-      SELECT 'payment:' || payment.id::text AS id, payment.paid_at AS occurred_at, 'subscription'::text AS category,
-        'გამოწერა გააქტიურდა' AS title,
-        payment.plan || ' · ' || payment.brand_limit::text || ' ბრენდი · მოქმედებს ' || payment.expires_at::date::text || '-მდე' AS detail,
-        user_account.id AS customer_id, user_account.name AS customer_name, 'სისტემა' AS actor
-      FROM subscription_payments payment
-      JOIN workspaces workspace ON workspace.id=payment.workspace_id
-      JOIN auth_user user_account ON user_account.id=workspace.owner_user_id
-      UNION ALL
-      SELECT 'dossier:' || dossier.id::text, dossier.confirmed_at, 'onboarding',
-        'ბრენდის საფუძველი დადასტურდა', brand.name,
-        user_account.id, user_account.name, confirmer.name
-      FROM brand_dossiers dossier
-      JOIN brands b ON b.id=dossier.brand_id
-      JOIN brand_names brand ON brand.id=b.id
-      JOIN workspaces workspace ON workspace.id=b.workspace_id
-      JOIN auth_user user_account ON user_account.id=workspace.owner_user_id
-      JOIN auth_user confirmer ON confirmer.id=dossier.confirmed_by
-      UNION ALL
-      SELECT 'connection:' || binding.id, binding.updated_at, 'connection',
-        CASE WHEN binding.connection_status='connected' AND binding.can_publish THEN 'სოციალური კავშირი გამართულია' ELSE 'სოციალური კავშირი შეფერხებულია' END,
-        brand.name || ' · ' || account.channel,
-        user_account.id, user_account.name, 'სისტემა'
-      FROM social_provider_account_bindings binding
-      JOIN social_publishing_accounts account ON account.id=binding.publishing_account_id
-      JOIN brands b ON b.id=account.brand_id
-      JOIN brand_names brand ON brand.id=b.id
-      JOIN workspaces workspace ON workspace.id=b.workspace_id
-      JOIN auth_user user_account ON user_account.id=workspace.owner_user_id
-      WHERE binding.binding_status='active'
-      UNION ALL
-      SELECT 'publish:' || result.id, result.recorded_at, 'publishing',
-        CASE result.status WHEN 'published' THEN 'პუბლიკაცია გამოქვეყნდა' WHEN 'unknownOutcome' THEN 'პუბლიკაციის შედეგი დაუდგენელია' ELSE 'პუბლიკაცია ვერ დასრულდა' END,
-        brand.name || ' · ' || attempt.channel,
-        user_account.id, user_account.name, 'გამომცემლობის სისტემა'
-      FROM publish_outcomes result
-      JOIN social_publish_attempts attempt ON attempt.id=result.attempt_id
-      JOIN social_content_schedules schedule ON schedule.id=attempt.schedule_id
-      JOIN brands b ON b.id=schedule.brand_id
-      JOIN brand_names brand ON brand.id=b.id
-      JOIN workspaces workspace ON workspace.id=b.workspace_id
-      JOIN auth_user user_account ON user_account.id=workspace.owner_user_id
-      WHERE result.status IN ('published','permanentFailure','unknownOutcome')
-    )
-    SELECT id, occurred_at, category, title, detail, customer_id, customer_name, actor
-    FROM events ORDER BY occurred_at DESC, id DESC LIMIT $1
-  `, [limit])
-  return result.rows.map((row) => ({
-    id: row.id, occurredAt: row.occurred_at.toISOString(), category: row.category,
-    title: row.title, detail: row.detail, customerId: row.customer_id,
-    customerName: row.customer_name, actor: row.actor,
-  }))
+// ---- Publishing -----------------------------------------------------------------
+
+// One line per scheduled post, with its latest outcome. A failure followed by a
+// successful retry is not a failure any more.
+const LATEST_OUTCOMES = `latest AS (
+  SELECT DISTINCT ON (a.schedule_id) a.schedule_id,o.status,o.recorded_at,s.brand_id
+  FROM social_publish_attempts a JOIN publish_outcomes o ON o.attempt_id=a.id JOIN social_content_schedules s ON s.id=a.schedule_id
+  WHERE NOT EXISTS (SELECT 1 FROM social_content_schedule_events e WHERE e.schedule_id=s.id AND e.event_type='cancelled')
+  ORDER BY a.schedule_id,(o.status='published') DESC,a.attempt_number DESC)`
+
+export async function readPublishing(db: Db, owner: string) {
+  const { rows: [r] } = await db.query<{ published: number; unresolved: number; failed: number }>(`WITH ${effectivePublishResults()}, ${LATEST_OUTCOMES}
+    SELECT count(*) FILTER (WHERE l.status='published')::int AS published, count(*) FILTER (WHERE l.status='unknownOutcome')::int AS unresolved,
+      count(*) FILTER (WHERE l.status IN ('retryableFailure','permanentFailure'))::int AS failed
+    FROM latest l JOIN brands b ON b.id=l.brand_id JOIN workspaces w ON w.id=b.workspace_id WHERE w.owner_user_id=$1`, [owner])
+  return r!
+}
+
+// ---- Today ----------------------------------------------------------------------
+
+export async function readToday(pool: Pool, month: Month): Promise<TodayItem[]> {
+  const [requests, refunds, payments, studies, work, posts, usage] = await Promise.all([
+    pool.query(`SELECT r.id,r.kind,r.status,r.brand_name,r.site_host,r.plan,r.period,r.note,r.created_at,u.id AS owner,u.name AS person,
+        CASE WHEN p.archived THEN 'ბრენდი არქივშია'
+          WHEN p.name<>r.brand_name OR p.site_state<>r.site_state THEN 'მოთხოვნის შემდეგ ბრენდის პროფილი შეიცვალა'
+          WHEN NOT EXISTS (SELECT 1 FROM sandbox_checkouts c WHERE c.workspace_id=r.workspace_id AND ${CURRENT} AND c.refund_requested_at IS NULL)
+            THEN 'მოქმედი გამოწერა აღარ აქვს' END AS warning
+      FROM cabinet_site_requests r JOIN auth_user u ON u.id=r.owner_id LEFT JOIN brand_profiles p ON p.brand_id=r.brand_id
+      WHERE r.status IN ('pending','working')`),
+    // The refund worker runs by itself. A person looks only when it has not managed for an hour.
+    pool.query(`SELECT c.id,c.amount,c.refund_requested_at AS at,u.id AS owner,u.name AS person
+      FROM sandbox_checkouts c JOIN workspaces w ON w.id=c.workspace_id JOIN auth_user u ON u.id=w.owner_user_id
+      WHERE c.refund_requested_at<now()-interval '1 hour' AND c.demo_refund_at IS NULL AND c.state='approved'`),
+    pool.query(`SELECT e.event_digest AS id,e.category,e.event_status,e.received_at AS at,e.order_id,u.id AS owner,u.name AS person
+      FROM flitt_test_events e LEFT JOIN sandbox_checkouts c ON c.id=e.order_id AND c.merchant_id=e.merchant_id
+      LEFT JOIN workspaces w ON w.id=c.workspace_id LEFT JOIN auth_user u ON u.id=w.owner_user_id WHERE e.needs_review
+      UNION ALL SELECT c.id,'stuck',c.state,c.created_at,c.id,u.id,u.name
+      FROM sandbox_checkouts c JOIN workspaces w ON w.id=c.workspace_id JOIN auth_user u ON u.id=w.owner_user_id
+      WHERE c.state='processing' AND c.created_at<now()-interval '2 hours'`),
+    // "insufficient" and "unavailable" wait for the client, who sees what to add.
+    pool.query(`SELECT f.owner_id AS owner,u.name AS person,coalesce(p.name,f.input->>'name','') AS brand,f.attempts,
+        coalesce(f.lease_until,f.created_at) AS at,f.status,coalesce(f.input#>>'{flow,stage}','') AS stage
+      FROM free_studies f JOIN auth_user u ON u.id=f.owner_id LEFT JOIN brand_profiles p ON p.brand_id=f.brand_id
+      WHERE (f.status='failed' AND f.error IN ('technical','busy')) OR (f.status='running' AND f.lease_until<=now())`),
+    pool.query(`SELECT u.id AS owner,u.name AS person,coalesce(p.name,'') AS brand,s.status='failed' AS strategy,r.status='failed' AS week,x.status='failed' AS posts,
+        least(CASE WHEN s.status='failed' THEN s.updated_at END,CASE WHEN r.status='failed' THEN r.updated_at END,CASE WHEN x.status='failed' THEN x.updated_at END) AS at
+      FROM brands b JOIN workspaces w ON w.id=b.workspace_id JOIN auth_user u ON u.id=w.owner_user_id
+      JOIN sandbox_checkouts c ON c.workspace_id=w.id AND ${CURRENT} LEFT JOIN brand_profiles p ON p.brand_id=b.id
+      LEFT JOIN LATERAL (SELECT status,updated_at FROM social_strategies WHERE brand_id=b.id ORDER BY updated_at DESC,revision DESC LIMIT 1) s ON true
+      LEFT JOIN LATERAL (SELECT id,status,updated_at FROM weekly_planning_runs WHERE brand_id=b.id ORDER BY updated_at DESC,version DESC LIMIT 1) r ON true
+      LEFT JOIN weekly_post_batches x ON x.run_id=r.id
+      WHERE NOT coalesce(p.archived,false) AND 'failed' IN (s.status,r.status,x.status)`),
+    pool.query(`WITH ${effectivePublishResults()}, ${LATEST_OUTCOMES}
+      SELECT u.id AS owner,u.name AS person,coalesce(p.name,'') AS brand,min(l.recorded_at) AS at,
+        count(*) FILTER (WHERE l.status='unknownOutcome')::int AS unresolved,count(*) FILTER (WHERE l.status<>'unknownOutcome')::int AS failed
+      FROM latest l JOIN brands b ON b.id=l.brand_id JOIN workspaces w ON w.id=b.workspace_id JOIN auth_user u ON u.id=w.owner_user_id
+      LEFT JOIN brand_profiles p ON p.brand_id=b.id
+      WHERE l.status IN ('unknownOutcome','retryableFailure','permanentFailure') GROUP BY u.id,u.name,p.name,b.id`),
+    readUsage(pool, month),
+  ])
+  const items: TodayItem[] = []
+  for (const r of requests.rows) items.push({ key: "request-" + r.id, kind: "request", since: r.created_at.toISOString(), ownerId: r.owner, person: r.person,
+    title: `${requestLabels[r.kind]}: ${r.brand_name}`, detail: [`${planName(r.plan)}, ${r.period === "year" ? "წლიური" : "თვიური"}`, r.site_host, r.warning].filter(Boolean).join(" · "),
+    note: r.note, request: { id: r.id, status: r.status, label: requestLabels[r.kind]! } })
+  for (const r of refunds.rows) items.push({ key: "refund-" + r.id, kind: "refund", since: r.at.toISOString(), ownerId: r.owner, person: r.person,
+    title: `თანხა ჯერ არ დაბრუნებულა: ${r.amount / 100} ₾`, detail: "სისტემა თავად ცდის. შეამოწმე შეკვეთა Flitt-ის პორტალზე." })
+  for (const r of payments.rows) items.push({ key: "payment-" + r.id, kind: "payment", since: r.at.toISOString(), ownerId: r.owner, person: r.person ?? "უცნობი შეკვეთა",
+    title: r.category === "chargeback" ? "კლიენტმა გადახდა ბანკში გაასაჩივრა" : r.category === "stuck" ? "გადახდის შედეგი ორ საათზე მეტია უცნობია" : "შეტყობინება უცნობ შეკვეთაზე",
+    detail: "შეკვეთა " + r.order_id, ...(r.category === "stuck" ? {} : { event: r.id }) })
+  for (const r of studies.rows) items.push({ key: "study-" + r.owner, kind: "study", since: r.at.toISOString(), ownerId: r.owner, person: r.person,
+    title: `უფასო კვლევა ტექნიკურად ჩავარდა${r.brand ? ": " + r.brand : ""}`, detail: `ცდა ${r.attempts}. შეჩერდა ეტაპზე: ${studyStage(r.stage)}. კლიენტს თავიდან გაშვება შეუძლია.` })
+  for (const r of work.rows) items.push({ key: "work-" + r.owner + r.brand, kind: "work", since: r.at.toISOString(), ownerId: r.owner, person: r.person,
+    title: `სამუშაო შეჩერდა${r.brand ? ": " + r.brand : ""}`, detail: [r.strategy && "სტრატეგია", r.week && "კვირის გეგმა", r.posts && "პოსტები"].filter(Boolean).join(", ") + " ვერ მომზადდა." })
+  for (const r of posts.rows) items.push({ key: "publish-" + r.owner + r.brand, kind: "publish", since: r.at.toISOString(), ownerId: r.owner, person: r.person,
+    title: `პოსტი ვერ გამოქვეყნდა${r.brand ? ": " + r.brand : ""}`, detail: [r.failed && `ჩავარდა ${r.failed}`, r.unresolved && `შედეგი უცნობია ${r.unresolved}`].filter(Boolean).join(", ") })
+  const owners = summarizeCosts(usage).byOwner.filter(o => o.key !== NO_OWNER && o.usd > CLIENT_COST_LIMIT_USD)
+  if (owners.length) {
+    const names = await pool.query<{ id: string; name: string }>("SELECT id,name FROM auth_user WHERE id=ANY($1)", [owners.map(o => o.key)])
+    for (const o of owners) items.push({ key: "cost-" + o.key, kind: "cost", since: month.from, ownerId: o.key, person: names.rows.find(n => n.id === o.key)?.name ?? "",
+      title: `ამ თვის ხარჯი ${CLIENT_COST_LIMIT_USD} დოლარს გადასცდა`, detail: `მოდელებში $${o.usd.toFixed(2)} დაიხარჯა.` })
+  }
+  return items
+}
+export function studyStage(stage: string) {
+  return ({ discovery: stageLabels.study, strategy: stageLabels.strategy, planning: stageLabels.week, week: stageLabels.week, creative: stageLabels.ideas } as Record<string, string>)[stage] ?? "დასაწყისი"
+}
+
+export type DayFacts = { registered: number; studies: number; payments: number; usd: number }
+export async function readLastDay(pool: Pool, now = new Date()): Promise<DayFacts> {
+  const since = new Date(now.getTime() - 86_400_000)
+  const [{ rows: [r] }, usage] = await Promise.all([
+    pool.query<Omit<DayFacts, "usd">>(`SELECT (SELECT count(*)::int FROM auth_user WHERE "createdAt">=$1) AS registered,
+      (SELECT count(*)::int FROM free_studies WHERE completed_at>=$1) AS studies,
+      (SELECT count(*)::int FROM sandbox_checkouts WHERE state='approved' AND checked_at>=$1) AS payments`, [since]),
+    readUsage(pool, { from: since.toISOString() }),
+  ])
+  return { ...r!, usd: summarizeCosts(usage).usd }
+}
+
+// ---- Money -----------------------------------------------------------------------
+
+export async function readMoney(pool: Pool) {
+  const [current, recent] = await Promise.all([
+    listOrders(pool, `WHERE ${CURRENT} ORDER BY c.cycle_end,c.id`, []),
+    listOrders(pool, "ORDER BY c.created_at DESC,c.id LIMIT 60", []),
+  ])
+  return { current, recent }
+}
+
+// ---- Log -------------------------------------------------------------------------
+
+export type LogEntry = { id: string; at: string; kind: "person" | "study" | "payment" | "request" | "publish" | "admin"; ownerId: string | null; person: string; text: string }
+export async function readLog(pool: Pool, limit = 120): Promise<LogEntry[]> {
+  const { rows } = await pool.query<{ id: string; at: Date; kind: LogEntry["kind"]; owner: string | null; person: string | null; code: string; extra: string | null }>(`
+    WITH ${effectivePublishResults()}
+    SELECT * FROM (
+      SELECT 'u'||id AS id,"createdAt" AS at,'person' AS kind,id AS owner,name AS person,'registered' AS code,NULL AS extra FROM auth_user
+      UNION ALL SELECT 'f'||f.owner_id,coalesce(f.completed_at,f.created_at),'study',u.id,u.name,'study.'||f.status,NULL
+        FROM free_studies f JOIN auth_user u ON u.id=f.owner_id
+      UNION ALL SELECT 'c'||c.id,coalesce(c.checked_at,c.created_at),'payment',u.id,u.name,
+          CASE WHEN c.renewal_of IS NOT NULL AND c.state='approved' THEN 'payment.renewed' ELSE 'payment.'||c.state END,(c.amount/100.0)::float8::text
+        FROM sandbox_checkouts c JOIN workspaces w ON w.id=c.workspace_id JOIN auth_user u ON u.id=w.owner_user_id
+      UNION ALL SELECT 'r'||c.id,coalesce(c.demo_refund_at,c.refund_requested_at),'payment',u.id,u.name,
+          CASE WHEN c.demo_refund_at IS NULL THEN 'refund.requested' ELSE 'refund.done' END,(c.amount/100.0)::float8::text
+        FROM sandbox_checkouts c JOIN workspaces w ON w.id=c.workspace_id JOIN auth_user u ON u.id=w.owner_user_id
+        WHERE c.demo_refund_at IS NOT NULL OR c.refund_requested_at IS NOT NULL
+      UNION ALL SELECT 'q'||r.id,r.created_at,'request',u.id,u.name,'request.new',r.kind FROM cabinet_site_requests r JOIN auth_user u ON u.id=r.owner_id
+      UNION ALL SELECT 'p'||o.id,o.recorded_at,'publish',u.id,u.name,'publish.'||o.status,p.name
+        FROM publish_outcomes o JOIN social_publish_attempts a ON a.id=o.attempt_id JOIN social_content_schedules s ON s.id=a.schedule_id
+        JOIN brands b ON b.id=s.brand_id JOIN workspaces w ON w.id=b.workspace_id JOIN auth_user u ON u.id=w.owner_user_id LEFT JOIN brand_profiles p ON p.brand_id=b.id
+      UNION ALL SELECT 'a'||a.id,a.created_at,'admin',u.id,u.name,a.action,a.actor_email FROM admin_actions a LEFT JOIN auth_user u ON u.id=a.owner_id
+    ) events ORDER BY at DESC,id LIMIT $1`, [limit])
+  return rows.map(r => ({ id: r.id, at: r.at.toISOString(), kind: r.kind, ownerId: r.owner, person: r.person ?? "—", text: logText(r.code, r.extra) }))
+}
+function logText(code: string, extra: string | null) {
+  const gel = extra ? ` · ${extra} ₾` : "", brand = extra ? `: ${extra}` : ""
+  return ({
+    registered: "დარეგისტრირდა",
+    "study.ready": "უფასო კვლევა დასრულდა", "study.failed": "უფასო კვლევა ჩავარდა", "study.running": "უფასო კვლევა დაიწყო",
+    "payment.created": "გადახდის გვერდი გახსნა" + gel, "payment.processing": "გადახდა მუშავდება" + gel, "payment.approved": "გადახდა დადასტურდა" + gel,
+    "payment.renewed": "გამოწერა განახლდა" + gel, "payment.declined": "გადახდა უარყოფილია" + gel, "payment.expired": "გადახდის ვადა გავიდა" + gel, "payment.reversed": "გადახდა გაუქმდა" + gel,
+    "refund.requested": "თანხის დაბრუნება მოითხოვა" + gel, "refund.done": "თანხა დაბრუნდა" + gel,
+    "request.new": `ახალი მოთხოვნა${extra ? ": " + (requestLabels[extra] ?? extra) : ""}`,
+    "publish.published": "პოსტი გამოქვეყნდა" + brand, "publish.unknownOutcome": "გამოქვეყნების შედეგი უცნობია" + brand, "publish.confirming": "გამოქვეყნება დასტურდება" + brand,
+    "publish.retryableFailure": "პოსტი ვერ გამოქვეყნდა, განმეორდება" + brand, "publish.permanentFailure": "პოსტი ვერ გამოქვეყნდა" + brand,
+    "request.start": `მოთხოვნაზე მუშაობა დაიწყო (${extra})`, "request.complete": `მოთხოვნა დასრულდა (${extra})`,
+    "request.close": `მოთხოვნა დაიხურა (${extra})`, "payment.reviewed": `გადახდის შეტყობინება გადამოწმდა (${extra})`,
+  } as Record<string, string>)[code] ?? code
+}
+
+// ---- Actions -----------------------------------------------------------------------
+
+const transitions = {
+  "request.start": { from: ["pending"], to: "working" },
+  "request.complete": { from: ["working"], to: "completed" },
+  "request.close": { from: ["pending", "working"], to: "closed" },
+} as const
+export type AdminAction = keyof typeof transitions | "payment.reviewed"
+export const isAdminAction = (value: string): value is AdminAction => value === "payment.reviewed" || Object.hasOwn(transitions, value)
+
+/** False when someone else, often the client, has already changed the item. */
+export async function applyAdminAction(pool: Pool, actor: string, action: AdminAction, target: string): Promise<boolean> {
+  const c = await pool.connect()
+  try {
+    await c.query("BEGIN")
+    const changed = action === "payment.reviewed"
+      ? await c.query<{ owner: string | null }>(`UPDATE flitt_test_events e SET needs_review=false WHERE event_digest=$1 AND needs_review
+          RETURNING (SELECT w.owner_user_id FROM sandbox_checkouts c JOIN workspaces w ON w.id=c.workspace_id WHERE c.id=e.order_id) AS owner`, [target])
+      : await c.query<{ owner: string | null }>(`UPDATE cabinet_site_requests SET status=$2,updated_at=clock_timestamp()
+          WHERE id=$1 AND status=ANY($3) RETURNING owner_id AS owner`, [target, transitions[action].to, transitions[action].from])
+    if (changed.rowCount !== 1) { await c.query("ROLLBACK"); return false }
+    await c.query("INSERT INTO admin_actions(actor_email,action,target,owner_id) VALUES($1,$2,$3,$4)", [actor, action, target, changed.rows[0]!.owner])
+    await c.query("COMMIT")
+    return true
+  } catch (error) { await c.query("ROLLBACK"); throw error } finally { c.release() }
 }

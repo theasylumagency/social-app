@@ -54,6 +54,7 @@ export type BrandModelExtractionDependencies = {
   readonly primaryModel?: string
   readonly fallbackModel?: string
   readonly callModel?: (request: BrandModelRequest) => Promise<unknown>
+  readonly onUsage?: (call: { model: string; usage: unknown; ok: boolean }) => void
 }
 
 const PRIMARY_MODEL = "gpt-5.4-nano"
@@ -327,6 +328,7 @@ function outputText(value: unknown): string | undefined {
 async function callOpenAi(
   request: BrandModelRequest,
   apiKey: string,
+  onUsage?: BrandModelExtractionDependencies["onUsage"],
 ): Promise<unknown> {
   const response = await fetch("https://api.openai.com/v1/responses", {
     method: "POST",
@@ -358,6 +360,7 @@ async function callOpenAi(
   }
   const payload: unknown = await response.json()
   const text = outputText(payload)
+  onUsage?.({ model: request.model, usage: isRecord(payload) ? payload.usage : null, ok: text !== undefined })
   if (text === undefined) {
     throw new Error("OpenAI extraction response had no output text")
   }
@@ -402,12 +405,13 @@ export async function analyzeBrandWebsiteWithModel(
     primaryModel = process.env.OPENAI_EXTRACTION_MODEL ?? PRIMARY_MODEL,
     fallbackModel = process.env.OPENAI_EXTRACTION_FALLBACK_MODEL ?? FALLBACK_MODEL,
     callModel,
+    onUsage,
   }: BrandModelExtractionDependencies = {},
 ): Promise<BrandModelAnalysis> {
   if (pages.length === 0 || (callModel === undefined && apiKey === undefined)) {
     return { attempted: false, modelsTried: [] }
   }
-  const invoke = callModel ?? ((request: BrandModelRequest) => callOpenAi(request, apiKey!))
+  const invoke = callModel ?? ((request: BrandModelRequest) => callOpenAi(request, apiKey!, onUsage))
   const modelsTried: string[] = []
   const run = async (model: string): Promise<GroundedBrandExtraction | undefined> => {
     modelsTried.push(model)

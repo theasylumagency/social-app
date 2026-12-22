@@ -4,7 +4,9 @@ These requests are for manual review. A test payment, a submitted form or a stat
 
 ## Read the queue
 
-On the UNDA server, use an authorized database session. The following read-only query lists requests waiting for review and those already being handled. Keep customer notes and contact details in this internal workflow.
+An administrator listed in `UNDA_ADMIN_EMAILS` sees the queue at `/admin` and moves a request from there: start, complete or close. Each change is atomic, is recorded in `admin_actions`, and has no effect if the customer has already withdrawn. The customer sees the new status in the cabinet and receives no email.
+
+Without the admin, use an authorized database session on the UNDA server. The following read-only query lists requests waiting for review and those already being handled. Keep customer notes and contact details in this internal workflow.
 
 ```sql
 BEGIN READ ONLY;
@@ -35,4 +37,4 @@ COMMIT;
 - Compare the original site host and brand with the current profile. Confirm subscription, scope, owner approval and any separately priced work.
 - An annual prepaid Single cycle offers one informational site (`site`) or, by agreement, a campaign page (`campaign`). These share a slot across all brands, including archived ones. A completed project consumes the slot for that cycle.
 - `analytics` requests ask for setup guidance and never provide account access. `estimate` requests ask for an individual proposal. Neither consumes the included project.
-- Customers can withdraw a `pending` request. When authorized to begin work, an operator must atomically transition the matching ID from `pending` to `working`, update `updated_at` and verify one row changed. If the customer has already withdrawn, stop. Show `completed` only once delivered. `closed` releases the slot when the project will not proceed. There is no public operator endpoint.
+- Customers can withdraw a `pending` request. When authorized to begin work, an operator must atomically transition the matching ID from `pending` to `working`, update `updated_at` and verify one row changed. If the customer has already withdrawn, stop. Show `completed` only once delivered. `closed` releases the slot when the project will not proceed. The admin does this for you; by hand, apply the same conditions.

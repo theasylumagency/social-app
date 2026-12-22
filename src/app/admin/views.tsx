@@ -1,280 +1,281 @@
 import Link from "next/link"
-
+import type { ReactNode } from "react"
 import {
-  customerWorkspaceName,
-  planLabels,
-  subscriptionLifecycleLabels,
-  workspaceHealthLabels,
-  type AdminAuditEvent,
-  type AdminCustomer,
-  type AdminIntervention,
-  type InterventionPriority,
-  type SubscriptionLifecycle,
-  type WorkspaceHealth,
+  CLIENT_COST_LIMIT_USD, monthlyGel, NO_OWNER, planName, requestLabels, requestStatusLabels, segmentLabels, stageLabels,
+  type CostSummary, type Month, type Segment, type Stage, type TodayItem,
 } from "../../application/admin-console/model"
-import { displayDate } from "../../application/dashboard/model"
-import type { AdminCustomerDetail } from "../../infrastructure/postgres/admin-console-store"
-import { AdminIcon } from "./shell"
+import { studyStage, type DayFacts, type LogEntry, type MonthCosts, type Order, type Person, type PersonDetail } from "../../infrastructure/postgres/admin-console-store"
 
-const healthOrder: WorkspaceHealth[] = ["healthy", "needsAttention", "blocked", "inactive"]
+type Rate = { rate: number; date: string } | null
+const zone = "Asia/Tbilisi"
+const day = (value: string) => new Date(value).toLocaleDateString("ka-GE", { timeZone: zone, day: "numeric", month: "long", year: "numeric" })
+const moment = (value: string) => new Date(value).toLocaleString("ka-GE", { timeZone: zone, day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })
+const monthName = (key: string) => new Date(key + "-15T00:00:00Z").toLocaleDateString("ka-GE", { timeZone: "UTC", month: "long", year: "numeric" })
+const usd = (value: number) => "$" + (value > 0 && value < 0.01 ? "0.01-ზე ნაკლები" : value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
+const gel = (value: number) => value.toLocaleString("ka-GE", { maximumFractionDigits: value % 1 ? 2 : 0 }) + "\u00a0₾"
+const number = (value: number) => value.toLocaleString("ka-GE")
+const percent = (part: number, whole: number) => whole > 0 ? Math.round(part / whole * 100) + "%" : "—"
+const personLink = (id: string) => "/admin/people/" + encodeURIComponent(id)
+const periodName = (period: string | null) => period === "year" ? "წლიური" : period === "month" ? "თვიური" : ""
 
-function date(value: string) {
-  return displayDate(value, { year: "numeric" })
+function ago(value: string) {
+  const minutes = Math.max(0, Math.round((Date.now() - Date.parse(value)) / 60_000))
+  if (minutes < 60) return minutes < 2 ? "ახლახან" : minutes + " წუთის წინ"
+  const hours = Math.round(minutes / 60)
+  return hours < 36 ? hours + " საათის წინ" : Math.round(hours / 24) + " დღის წინ"
+}
+const Time = ({ value }: { value: string }) => <time dateTime={value} title={moment(value)}>{ago(value)}</time>
+const Head = ({ title, children }: { title: string; children?: ReactNode }) => <header className="adm-head"><h1>{title}</h1>{children}</header>
+const Testing = () => <p className="adm-test">ყველა გადახდა სატესტოა. ეს თანხები შემოსავალი არ არის.</p>
+
+// ---- Today ------------------------------------------------------------------
+
+const kinds: Record<TodayItem["kind"], string> = { request: "მოთხოვნა", refund: "დაბრუნება", payment: "გადახდა", study: "კვლევა", work: "სამუშაო", publish: "პუბლიკაცია", cost: "ხარჯი" }
+
+function Act({ action, target, children, main }: { action: string; target: string; children: ReactNode; main?: boolean }) {
+  return <form action="/admin/action" method="post">
+    <input type="hidden" name="target" value={target} />
+    <button name="action" value={action} className={main ? "adm-button" : "adm-button adm-plain"}>{children}</button>
+  </form>
+}
+function Confirm({ label, text, children }: { label: string; text: string; children: ReactNode }) {
+  return <details className="adm-confirm"><summary>{label}</summary><div><p>{text}</p>{children}</div></details>
+}
+function Actions({ item }: { item: TodayItem }) {
+  if (item.event) return <Act action="payment.reviewed" target={item.event} main>გადავამოწმე</Act>
+  if (!item.request) return null
+  const { id, status } = item.request
+  return <>
+    {status === "pending" ? <Act action="request.start" target={id} main>მუშაობის დაწყება</Act>
+      : <Confirm label="დასრულდა" text="კლიენტი კაბინეტში ნახავს, რომ სამუშაო ჩაბარებულია. მონიშნე მხოლოდ ჩაბარების შემდეგ.">
+        <Act action="request.complete" target={id} main>დიახ, ჩაბარებულია</Act></Confirm>}
+    <Confirm label="დახურვა" text="მოთხოვნა შეუსრულებლად დაიხურება და კლიენტს ახლის გაგზავნა შეეძლება.">
+      <Act action="request.close" target={id}>დიახ, დაიხუროს</Act></Confirm>
+  </>
+}
+export function TodayList({ items, link = true }: { items: TodayItem[]; link?: boolean }) {
+  return <ul className="adm-items">{items.map(item => <li key={item.key} data-kind={item.kind}>
+    <div className="adm-meta"><span>{kinds[item.kind]}</span>{item.kind !== "cost" && <Time value={item.since} />}</div>
+    <h2>{item.title}</h2>
+    <p>{link && item.ownerId ? <Link href={personLink(item.ownerId)}>{item.person}</Link> : item.person}{item.detail && <> · {item.detail}</>}</p>
+    {item.note && <blockquote>{item.note}</blockquote>}
+    {(item.request || item.event) && <div className="adm-actions"><Actions item={item} /></div>}
+  </li>)}</ul>
 }
 
-function dateTime(value: string) {
-  return displayDate(value, { year: "numeric", hour: "2-digit" })
-}
-
-function relativeTime(value: string, now = new Date()) {
-  const difference = Math.max(0, now.getTime() - Date.parse(value))
-  const minutes = Math.floor(difference / 60_000)
-  if (minutes < 1) return "ახლახან"
-  if (minutes < 60) return `${minutes} წუთის წინ`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours} საათის წინ`
-  const days = Math.floor(hours / 24)
-  if (days < 30) return `${days} დღის წინ`
-  return date(value)
-}
-
-function PageHeading({ eyebrow, title, description, meta }: { eyebrow: string; title: string; description: string; meta?: string }) {
-  return <header className="admin-page-heading">
-    <div><p className="admin-eyebrow">{eyebrow}</p><h1>{title}</h1><p>{description}</p></div>
-    {meta ? <span className="admin-heading-meta"><span className="admin-live-dot" />{meta}</span> : null}
-  </header>
-}
-
-export function HealthPill({ status }: { status: WorkspaceHealth }) {
-  return <span className={`admin-status health-${status}`}><i />{workspaceHealthLabels[status]}</span>
-}
-
-export function SubscriptionPill({ lifecycle }: { lifecycle: SubscriptionLifecycle }) {
-  return <span className={`admin-status subscription-${lifecycle}`}><i />{subscriptionLifecycleLabels[lifecycle]}</span>
-}
-
-function PriorityPill({ priority }: { priority: InterventionPriority }) {
-  const labels: Record<InterventionPriority, string> = { urgent: "სასწრაფო", normal: "ჩვეულებრივი", low: "დაბალი" }
-  return <span className={`admin-priority priority-${priority}`}>{labels[priority]}</span>
-}
-
-function MetricCard({ label, value, note, tone = "plain" }: { label: string; value: number; note: string; tone?: "plain" | "accent" | "warning" }) {
-  return <article className={`admin-metric admin-metric-${tone}`}>
-    <div><span>{label}</span><AdminIcon name="activity" /></div><strong>{value}</strong><p>{note}</p>
-  </article>
-}
-
-function EmptyState({ title, detail }: { title: string; detail: string }) {
-  return <div className="admin-empty"><span>✓</span><h3>{title}</h3><p>{detail}</p></div>
-}
-
-function CustomerLink({ customer }: { customer: Pick<AdminCustomer, "id" | "name" | "email"> }) {
-  return <Link className="admin-customer-identity" href={`/admin/customers/${encodeURIComponent(customer.id)}`}>
-    <span>{customer.name.slice(0, 1).toLocaleUpperCase("ka-GE")}</span>
-    <div><strong>{customer.name}</strong><small>{customer.email}</small></div>
-  </Link>
-}
-
-function AuditList({ events, compact = false }: { events: readonly AdminAuditEvent[]; compact?: boolean }) {
-  if (events.length === 0) return <EmptyState title="მნიშვნელოვანი ცვლილებები არ არის" detail="სისტემის ოპერაციული მოვლენები აქ გამოჩნდება." />
-  const categoryLabels: Record<AdminAuditEvent["category"], string> = {
-    subscription: "გამოწერა", onboarding: "Onboarding", connection: "კავშირი", publishing: "გამოქვეყნება",
-  }
-  return <div className={`admin-event-list ${compact ? "is-compact" : ""}`}>
-    {events.map((event) => <article key={event.id} className={`admin-event event-${event.category}`}>
-      <span className="admin-event-mark" />
-      <div><div className="admin-event-topline"><span>{categoryLabels[event.category]}</span><time dateTime={event.occurredAt}>{compact ? relativeTime(event.occurredAt) : dateTime(event.occurredAt)}</time></div>
-        <h3>{event.title}</h3><p>{event.detail}</p>
-        {compact ? null : <small><Link href={`/admin/customers/${encodeURIComponent(event.customerId)}`}>{event.customerName}</Link> · მოქმედი პირი: {event.actor}</small>}
+export function TodayView({ items, facts, saved, changed }: { items: TodayItem[]; facts: DayFacts; saved: boolean; changed: boolean }) {
+  const open = items.filter(i => i.request?.status !== "working"), working = items.filter(i => i.request?.status === "working")
+  return <>
+    <Head title={open.length ? `გადასახედია ${open.length} საქმე` : "გადასახედი არაფერია"}>
+      <p>{new Date().toLocaleDateString("ka-GE", { timeZone: zone, weekday: "long", day: "numeric", month: "long" })}</p>
+    </Head>
+    {saved && <p role="status" className="cab-notice">ცვლილება შენახულია.</p>}
+    {changed && <p role="alert" className="cab-alert">ეს საქმე უკვე შეცვლილია, შესაძლოა კლიენტმა გააუქმა. ქვემოთ ახალი მდგომარეობაა.</p>}
+    <div className="adm-split">
+      <div>
+        {open.length ? <TodayList items={open} /> : <p className="adm-quiet">აქ საქმე მხოლოდ მაშინ გამოჩნდება, როცა ადამიანი დასჭირდება.</p>}
+        {!!working.length && <section className="adm-block"><h2 className="adm-label">მიმდინარეობს</h2><TodayList items={working} /></section>}
       </div>
-    </article>)}
+      <aside>
+        <h2 className="adm-label">ბოლო 24 საათი</h2>
+        <dl className="adm-facts">
+          <div><dt>რეგისტრაცია</dt><dd>{facts.registered}</dd></div>
+          <div><dt>დასრულებული კვლევა</dt><dd>{facts.studies}</dd></div>
+          <div><dt>დადასტურებული გადახდა</dt><dd>{facts.payments}</dd></div>
+          <div><dt>მოდელების ხარჯი</dt><dd>{usd(facts.usd)}</dd></div>
+        </dl>
+      </aside>
+    </div>
+  </>
+}
+
+// ---- People -------------------------------------------------------------------
+
+const filters: { key: string; label: string; has: Segment[] }[] = [
+  { key: "", label: "ყველა", has: [] },
+  { key: "new", label: "კვლევამდე", has: ["unverified", "registered", "studying", "studyFailed"] },
+  { key: "studied", label: "კვლევა აქვს", has: ["studied"] },
+  { key: "paying", label: "გამოწერა აქვს", has: ["paying", "refund"] },
+  { key: "former", label: "წავიდა", has: ["former"] },
+]
+const SegmentTag = ({ value }: { value: Segment }) => <span className="adm-tag" data-segment={value}>{segmentLabels[value]}</span>
+
+export function PeopleView({ people, search, filter, stats }: { people: Person[]; search: string; filter: string; stats: boolean }) {
+  const active = filters.find(f => f.key === filter) ?? filters[0]!
+  const needle = search.trim().toLocaleLowerCase("ka-GE")
+  const found = needle ? people.filter(p => [p.name, p.email, ...p.brands].some(v => v.toLocaleLowerCase("ka-GE").includes(needle))) : people
+  const shown = active.has.length ? found.filter(p => active.has.includes(p.segment)) : found
+  const href = (key: string) => "/admin/people" + (key || needle ? "?" + new URLSearchParams({ ...(key ? { show: key } : {}), ...(needle ? { q: search.trim() } : {}) }) : "")
+  return <>
+    <Head title="ადამიანები"><p>{number(people.length)} ანგარიში</p></Head>
+    <div className="adm-tools">
+      <nav aria-label="ფილტრი" className="adm-chips">{filters.map(f => <Link key={f.key} href={href(f.key)} aria-current={f === active ? "page" : undefined}>
+        {f.label} <span>{f.has.length ? found.filter(p => f.has.includes(p.segment)).length : found.length}</span></Link>)}</nav>
+      <form action="/admin/people" role="search">{active.key && <input type="hidden" name="show" value={active.key} />}
+        <input type="search" name="q" defaultValue={search} placeholder="სახელი, ელფოსტა ან ბრენდი" aria-label="ძებნა" /><button className="adm-button adm-plain">ძებნა</button></form>
+    </div>
+    {shown.length ? <table className="adm-table">
+      <thead><tr><th scope="col">ადამიანი</th><th scope="col">სად არის</th><th scope="col">ბრენდი</th><th scope="col">ბოლოს შემოვიდა</th><th scope="col" className="num">ხარჯი ამ თვეში</th></tr></thead>
+      <tbody>{shown.map(p => <tr key={p.id}>
+        <th scope="row"><Link href={personLink(p.id)}>{p.name}</Link><small>{p.email}</small></th>
+        <td><SegmentTag value={p.segment} />{p.plan && <small>{planName(p.plan)}, {periodName(p.period)}</small>}</td>
+        <td data-label="ბრენდი" data-none={!p.brands.length || undefined}>{p.brands.join(", ") || "—"}</td>
+        <td data-label="ბოლოს შემოვიდა" data-none={!p.lastSeenAt || undefined}>{p.lastSeenAt ? <Time value={p.lastSeenAt} /> : "—"}</td>
+        <td data-label="ხარჯი ამ თვეში" className="num"><Cost value={p.monthUsd} /></td>
+      </tr>)}</tbody>
+    </table> : <p className="adm-quiet">ასეთი ანგარიში ვერ მოიძებნა.</p>}
+    {stats && <Link href="/cabinet?tab=study-stats" prefetch={false} className="adm-more">უფასო კვლევების სტატისტიკა →</Link>}
+  </>
+}
+function Cost({ value }: { value: number }) {
+  return value > CLIENT_COST_LIMIT_USD ? <strong className="adm-over" title={`თვიური ზღვარი $${CLIENT_COST_LIMIT_USD}`}>{usd(value)}<span className="adm-sr"> ზღვარს გადასცდა</span></strong> : <>{usd(value)}</>
+}
+
+const work: Record<string, string> = { queued: "რიგშია", running: "მზადდება", ready: "მზადაა", failed: "ჩავარდა", approved: "დამტკიცებულია", proposed: "შეთავაზებულია",
+  changesRequested: "ცვლილება მოითხოვა", superseded: "შეიცვალა ახლით" }
+const failures: Record<string, string> = { technical: "ტექნიკური შეფერხება", busy: "სერვისი გადატვირთული იყო", unavailable: "საიტი ვერ გაიხსნა", insufficient: "ინფორმაცია არ ეყო" }
+
+export function PersonView({ detail: d, items, rate, testing }: { detail: PersonDetail; items: TodayItem[]; rate: Rate; testing: boolean }) {
+  const p = d.person, first = [...d.orders].reverse().find(o => o.cycleStart)
+  const monthly = p.plan && p.period ? monthlyGel(p.plan, p.period) : null
+  const steps: { name: string; done: boolean; text: string }[] = [
+    { name: "რეგისტრაცია", done: true, text: day(p.joinedAt) + (p.segment === "unverified" ? ", ელფოსტა დასადასტურებელია" : "") },
+    { name: "უფასო კვლევა", done: d.study?.status === "ready", text: !d.study ? "არ დაუწყია" : d.study.status === "ready" ? day(d.study.finishedAt!)
+      : d.study.status === "failed" || d.study.stale ? `${failures[d.study.error] ?? "შეწყდა"}, ეტაპი: ${studyStage(d.study.stage)}` : `მიდის: ${studyStage(d.study.stage)}` },
+    { name: "გადახდა", done: !!first, text: first ? `${day(first.cycleStart!)}, ${planName(first.plan)}` : "არ გადაუხდია" },
+  ]
+  return <>
+    <Link href="/admin/people" className="adm-more">← ადამიანები</Link>
+    <Head title={p.name}><p><a href={"mailto:" + p.email}>{p.email}</a></p><SegmentTag value={p.segment} /></Head>
+    <ol className="adm-steps">{steps.map(s => <li key={s.name} data-done={s.done}><strong>{s.name}</strong><span>{s.text}</span></li>)}</ol>
+    {!!items.length && <section className="adm-block"><h2 className="adm-label">გადასახედი</h2><TodayList items={items} link={false} /></section>}
+
+    <section className="adm-block"><h2>ხარჯი</h2>
+      <p className="adm-lead">ამ თვეში <Cost value={p.monthUsd} />, სულ {usd(p.totalUsd)}.
+        {monthly !== null && rate ? ` ამ თვის ხარჯი გამოწერის თვიური ფასის ${percent(p.monthUsd * rate.rate, monthly)}-ია.` : ""}
+        {p.monthUsd > CLIENT_COST_LIMIT_USD ? ` ზღვარი $${CLIENT_COST_LIMIT_USD}-ია.` : ""}</p>
+      {d.costs.calls ? <div className="adm-columns">
+        <div><h3>რაში დაიხარჯა</h3><Bars rows={d.costs.byStage.map(s => ({ key: s.key, name: stageLabels[s.key as Stage], usd: s.usd, calls: s.calls }))} /></div>
+        <div><h3>თვეების მიხედვით</h3><Bars rows={d.months.slice(0, 6).map(m => ({ key: m.key, name: monthName(m.key), usd: m.usd }))} /></div>
+      </div> : <p className="adm-quiet">მოდელები ჯერ არ გამოუყენებია.</p>}
+      <Gaps costs={d.costs} />
+    </section>
+
+    <section className="adm-block"><h2>ბრენდები</h2>{d.brands.length ? <table className="adm-table">
+      <thead><tr><th scope="col">ბრენდი</th><th scope="col">სტრატეგია</th><th scope="col">კვირის გეგმა</th><th scope="col">პოსტები</th><th scope="col" className="num">ხარჯი სულ</th></tr></thead>
+      <tbody>{d.brands.map(b => <tr key={b.id}><th scope="row">{b.name}<small>{[b.archived && "არქივი", b.website.replace(/^https?:\/\//, "").replace(/\/$/, "")].filter(Boolean).join(" · ")}</small></th>
+        {([["სტრატეგია", b.strategy], ["კვირის გეგმა", b.week], ["პოსტები", b.posts]] as const).map(([label, state]) => <td key={label} data-label={label} data-bad={state === "failed" || undefined}>{state ? work[state] ?? state : "—"}</td>)}
+        <td className="num" data-label="ხარჯი სულ">{usd(b.usd)}</td></tr>)}</tbody></table> : <p className="adm-quiet">ბრენდი ჯერ არ დაუმატებია.</p>}
+      {!!d.connections.length && <p>კავშირები: {d.connections.map(c => `${c.channel[0]!.toUpperCase() + c.channel.slice(1)}${c.name ? ` (${c.name})` : ""}, ${c.status === "connected" ? (c.canPublish ? "მუშაობს" : "გამოქვეყნების უფლება აკლია") : "გათიშულია"}`).join("; ")}.</p>}
+      {d.publishing.published + d.publishing.failed + d.publishing.unresolved > 0 && <p>პოსტები: გამოქვეყნდა {d.publishing.published}, ჩავარდა {d.publishing.failed}, შედეგი უცნობია {d.publishing.unresolved}.</p>}
+    </section>
+
+    <section className="adm-block"><h2>გადახდები</h2>{testing && !!d.orders.length && <Testing />}
+      {d.orders.length ? <Orders orders={d.orders} /> : <p className="adm-quiet">შეკვეთა ჯერ არ აქვს.</p>}</section>
+    {!!d.requests.length && <section className="adm-block"><h2>მოთხოვნები</h2><ul className="adm-plainlist">{d.requests.map(r => <li key={r.id}>
+      <strong>{requestLabels[r.kind]}</strong> · {r.brand} · {requestStatusLabels[r.status]} · {day(r.createdAt)}{r.note && <blockquote>{r.note}</blockquote>}</li>)}</ul></section>}
+  </>
+}
+
+// ---- Money ---------------------------------------------------------------------
+
+function orderState(o: Order) {
+  if (o.refundedAt) return "თანხა დაბრუნდა"
+  if (o.refundRequestedAt) return "დაბრუნებას ელოდება"
+  if (o.state === "approved") return o.current ? "მოქმედია" : "დასრულდა"
+  return { created: "გადახდა არ დაუსრულებია", processing: "მუშავდება", declined: "უარყოფილია", expired: "ვადა გაუვიდა", reversed: "გაუქმდა" }[o.state]
+}
+function Orders({ orders, person }: { orders: Order[]; person?: boolean }) {
+  return <table className="adm-table"><thead><tr>{person && <th scope="col">ადამიანი</th>}<th scope="col">თარიღი</th><th scope="col">ტარიფი</th><th scope="col">მდგომარეობა</th><th scope="col" className="num">თანხა</th></tr></thead>
+    <tbody>{orders.map(o => <tr key={o.id}>{person && <th scope="row"><Link href={personLink(o.ownerId)}>{o.person}</Link></th>}
+      <td data-label="თარიღი">{day(o.createdAt)}</td><td data-label="ტარიფი">{planName(o.plan)}, {periodName(o.period)}{o.renewal && <small>განახლება</small>}</td>
+      <td data-label="მდგომარეობა">{orderState(o)}</td><td data-label="თანხა" className="num">{gel(o.amountGel)}</td></tr>)}</tbody></table>
+}
+const within = (date: string, days: number) => Date.parse(date) < Date.now() + days * 86_400_000
+export function MoneyView({ current, recent, testing }: { current: Order[]; recent: Order[]; testing: boolean }) {
+  const active = current.filter(o => !o.refundRequestedAt)
+  const monthly = active.reduce((sum, o) => sum + (monthlyGel(o.plan, o.period) ?? 0), 0)
+  const ending = active.filter(o => within(o.cycleEnd!, 14))
+  return <>
+    <Head title="ფული">{testing && <Testing />}</Head>
+    <dl className="adm-figures">
+      <div><dt>მოქმედი გამოწერა</dt><dd>{active.length}</dd></div>
+      <div><dt>თვიური ღირებულება</dt><dd>{gel(Math.round(monthly))}</dd><small>წლიური ტარიფი 12 თვეზეა გაყოფილი</small></div>
+      <div><dt>14 დღეში იწურება</dt><dd>{ending.length}</dd><small>{ending.filter(o => o.renews).length} თავად განახლდება</small></div>
+    </dl>
+    <section className="adm-block"><h2>მოქმედი გამოწერები</h2>{current.length ? <table className="adm-table">
+      <thead><tr><th scope="col">ადამიანი</th><th scope="col">ტარიფი</th><th scope="col">მოქმედებს</th><th scope="col">შემდეგ</th></tr></thead>
+      <tbody>{current.map(o => <tr key={o.id}><th scope="row"><Link href={personLink(o.ownerId)}>{o.person}</Link></th>
+        <td data-label="ტარიფი">{planName(o.plan)}, {periodName(o.period)}</td><td data-label="მოქმედებს">{day(o.cycleEnd!)}-მდე</td>
+        <td data-label="შემდეგ">{o.refundRequestedAt ? "თანხა დაბრუნდება" : o.renews ? "თავად განახლდება" : "დასრულდება"}</td></tr>)}</tbody></table>
+      : <p className="adm-quiet">მოქმედი გამოწერა არ არის.</p>}</section>
+    <section className="adm-block"><h2>ბოლო შეკვეთები</h2>{recent.length ? <Orders orders={recent} person /> : <p className="adm-quiet">შეკვეთა ჯერ არ ყოფილა.</p>}</section>
+  </>
+}
+
+// ---- Costs ------------------------------------------------------------------------
+
+function Bars({ rows }: { rows: { key: string; name: string; usd: number; calls?: number }[] }) {
+  const top = Math.max(...rows.map(r => r.usd), 0)
+  return <ul className="adm-bars">{rows.map(r => <li key={r.key} title={r.calls === undefined ? undefined : number(r.calls) + " გამოძახება"}>
+    <span>{r.name}</span><strong>{usd(r.usd)}</strong><i aria-hidden="true" style={{ width: top ? Math.max(r.usd / top * 100, r.usd ? 0.6 : 0) + "%" : 0 }} /></li>)}</ul>
+}
+function Gaps({ costs }: { costs: CostSummary }) {
+  if (!costs.unpriced.length && !costs.unmeteredCalls) return null
+  return <div className="adm-gaps">
+    {costs.unpriced.map(m => <p key={m.model} role="alert"><strong>{m.model}</strong>: ფასი არ ვიცით, {number(m.calls)} გამოძახება ჯამში არ შედის. ფასი ემატება ფაილში prices.ts.</p>)}
+    {!!costs.unmeteredCalls && <p>{number(costs.unmeteredCalls)} გამოძახებაზე OpenAI-მ ტოკენები არ დააბრუნა, ძირითადად შეწყვეტის გამო. რეალური ანგარიში შეიძლება ოდნავ მეტი იყოს.</p>}
   </div>
 }
-
-export function OverviewView({ customers, interventions, audit }: { customers: AdminCustomer[]; interventions: AdminIntervention[]; audit: AdminAuditEvent[] }) {
-  const active = customers.filter((customer) => customer.subscription.lifecycle === "active").length
-  const expired = customers.filter((customer) => customer.subscription.lifecycle === "expired").length
-  const healthy = customers.filter((customer) => customer.health === "healthy").length
-  const blocked = customers.filter((customer) => customer.health === "blocked").length
-  const attention = customers.filter((customer) => customer.health === "needsAttention").length
-  const total = Math.max(customers.length, 1)
-  return <>
-    <PageHeading eyebrow="Operations overview" title="დღეს სად გვჭირდება ჩარევა?" description="კლიენტების, სამუშაო სივრცეებისა და ოპერაციული რისკების მოკლე, ცოცხალი სურათი." meta={`განახლდა ${dateTime(new Date().toISOString())}`} />
-    <section className="admin-metrics" aria-label="ძირითადი მაჩვენებლები">
-      <MetricCard label="აქტიური გამოწერები" value={active} note={`${customers.length} რეგისტრირებული კლიენტიდან`} tone="accent" />
-      <MetricCard label="გამართული სივრცეები" value={healthy} note={`${Math.round(healthy / total * 100)}% მიმდინარე სამუშაო სივრცეებიდან`} />
-      <MetricCard label="ღია ჩარევები" value={interventions.length} note={interventions.some((item) => item.reason.priority === "urgent") ? "სასწრაფო შემთხვევაც არის" : "სასწრაფო შემთხვევა არ არის"} tone={interventions.length ? "warning" : "plain"} />
-      <MetricCard label="ვადაგასული გამოწერები" value={expired} note="ისტორიაში რჩება, არ იშლება" />
-    </section>
-
-    <div className="admin-overview-grid">
-      <section className="admin-panel admin-attention-panel">
-        <div className="admin-panel-heading"><div><p className="admin-eyebrow">Priority queue</p><h2>ახლა საყურადღებო</h2></div><Link href="/admin/interventions">ყველას ნახვა <AdminIcon name="arrow" /></Link></div>
-        {interventions.length === 0 ? <EmptyState title="ჩარევა საჭირო არ არის" detail="ამ მომენტისთვის ადამიანის მოქმედების მომთხოვნი შემთხვევა არ ჩანს." /> : <div className="admin-intervention-list compact">
-          {interventions.slice(0, 5).map((item) => <InterventionCard key={item.id} intervention={item} compact />)}
-        </div>}
-      </section>
-      <section className="admin-panel admin-health-panel">
-        <div className="admin-panel-heading"><div><p className="admin-eyebrow">Workspace health</p><h2>სივრცეების მდგომარეობა</h2></div></div>
-        <div className="admin-health-summary">
-          {healthOrder.map((status) => {
-            const count = customers.filter((customer) => customer.health === status).length
-            return <div key={status}><div><HealthPill status={status} /><strong>{count}</strong></div><span><i className={`health-bar-${status}`} style={{ width: `${count / total * 100}%` }} /></span></div>
-          })}
-        </div>
-        <p className="admin-panel-note">Health ეფუძნება განმარტებად მიზეზებს — numeric score არ გამოიყენება.</p>
-        <div className="admin-health-totals"><span><strong>{attention}</strong> ყურადღება</span><span><strong>{blocked}</strong> დაბლოკილი</span></div>
-      </section>
-    </div>
-
-    <section className="admin-panel admin-changes-panel">
-      <div className="admin-panel-heading"><div><p className="admin-eyebrow">Meaningful changes</p><h2>რა შეიცვალა</h2></div><Link href="/admin/audit">სრული აუდიტი <AdminIcon name="arrow" /></Link></div>
-      <AuditList events={audit.slice(0, 6)} compact />
-    </section>
-  </>
+function DayChart({ month, costs }: { month: Month; costs: CostSummary }) {
+  const values = new Map(costs.byDay.map(d => [d.key, d])), top = Math.max(...costs.byDay.map(d => d.usd), 0)
+  const days = Array.from({ length: month.days }, (_, i) => { const key = `${month.key}-${String(i + 1).padStart(2, "0")}`; return { key, n: i + 1, usd: values.get(key)?.usd ?? 0, calls: values.get(key)?.calls ?? 0 } })
+  const name = new Date(month.key + "-15T00:00:00Z").toLocaleDateString("ka-GE", { timeZone: "UTC", month: "long" })
+  const peak = days.find(d => d.usd === top && top > 0)
+  return <figure className="adm-chart"><figcaption>ხარჯი დღეების მიხედვით{peak && <span>ყველაზე მეტი {peak.n} რიცხვში: {usd(peak.usd)}</span>}</figcaption>
+    <ol>{days.map(d => <li key={d.key} tabIndex={d.usd ? 0 : undefined}><i style={{ height: top ? d.usd / top * 100 + "%" : 0 }} />
+      <span className="adm-tip">{d.n} {name}: {usd(d.usd)}, {number(d.calls)} გამოძახება</span><b aria-hidden="true">{d.n === 1 || d.n % 5 === 0 ? d.n : ""}</b></li>)}</ol></figure>
 }
-
-export function CustomersView({ customers, query, filter }: { customers: AdminCustomer[]; query: string; filter: string }) {
-  const normalized = query.trim().toLocaleLowerCase("ka-GE")
-  const filtered = customers.filter((customer) => {
-    const matchesQuery = !normalized || [customer.name, customer.email, ...customer.brandNames].some((value) => value.toLocaleLowerCase("ka-GE").includes(normalized))
-    const matchesFilter = filter === "all"
-      || customer.subscription.lifecycle === filter
-      || customer.health === filter
-      || (filter === "attention" && customer.health === "needsAttention")
-    return matchesQuery && matchesFilter
-  })
-  const filters = [
-    ["all", "ყველა"], ["active", "აქტიური"], ["expired", "ვადაგასული"], ["attention", "საყურადღებო"], ["blocked", "დაბლოკილი"], ["inactive", "არააქტიური"],
-  ] as const
+export function CostsView({ costs: c, month, current, rate }: { costs: MonthCosts; month: Month; current: string; rate: Rate }) {
+  const s = c.summary, people = s.byOwner.filter(o => o.usd > 0 || o.key !== NO_OWNER)
+  const averageStudy = c.studies.finished ? c.studies.usd / c.studies.finished : null
   return <>
-    <PageHeading eyebrow="Customer directory" title="კლიენტები" description="ანგარიში, ბრენდი, გამოწერა და სამუშაო სივრცის მდგომარეობა ერთ ხედში." meta={`${customers.length} კლიენტი`} />
-    <section className="admin-panel admin-directory">
-      <div className="admin-directory-tools">
-        <form className="admin-search" action="/admin/customers">
-          <AdminIcon name="search" /><label className="sr-only" htmlFor="admin-search">კლიენტის ძებნა</label>
-          <input id="admin-search" name="q" defaultValue={query} placeholder="სახელი, ელფოსტა ან ბრენდი…" />
-          {filter !== "all" ? <input type="hidden" name="filter" value={filter} /> : null}
-          <button>ძებნა</button>
-        </form>
-        <div className="admin-filters" aria-label="კლიენტების ფილტრი">
-          {filters.map(([value, label]) => <Link key={value} className={filter === value ? "is-active" : ""} href={`/admin/customers?filter=${value}${query ? `&q=${encodeURIComponent(query)}` : ""}`}>{label}</Link>)}
-        </div>
+    <Head title="ხარჯი"><nav className="adm-month" aria-label="თვე">
+      <Link href={"/admin/costs?month=" + month.previous} aria-label="წინა თვე">←</Link><strong>{monthName(month.key)}</strong>
+      {month.key < current ? <Link href={"/admin/costs?month=" + month.next} aria-label="შემდეგი თვე">→</Link> : <span aria-hidden="true">→</span>}</nav></Head>
+    <dl className="adm-figures">
+      <div><dt>სულ მოდელებში</dt><dd>{usd(s.usd)}</dd><small>{rate ? `დაახლოებით ${gel(Math.round(s.usd * rate.rate))} · ` : ""}წინა თვეში {usd(c.previousUsd)}</small></div>
+      <div><dt>ერთი უფასო კვლევა</dt><dd>{averageStudy === null ? "—" : usd(averageStudy)}</dd><small>{c.studies.finished ? `დასრულდა ${c.studies.finished}, საშუალო ფასი` : "ამ თვეში არ დასრულებულა"}</small></div>
+      <div><dt>ერთი გადამხდელის მოყვანა</dt><dd>{c.converted ? usd(s.freeStudyUsd / c.converted) : "—"}</dd><small>{c.converted ? `კვლევების ხარჯი გაყოფილი ${c.converted} ახალ გადამხდელზე` : `კვლევებში ${usd(s.freeStudyUsd)}, ახალი გადამხდელი არ არის`}</small></div>
+      <div><dt>უარყოფილ პასუხებზე</dt><dd>{usd(s.rejectedUsd)}</dd><small>{percent(s.rejectedUsd, s.usd)} · {number(s.rejectedCalls)} პასუხმა შემოწმება ვერ გაიარა</small></div>
+    </dl>
+    <Gaps costs={s} />
+    {s.calls ? <>
+      <DayChart month={month} costs={s} />
+      <div className="adm-columns">
+        <section><h2>რაში</h2><Bars rows={s.byStage.map(x => ({ key: x.key, name: stageLabels[x.key as Stage], usd: x.usd, calls: x.calls }))} /></section>
+        <section><h2>რომელ მოდელში</h2><Bars rows={s.byModel.map(x => ({ key: x.key, name: x.key, usd: x.usd, calls: x.calls }))} /></section>
       </div>
-      <div className="admin-table-wrap">
-        <table className="admin-table">
-          <thead><tr><th>კლიენტი</th><th>ბრენდი / Workspace</th><th>გამოწერა</th><th>მდგომარეობა</th><th>ბოლო აქტივობა</th><th><span className="sr-only">გახსნა</span></th></tr></thead>
-          <tbody>{filtered.map((customer) => <tr key={customer.id}>
-            <td><CustomerLink customer={customer} /></td>
-            <td><strong className="admin-cell-primary">{customerWorkspaceName(customer)}</strong><small className="admin-cell-secondary">{customer.brandNames.length} ბრენდი</small></td>
-            <td><SubscriptionPill lifecycle={customer.subscription.lifecycle} /><small className="admin-cell-secondary">{customer.subscription.plan ? planLabels[customer.subscription.plan] ?? customer.subscription.plan : "გეგმის გარეშე"}</small></td>
-            <td><HealthPill status={customer.health} />{customer.healthReasons[0] ? <small className="admin-cell-secondary">{customer.healthReasons[0].label}</small> : null}</td>
-            <td><time dateTime={customer.lastMeaningfulActivityAt}>{relativeTime(customer.lastMeaningfulActivityAt)}</time></td>
-            <td><Link className="admin-row-arrow" href={`/admin/customers/${encodeURIComponent(customer.id)}`} aria-label={`${customer.name} — დეტალურად`}><AdminIcon name="arrow" /></Link></td>
-          </tr>)}</tbody>
-        </table>
-      </div>
-      {filtered.length === 0 ? <EmptyState title="კლიენტი ვერ მოიძებნა" detail="შეცვალეთ საძიებო სიტყვა ან არჩეული ფილტრი." /> : <p className="admin-table-count">ნაჩვენებია {filtered.length} / {customers.length}</p>}
-    </section>
+      <section className="adm-block"><h2>ვისზე</h2><table className="adm-table">
+        <thead><tr><th scope="col">ადამიანი</th><th scope="col">ტარიფი</th><th scope="col" className="num">გამოძახება</th><th scope="col" className="num">ხარჯი</th><th scope="col" className="num">ფასის წილი</th></tr></thead>
+        <tbody>{people.map(o => { const p = c.people.get(o.key), monthly = p?.plan && p.period ? monthlyGel(p.plan, p.period) : null
+          return <tr key={o.key || "deleted"}><th scope="row">{p ? <Link href={personLink(o.key)}>{p.name}</Link> : "წაშლილი ანგარიშები"}{p && <small>{p.email}</small>}</th>
+            <td data-label="ტარიფი">{p?.plan ? `${planName(p.plan)}, ${periodName(p.period)}` : p ? "უფასო" : "—"}</td><td data-label="გამოძახება" className="num">{number(o.calls)}</td>
+            <td data-label="ხარჯი" className="num"><Cost value={o.usd} /></td>
+            <td data-label="ფასის წილი" className="num" data-none={!monthly || !rate || undefined}>{monthly && rate ? percent(o.usd * rate.rate, monthly) : "—"}</td></tr> })}</tbody>
+      </table></section>
+    </> : <p className="adm-quiet">ამ თვეში მოდელები არ გამოუყენებიათ.</p>}
+    <p className="adm-foot">თანხა ტოკენებიდან და OpenAI-ის ფასებიდანაა გამოთვლილი, ზუსტი ანგარიში OpenAI-ის კაბინეტშია. დღეები თბილისის დროითაა.
+      {rate ? ` ეროვნული ბანკის კურსი ${rate.date}: $1\u00a0=\u00a0${rate.rate}\u00a0₾.` : " ეროვნული ბანკის კურსი ახლა მიუწვდომელია, ამიტომ ლარის რიცხვები დამალულია."}</p>
   </>
 }
 
-function detailStatus(value: string | null) {
-  if (!value) return "ჯერ არ დაწყებულა"
-  const labels: Record<string, string> = {
-    approved: "დამტკიცებულია", ready: "მზადაა", running: "მიმდინარეობს", queued: "რიგშია",
-    failed: "შეცდომა", changesRequested: "ცვლილებაა მოთხოვნილი", proposed: "შეთავაზებულია", superseded: "ჩანაცვლებულია",
-  }
-  return labels[value] ?? value
-}
+// ---- Log -----------------------------------------------------------------------------
 
-export function CustomerDetailView({ detail }: { detail: AdminCustomerDetail }) {
-  const { customer } = detail
-  return <>
-    <nav className="admin-breadcrumb" aria-label="Breadcrumb"><Link href="/admin/customers">კლიენტები</Link><span>/</span><span>{customer.name}</span></nav>
-    <header className="admin-customer-hero">
-      <div className="admin-customer-avatar">{customer.name.slice(0, 1).toLocaleUpperCase("ka-GE")}</div>
-      <div><p className="admin-eyebrow">Customer workspace</p><h1>{customer.name}</h1><p>{customer.email} · შემოგვიერთდა {date(customer.joinedAt)}</p><div><SubscriptionPill lifecycle={customer.subscription.lifecycle} /><HealthPill status={customer.health} /></div></div>
-    </header>
-
-    {customer.healthReasons.length ? <section className={`admin-health-callout health-callout-${customer.health}`}><div><HealthPill status={customer.health} /><h2>{customer.healthReasons[0]!.label}</h2></div><ul>{customer.healthReasons.map((reason) => <li key={reason.code}><strong>{reason.label}</strong><span>{reason.detail}</span></li>)}</ul></section> : null}
-
-    <div className="admin-detail-grid">
-      <section className="admin-panel admin-detail-card"><div className="admin-panel-heading"><div><p className="admin-eyebrow">Account</p><h2>ანგარიში</h2></div></div>
-        <dl className="admin-definition-list"><div><dt>სახელი</dt><dd>{customer.name}</dd></div><div><dt>ელფოსტა</dt><dd>{customer.email}</dd></div><div><dt>დადასტურება</dt><dd>{customer.emailVerified ? "დადასტურებულია" : "არ არის დადასტურებული"}</dd></div><div><dt>რეგისტრაცია</dt><dd>{dateTime(customer.joinedAt)}</dd></div></dl>
-      </section>
-      <section className="admin-panel admin-detail-card"><div className="admin-panel-heading"><div><p className="admin-eyebrow">Subscription</p><h2>მიმდინარე გამოწერა</h2></div></div>
-        <dl className="admin-definition-list"><div><dt>სტატუსი</dt><dd><SubscriptionPill lifecycle={customer.subscription.lifecycle} /></dd></div><div><dt>გეგმა</dt><dd>{customer.subscription.plan ? planLabels[customer.subscription.plan] ?? customer.subscription.plan : "—"}</dd></div><div><dt>აქტივაცია</dt><dd>{customer.subscription.paidAt ? date(customer.subscription.paidAt) : "—"}</dd></div><div><dt>ვადა</dt><dd>{customer.subscription.expiresAt ? date(customer.subscription.expiresAt) : "—"}</dd></div></dl>
-      </section>
-    </div>
-
-    <section className="admin-panel admin-detail-wide"><div className="admin-panel-heading"><div><p className="admin-eyebrow">Workspace & planning</p><h2>ბრენდები და მიმდინარე სამუშაო</h2></div></div>
-      {detail.brands.length === 0 ? <EmptyState title="ბრენდი ჯერ არ არის" detail="Onboarding-ის დასრულების შემდეგ სამუშაო სივრცის მდგომარეობა აქ გამოჩნდება." /> : <div className="admin-brand-grid">{detail.brands.map((brand) => <article key={brand.id}><div><span className={`admin-readiness ${brand.ready ? "is-ready" : ""}`}>{brand.ready ? "ცოდნა მზადაა" : "Onboarding დაუსრულებელია"}</span><h3>{brand.name}</h3><p>შექმნილია {date(brand.createdAt)}</p></div><dl><div><dt>სტრატეგია</dt><dd>{detailStatus(brand.strategyStatus)}</dd></div><div><dt>კვირის გეგმა</dt><dd>{detailStatus(brand.planningStatus)}</dd></div><div><dt>კონტენტი</dt><dd>{detailStatus(brand.contentStatus)}</dd></div></dl></article>)}</div>}
-    </section>
-
-    <div className="admin-detail-grid admin-detail-operational">
-      <section className="admin-panel admin-detail-card"><div className="admin-panel-heading"><div><p className="admin-eyebrow">Connections</p><h2>Facebook / Instagram / LinkedIn</h2></div></div>
-        {detail.connections.length === 0 ? <EmptyState title="კავშირი არ არის" detail="სოციალური ანგარიში ჯერ არ დაკავშირებულა." /> : <div className="admin-connection-list">{detail.connections.map((connection) => <article key={connection.id}><span className={`admin-channel channel-${connection.channel}`}>{connection.channel.slice(0, 1).toUpperCase()}</span><div><strong>{connection.displayName ?? connection.username ?? connection.channel}</strong><small>{connection.channel} · შემოწმდა {relativeTime(connection.lastKnownAt)}</small>{connection.lastErrorCode ? <em>{connection.lastErrorCode}</em> : null}</div><span className={`admin-connection-state ${connection.connectionStatus === "connected" && connection.canPublish ? "is-connected" : ""}`}>{connection.connectionStatus === "connected" && connection.canPublish ? "მზადაა" : "შეფერხებულია"}</span></article>)}</div>}
-      </section>
-      <section className="admin-panel admin-detail-card"><div className="admin-panel-heading"><div><p className="admin-eyebrow">Publishing</p><h2>მიწოდების სურათი</h2></div></div>
-        <div className="admin-publishing-stats"><div><strong>{detail.publishing.scheduled}</strong><span>დაგეგმილი</span></div><div><strong>{detail.publishing.published}</strong><span>გამოქვეყნებული</span></div><div className={detail.publishing.unresolved ? "has-warning" : ""}><strong>{detail.publishing.unresolved}</strong><span>დაუდგენელი</span></div><div className={detail.publishing.failed ? "has-danger" : ""}><strong>{detail.publishing.failed}</strong><span>წარუმატებელი</span></div></div>
-        <p className="admin-panel-note">შედეგები მხოლოდ შენახული delivery history-დან იკითხება; გვერდის გახსნა retry-ს ან reconciliation-ს არ იწვევს.</p>
-      </section>
-    </div>
-
-    <section className="admin-panel admin-detail-wide"><div className="admin-panel-heading"><div><p className="admin-eyebrow">Lifecycle history</p><h2>გამოწერის ისტორია</h2></div></div>
-      {detail.subscriptionHistory.length === 0 ? <EmptyState title="გადახდის ისტორია არ არის" detail="ამ კლიენტისთვის subscription payment ჯერ არ დაფიქსირებულა." /> : <div className="admin-history-list">{detail.subscriptionHistory.map((item, index) => <article key={item.id}><span>{String(detail.subscriptionHistory.length - index).padStart(2, "0")}</span><div><strong>{planLabels[item.plan] ?? item.plan}</strong><small>{item.brandLimit} ბრენდი · {date(item.paidAt)} — {date(item.expiresAt)}</small></div><em>{item.mode}</em></article>)}</div>}
-    </section>
-  </>
-}
-
-function InterventionCard({ intervention, compact = false }: { intervention: AdminIntervention; compact?: boolean }) {
-  return <article className={`admin-intervention priority-card-${intervention.reason.priority}`}>
-    <div className="admin-intervention-mark"><span>!</span></div>
-    <div className="admin-intervention-copy">
-      <div><PriorityPill priority={intervention.reason.priority} />{compact ? null : <span className="admin-open-state">ღია</span>}</div>
-      <h3>{intervention.reason.label}</h3><p>{intervention.reason.detail}</p>
-      <small>{intervention.workspaceName} · {intervention.affectedCapability} · {relativeTime(intervention.detectedAt)}</small>
-    </div>
-    <Link href={`/admin/customers/${encodeURIComponent(intervention.customerId)}`} aria-label={`${intervention.workspaceName} — დეტალურად`}><AdminIcon name="arrow" /></Link>
-  </article>
-}
-
-export function InterventionsView({ interventions, priority }: { interventions: AdminIntervention[]; priority: string }) {
-  const filtered = priority === "all" ? interventions : interventions.filter((item) => item.reason.priority === priority)
-  const urgent = interventions.filter((item) => item.reason.priority === "urgent").length
-  return <>
-    <PageHeading eyebrow="Human attention queue" title="ჩარევები" description="მხოლოდ შემთხვევები, სადაც UNDA-ს გუნდის მოქმედება შეიძლება რეალურად იყოს საჭირო." meta={`${interventions.length} ღია · ${urgent} სასწრაფო`} />
-    <div className="admin-filters standalone" aria-label="პრიორიტეტის ფილტრი">{[["all", "ყველა"], ["urgent", "სასწრაფო"], ["normal", "ჩვეულებრივი"], ["low", "დაბალი"]].map(([value, label]) => <Link key={value} className={priority === value ? "is-active" : ""} href={`/admin/interventions?priority=${value}`}>{label}</Link>)}</div>
-    <section className="admin-panel admin-interventions-panel">
-      {filtered.length === 0 ? <EmptyState title="ამ ფილტრში ჩარევა არ არის" detail="ახალი intervention-worthy პრობლემა ავტომატურად გამოჩნდება ამ რიგში." /> : <div className="admin-intervention-list">{filtered.map((item) => <InterventionCard key={item.id} intervention={item} />)}</div>}
-      <p className="admin-panel-note">Analytics-ის უბრალო დაგვიანება informational health reason-ად რჩება და რიგს არ ავსებს.</p>
-    </section>
-  </>
-}
-
-export function SubscriptionsView({ customers }: { customers: AdminCustomer[] }) {
-  const rows = customers.toSorted((a, b) => Date.parse(b.subscription.paidAt ?? b.joinedAt) - Date.parse(a.subscription.paidAt ?? a.joinedAt))
-  return <>
-    <PageHeading eyebrow="Subscription lifecycle" title="გამოწერები" description="მიმდინარე მდგომარეობა და შენახული lifecycle — გაუქმებული ან წასული კლიენტი ისტორიიდან არ ქრება." meta={`${customers.filter((item) => item.subscription.lifecycle === "active").length} აქტიური`} />
-    <section className="admin-panel admin-directory"><div className="admin-table-wrap"><table className="admin-table admin-subscription-table"><thead><tr><th>კლიენტი</th><th>სტატუსი</th><th>გეგმა</th><th>დაწყება</th><th>ვადა</th><th>ისტორია</th></tr></thead><tbody>{rows.map((customer) => <tr key={customer.id}><td><CustomerLink customer={customer} /></td><td><SubscriptionPill lifecycle={customer.subscription.lifecycle} /></td><td><strong className="admin-cell-primary">{customer.subscription.plan ? planLabels[customer.subscription.plan] ?? customer.subscription.plan : "—"}</strong></td><td>{customer.subscription.paidAt ? date(customer.subscription.paidAt) : "—"}</td><td>{customer.subscription.expiresAt ? date(customer.subscription.expiresAt) : "—"}</td><td><span className="admin-payment-count">{customer.subscription.paymentCount}</span></td></tr>)}</tbody></table></div></section>
-    <aside className="admin-integrity-note"><AdminIcon name="shield" /><div><strong>Lifecycle integrity</strong><p>არსებული მოდელი cancellation-სა და trial-ს ცალკე მოვლენად ჯერ არ ინახავს. ამიტომ ეს ხედიც მხოლოდ დადასტურებულ active / expired / no subscription მდგომარეობებს აჩვენებს.</p></div></aside>
-  </>
-}
-
-export function CommunicationView() {
-  return <>
-    <PageHeading eyebrow="Operational communication" title="კომუნიკაცია" description="კლიენტთან მიზნობრივი ოპერაციული შეტყობინებების ჟურნალი — generic email client-ის გარეშე." />
-    <div className="admin-communication-layout">
-      <section className="admin-panel admin-communication-empty"><div className="admin-mail-illustration"><AdminIcon name="communication" /></div><h2>გაგზავნილი კომუნიკაცია ჯერ არ ინახება</h2><p>არსებულ სისტემაში durable communication journal არ არის. ამიტომ გვერდი ცარიელ მდგომარეობას ზუსტად აჩვენებს და წერილებს არ იგონებს.</p><span>Read-only foundation</span></section>
-      <aside className="admin-panel admin-purpose-panel"><p className="admin-eyebrow">Purpose-based flow</p><h2>დაგეგმილი კატეგორიები</h2><ul><li><span>01</span><div><strong>კავშირის აღდგენა</strong><small>Facebook / Instagram / LinkedIn reconnection</small></div></li><li><span>02</span><div><strong>გადახდის საკითხი</strong><small>Subscription action required</small></div></li><li><span>03</span><div><strong>სისტემური პრობლემა</strong><small>Important service incident</small></div></li><li><span>04</span><div><strong>ანგარიშის მოქმედება</strong><small>Customer action required</small></div></li></ul><p>გაგზავნა დაემატება მხოლოდ explicit domain workflow-ით და audit trail-ით.</p></aside>
-    </div>
-  </>
-}
-
-export function AuditView({ events }: { events: AdminAuditEvent[] }) {
-  return <>
-    <PageHeading eyebrow="Meaningful event history" title="აუდიტი" description="რა მოხდა სისტემაში, როდის და ვინ ან რამ გამოიწვია — დაბალი დონის ტექნიკური log-ების გარეშე." meta={`${events.length} ბოლო მოვლენა`} />
-    <section className="admin-panel admin-audit-panel"><AuditList events={events} /></section>
-  </>
+export function LogView({ entries }: { entries: LogEntry[] }) {
+  const days = Map.groupBy(entries, e => day(e.at))
+  return <><Head title="ჟურნალი"><p>ბოლო {entries.length} მოვლენა</p></Head>
+    {[...days].map(([name, list]) => <section key={name} className="adm-block"><h2 className="adm-label">{name}</h2>
+      <ul className="adm-log">{list.map(e => <li key={e.id}><time dateTime={e.at}>{new Date(e.at).toLocaleTimeString("ka-GE", { timeZone: zone, hour: "2-digit", minute: "2-digit" })}</time>
+        <span>{e.text}</span>{e.ownerId ? <Link href={personLink(e.ownerId)}>{e.person}</Link> : <span>{e.person}</span>}</li>)}</ul></section>)}</>
 }

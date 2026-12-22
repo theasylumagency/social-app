@@ -1,233 +1,150 @@
-export const ADMIN_SECTIONS = ["overview", "customers", "interventions", "subscriptions", "communication", "audit"] as const
+import { SUBSCRIPTION_PLANS } from "../subscriptions/policy"
+import { usageCost, type UsageCounts } from "./prices"
 
+export const ADMIN_SECTIONS = ["today", "people", "money", "costs", "log"] as const
 export type AdminSection = typeof ADMIN_SECTIONS[number]
-export type WorkspaceHealth = "healthy" | "needsAttention" | "blocked" | "inactive"
-export type SubscriptionLifecycle = "active" | "expired" | "none"
-export type InterventionPriority = "urgent" | "normal" | "low"
-
-export type HealthReasonCode =
-  | "workspaceMissing"
-  | "onboardingIncomplete"
-  | "subscriptionInactive"
-  | "publishingConnectionUnavailable"
-  | "workflowFailure"
-  | "publishingOutcomeUnknown"
-  | "publishingFailure"
-  | "analyticsStale"
-  | "noRecentActivity"
-
-export type HealthReason = {
-  code: HealthReasonCode
-  label: string
-  detail: string
-  priority: InterventionPriority
-  interventionWorthy: boolean
+export const adminSectionLabels: Record<AdminSection, string> = {
+  today: "დღეს", people: "ადამიანები", money: "ფული", costs: "ხარჯი", log: "ჟურნალი",
 }
 
-export type AdminCustomer = {
-  id: string
-  name: string
-  email: string
+/** The most one client should cost in model calls in a month. */
+export const CLIENT_COST_LIMIT_USD = 20
+
+// ---- Path from registration to payment -------------------------------------
+
+export type Segment = "unverified" | "registered" | "studying" | "studyFailed" | "studied" | "paying" | "refund" | "former"
+export const segmentLabels: Record<Segment, string> = {
+  unverified: "ელფოსტა არ დაადასტურა",
+  registered: "კვლევა არ დაუწყია",
+  studying: "კვლევა მიდის",
+  studyFailed: "კვლევა ჩავარდა",
+  studied: "კვლევა აქვს, არ გადაუხდია",
+  paying: "გამოწერა აქვს",
+  refund: "თანხის დაბრუნებას ელოდება",
+  former: "გამოწერა დასრულდა",
+}
+
+export type PathFacts = {
   emailVerified: boolean
-  joinedAt: string
-  workspaceId: string | null
-  workspaceCreatedAt: string | null
-  brandIds: string[]
-  brandNames: string[]
-  readyBrandCount: number
-  subscription: {
-    lifecycle: SubscriptionLifecycle
-    plan: string | null
-    paidAt: string | null
-    expiresAt: string | null
-    paymentCount: number
-  }
-  health: WorkspaceHealth
-  healthReasons: HealthReason[]
-  lastMeaningfulActivityAt: string
-  affectedScheduleCount: number
-  unknownOutcomeCount: number
-  failedPublicationCount: number
-  workflowFailureCount: number
-  analyticsLastObservedAt: string | null
+  study: { status: "running" | "ready" | "failed"; stale: boolean } | null
+  paying: boolean
+  refundWaiting: boolean
+  everPaid: boolean
+}
+export function segmentOf(p: PathFacts): Segment {
+  if (p.refundWaiting) return "refund"
+  if (p.paying) return "paying"
+  if (p.everPaid) return "former"
+  if (p.study) return p.study.status === "ready" ? "studied" : p.study.status === "failed" || p.study.stale ? "studyFailed" : "studying"
+  return p.emailVerified ? "registered" : "unverified"
 }
 
-export type AdminIntervention = {
-  id: string
-  customerId: string
-  customerName: string
-  workspaceId: string | null
-  workspaceName: string
-  reason: HealthReason
-  detectedAt: string
-  affectedCapability: string
-  affectedCount: number
+export const planName = (plan: string | null) =>
+  plan && Object.hasOwn(SUBSCRIPTION_PLANS, plan) ? SUBSCRIPTION_PLANS[plan as keyof typeof SUBSCRIPTION_PLANS].name : plan ?? "—"
+
+/** Monthly value of a plan in lari. An annual plan is spread over twelve months. */
+export function monthlyGel(plan: string, period: string): number | null {
+  if (!Object.hasOwn(SUBSCRIPTION_PLANS, plan)) return null
+  const p = SUBSCRIPTION_PLANS[plan as keyof typeof SUBSCRIPTION_PLANS]
+  return period === "year" ? p.annualPriceGel / 12 : p.monthlyPriceGel
 }
 
-export type AdminAuditEvent = {
-  id: string
-  occurredAt: string
-  category: "subscription" | "onboarding" | "connection" | "publishing"
+// ---- What waits for a decision ----------------------------------------------
+
+export const requestLabels: Record<string, string> = {
+  site: "საინფორმაციო საიტი", campaign: "კამპანიის გვერდი",
+  analytics: "ანალიტიკის გამართვა", estimate: "პროექტის შეფასება",
+}
+export const requestStatusLabels: Record<string, string> = {
+  pending: "ახალი", working: "მიმდინარეობს", completed: "დასრულდა", withdrawn: "კლიენტმა გააუქმა", closed: "დაიხურა",
+}
+
+export type TodayItem = {
+  key: string
+  kind: "request" | "refund" | "payment" | "study" | "work" | "publish" | "cost"
+  /** When this problem began, never when the client was last active. */
+  since: string
+  ownerId: string | null
+  person: string
   title: string
   detail: string
-  customerId: string
-  customerName: string
-  actor: string
+  note?: string
+  request?: { id: string; status: "pending" | "working"; label: string }
+  event?: string
+}
+const rank: Record<TodayItem["kind"], number> = { payment: 0, refund: 1, publish: 2, study: 3, work: 3, request: 4, cost: 5 }
+export function orderToday(items: TodayItem[]): TodayItem[] {
+  const started = (i: TodayItem) => i.request?.status === "working" ? 1 : 0
+  return [...items].sort((a, b) => started(a) - started(b) || rank[a.kind] - rank[b.kind] || a.since.localeCompare(b.since))
 }
 
-export const adminSectionLabels: Record<AdminSection, string> = {
-  overview: "მიმოხილვა",
-  customers: "კლიენტები",
-  interventions: "ჩარევები",
-  subscriptions: "გამოწერები",
-  communication: "კომუნიკაცია",
-  audit: "აუდიტი",
+// ---- Model costs -------------------------------------------------------------
+
+export const STAGES = ["study", "strategy", "week", "ideas", "posts", "notes", "images", "voice", "site"] as const
+export type Stage = typeof STAGES[number]
+export const stageLabels: Record<Stage, string> = {
+  study: "ბრენდის კვლევა", strategy: "სტრატეგია", week: "კვირის გეგმა", ideas: "იდეები და რედაქტორი",
+  posts: "პოსტები", notes: "შენიშვნები", images: "სურათები", voice: "ხმის ამოცნობა", site: "საიტის წაკითხვა",
 }
 
-export const workspaceHealthLabels: Record<WorkspaceHealth, string> = {
-  healthy: "გამართული",
-  needsAttention: "საჭიროებს ყურადღებას",
-  blocked: "დაბლოკილია",
-  inactive: "არააქტიური",
+export type UsageRow = UsageCounts & {
+  ownerId: string | null; brandId: string | null; stage: Stage
+  outcome: "ok" | "rejected" | "failed"
+  freeStudy: boolean; metered: boolean; calls: number
 }
 
-export const subscriptionLifecycleLabels: Record<SubscriptionLifecycle, string> = {
-  active: "აქტიური",
-  expired: "ვადაგასული",
-  none: "გამოწერის გარეშე",
+type Slice = { key: string; usd: number; calls: number }
+export type CostSummary = {
+  usd: number; calls: number
+  /** Answers that our own checks refused. They were paid for. */
+  rejectedUsd: number; rejectedCalls: number
+  freeStudyUsd: number
+  /** Calls with no counts from the provider, so the real bill can be higher. */
+  unmeteredCalls: number
+  /** Models with usage and no price. Their cost is missing from the total. */
+  unpriced: { model: string; calls: number }[]
+  byDay: Slice[]; byStage: Slice[]; byModel: Slice[]; byOwner: Slice[]; byBrand: Slice[]
 }
 
-export const planLabels: Record<string, string> = {
-  solo: "Single",
-  studio: "Manager",
-  agency: "Agency",
-  custom: "Custom",
-}
+export const NO_OWNER = ""
 
-type HealthInput = {
-  hasWorkspace: boolean
-  brandCount: number
-  readyBrandCount: number
-  subscriptionLifecycle: SubscriptionLifecycle
-  connectionIssueCount: number
-  affectedScheduleCount: number
-  unknownOutcomeCount: number
-  failedPublicationCount: number
-  workflowFailureCount: number
-  analyticsLastObservedAt: string | null
-  lastMeaningfulActivityAt: string
-  now?: Date
-}
-
-const HOUR = 60 * 60 * 1000
-const DAY = 24 * HOUR
-
-export function subscriptionLifecycle(
-  subscription: { paidAt: Date | null; expiresAt: Date | null } | null,
-  now = new Date(),
-): SubscriptionLifecycle {
-  if (!subscription?.paidAt || !subscription.expiresAt) return "none"
-  return subscription.paidAt.getTime() <= now.getTime() && subscription.expiresAt.getTime() > now.getTime()
-    ? "active"
-    : "expired"
-}
-
-export function deriveWorkspaceHealth(input: HealthInput): { status: WorkspaceHealth; reasons: HealthReason[] } {
-  const now = input.now ?? new Date()
-  const reasons: HealthReason[] = []
-
-  if (!input.hasWorkspace) reasons.push({
-    code: "workspaceMissing", label: "სამუშაო სივრცე არ შექმნილა",
-    detail: "ანგარიშს სამუშაო სივრცე ჯერ არ აქვს.", priority: "normal", interventionWorthy: true,
-  })
-  if (input.hasWorkspace && (input.brandCount === 0 || input.readyBrandCount < input.brandCount)) reasons.push({
-    code: "onboardingIncomplete", label: "Onboarding დაუსრულებელია",
-    detail: input.brandCount === 0 ? "სამუშაო სივრცეში ბრენდი ჯერ არ შექმნილა." : "ბრენდის ცოდნის საწყისი ეტაპი დასრულებული არ არის.",
-    priority: "normal", interventionWorthy: true,
-  })
-  if (input.subscriptionLifecycle !== "active") reasons.push({
-    code: "subscriptionInactive", label: input.subscriptionLifecycle === "expired" ? "გამოწერას ვადა გაუვიდა" : "აქტიური გამოწერა არ არის",
-    detail: "Subscription მდგომარეობა სამუშაო პროცესის გაგრძელებას ზღუდავს.", priority: "normal", interventionWorthy: true,
-  })
-  if (input.connectionIssueCount > 0) reasons.push({
-    code: "publishingConnectionUnavailable", label: "გამომცემლობის კავშირი მიუწვდომელია",
-    detail: input.affectedScheduleCount > 0
-      ? `${input.affectedScheduleCount} დაგეგმილი პუბლიკაცია შეიძლება დაზიანდეს.`
-      : "სოციალური ქსელის კავშირი შემოწმებას საჭიროებს.",
-    priority: input.affectedScheduleCount > 0 ? "urgent" : "normal", interventionWorthy: true,
-  })
-  if (input.workflowFailureCount > 0) reasons.push({
-    code: "workflowFailure", label: "სამუშაო პროცესი შეცდომით დასრულდა",
-    detail: `${input.workflowFailureCount} ბრენდის მიმდინარე workflow საჭიროებს დიაგნოსტიკას ან მხარდაჭერილ recovery მოქმედებას.`,
-    priority: "normal", interventionWorthy: true,
-  })
-  if (input.unknownOutcomeCount > 0) reasons.push({
-    code: "publishingOutcomeUnknown", label: "პუბლიკაციის შედეგი დაუდგენელია",
-    detail: `${input.unknownOutcomeCount} გაგზავნის საბოლოო მდგომარეობა დაზუსტებას ელოდება. ხელახლა გაგზავნა reconciliation-მდე არ შეიძლება.`,
-    priority: "urgent", interventionWorthy: true,
-  })
-  if (input.failedPublicationCount > 0) reasons.push({
-    code: "publishingFailure", label: "გამოქვეყნება ვერ დასრულდა",
-    detail: `${input.failedPublicationCount} წარუმატებელი პუბლიკაცია საჭიროებს დიაგნოსტიკას.`,
-    priority: "normal", interventionWorthy: true,
-  })
-  if (input.analyticsLastObservedAt && now.getTime() - Date.parse(input.analyticsLastObservedAt) > 3 * DAY) reasons.push({
-    code: "analyticsStale", label: "ანალიტიკა დაგვიანებულია",
-    detail: "უახლესი დაკვირვება 72 საათზე ძველია.", priority: "low", interventionWorthy: false,
-  })
-
-  const blockingReason = reasons.some((reason) =>
-    reason.code === "workspaceMissing"
-      || reason.code === "onboardingIncomplete"
-      || reason.code === "subscriptionInactive"
-      || reason.code === "workflowFailure"
-      || (reason.code === "publishingConnectionUnavailable" && input.affectedScheduleCount > 0),
-  )
-  if (blockingReason) return { status: "blocked", reasons }
-  if (reasons.length > 0) return { status: "needsAttention", reasons }
-
-  if (now.getTime() - Date.parse(input.lastMeaningfulActivityAt) > 30 * DAY) {
-    return {
-      status: "inactive",
-      reasons: [{
-        code: "noRecentActivity", label: "ბოლო 30 დღეში აქტივობა არ ყოფილა",
-        detail: "არააქტიური მდგომარეობა ავტომატურად პრობლემას ან churn-ს არ ნიშნავს.",
-        priority: "low", interventionWorthy: false,
-      }],
-    }
+export function summarizeCosts(rows: readonly UsageRow[]): CostSummary {
+  const day = new Map<string, Slice>(), stage = new Map<string, Slice>(), model = new Map<string, Slice>()
+  const owner = new Map<string, Slice>(), brand = new Map<string, Slice>(), unpriced = new Map<string, number>()
+  const add = (map: Map<string, Slice>, key: string, usd: number, calls: number) => {
+    const slice = map.get(key) ?? { key, usd: 0, calls: 0 }
+    slice.usd += usd; slice.calls += calls; map.set(key, slice)
   }
-  return { status: "healthy", reasons: [] }
+  const total: CostSummary = { usd: 0, calls: 0, rejectedUsd: 0, rejectedCalls: 0, freeStudyUsd: 0, unmeteredCalls: 0,
+    unpriced: [], byDay: [], byStage: [], byModel: [], byOwner: [], byBrand: [] }
+  for (const row of rows) {
+    const cost = usageCost(row)
+    if (cost === null && row.metered) unpriced.set(row.model, (unpriced.get(row.model) ?? 0) + row.calls)
+    const usd = cost ?? 0
+    total.usd += usd; total.calls += row.calls
+    if (!row.metered) total.unmeteredCalls += row.calls
+    if (row.outcome === "rejected") { total.rejectedUsd += usd; total.rejectedCalls += row.calls }
+    if (row.freeStudy) total.freeStudyUsd += usd
+    add(day, row.day, usd, row.calls); add(stage, row.stage, usd, row.calls); add(model, row.model, usd, row.calls)
+    add(owner, row.ownerId ?? NO_OWNER, usd, row.calls)
+    if (row.brandId) add(brand, row.brandId, usd, row.calls)
+  }
+  const largest = (map: Map<string, Slice>) => [...map.values()].sort((a, b) => b.usd - a.usd || a.key.localeCompare(b.key))
+  return { ...total, unpriced: [...unpriced].map(([name, calls]) => ({ model: name, calls })),
+    byDay: [...day.values()].sort((a, b) => a.key.localeCompare(b.key)),
+    byStage: largest(stage), byModel: largest(model), byOwner: largest(owner), byBrand: largest(brand) }
 }
 
-export function customerWorkspaceName(customer: Pick<AdminCustomer, "brandNames">) {
-  return customer.brandNames.length > 0 ? customer.brandNames.join(", ") : "ბრენდის გარეშე"
-}
+// ---- Tbilisi months ----------------------------------------------------------
 
-export function interventionsFromCustomers(customers: readonly AdminCustomer[]): AdminIntervention[] {
-  return customers.flatMap((customer) => customer.healthReasons
-    .filter((reason) => reason.interventionWorthy)
-    .map((reason) => ({
-      id: `${customer.id}:${reason.code}`,
-      customerId: customer.id,
-      customerName: customer.name,
-      workspaceId: customer.workspaceId,
-      workspaceName: customerWorkspaceName(customer),
-      reason,
-      detectedAt: customer.lastMeaningfulActivityAt,
-      affectedCapability: reason.code === "subscriptionInactive" ? "Subscription"
-        : reason.code === "onboardingIncomplete" || reason.code === "workspaceMissing" ? "Onboarding"
-          : reason.code === "workflowFailure" ? "Workflow"
-          : "Publishing",
-      affectedCount: reason.code === "publishingConnectionUnavailable" ? customer.affectedScheduleCount
-        : reason.code === "publishingOutcomeUnknown" ? customer.unknownOutcomeCount
-          : reason.code === "publishingFailure" ? customer.failedPublicationCount : 0,
-    })))
-    .sort((a, b) => {
-      const rank: Record<InterventionPriority, number> = { urgent: 0, normal: 1, low: 2 }
-      return rank[a.reason.priority] - rank[b.reason.priority] || Date.parse(b.detectedAt) - Date.parse(a.detectedAt)
-    })
+export type Month = { key: string; from: string; to: string; days: number; previous: string; next: string }
+/** Accepts YYYY-MM, else the current month. Tbilisi has had UTC+4 all year since 2005. */
+export function monthRange(value: unknown, now = new Date()): Month {
+  const current = tbilisiDay(now).slice(0, 7)
+  const key = typeof value === "string" && /^20\d{2}-(0[1-9]|1[0-2])$/.test(value) && value <= current ? value : current
+  const [y, m] = key.split("-").map(Number) as [number, number]
+  const start = (year: number, month: number) => new Date(Date.UTC(year, month - 1, 1, -4)).toISOString()
+  const name = (year: number, month: number) => new Date(Date.UTC(year, month - 1, 1)).toISOString().slice(0, 7)
+  return { key, from: start(y, m), to: start(y, m + 1), days: new Date(Date.UTC(y, m, 0)).getUTCDate(), previous: name(y, m - 1), next: name(y, m + 1) }
 }
-
-export function isAdminSection(value: string): value is AdminSection {
-  return (ADMIN_SECTIONS as readonly string[]).includes(value)
-}
+export const tbilisiDay = (date: Date) => new Date(date.getTime() + 4 * 3_600_000).toISOString().slice(0, 10)

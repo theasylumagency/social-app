@@ -21,7 +21,7 @@ export function speechConfig(env: Environment = process.env): SpeechConfig {
 export const MAX_AUDIO_BYTES = 8 * 1024 * 1024
 
 export const AUDIO_TYPES = new Set(["audio/webm", "video/webm", "audio/mp4", "audio/mpeg", "audio/wav", "audio/x-wav", "audio/ogg"])
-export function createTranscriber(config: SpeechConfig, request: typeof fetch = fetch): Transcriber {
+export function createTranscriber(config: SpeechConfig, request: typeof fetch = fetch, onUsage?: (usage: unknown) => void): Transcriber {
   return async file => {
     if (!file.size || file.size > MAX_AUDIO_BYTES || !AUDIO_TYPES.has(file.type.split(";")[0]!)) throw Error("ჩანაწერი უნდა იყოს აუდიო და არ აღემატებოდეს 8 MB-ს.")
     const body = new FormData()
@@ -47,6 +47,8 @@ export function createTranscriber(config: SpeechConfig, request: typeof fetch = 
     const response = await request(config.endpoint, { method: "POST", headers, body, signal: AbortSignal.timeout(60_000) })
     if (!response.ok) throw Error("ხმის ამოცნობა ვერ დასრულდა. სცადეთ ხელახლა ან დაწერეთ ტექსტი.")
     const data: unknown = await response.json()
+    // Paid for from here on, even when the text turns out to be unusable.
+    onUsage?.(data && typeof data === "object" && "usage" in data ? data.usage : null)
     const text = data && typeof data === "object" && "text" in data ? data.text : null
     if (typeof text !== "string" || !text.trim()) throw Error("ჩანაწერში ტექსტი ვერ ამოვიცანით. სცადეთ ხელახლა.")
     if (text.length > 8000) throw Error("ჩანაწერი ძალიან გრძელია. გამოიყენეთ უფრო მოკლე ჩანაწერი.")

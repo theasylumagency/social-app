@@ -72,6 +72,8 @@ export type WebsiteDiscoveryDependencies = {
   readonly analyzeBrand?: (
     pages: readonly WebsiteCorpusPage[],
   ) => Promise<BrandModelAnalysis>
+  /** Token counts of each paid extraction call. Does not affect the cache. */
+  readonly onUsage?: (call: { model: string; usage: unknown; ok: boolean }) => void
 }
 
 const MAX_RESPONSE_BYTES = 1_000_000
@@ -1143,7 +1145,8 @@ export async function discoverWebsite(
 
   const fetchPage = dependencies.fetchPage ?? fetch
   const resolveAddresses = dependencies.resolveAddresses ?? defaultResolveAddresses
-  const analyzeBrand = dependencies.analyzeBrand ?? analyzeBrandWebsiteWithModel
+  const analyzeBrand = dependencies.analyzeBrand ?? ((corpus: Parameters<typeof analyzeBrandWebsiteWithModel>[0]) =>
+    analyzeBrandWebsiteWithModel(corpus, dependencies.onUsage ? { onUsage: dependencies.onUsage } : {}))
   const pages = await crawlWebsite(requested, fetchPage, resolveAddresses)
   const root = pages[0]
   if (root === undefined) {

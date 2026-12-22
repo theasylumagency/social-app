@@ -1,88 +1,49 @@
 import { notFound } from "next/navigation"
-
-import { adminSectionLabels, interventionsFromCustomers, isAdminSection, type AdminSection } from "../../../application/admin-console/model"
-import { listAdminCustomers, readAdminAudit, readAdminCustomerDetail } from "../../../infrastructure/postgres/admin-console-store"
+import { ADMIN_SECTIONS, adminSectionLabels, monthRange, orderToday, type AdminSection } from "../../../application/admin-console/model"
+import { usdToGel } from "../../../infrastructure/exchange-rate"
+import { listPeople, readLastDay, readLog, readMoney, readMonthCosts, readPerson, readToday } from "../../../infrastructure/postgres/admin-console-store"
+import { studyAdmin } from "../../../lib/brand/study-metrics"
 import { requireInternalAdmin } from "../../_server/admin"
 import { getDatabasePool } from "../../_server/database"
+import { testingPayments } from "../../_server/sandbox"
 import { AdminShell } from "../shell"
-import {
-  AuditView,
-  CommunicationView,
-  CustomerDetailView,
-  CustomersView,
-  InterventionsView,
-  OverviewView,
-  SubscriptionsView,
-} from "../views"
+import { CostsView, LogView, MoneyView, PeopleView, PersonView, TodayView } from "../views"
 import "../admin.css"
 
-type Props = {
-  params: Promise<{ section?: string[] }>
-  searchParams: Promise<Record<string, string | string[] | undefined>>
-}
+type Props = { params: Promise<{ section?: string[] }>; searchParams: Promise<Record<string, string | string[] | undefined>> }
+const isSection = (value: string): value is AdminSection => (ADMIN_SECTIONS as readonly string[]).includes(value)
 
-function textParameter(query: Record<string, string | string[] | undefined>, name: string) {
-  const value = query[name]
-  return typeof value === "string" ? value : ""
-}
-
+export const dynamic = "force-dynamic"
 export async function generateMetadata({ params }: Props) {
-  const segments = (await params).section
-  const section = segments?.[0] ?? "overview"
-  return {
-    title: `${section === "customers" && segments?.[1] ? "კლიენტის დეტალები" : isAdminSection(section) ? adminSectionLabels[section] : "Operations"} — UNDA Operations`,
-    robots: { index: false, follow: false },
-  }
+  const section = (await params).section?.[0] ?? "today"
+  return { title: (isSection(section) ? adminSectionLabels[section] : "ადმინი") + " — UNDA ადმინი", robots: { index: false, follow: false } }
 }
 
 export default async function AdminPage({ params, searchParams }: Props) {
-  const [{ section: segments }, query] = await Promise.all([params, searchParams])
-  const sectionValue = segments?.[0] ?? "overview"
-  if (!isAdminSection(sectionValue)) notFound()
-  if ((segments?.length ?? 0) > (sectionValue === "customers" ? 2 : 1)) notFound()
+  const [{ section: path = [] }, query] = await Promise.all([params, searchParams])
+  const section = path[0] ?? "today", id = path[1]
+  if (!isSection(section) || path[0] === "today" || path.length > (section === "people" ? 2 : 1)) notFound()
+  const { user } = await requireInternalAdmin("/admin" + path.map(p => "/" + encodeURIComponent(p)).join(""))
+  const pool = getDatabasePool(), current = monthRange(null)
+  const text = (key: string) => typeof query[key] === "string" ? query[key] : ""
+  const items = orderToday(await readToday(pool, current))
+  const testing = testingPayments()
 
-  const returnTo = `/admin${segments?.length ? `/${segments.join("/")}` : ""}`
-  const session = await requireInternalAdmin(returnTo)
-  const pool = getDatabasePool()
-  const section = sectionValue as AdminSection
-
-  if (section === "overview") {
-    const [customers, audit] = await Promise.all([listAdminCustomers(pool), readAdminAudit(pool, 12)])
-    const interventions = interventionsFromCustomers(customers)
-    return <AdminShell section={section} user={session.user} interventionCount={interventions.length}><OverviewView customers={customers} interventions={interventions} audit={audit} /></AdminShell>
-  }
-
-  if (section === "customers" && segments?.[1]) {
-    const detail = await readAdminCustomerDetail(pool, segments[1])
+  let view
+  if (section === "people" && id) {
+    const [detail, rate] = await Promise.all([readPerson(pool, decodeURIComponent(id), current), usdToGel()])
     if (!detail) notFound()
-    return <AdminShell section={section} user={session.user} interventionCount={null}><CustomerDetailView detail={detail} /></AdminShell>
-  }
+    view = <PersonView detail={detail} items={items.filter(i => i.ownerId === detail.person.id)} rate={rate} testing={testing} />
+  } else if (section === "people") {
+    view = <PeopleView people={await listPeople(pool, current)} search={text("q")} filter={text("show")} stats={studyAdmin(user)} />
+  } else if (section === "money") {
+    view = <MoneyView {...await readMoney(pool)} testing={testing} />
+  } else if (section === "costs") {
+    const month = monthRange(text("month"))
+    const [costs, rate] = await Promise.all([readMonthCosts(pool, month, monthRange(month.previous)), usdToGel()])
+    view = <CostsView costs={costs} month={month} current={current.key} rate={rate} />
+  } else if (section === "log") view = <LogView entries={await readLog(pool)} />
+  else view = <TodayView items={items} facts={await readLastDay(pool)} saved={text("saved") === "1"} changed={text("issue") === "changed"} />
 
-  if (section === "customers") {
-    const customers = await listAdminCustomers(pool)
-    const interventions = interventionsFromCustomers(customers)
-    const filter = textParameter(query, "filter") || "all"
-    return <AdminShell section={section} user={session.user} interventionCount={interventions.length}><CustomersView customers={customers} query={textParameter(query, "q")} filter={filter} /></AdminShell>
-  }
-
-  if (section === "interventions") {
-    const customers = await listAdminCustomers(pool)
-    const interventions = interventionsFromCustomers(customers)
-    const requestedPriority = textParameter(query, "priority")
-    const priority = ["urgent", "normal", "low"].includes(requestedPriority) ? requestedPriority : "all"
-    return <AdminShell section={section} user={session.user} interventionCount={interventions.length}><InterventionsView interventions={interventions} priority={priority} /></AdminShell>
-  }
-
-  if (section === "subscriptions") {
-    const customers = await listAdminCustomers(pool)
-    const interventions = interventionsFromCustomers(customers)
-    return <AdminShell section={section} user={session.user} interventionCount={interventions.length}><SubscriptionsView customers={customers} /></AdminShell>
-  }
-
-  if (section === "communication") {
-    return <AdminShell section={section} user={session.user} interventionCount={null}><CommunicationView /></AdminShell>
-  }
-
-  const audit = await readAdminAudit(pool)
-  return <AdminShell section={section} user={session.user} interventionCount={null}><AuditView events={audit} /></AdminShell>
+  return <AdminShell section={section} name={user.name || "ადმინი"} waiting={items.filter(i => i.request?.status !== "working").length}>{view}</AdminShell>
 }

@@ -2,7 +2,10 @@ import {
   discoverWebsite,
   WebsiteDiscoveryError,
 } from "../../../../infrastructure/web/website-discovery"
+import { after } from "next/server"
 import { authenticateWorkRequest } from "../../../_server/auth"
+import { getDatabasePool } from "../../../_server/database"
+import { recordDirectUsage } from "../../../../infrastructure/postgres/model-usage-store"
 
 export const runtime = "nodejs"
 
@@ -42,7 +45,10 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   try {
-    const result = await discoverWebsite(payload.websiteUrl)
+    const owner = access.session.user.id
+    const result = await discoverWebsite(payload.websiteUrl, {
+      onUsage: call => after(() => recordDirectUsage(getDatabasePool(), owner, "site", call)),
+    })
     return Response.json({ result })
   } catch (error) {
     if (error instanceof WebsiteDiscoveryError) {

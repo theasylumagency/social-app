@@ -4,7 +4,7 @@ import { SOCIAL_CHANNELS } from "../src/blueprints/social/tokens"
 import { createIsoDateTime } from "../src/core/domain/primitives"
 import { reconcileSocialContentPublish, recoverOrphanedPublishAttempts } from "../src/application/publishing/run-publish-reconciliation"
 import { PostgresSocialPublishStore } from "../src/infrastructure/postgres/social-publish-store"
-import { readAdminAudit, readAdminCustomerDetail } from "../src/infrastructure/postgres/admin-console-store"
+import { readLog, readPublishing } from "../src/infrastructure/postgres/admin-console-store"
 import { overviewActions } from "../src/infrastructure/postgres/overview-store"
 import { PostgresSocialConnectionsStore } from "../src/infrastructure/postgres/social-connections-store"
 import { PostgresSocialReconciliationStore } from "../src/infrastructure/postgres/social-reconciliation-store"
@@ -173,7 +173,7 @@ test("accepted jobs are not instant failures, and terminal reconciliation update
     expectedActiveBindingId: "binding", verifiedNativeAccountRef: "native-page", connectionStatus: "connected", canPublish: true,
     canFetchAnalytics: true, capabilities: { publish: true, analytics: true } })
   const overview = () => overviewActions(pool, "owner", "brand", "2026-09-07")
-  const detail = () => readAdminCustomerDetail(pool, "owner")
+  const publishing = () => readPublishing(pool, "owner")
   const now = () => createIsoDateTime(new Date().toISOString())
   for (const id of ["pending-success", "pending-failure"]) {
     const publication = attempt(id)
@@ -186,7 +186,7 @@ test("accepted jobs are not instant failures, and terminal reconciliation update
     await publishes.recordResult({ ...result, recordedAt: now(), errorCode: "providerAcceptedPending" })
   }
   assert.equal((await overview()).failed, 0)
-  assert.deepEqual((await detail())?.publishing, { scheduled: 2, published: 0, failed: 0, unresolved: 0 })
+  assert.deepEqual(await publishing(), { published: 0, failed: 0, unresolved: 0 })
   await assert.rejects(rebind(), /Unresolved publication attempt/)
   for (const id of ["pending-success", "pending-failure"]) {
     const correlation = await store.findCorrelation({ provider: "zernio", providerPublicationRef: id })
@@ -197,12 +197,9 @@ test("accepted jobs are not instant failures, and terminal reconciliation update
         : { status: "publicationFailed", failureType: "permanent", reasonCode: "providerRejectedContent" } }, store)
   }
   assert.equal((await overview()).failed, 1)
-  const summary = await detail()
-  assert.deepEqual(summary?.publishing, { scheduled: 0, published: 1, failed: 1, unresolved: 0 })
-  assert.equal(summary?.customer.unknownOutcomeCount, 0)
-  assert.equal(summary?.customer.failedPublicationCount, 1)
-  const audit = (await readAdminAudit(pool)).filter(row => row.category === "publishing")
-  assert.equal(audit.length, 2)
-  assert.ok(audit.some(row => row.title === "პუბლიკაცია გამოქვეყნდა"))
+  assert.deepEqual(await publishing(), { published: 1, failed: 1, unresolved: 0 })
+  const log = (await readLog(pool)).filter(entry => entry.kind === "publish")
+  assert.equal(log.length, 2)
+  assert.ok(log.some(entry => entry.text.startsWith("პოსტი გამოქვეყნდა")))
   assert.equal((await rebind()).id, "replacement")
 })

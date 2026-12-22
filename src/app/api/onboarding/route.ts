@@ -11,7 +11,9 @@ import {
   captureWebsiteImage,
   discoverWebsite,
 } from "../../../infrastructure/web/website-discovery"
+import { after } from "next/server"
 import { getDatabasePool } from "../../_server/database"
+import { recordDirectUsage } from "../../../infrastructure/postgres/model-usage-store"
 import { authenticateWorkRequest } from "../../_server/auth"
 import { ensurePersonalWorkspace } from "../../../infrastructure/postgres/workspace-store"
 import { rememberBrand } from "../../_server/active-brand"
@@ -94,12 +96,15 @@ function websiteCitations(
 
 async function captureWebsiteSource(
   website: string | undefined,
+  owner: string,
 ): Promise<WebsiteSourceCapture | undefined> {
   if (website === undefined) {
     return undefined
   }
   try {
-    const discovery = await discoverWebsite(website)
+    const discovery = await discoverWebsite(website, {
+      onUsage: call => after(() => recordDirectUsage(getDatabasePool(), owner, "site", call)),
+    })
     let logo: WebsiteSourceCapture["logo"]
     if (discovery.logoUrl !== undefined) {
       try {
@@ -172,7 +177,7 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   try {
-    const websiteCapture = await captureWebsiteSource(validation.data.website)
+    const websiteCapture = await captureWebsiteSource(validation.data.website, access.session.user.id)
     const pool = getDatabasePool()
     const workspace = await ensurePersonalWorkspace(pool, access.session.user.id)
     const store = new PostgresIngestionStore(pool, workspace)
