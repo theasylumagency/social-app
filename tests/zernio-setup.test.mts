@@ -33,5 +33,11 @@ test("webhook setup checks by default, preserves v1 and only creates one verifie
   assert.deepEqual(await checkWebhook(env, true, mock), { state: "created", legacy: 1 })
   assert.deepEqual(await checkWebhook(env, true, mock), { state: "verified", legacy: 1 })
   await assert.rejects(() => checkWebhook({ ...env, webhookSecret: "different-local-only-test-key" }, true, mock), /mismatch/)
+  hooks[1]!.disabledResourceGroups = ["messages", "billing", "ads"]
+  assert.deepEqual(await checkWebhook(env, false, mock), { state: "verified", legacy: 1 })
+  for (const blocked of ["accounts", "publishing", "analytics"]) {
+    hooks[1]!.disabledResourceGroups = [blocked]
+    await assert.rejects(() => checkWebhook(env, true, mock), /scope/)
+  }
   assert.equal(writes, 1)
 })

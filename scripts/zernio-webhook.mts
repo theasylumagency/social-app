@@ -38,7 +38,9 @@ export async function checkWebhook(env: ZernioEnvironment, register = false, fet
   const subscribed = hook.events
   if (hook.url !== target || hook.isActive !== true || hook.payloadVersion !== 2 || hook.hasSecret !== true
     || !Array.isArray(subscribed) || !required.every(event => subscribed.includes(event))
-    || [hook.profileIds, hook.accountIds, hook.disabledResourceGroups].some(v => !Array.isArray(v) || v.length)
+    || [hook.profileIds, hook.accountIds].some(v => !Array.isArray(v) || v.length)
+    || !Array.isArray(hook.disabledResourceGroups)
+    || hook.disabledResourceGroups.some(group => typeof group !== "string" || ["publishing", "accounts", ...(env.analyticsEnabled ? ["analytics"] : [])].includes(group))
     || typeof hook.id !== "string" || !/^[A-Za-z0-9_-]+$/.test(hook.id)) throw Error("Webhook scope or events need review")
   // Read credentials only for the exact target. Never log or persist a returned secret.
   if (current.length) {

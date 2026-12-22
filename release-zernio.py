@@ -1,11 +1,11 @@
 """Deploy the reviewed Zernio changes on top of the active UNDA app.
-Run with sudo python3 release-zernio.py <commit prefix> [check|prepare|switch|deploy|verify|rollback].
+Run with sudo python3 release-zernio.py <commit prefix> [check|prepare|switch|deploy|verify|hook|rollback].
 Preserve host overlays, current app access rules, mail, accounting and the public site.
 No post creation, OAuth grants, subscriber edits or generic worker startup.
 """
 from pathlib import Path
-import base64, fcntl, hashlib, hmac, json, os, pwd, re, secrets
-import shutil, socket, subprocess, sys, tempfile, time, urllib.error, urllib.request
+import base64, fcntl, getpass, hashlib, hmac, json, os, pwd, re, secrets
+import resource, shutil, socket, subprocess, sys, tempfile, time, urllib.error, urllib.request, warnings
 
 BASE = '392858391121aafde1a227d692bafc6116394f84'
 V2 = '3fae1dc9cc78ef73e14ff5f75edfcb68c29a17a9'
@@ -90,7 +90,7 @@ def remote(key, route, body=None):
         with opener.open(req,timeout=12) as res:
             return json.loads(res.read(2000000))
     except urllib.error.HTTPError as exc:
-        raise RuntimeError('v2 '+route.split('/')[0]+' HTTP '+str(exc.code)) from None
+        raise RuntimeError('v2 '+route.split('?')[0].split('/')[0]+' HTTP '+str(exc.code)) from None
 
 def inspect_api(env):
     key=env['ZERNIO_API_KEY']
@@ -106,6 +106,10 @@ def inspect_api(env):
             print('V2 analytics verified',flush=True)
         except RuntimeError as e:
             print('ANALYTICS_CHECK',str(e),flush=True)
+    return inspect_hooks(env)
+
+def inspect_hooks(env):
+    key=env['ZERNIO_API_KEY']
     try:
         hooks=remote(key,'webhooks?limit=100')
     except RuntimeError as exc:
@@ -120,7 +124,7 @@ def inspect_api(env):
     if current:
         ident=current[0]['id']
         require(re.fullmatch('[A-Za-z0-9_-]+',ident),'invalid hook id')
-        require(current[0]['hasSecret'] and not any(current[0].get(x) for x in ['accountIds','profileIds','disabledResourceGroups']),'hook scope')
+        require(current[0]['hasSecret'] and not any(current[0].get(x) for x in ['accountIds','profileIds']),'hook scope')
         require(current[0].get('name')=='UNDA Social v2' or env.get('ZERNIO_WEBHOOK_SECRET'),'unrecognized webhook')
         cred=remote(key,'webhooks/'+ident+'/credentials')
         require(cred.get('secret') and (not env.get('ZERNIO_WEBHOOK_SECRET') or cred['secret']==env['ZERNIO_WEBHOOK_SECRET']),'existing hook secret mismatch')
@@ -215,7 +219,7 @@ def register(release,env):
         require(check('--register')==0,'registration not confirmed')
         status=check()
     require(status==0,'subscription verification')
-    ident=inspect_api(env)
+    ident=inspect_hooks(env)
     require(ident,'missing v2 subscription')
     step('provider-test')
     test=remote(env['ZERNIO_API_KEY'],'webhooks/'+ident+'/tests',{'event':'post.published'})
@@ -258,6 +262,7 @@ def stage(previous,release,backup,env):
     for flag in [['--check'],[]]:
         with (backup/'patch.log').open('wb') as log:
             run('git','-C',tmp,'apply',*flag,backup/'source.patch',err=log)
+    (tmp/'scripts/zernio-webhook.mts').write_bytes(git('show','HEAD:scripts/zernio-webhook.mts'))
     (tmp/'scripts/auth/accounts.conf').write_text(proxy)
     require((tmp/'db/migrations'/MIGRATION).read_bytes()==git('show',V2+':db/migrations/'+MIGRATION),'migration differs')
     require((tmp/'package-lock.json').read_bytes()==(previous/'package-lock.json').read_bytes(),'dependencies differ')
@@ -310,11 +315,12 @@ def restore(backup,previous):
 
 def main():
     os.umask(0o077)
+    resource.setrlimit(resource.RLIMIT_CORE, (0,0))
     os.environ['PATH']='/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin'
     require(os.geteuid()==0 and os.environ.get('SUDO_USER')=='ubuntu' and socket.gethostname().split('.')[0]=='unda-prod-01','host')
     require(len(sys.argv) in [2,3] and re.fullmatch('[0-9a-f]{12,40}',sys.argv[1]),'reviewed commit required')
     mode=sys.argv[2] if len(sys.argv)==3 else 'check'
-    require(mode in ['check','prepare','switch','deploy','rollback','verify'],'mode')
+    require(mode in ['check','prepare','switch','deploy','rollback','verify','hook'],'mode')
     with open('/run/lock/unda-public.lock','a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         commit=git('rev-parse','--verify','HEAD').decode().strip()
@@ -326,7 +332,7 @@ def main():
         print('ACTIVE',active,flush=True)
         healthy(active)
         run('nginx','-t')
-        if mode in ['verify','rollback']:
+        if mode in ['verify','hook','rollback']:
             require(active==release and not backup.is_symlink() and backup.stat().st_uid==0 and
                     (backup/'commit').read_text()==commit,'checkpoint')
             if mode=='rollback':
@@ -378,7 +384,27 @@ def main():
         else:
             smoke(settings())
         print('Z2_APP_LIVE',release.name,flush=True)
-        register(release,settings())
+        env=settings()
+        if mode=='hook':
+            # Prompt only at the local console, with echo off. No shell arguments or persistent credential.
+            require(sys.stdin.isatty(),'local console required')
+            warnings.simplefilter('error', getpass.GetPassWarning)
+            owner=remote(env['ZERNIO_API_KEY'],'auth/verify')['workspace']['id']
+            key=getpass.getpass('Temporary webhook key (hidden): ')
+            require(re.fullmatch(r'[a-zA-Z0-9_.-]{20,300}',key),'key format')
+            metadata=remote(key,'auth/verify')
+            require(metadata['workspace']['id']==owner and metadata['key']['permission']=='read-write'
+                    and metadata['key']['scope']=='full','wrong workspace or permission')
+            require(not {'publishing','accounts','webhooks'}.intersection(metadata['access']['disabledResourceGroups']),'missing event groups')
+            env['ZERNIO_API_KEY']=key
+        elif mode!='verify':
+            try:
+                remote(env['ZERNIO_API_KEY'],'webhooks?limit=1')
+            except RuntimeError as exc:
+                if str(exc)!='v2 webhooks HTTP 403': raise
+                print('Z2_APP_VERIFIED publishing=off webhook=requires_setup_key',flush=True)
+                return
+        register(release,env)
         print('Z2_VERIFIED publishing=off',flush=True)
 
 if __name__=='__main__':
