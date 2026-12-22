@@ -21,7 +21,7 @@ test("strategic objective persists unchanged across weeks; weekly objectives do 
 test("public reconnaissance distinguishes inaccessible and missing input without false absence", async () => {
   const run = await planningFixture()
   const missing = await inspectSocialPresence(run.payload.basis, [], async () => { throw Error("No website") })
-  assert.deepEqual(missing.map((r) => [r.channel, r.availability]), [["facebook", "unknown"], ["instagram", "unknown"]])
+  assert.deepEqual(missing.map((r) => [r.channel, r.availability]), [["facebook", "unknown"], ["instagram", "unknown"], ["linkedin", "unknown"]])
   const inaccessible = await inspectSocialPresence(run.payload.basis, ["https://facebook.com/workshop"], async () => { throw Error("Blocked") })
   assert.equal(inaccessible[0]!.availability, "unknown")
   const login = await inspectSocialPresence(run.payload.basis, ["https://instagram.com/workshop"], async (url) => ({ url, text: "Log in to continue ".repeat(20), socialLinks: [] }))

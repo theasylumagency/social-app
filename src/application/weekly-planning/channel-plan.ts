@@ -12,7 +12,7 @@ export function permittedPostChannels(run: PlanningRun) {
 }
 export function channelPlanningContext(run: PlanningRun, existing?: PostsPayload) {
   const allowed = permittedPostChannels(run)
-  const requested = run.payload.cadence ?? null
+  const requested = run.payload.cadence ? { linkedin: 0, ...run.payload.cadence } : null
   const elapsed = Math.floor((Date.parse(`${run.payload.plannedOn}T12:00:00Z`) - Date.parse(`${run.week}T12:00:00Z`)) / 86400000)
   const remainingDays = Math.max(0, Math.min(7, 7 - elapsed))
   const strategy = currentProposal(run.payload.socialStrategy?.payload.proposal)
@@ -39,9 +39,9 @@ export function fixedChannelPlan(run: PlanningRun): WeeklyChannelPlan | null {
   return { channels: POST_CHANNELS.map(channel => {
     const recommendation = run.payload.socialStrategy?.payload.proposal?.channels.find(c => c.channel === channel)
     const disabled = !allowed.includes(channel)
-    return { channel, count: requested[channel], role: recommendation?.role || (disabled ? "ამ კვირაში არხი შეჩერებულია." : "კვირის მიზნის შესაბამისი კომუნიკაცია."),
+    return { channel, count: requested[channel] ?? 0, role: recommendation?.role || (disabled ? "ამ კვირაში არხი შეჩერებულია." : "კვირის მიზნის შესაბამისი კომუნიკაცია."),
       reason: disabled ? "არხი მოქმედი სტრატეგიით ან შენახული პარამეტრით გამორთულია." : "პოსტების რაოდენობა თქვენს შენახულ არჩევანს მიჰყვება.",
-      omissionReason: requested[channel] === 0 ? disabled ? "არხი მოქმედი სტრატეგიით ან შენახული პარამეტრით გამორთულია." : "ამ კვირაში არხზე თქვენი არჩევანით 0 პოსტია." : null }
+      omissionReason: !requested[channel] ? disabled ? "არხი მოქმედი სტრატეგიით ან შენახული პარამეტრით გამორთულია." : "ამ კვირაში არხზე თქვენი არჩევანით 0 პოსტია." : null }
   }) }
 }
 export async function createChannelPlan(run: PlanningRun, reason: BrandReasoner, existing?: PostsPayload): Promise<WeeklyChannelPlan> {
@@ -54,5 +54,5 @@ export async function createChannelPlan(run: PlanningRun, reason: BrandReasoner,
     return fixed
   }
   const referenceKeys = [...run.payload.basis.payload.landscape!.entries.map((_, i) => `a${i + 1}`), ...run.payload.directions.map((_, i) => `d${i + 1}`)]
-  return reason<WeeklyChannelPlan>({ step: "post_channel_plan", version: "post-channel-plan-v3", prompt: CHANNEL_PLAN_PROMPT + "\n" + ACCOUNT_RULES, input, schema: CHANNEL_PLAN_SCHEMA, validate: value => [...validateChannelPlan(value as WeeklyChannelPlan, constraints), ...validatePlanningProse(value, referenceKeys)] })
+  return reason<WeeklyChannelPlan>({ step: "post_channel_plan", version: "post-channel-plan-v4", prompt: CHANNEL_PLAN_PROMPT + "\n" + ACCOUNT_RULES, input, schema: CHANNEL_PLAN_SCHEMA, validate: value => [...validateChannelPlan(value as WeeklyChannelPlan, constraints), ...validatePlanningProse(value, referenceKeys)] })
 }

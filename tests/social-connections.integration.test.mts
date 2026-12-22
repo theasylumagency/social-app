@@ -9,6 +9,9 @@ import { ConnectionFlowError } from "../src/application/social-connections/conne
 import { readConnectionAccounts } from "../src/application/social-connections/view"
 import { createSocialConnectionHttp } from "../src/infrastructure/web/social-connection-http"
 import { createWorkRequestAuthenticator } from "../src/lib/auth/work-request"
+import { PostgresSocialWebhookStore } from "../src/infrastructure/postgres/social-webhook-store"
+import { readZernioEnvironment } from "../src/infrastructure/zernio/environment"
+import { runSocialWebhookTick } from "../src/worker/social-webhooks"
 import { connectionFixture, origin, secrets } from "./social-connections-fixture"
 
 test("Facebook selection is encrypted, explicit, single-use and reconnect preserves canonical identity", async (t) => {
@@ -22,17 +25,18 @@ test("Facebook selection is encrypted, explicit, single-use and reconnect preser
   assert.equal(selection.flow_step, "select_page")
   assert.ok(Buffer.isBuffer(selection.provider_context_ciphertext))
   const context = f.cipher.open({ ciphertext: selection.provider_context_ciphertext, iv: selection.provider_context_iv, tag: selection.provider_context_tag }, flow.id)
-  assert.ok(context.includes(secrets[0]!))
+  assert.equal(JSON.parse(context).providerContext, flow.query.get("connectionId"))
+  for (const secret of secrets) assert.ok(!context.includes(secret))
   for (const secret of secrets) assert.ok(!JSON.stringify(selection).includes(secret!))
   const pages = await f.service.pages("owner", flow.id)
   assert.deepEqual(pages.pages, [{ id: "page-1", name: "First Page" }, { id: "page-2", name: "Chosen Page" }])
   assert.deepEqual(await f.accounts.listAccounts(f.scope), [], "callback must not create an account before a Page is chosen")
   await assert.rejects(f.service.selectPage("owner", flow.id, "not-offered"), ConnectionFlowError)
-  assert.equal(f.fake.calls.filter((c) => c.method === "POST" && c.url.pathname.endsWith("select-page")).length, 0)
+  assert.equal(f.fake.calls.filter((c) => c.method === "POST" && c.url.pathname.endsWith("/complete")).length, 0)
   await assert.rejects(f.service.callback("owner", flow.query), ConnectionFlowError)
   const outcomes = await Promise.allSettled([f.service.selectPage("owner", flow.id, "page-2"), f.service.selectPage("owner", flow.id, "page-2")])
   assert.equal(outcomes.filter((o) => o.status === "fulfilled").length, 1)
-  assert.equal(f.fake.calls.filter((c) => c.method === "POST" && c.url.pathname.endsWith("select-page")).length, 1)
+  assert.equal(f.fake.calls.filter((c) => c.method === "POST" && c.url.pathname.endsWith("/complete")).length, 1)
   const completed = await f.row(flow.id)
   assert.equal(completed.flow_step, "completed")
   assert.ok(completed.consumed_at)
@@ -72,13 +76,13 @@ test("Instagram refetch binds once and reconnect reuses the same stable account"
   const [account] = await f.accounts.listAccounts(f.scope)
   assert.ok(account)
   assert.equal(account.channel, "instagram")
-  assert.equal(account.nativeAccountRef, null)
+  assert.equal(account.nativeAccountRef, "ig-123")
   const reconnect = await f.begin("instagram", account.id)
   await f.service.callback("owner", reconnect.query)
   assert.equal((await f.accounts.listAccounts(f.scope)).length, 1)
   assert.equal((await f.accounts.listAccounts(f.scope))[0]!.id, account.id)
   assert.equal((await f.row(flow.id)).provider_context_ciphertext, null)
-  assert.equal(f.fake.calls.filter((c) => c.url.pathname.includes("select-page")).length, 0)
+  assert.equal(f.fake.calls.filter((c) => c.url.pathname.includes("/complete")).length, 0)
 })
 
 test("Facebook and Instagram disconnect through the stored provider binding while preserving UNDA history", async (t) => {
@@ -101,7 +105,7 @@ test("Facebook and Instagram disconnect through the stored provider binding whil
   await f.service.disconnect("owner", f.scope.brandId, instagram.id)
 
   assert.deepEqual(f.fake.calls.filter((call) => call.method === "DELETE").map((call) => call.url.pathname).sort(), [
-    "/api/v1/accounts/account-facebook", "/api/v1/accounts/account-instagram",
+    "/v2/accounts/account-facebook", "/v2/accounts/account-instagram",
   ])
   assert.equal((await f.pool.query("SELECT count(*)::int AS n FROM social_publishing_accounts")).rows[0]!.n, historyBefore.rows[0]!.n)
   assert.equal((await f.pool.query("SELECT count(*)::int AS n FROM social_provider_account_bindings")).rows[0]!.n, bindingsBefore.rows[0]!.n)
@@ -130,7 +134,7 @@ test("disconnect enforces ownership and preserves local state when the provider 
   await assert.rejects(f.service.disconnect("other", f.scope.brandId, account.id))
   await assert.rejects(f.service.disconnect("owner", "brand-other", account.id))
   assert.equal(f.fake.calls.filter((call) => call.method === "DELETE").length, 0)
-  f.fake.state.failPath = "/api/v1/accounts/account-instagram"
+  f.fake.state.failPath = "/v2/accounts/account-instagram"
   const diagnostics: unknown[] = []
   const error = console.error
   console.error = (...values: unknown[]) => { diagnostics.push(values) }
@@ -194,7 +198,7 @@ test("verified provider rejection and binding failure erase context without part
 
 test("failed connect-URL requests remain durable and count toward the initiation rate limit", async (t) => {
   const f = await connectionFixture(t)
-  f.fake.state.failPath = "/api/v1/connect/facebook"
+  f.fake.state.failPath = "/v2/connections"
   for (let i = 0; i < 10; i++) await assert.rejects(f.begin())
   const rows = (await f.pool.query("SELECT flow_step,provider_context_ciphertext FROM social_connection_intents")).rows
   assert.equal(rows.length, 10)
@@ -256,7 +260,7 @@ test("HTTP routes enforce the shared auth/origin policy, owner scope and clean p
     assert.ok(!publicPayload.includes(secret!))
     assert.ok(!response.headers.get("location")!.includes(secret!))
   }
-  assert.deepEqual(Object.keys(JSON.parse(publicPayload)).sort(), ["brandId", "intentId", "pages"])
+  assert.deepEqual(Object.keys(JSON.parse(publicPayload)).sort(), ["brandId", "channel", "intentId", "pages"])
   assert.equal((await http.select(post({ intentId: flow.id, pageId: "not-offered" }))).status, 422)
   current = { user: { id: "other", emailVerified: true } }
   assert.equal((await http.pages(new Request(`${origin}/pages?intent=${flow.id}`))).status, 422)
@@ -276,7 +280,7 @@ test("HTTP routes enforce the shared auth/origin policy, owner scope and clean p
   assert.equal((await http.disconnect(post({ brandId: "brand-owner", accountId: account.id })).then((response) => response.json())).outcome, "alreadyDisconnected")
   const replay = await http.callback(new Request(`${origin}/callback?${flow.query}`))
   assert.equal(replay.headers.get("location"), `${origin}/workspace/connections?connection=failed`)
-  f.fake.state.failPath = "/api/v1/connect/facebook"
+  f.fake.state.failPath = "/v2/connections"
   const providerError = await http.begin(post({ brandId: "brand-owner" }), "facebook")
   assert.equal(providerError.status, 503)
   const errorBody = await providerError.text()
@@ -293,10 +297,129 @@ test("Connections UI renders canonical display data, escaped names and configura
   assert.match(html, /<button[^>]*disabled=""[^>]*>Instagram-ზე გადასვლა/)
   assert.match(html, /<button[^>]*disabled=""[^>]*>კავშირის გათიშვა/)
   assert.ok(!html.includes("Facebook-ზე გადასვლა"))
+  assert.match(html, /<button[^>]*disabled=""[^>]*>LinkedIn-ზე გადასვლა/)
   assert.ok(!html.includes("providerAccountRef"))
   assert.ok(!html.includes("providerProfileRef"))
   assert.ok(html.includes("კავშირის მართვა"))
   assert.ok(!html.includes("ხელახლა დაკავშირება"))
   assert.ok(html.includes("Instagram-ზე გადასვლა"), "the other network remains visible")
   assert.ok(html.includes("არაფერი გამოქვეყნდება"), "connection must not imply publishing is enabled")
+})
+
+test("LinkedIn member and organization choices persist distinct native identities and support verified reconnects", async (t) => {
+  for (const [choice, expected] of [["urn:li:organization:123", "urn:li:organization:123"], ["personal", "urn:li:person:user-123"]] as const) {
+    await t.test(choice, async (t) => {
+      const f = await connectionFixture(t)
+      const flow = await f.begin("linkedin")
+      assert.equal((await f.service.callback("owner", flow.query)).type, "selection")
+      const selection = await f.service.pages("owner", flow.id)
+      assert.equal(selection.channel, "linkedin")
+      assert.deepEqual(selection.pages, f.fake.state.linkedin)
+      assert.deepEqual(await f.accounts.listAccounts(f.scope), [])
+      await assert.rejects(f.service.selectPage("other", flow.id, choice))
+      await assert.rejects(f.service.selectPage("owner", flow.id, "not-offered"))
+      await f.service.selectPage("owner", flow.id, choice)
+      const [account] = await f.accounts.listAccounts(f.scope)
+      assert.ok(account)
+      assert.equal(account.channel, "linkedin")
+      assert.equal(account.nativeAccountRef, expected)
+      const [visible] = await readConnectionAccounts(f.accounts, f.scope)
+      assert.equal(visible?.linkedInKind, choice === "personal" ? "member" : "organization")
+      assert.equal(visible?.name, choice === "personal" ? "Team Member" : "UNDA")
+      assert.ok(!JSON.stringify(visible).includes("urn:li:"))
+      assert.deepEqual(f.fake.calls.find((c) => c.url.pathname.endsWith("/complete"))!.body!.optionIds, [choice])
+      const reconnect = await f.begin("linkedin", account.id)
+      assert.equal(f.fake.calls.at(-1)!.body!.reconnectAccountId, "account-linkedin")
+      await f.service.callback("owner", reconnect.query)
+      await f.service.selectPage("owner", reconnect.id, choice)
+      assert.deepEqual((await f.accounts.listAccounts(f.scope)).map((a) => a.id), [account.id])
+      assert.equal((await f.accounts.listBindings(f.scope, account.id)).length, 1)
+      const wrong = await f.begin("linkedin", account.id)
+      await f.service.callback("owner", wrong.query)
+      const calls = f.fake.calls.length
+      await assert.rejects(f.service.selectPage("owner", wrong.id, choice === "personal" ? "urn:li:organization:123" : "personal"), { code: "accountMismatch" })
+      assert.equal(f.fake.calls.length, calls, "a different reconnect target must not reach the provider")
+      await f.service.disconnect("owner", f.scope.brandId, account.id)
+      assert.equal((await f.accounts.listBindings(f.scope, account.id))[0]!.connectionStatus, "disconnected")
+      assert.equal(f.fake.calls.at(-1)!.url.pathname, "/v2/jobs/disconnect-linkedin")
+    })
+  }
+})
+
+test("a swapped v2 connection id cannot resume another intent even within one customer's profile", async (t) => {
+  const f = await connectionFixture(t)
+  const first = await f.begin("linkedin")
+  const second = await f.begin("linkedin")
+  const before = f.fake.calls.length
+  first.query.set("connectionId", second.query.get("connectionId")!)
+  await assert.rejects(f.service.callback("owner", first.query), { code: "accountMismatch" })
+  assert.equal(f.fake.calls.length, before)
+  assert.equal((await f.row(first.id)).flow_step, "failed")
+  await f.service.callback("owner", second.query)
+  f.fake.state.transform = (url, data) => url.pathname.endsWith("/complete") ? { ...data, profileId: "foreign" } : data
+  await assert.rejects(f.service.selectPage("owner", second.id, "personal"), { code: "accountMismatch" })
+  assert.equal((await f.row(second.id)).flow_step, "failed")
+  assert.deepEqual(await f.accounts.listAccounts(f.scope), [])
+})
+
+test("v2 immediately connected replies still require a server-side account and permission check", async (t) => {
+  const f = await connectionFixture(t)
+  f.fake.state.direct = true
+  const result = await f.service.begin("owner", f.scope.brandId, "instagram")
+  assert.deepEqual(result, { connected: true })
+  assert.equal((await f.accounts.listAccounts(f.scope))[0]!.nativeAccountRef, "ig-123")
+  assert.ok(f.fake.calls.some((call) => call.url.pathname.endsWith("/account-instagram/health")))
+  f.fake.state.transform = (url, data) => url.pathname.endsWith("/health") ? { ...data, needsReconnect: true } : data
+  await assert.rejects(f.service.begin("owner", f.scope.brandId, "facebook"))
+  assert.equal((await f.accounts.listAccounts(f.scope)).length, 1)
+})
+
+test("a disabled profile blocks a pending LinkedIn choice before it can change the remote account", async (t) => {
+  const f = await connectionFixture(t)
+  const flow = await f.begin("linkedin")
+  await f.service.callback("owner", flow.query)
+  await f.pool.query("UPDATE social_provider_profiles SET status='disabled' WHERE brand_id=$1", [f.scope.brandId])
+  const calls = f.fake.calls.length
+  await assert.rejects(f.service.pages("owner", flow.id), { code: "unavailable" })
+  await assert.rejects(f.service.selectPage("owner", flow.id, "personal"), { code: "unavailable" })
+  assert.equal(f.fake.calls.length, calls)
+  assert.equal((await f.row(flow.id)).flow_step, "failed")
+  assert.deepEqual(await f.accounts.listAccounts(f.scope), [])
+})
+
+test("account events refetch scoped v2 health and never overwrite a concurrent disconnect", async (t) => {
+  const f = await connectionFixture(t)
+  const flow = await f.begin("linkedin")
+  await f.service.callback("owner", flow.query)
+  await f.service.selectPage("owner", flow.id, "personal")
+  const [account] = await f.accounts.listAccounts(f.scope)
+  assert.ok(account)
+  const [binding] = await f.accounts.listBindings(f.scope, account.id)
+  assert.ok(binding)
+  const events = new PostgresSocialWebhookStore(f.pool)
+  const config = readZernioEnvironment({ NODE_ENV: "test", BETTER_AUTH_URL: origin, SOCIAL_PUBLISHING_ENABLED: "true",
+    ZERNIO_API_KEY: "fixture-api-key", ZERNIO_WEBHOOK_SECRET: "fixture-only", SOCIAL_CONNECTION_CONTEXT_KEY: Buffer.alloc(32, 5).toString("base64") })
+  const send = async () => {
+    const id = randomUUID()
+    await events.receive({ provider: "zernio", eventId: id, eventType: "account.connected", payloadHash: "a".repeat(64),
+      payload: { id, type: "account.connected", apiVersion: 2, data: { object: { id: "account-linkedin" } } } })
+    await f.pool.query("UPDATE social_provider_webhook_events SET next_attempt_at=now()-interval '1 second' WHERE event_id=$1", [id])
+    return (await runSocialWebhookTick(f.pool, config)).status
+  }
+  let race = false
+  t.mock.method(globalThis, "fetch", async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const response = await f.fake.fetcher(input, init)
+    if (race) await f.accounts.disconnectBinding(f.scope, binding.id)
+    return response
+  })
+  f.fake.state.transform = (_url, data) => ({ ...data, canPost: false })
+  assert.equal(await send(), "processed")
+  assert.equal((await f.accounts.listBindings(f.scope, account.id))[0]!.canPublish, false)
+  f.fake.state.transform = (_url, data) => ({ ...data, profileId: "another-profile" })
+  assert.equal(await send(), "retryScheduled")
+  assert.equal((await f.accounts.listBindings(f.scope, account.id))[0]!.canPublish, false)
+  f.fake.state.transform = (_url, data) => data
+  race = true
+  assert.equal(await send(), "retryScheduled")
+  assert.equal((await f.accounts.listBindings(f.scope, account.id))[0]!.connectionStatus, "disconnected")
 })

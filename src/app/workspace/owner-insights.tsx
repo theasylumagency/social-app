@@ -1,5 +1,6 @@
 "use client"
 
+import { SOCIAL_CHANNEL_NAMES } from "../../core/domain/operating-policy"
 import { useRef, useState, type FormEvent } from "react"
 import { currentWeek, weekLabel } from "../../application/dashboard/model"
 import { intakeLocations, type FollowerLocations, type LocationRow } from "../../blueprints/social/strategy/language"
@@ -15,7 +16,7 @@ function cabinetRequest(brand: string, week: string, payload?: object) {
   if (payload) body.set("payload", JSON.stringify(payload))
   return fetch("/cabinet/brand", { method: "POST", body, cache: "no-store" })
 }
-const channels = { instagram: "Instagram", facebook: "Facebook" }
+const channels = SOCIAL_CHANNEL_NAMES
 const topics = { price: "ფასი", size: "ზომა", viewing: "დათვალიერება", availability: "ხელმისაწვდომობა", shipping: "მიწოდება", order: "შეკვეთა", other: "სხვა" }
 const sources = { unknown: "უცნობია", directMessage: "პირადი შეტყობინება", comment: "კომენტარი", collaboration: "თანამშრომლობა", event: "ღონისძიება", privateLink: "პირადად გაზიარებული ბმული" }
 const steps = { pending: "ელოდება პასუხს", answered: "ვუპასუხეთ", assetShared: "მასალა გავუზიარეთ", meeting: "შეხვედრა", purchased: "შეძენა", closed: "დასრულდა" }

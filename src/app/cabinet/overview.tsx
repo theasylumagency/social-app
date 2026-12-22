@@ -1,5 +1,6 @@
 "use client"
 
+import { SOCIAL_CHANNEL_NAMES } from "../../core/domain/operating-policy"
 import {GAReport} from "./ga-report"
 import Link from "next/link"
 import { useEffect, useState, useRef, type ReactNode } from "react"
@@ -16,7 +17,7 @@ const notes={
   engagement:"რეაქციები, კომენტარები, გაზიარებები და ქსელის მიერ აღრიცხული სხვა მოქმედებები.",
   followers:"რამდენით შეიცვალა გამომწერთა რაოდენობა."
 }
-const networks={facebook:"Facebook",instagram:"Instagram"}
+const networks=SOCIAL_CHANNEL_NAMES
 const months=["იანვარი","თებერვალი","მარტი","აპრილი","მაისი","ივნისი","ივლისი","აგვისტო","სექტემბერი","ოქტომბერი","ნოემბერი","დეკემბერი"]
 const short=["იან","თებ","მარ","აპრ","მაი","ივნ","ივლ","აგვ","სექ","ოქტ","ნოე","დეკ"]
 const fmt=new Intl.NumberFormat("ka-GE",{maximumFractionDigits:1})
@@ -141,7 +142,7 @@ export function Overview({gaHost,brandId,brandName,accounts,last,initial,details
   const have=totals.current.some(p=>p[k]!==null)
   const available=totals.current.some(p=>keys.some(field=>p[field]!==null))
   const issue=!brandId?<><strong>დაამატე შენი ბრენდი</strong><Link href="/cabinet?tab=brand">ბრენდის დამატება →</Link></>:
-    !accounts.length?<><strong>დააკავშირე Facebook გვერდი ან Instagram-ის ანგარიში</strong><Link href="/cabinet?tab=connections">ანგარიშის დაკავშირება →</Link></>:
+    !accounts.length?<><strong>დააკავშირე Facebook, Instagram ან LinkedIn</strong><Link href="/cabinet?tab=connections">ანგარიშის დაკავშირება →</Link></>:
     !report?"სტატისტიკა იტვირთება…":
     report.status==="access"?<>სტატისტიკაზე წვდომა შეზღუდულია. <Link href="/cabinet?tab=connections">შეამოწმე ნებართვები →</Link></>:
     report.status==="limit"?"სტატისტიკის განახლება დროებით შეჩერდა. სცადე ცოტა ხანში.":

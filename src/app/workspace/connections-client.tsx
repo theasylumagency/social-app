@@ -8,8 +8,8 @@ import type { PageChoice } from "../../application/social-connections/connection
 import { Icon } from "./icons"
 
 type Channel = ConnectionAccountView["channel"]
-const networks = ["facebook", "instagram"] as const
-const networkTitle = { facebook: "Facebook გვერდი", instagram: "Instagram ანგარიში" }
+const networks = ["facebook", "instagram", "linkedin"] as const
+const networkTitle = { facebook: "Facebook გვერდი", instagram: "Instagram ანგარიში", linkedin: "LinkedIn პროფილი ან გვერდი" }
 type Props = {
   brandId: string
   brandName?: string
@@ -31,7 +31,11 @@ function StartCard({ channel, busy, disabled, onStart }: {
   const facebook = channel === "facebook"
   return <section className="social-card social-start">
     <header><NetworkIcon channel={channel}/><h2>{networkTitle[channel]}</h2></header>
-    {facebook ? <ol>
+    {channel === "linkedin" ? <ol>
+      <li>შედი LinkedIn-ში შენი პირადი პროფილით. კომპანიის გვერდის დასაკავშირებლად მისი მართვის უფლება უნდა გქონდეს.</li>
+      <li>გაეცანი მოთხოვნილ ნებართვებს და დაადასტურე წვდომა.</li>
+      <li>თუ რამდენიმე არჩევანი გაქვს, UNDA-ში მონიშნე კომპანიის გვერდი ან პირადი პროფილი, სადაც პოსტები უნდა გამოქვეყნდეს.</li>
+    </ol> : facebook ? <ol>
       <li>გადახვალ Facebook-ის ავტორიზაციის გვერდზე. შედი იმ პროფილით, რომლითაც გვერდს მართავ.</li>
       <li>მონიშნე შენი ბრენდის გვერდი, გაეცანი მოთხოვნილ ნებართვებს და დაადასტურე წვდომა.</li>
       <li>UNDA-ში დაბრუნებისას დაადასტურე, რომელი გვერდი დავაკავშიროთ.</li>
@@ -41,7 +45,7 @@ function StartCard({ channel, busy, disabled, onStart }: {
       <li>UNDA-ში დაბრუნებისას ნახავ კავშირის სტატუსს.</li>
     </ol>}
     <button className="social-primary" type="button" onClick={onStart} disabled={disabled} aria-busy={busy}>
-      {busy ? "გადაგიყვანთ…" : facebook ? "Facebook-ზე გადასვლა" : "Instagram-ზე გადასვლა"}
+      {busy ? "გადაგიყვანთ…" : facebook ? "Facebook-ზე გადასვლა" : channel === "linkedin" ? "LinkedIn-ზე გადასვლა" : "Instagram-ზე გადასვლა"}
       {!busy&&<span aria-hidden="true">↗</span>}
     </button>
   </section>
@@ -56,7 +60,8 @@ function ActiveCard({ account, brandName, disabled, busy, onDisconnect }: {
     <header>
       <NetworkIcon channel={account.channel}/>
       <div className="social-identity">
-        <span>{networkTitle[account.channel]}</span>
+        <span>{account.linkedInKind==="organization"?"LinkedIn კომპანიის გვერდი":
+          account.linkedInKind==="member"?"LinkedIn პირადი პროფილი":networkTitle[account.channel]}</span>
         <h2>{account.name}</h2>
       </div>
       <span className="social-success"><Icon name="check"/>დაკავშირებულია</span>
@@ -107,6 +112,10 @@ export function ConnectionsClient({ brandId, brandName, accounts, available, can
     try {
       const response=await fetch("/api/social/connections/"+channel,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({brandId})})
       const result=await response.json()
+      if(response.ok && result.connected===true) {
+        window.location.replace(home+(home.includes("?")?"&":"?")+"connection=connected")
+        return
+      }
       if(!response.ok || !result.authUrl) {
         setStarting(null)
         setMessage(response.status===429?"ბევრი მცდელობა იყო. სცადე ცოტა მოგვიანებით.":
@@ -136,14 +145,14 @@ export function ConnectionsClient({ brandId, brandName, accounts, available, can
   }
 
   if(intentId) return <div className="social-flow">
-    <FacebookPagePicker key={intentId} intentId={intentId} brandId={brandId} brandName={brandName} home={home}/>
+    <AccountPicker key={intentId} intentId={intentId} brandId={brandId} brandName={brandName} home={home}/>
   </div>
   return <div className="social-flow">
     {message&&<p role="alert" className="social-alert">{message}</p>}
     {active.map(a=><ActiveCard key={a.id} account={a} brandName={brandName} disabled={disabled} busy={disconnecting===a.id} onDisconnect={()=>void disconnect(a)}/>)}
     {!available&&<p className="social-alert" role="status">კავშირების მართვა დროებით მიუწვდომელია. სცადე მოგვიანებით.</p>}
     {canStart&&choices.length>0&&<>
-      {!active.length&&<p className="social-intro">აირჩიე, რომელი ქსელით დაიწყებ. მეორის დამატება მოგვიანებითაც შეგიძლია.</p>}
+      {!active.length&&<p className="social-intro">აირჩიე, რომელი ქსელით დაიწყებ. სხვა ქსელების დამატება მოგვიანებითაც შეგიძლია.</p>}
       <div className="social-grid">
         {choices.map(channel=><StartCard key={channel} channel={channel} disabled={disabled} busy={starting===channel} onStart={()=>void start(channel)}/>)}
       </div>
@@ -152,14 +161,23 @@ export function ConnectionsClient({ brandId, brandName, accounts, available, can
       <p>დაკავშირებისას არაფერი გამოქვეყნდება. <Link href="/privacy">როგორ ვიყენებთ მონაცემებს</Link></p>
       {canStart&&choices.length>0&&<details className="social-provider">
         <summary>რატომ შეიძლება გამოჩნდეს სხვა სახელი ავტორიზაციისას?</summary>
-        <p>UNDA სოციალური ანგარიშების დასაკავშირებლად იყენებს სერვისს სახელად Zernio. ამიტომ Facebook-მა ან Instagram-მა შეიძლება ნებართვა ამ სახელით მოგთხოვოს. სანამ წვდომას დაადასტურებ, გადაამოწმე არჩეული ანგარიში და ნებართვები.</p>
+        <p>UNDA სოციალური ანგარიშების დასაკავშირებლად იყენებს სერვისს სახელად Zernio. ამიტომ Facebook-მა, Instagram-მა ან LinkedIn-მა შეიძლება ნებართვა ამ სახელით მოგთხოვოს. სანამ წვდომას დაადასტურებ, გადაამოწმე არჩეული ანგარიში და ნებართვები.</p>
       </details>}
     </div></div>
   </div>
 }
 
-type PickerState = {kind:"loading"|"expired"|"error"|"missing"|"session"|"mismatch"} | {kind:"ready";pages:PageChoice[]}
-function FacebookPagePicker({ intentId, brandId, brandName, home }: {
+type PickerState = {kind:"loading"|"expired"|"error"|"session"|"mismatch"}
+  | {kind:"missing"; channel:"facebook"|"linkedin"}
+  | {kind:"ready"; channel:"facebook"|"linkedin"; pages:PageChoice[]}
+
+function choiceLabel(page:PageChoice) {
+  if (page.kind === "organization") return "კომპანიის გვერდი"
+  if (page.kind === "member") return "პირადი პროფილი"
+  return ""
+}
+
+function AccountPicker({ intentId, brandId, brandName, home }: {
   intentId:string;brandId:string;brandName:string|undefined;home:string
 }) {
   const [state,setState]=useState<PickerState>({kind:"loading"})
@@ -170,21 +188,24 @@ function FacebookPagePicker({ intentId, brandId, brandName, home }: {
     const controller=new AbortController()
     async function load(){
       try {
-        const res=await fetch("/api/social/connections/facebook/pages?intent="+encodeURIComponent(intentId),{signal:controller.signal,cache:"no-store"})
+        const res=await fetch("/api/social/connections/pages?intent="+encodeURIComponent(intentId),{signal:controller.signal,cache:"no-store"})
         const data=await res.json()
         if(controller.signal.aborted)return
         if(res.status===401)setState({kind:"session"})
         else if(data.code==="expired"||data.code==="invalidFlow")setState({kind:"expired"})
         else if(!res.ok||!Array.isArray(data.pages))setState({kind:"error"})
         else if(data.brandId!==brandId)setState({kind:"mismatch"})
-        else if(!data.pages.length)setState({kind:"missing"})
-        else setState({kind:"ready",pages:data.pages})
+        else if(data.channel!=="facebook" && data.channel!=="linkedin")setState({kind:"error"})
+        else if(!data.pages.length)setState({kind:"missing",channel:data.channel})
+        else setState({kind:"ready",channel:data.channel,pages:data.pages})
       } catch { if(!controller.signal.aborted)setState({kind:"error"}) }
     }
     void load()
     return ()=>controller.abort()
   },[brandId,intentId,retry])
 
+  const channel="channel" in state ? state.channel : null
+  const linkedin=channel==="linkedin"
   const pages=state.kind==="ready"?state.pages:[]
   const names=new Map<string,number>()
   for(const p of pages)names.set(p.name,(names.get(p.name)??0)+1)
@@ -194,7 +215,7 @@ function FacebookPagePicker({ intentId, brandId, brandName, home }: {
     if(!page||busy)return
     setBusy(true)
     try {
-      const res=await fetch("/api/social/connections/facebook/select-page",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({intentId,pageId:page.id})})
+      const res=await fetch("/api/social/connections/select-page",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({intentId,pageId:page.id})})
       if(!res.ok){
         const data=await res.json()
         setState({kind:res.status===401?"session":data.code==="expired"||data.code==="invalidFlow"?"expired":"error"})
@@ -205,31 +226,35 @@ function FacebookPagePicker({ intentId, brandId, brandName, home }: {
     } catch { setState({kind:"error"});setBusy(false) }
   }
 
-  return <section className="social-card social-picker" aria-label="Facebook გვერდის დაკავშირება">
-    <header><NetworkIcon channel="facebook"/><div><span className="social-kicker">Facebook · ბოლო ნაბიჯი</span>
-      <h2>{state.kind==="ready"?(single?"დავაკავშიროთ ეს გვერდი?":"რომელი გვერდი დავაკავშიროთ?"):"გვერდის დადასტურება"}</h2>
+  return <section className="social-card social-picker" aria-label="სოციალური ანგარიშის დაკავშირება">
+    <header>{channel&&<NetworkIcon channel={channel}/>}<div>
+      {channel&&<span className="social-kicker">{linkedin?"LinkedIn":"Facebook"} · ბოლო ნაბიჯი</span>}
+      <h2>{state.kind!=="ready"?"ანგარიშის დადასტურება":linkedin?
+        (single?"დავაკავშიროთ ეს ანგარიში?":"სად გამოვაქვეყნოთ პოსტები?"):
+        (single?"დავაკავშიროთ ეს გვერდი?":"რომელი გვერდი დავაკავშიროთ?")}</h2>
     </div></header>
-    {state.kind==="loading"&&<p role="status">Facebook-ის გვერდები იტვირთება…</p>}
+    {state.kind==="loading"&&<p role="status">ანგარიშები იტვირთება…</p>}
     {state.kind==="ready"?<>
-      <p>Facebook-ზე წვდომა უკვე მოგვეცი. {single?"დაადასტურე გვერდი":"აირჩიე ერთი გვერდი"}{brandName?<> ბრენდისთვის „{brandName}“</>:null}.</p>
-      {single?<div className="social-page social-only"><b>{page?.name}</b></div>:
-        <fieldset disabled={busy} className="social-pages"><legend>აირჩიე ერთი გვერდი</legend>
+      <p>{linkedin?(single?"დაადასტურე LinkedIn-ის ანგარიში":"აირჩიე LinkedIn-ის ერთი ანგარიში"):(single?"დაადასტურე Facebook-ის გვერდი":"აირჩიე Facebook-ის ერთი გვერდი")}{brandName?<> ბრენდისთვის „{brandName}“</>:null}.</p>
+      {single?<div className="social-page social-only"><b>{page?.name}</b>{page&&page.kind&&<small>{choiceLabel(page)}</small>}</div>:
+        <fieldset disabled={busy} className="social-pages"><legend>{linkedin?"პროფილი ან კომპანიის გვერდი":"აირჩიე ერთი გვერდი"}</legend>
           {pages.map(p=><label key={p.id} className="social-page">
-            <input type="radio" name="facebook-page" value={p.id} checked={p.id===selected} onChange={()=>setSelected(p.id)}/>
-            <span>{p.name}{(names.get(p.name)??0)>1&&<small>გვერდის ID · {p.id}</small>}</span>
+            <input type="radio" name="destination" value={p.id} checked={p.id===selected} onChange={()=>setSelected(p.id)}/>
+            <span>{p.name}{p.kind&&<small>{choiceLabel(p)}</small>}{(names.get(p.name)??0)>1&&<small>ID · {p.id}</small>}</span>
           </label>)}
         </fieldset>}
       <div className="social-actions">
-        <button className="social-primary" type="button" disabled={!page||busy} onClick={()=>void confirm()}>{busy?"ვაკავშირებთ…":single?"დიახ, დააკავშირე":"არჩეული გვერდის დაკავშირება"}</button>
+        <button className="social-primary" type="button" disabled={!page||busy} onClick={()=>void confirm()}>{busy?"ვაკავშირებთ…":single?"დიახ, დააკავშირე":linkedin?"არჩეული ანგარიშის დაკავშირება":"არჩეული გვერდის დაკავშირება"}</button>
         {!busy&&<Link href={home} replace prefetch={false}>უკან დაბრუნება</Link>}
       </div>
       <details className="social-help"><summary>საჭირო გვერდს ვერ ხედავ?</summary>
-        <p>დაბრუნდი კავშირებში და ხელახლა გადადი Facebook-ზე. შედი გვერდის მართვის უფლების მქონე პროფილით და მონიშნე სასურველი გვერდი.</p>
+        <p>{linkedin?"გადაამოწმე, რომ LinkedIn-ში შესული პროფილით კომპანიის გვერდს მართავ. სხვა პროფილის გამოსაყენებლად დაუბრუნდი კავშირებს და თავიდან დაიწყე.":"დაბრუნდი კავშირებში და ხელახლა გადადი Facebook-ზე. შედი გვერდის მართვის უფლების მქონე პროფილით და მონიშნე სასურველი გვერდი."}</p>
       </details>
     </>:<>
       {state.kind!=="loading"&&<p className="social-alert" role="alert">
         {state.kind==="session"?"სესია დასრულდა. ხელახლა შედი UNDA-ში და დაიწყე დაკავშირება.":
           state.kind==="expired"?"არჩევის დრო ამოიწურა ან ეს ნაბიჯი უკვე დასრულდა. დაუბრუნდი კავშირებს და გადაამოწმე სტატუსი.":
+          state.kind==="missing"&&linkedin?"LinkedIn-იდან ანგარიშები არ მიგვიღია. გადაამოწმე პროფილი და კომპანიის გვერდის მართვის უფლება.":
           state.kind==="missing"?"Facebook-იდან გვერდები არ მიგვიღია. გადაამოწმე, რომ გვერდის მართვის უფლება გაქვს და ავტორიზაციისას მონიშნე სასურველი გვერდი.":
           state.kind==="mismatch"?"ამჟამად სხვა ბრენდი გაქვს არჩეული. დაბრუნდი კავშირებში და აირჩიე სწორი ბრენდი.":
           "კავშირის სტატუსი ვერ გადავამოწმეთ. სცადე გვერდების ხელახლა ჩატვირთვა ან შეამოწმე კავშირები."}

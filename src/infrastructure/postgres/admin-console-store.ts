@@ -1,4 +1,5 @@
 import type { Pool } from "pg"
+import { effectivePublishResults } from "./social-reconciliation-store"
 
 import {
   deriveWorkspaceHealth,
@@ -137,6 +138,7 @@ export async function listAdminCustomers(pool: Pool, now = new Date()): Promise<
       GROUP BY b.workspace_id
     `),
     pool.query<PublishingRow>(`
+      WITH ${effectivePublishResults()}
       SELECT w.id AS workspace_id,
         (SELECT count(*)::int
           FROM social_content_schedules schedule
@@ -146,25 +148,20 @@ export async function listAdminCustomers(pool: Pool, now = new Date()): Promise<
           WHERE b.workspace_id = w.id
             AND NOT EXISTS (SELECT 1 FROM social_content_schedule_events event WHERE event.schedule_id = schedule.id AND event.event_type = 'cancelled')
             AND NOT EXISTS (
-              SELECT 1 FROM social_publish_attempts attempt JOIN social_publish_results result ON result.attempt_id = attempt.id
-              WHERE attempt.schedule_id = schedule.id AND result.status = 'published'
+              SELECT 1 FROM social_publish_attempts attempt JOIN publish_outcomes result ON result.attempt_id = attempt.id
+              WHERE attempt.schedule_id = schedule.id AND result.status IN ('published','permanentFailure')
             )
             AND (binding.id IS NULL OR binding.connection_status <> 'connected' OR NOT binding.can_publish)
         ) AS affected_schedule_count,
         (SELECT count(*)::int
-          FROM social_publish_results result
+          FROM publish_outcomes result
           JOIN social_publish_attempts attempt ON attempt.id = result.attempt_id
           JOIN social_content_schedules schedule ON schedule.id = attempt.schedule_id
           JOIN brands b ON b.id = schedule.brand_id
           WHERE b.workspace_id = w.id AND result.status = 'unknownOutcome'
-            AND NOT EXISTS (
-              SELECT 1 FROM social_publish_reconciliations reconciliation
-              WHERE reconciliation.attempt_id = attempt.id
-                AND reconciliation.status IN ('publicationFound','confirmedAbsent','publicationFailed')
-            )
         ) AS unknown_outcome_count,
         (SELECT count(*)::int
-          FROM social_publish_results result
+          FROM publish_outcomes result
           JOIN social_publish_attempts attempt ON attempt.id = result.attempt_id
           JOIN social_content_schedules schedule ON schedule.id = attempt.schedule_id
           JOIN brands b ON b.id = schedule.brand_id
@@ -317,10 +314,11 @@ export async function readAdminCustomerDetail(pool: Pool, customerId: string): P
       WHERE b.workspace_id=$1 ORDER BY account.channel, account.created_at
     `, [customer.workspaceId]),
     pool.query<{ scheduled: number; published: number; unresolved: number; failed: number }>(`
+      WITH ${effectivePublishResults()}
       SELECT
         count(DISTINCT schedule.id) FILTER (
           WHERE NOT EXISTS (SELECT 1 FROM social_content_schedule_events event WHERE event.schedule_id=schedule.id AND event.event_type='cancelled')
-            AND NOT EXISTS (SELECT 1 FROM social_publish_attempts a JOIN social_publish_results r ON r.attempt_id=a.id WHERE a.schedule_id=schedule.id AND r.status='published')
+            AND NOT EXISTS (SELECT 1 FROM social_publish_attempts a JOIN publish_outcomes r ON r.attempt_id=a.id WHERE a.schedule_id=schedule.id AND r.status IN ('published','permanentFailure'))
         )::int AS scheduled,
         count(DISTINCT result.id) FILTER (WHERE result.status='published')::int AS published,
         count(DISTINCT result.id) FILTER (WHERE result.status='unknownOutcome')::int AS unresolved,
@@ -328,7 +326,7 @@ export async function readAdminCustomerDetail(pool: Pool, customerId: string): P
       FROM brands b
       LEFT JOIN social_content_schedules schedule ON schedule.brand_id=b.id
       LEFT JOIN social_publish_attempts attempt ON attempt.schedule_id=schedule.id
-      LEFT JOIN social_publish_results result ON result.attempt_id=attempt.id
+      LEFT JOIN publish_outcomes result ON result.attempt_id=attempt.id
       WHERE b.workspace_id=$1
     `, [customer.workspaceId]),
   ])
@@ -362,7 +360,7 @@ export async function readAdminAudit(pool: Pool, limit = 80): Promise<AdminAudit
     id: string; occurred_at: Date; category: AdminAuditEvent["category"]; title: string; detail: string
     customer_id: string; customer_name: string; actor: string
   }>(`
-    WITH brand_names AS (
+    WITH ${effectivePublishResults()}, brand_names AS (
       SELECT b.id, COALESCE(latest.knowledge #>> '{identityName}', 'ახალი ბრენდი') AS name
       FROM brands b
       LEFT JOIN LATERAL (
@@ -405,7 +403,7 @@ export async function readAdminAudit(pool: Pool, limit = 80): Promise<AdminAudit
         CASE result.status WHEN 'published' THEN 'პუბლიკაცია გამოქვეყნდა' WHEN 'unknownOutcome' THEN 'პუბლიკაციის შედეგი დაუდგენელია' ELSE 'პუბლიკაცია ვერ დასრულდა' END,
         brand.name || ' · ' || attempt.channel,
         user_account.id, user_account.name, 'გამომცემლობის სისტემა'
-      FROM social_publish_results result
+      FROM publish_outcomes result
       JOIN social_publish_attempts attempt ON attempt.id=result.attempt_id
       JOIN social_content_schedules schedule ON schedule.id=attempt.schedule_id
       JOIN brands b ON b.id=schedule.brand_id

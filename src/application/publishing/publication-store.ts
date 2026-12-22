@@ -9,7 +9,7 @@ export type PublicationInputRecord = ReturnType<typeof import("./materialize-app
 export type ScheduleDestination = {
   readonly communityEventIds?: readonly string[]
   readonly publishingAccountId: string
-  readonly channel: "facebook" | "instagram"
+  readonly channel: "facebook" | "instagram" | "linkedin"
   readonly publishAt: string
   readonly contentMode: import("../../blueprints/social/tokens").SocialContentMode
 }

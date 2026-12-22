@@ -9,6 +9,10 @@ export const stages={
   demand:["საჭიროების ამოცნობა","შეთავაზების შეფასება","შემდეგი ნაბიჯი"]
 }
 export const formats={text:"ტექსტი",image:"ფოტო და ტექსტი",carousel:"კარუსელი",story:"სთორი",reel:"მოკლე ვიდეო"}
+export function supportsFormat(channel:Channel,format:string) {
+  if(channel==="linkedin")return ["text","image","carousel"].includes(format)
+  return channel!=="instagram"||format!=="text"
+}
 export type Placement={thread?:string;title:string;channel:Channel;date:string;format:keyof typeof formats;why:string}
 export type Outline={
   strategy:string|null;goal:string;priority:Plan["priority"];signal:Plan["signal"];brief:string
@@ -80,7 +84,9 @@ export function recommend(screen:StrategyScreen,start:string,today:string,name:s
   const items:Placement[]=[],deferred:string[]=[]
   let slot=0
   for(const job of jobs){
-    const channel=frame.channels.includes("instagram")&&(job.visual||!frame.channels.includes("facebook"))?"instagram":frame.channels[0]
+    const channel=job.visual && frame.channels.includes("instagram") ? "instagram"
+      : frame.channels.includes("linkedin") && (job.follow || !frame.channels.includes("facebook")) ? "linkedin"
+      : frame.channels.find(c=>c!=="instagram") ?? frame.channels[0]
     if(!channel){deferred.push(job.title+" · არხი შესარჩევია");continue}
     if(slot>=remaining){deferred.push(job.title+" · გაგრძელებისთვის დრო აღარ რჩება. განვიხილოთ მომდევნო კვირაში.");continue}
     const timing=job.follow?" ჯერ პირველი გამოხმაურებისთვის დავტოვოთ დრო.":jobs.length===1?" კვირის დასაწყისშივე გავუზიაროთ, რომ რეაქციას დავაკვირდეთ.":" ამით ვიწყებთ, რომ გაგრძელებამდე თემა გასაგები იყოს."
@@ -114,12 +120,12 @@ export function parseWeek(form:FormData,start:string,now:Date):WeekAction|null{
   if(action!=="weekly.edit"||typeof body!=="string"||body.length>32000)return null
   try{
     const {focus,items,stage}=JSON.parse(body)
-    if(!bounded(focus,500)||!Array.isArray(items)||items.length>10||![0,1,2].includes(stage))return null
+    if(!bounded(focus,500)||!Array.isArray(items)||items.length>15||![0,1,2].includes(stage))return null
     const placements:Placement[]=[]
     for(const item of items){
       const {title,why,date,channel,format}=item
       if(!bounded(title,240)||!bounded(why,600)||!Object.hasOwn(networks,channel)||!Object.hasOwn(formats,format)||
-        typeof channel!=="string"||typeof format!=="string"||typeof date!=="string"||
+        typeof channel!=="string"||typeof format!=="string"||!supportsFormat(channel as Channel,format)||typeof date!=="string"||
         !Array.from({length:7},(_,i)=>shift(start,i)).includes(date))return null
       placements.push({title:title.trim(),why:why.trim(),date,channel:channel as Channel,format:format as Placement["format"]})
     }

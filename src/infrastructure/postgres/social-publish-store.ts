@@ -4,7 +4,7 @@ import type { SocialContentPublishAttempt, SocialContentPublishResult } from "..
 import type { SocialContentPublishAttemptClaim, SocialContentPublishResultRecord, SocialContentPublishStore } from "../../application/publishing/publish-store"
 import type { ProviderDeliveryRequest, ProviderDeliveryStore, ProviderMediaUpload, ProviderRequestState, ProviderResponseRecord } from "../../application/publishing/delivery-store"
 
-type AttemptRow = { id: string; idempotency_key: string; attempt_number: number; content_id: string; draft_id: string; draft_version: number; schedule_id: string; schedule_revision: number; publishing_account_id: string; channel: "facebook" | "instagram"; publish_at: Date; attempted_at: Date }
+type AttemptRow = { id: string; idempotency_key: string; attempt_number: number; content_id: string; draft_id: string; draft_version: number; schedule_id: string; schedule_revision: number; publishing_account_id: string; channel: "facebook" | "instagram" | "linkedin"; publish_at: Date; attempted_at: Date }
 type ResultRow = { id: string; attempt_id: string; recorded_at: Date; status: SocialContentPublishResult["status"]; provider_publication_ref: string | null; published_at: Date | null; error_code: string | null; message: string | null; retry_after: Date | null }
 const attemptFrom = (r: AttemptRow): SocialContentPublishAttempt => ({ id: r.id, idempotencyKey: r.idempotency_key, attemptNumber: r.attempt_number,
   contentId: r.content_id, draftId: r.draft_id, draftVersion: r.draft_version, scheduleId: r.schedule_id, scheduleRevision: r.schedule_revision,
@@ -74,9 +74,10 @@ export class PostgresSocialPublishStore implements SocialContentPublishStore, Pr
       j.request_id::text AS "requestId",j.request_fingerprint AS "requestFingerprint",j.state,
       j.dispatch_started_at AS "dispatchStartedAt",j.provider_publication_ref AS "providerPublicationRef",
       j.duplicate_publication_ref AS "duplicatePublicationRef",b.provider_profile_ref AS "providerProfileRef",
-      b.provider_account_ref AS "providerAccountRef",b.publishing_account_id AS "publishingAccountId",b.channel,
+      b.provider_account_ref AS "providerAccountRef",a.native_account_ref AS "nativeAccountRef",b.publishing_account_id AS "publishingAccountId",b.channel,
       b.binding_status AS "bindingStatus",b.connection_status AS "connectionStatus",b.can_publish AS "canPublish",p.status AS "profileStatus"
       FROM social_provider_publish_requests j JOIN social_provider_account_bindings b ON b.id=j.provider_binding_id
+      JOIN social_publishing_accounts a ON a.id=b.publishing_account_id AND a.channel=b.channel AND a.brand_id=b.brand_id
       JOIN social_provider_profiles p ON p.brand_id=b.brand_id AND p.provider=b.provider AND p.provider_profile_ref=b.provider_profile_ref
       WHERE j.attempt_id=$1`, [attemptId])
     const row = r.rows[0]
@@ -89,7 +90,8 @@ export class PostgresSocialPublishStore implements SocialContentPublishStore, Pr
       response_received_at=CASE WHEN $3='responseReceived' THEN coalesce(response_received_at,now()) ELSE response_received_at END,
       http_status=coalesce($4,http_status),provider_publication_ref=coalesce($5,provider_publication_ref),
       duplicate_publication_ref=coalesce($6,duplicate_publication_ref),last_error_code=coalesce($7,last_error_code),updated_at=now()
-      WHERE attempt_id=$1 AND (state=ANY($2::text[]) OR state=$3) RETURNING attempt_id`, [attemptId, [...expected], next, response.httpStatus,
+      WHERE attempt_id=$1 AND (state=ANY($2::text[]) OR state=$3)
+        AND ($3<>'dispatchStarted' OR dispatch_started_at IS NULL) RETURNING attempt_id`, [attemptId, [...expected], next, response.httpStatus,
       response.providerPublicationRef ?? null, response.duplicatePublicationRef ?? null, response.errorCode ?? null])
     if (!r.rowCount) throw new Error("Provider request state transition rejected")
     const loaded = await this.loadRequest(attemptId as SocialContentPublishAttempt["id"])

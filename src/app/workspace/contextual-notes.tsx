@@ -1,5 +1,6 @@
 "use client"
 
+import { SOCIAL_CHANNEL_NAMES } from "../../core/domain/operating-policy"
 import Link from "next/link"
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react"
 import { useRouter } from "next/navigation"
@@ -8,8 +9,8 @@ import { targetHash, type NoteContext, type NoteEntry, type NoteTarget } from ".
 import { VoiceNoteInput } from "./voice-note-input"
 import { operatingRuleScopeLabel, type ChannelOperatingPolicy, type OperatingRule } from "../../core/domain/operating-policy"
 
-type Selection = { title: string; target: NoteTarget; postKey: string | null; channel: "facebook" | "instagram" | null; runId: string | null; postVersion: string | null }
-type PostSelectionProps = { postKey: string; channel: "facebook" | "instagram"; runId: string; title: string; postVersion: string }
+type Selection = { title: string; target: NoteTarget; postKey: string | null; channel: "facebook" | "instagram" | "linkedin" | null; runId: string | null; postVersion: string | null }
+type PostSelectionProps = { postKey: string; channel: "facebook" | "instagram" | "linkedin"; runId: string; title: string; postVersion: string }
 const NotesContext = createContext<((selection: Selection) => void) | null>(null)
 const examples: Record<DashboardSection, string[]> = {
   overview: ["როგორ გვეხმარება ეს გეგმა გაყიდვებში?"], week: ["ამ კვირაში ვიდეოს ვერ გადავიღებთ.", "რატომ ავირჩიეთ ეს მიმართულებები?"],
@@ -110,7 +111,7 @@ export function ContextualNotes({ brandId, brandName, section, sectionLabel, wee
       <header className="cn-heading"><span className="cn-mark" aria-hidden="true">✎</span><div><h2 id="cn-title">შენიშვნები</h2><p>უთხარით გუნდს, რას ფიქრობთ.</p></div><button type="button" className="cn-toggle" aria-expanded={!collapsed} aria-controls="cn-body" onClick={() => setCollapsed(!collapsed)} disabled={voiceBusy}>{collapsed ? "გახსნა +" : "ჩაკეცვა −"}</button></header>
       <div id="cn-body" hidden={collapsed}>
         <div className="cn-context"><span>{brandName}</span><span aria-hidden="true">/</span><strong>{sectionLabel}</strong>{section === "week" || section === "content" ? <span>· {week}</span> : null}</div>
-        {selection ? <div className="cn-selection"><span><strong>{selection.title}</strong>{selection.channel ? ` · ${selection.channel === "facebook" ? "Facebook" : "Instagram"}` : ""}</span><button type="button" disabled={busy || voiceBusy || !!text.trim()} onClick={() => { setSelection(null); requestId.current = null }} aria-label="არჩეული ნაწილის გაუქმება">×</button></div> : null}
+        {selection ? <div className="cn-selection"><span><strong>{selection.title}</strong>{selection.channel ? ` · ${SOCIAL_CHANNEL_NAMES[selection.channel]}` : ""}</span><button type="button" disabled={busy || voiceBusy || !!text.trim()} onClick={() => { setSelection(null); requestId.current = null }} aria-label="არჩეული ნაწილის გაუქმება">×</button></div> : null}
         <form onSubmit={e => { e.preventDefault(); void action("submit") }}>
           <div className="cn-input-heading"><label className="cn-input-label" htmlFor="cn-input">რა გსურთ დავაზუსტოთ?</label><VoiceNoteInput available={voiceAvailable} disabled={busy} hasVoiceDraft={hasVoiceDraft} onBusy={setVoiceBusy} onError={setError} onTranscript={transcript => { setText(old => `${old}${old ? "\n" : ""}${transcript}`.slice(0, 8000)); setSource("voice"); setHasVoiceDraft(true); requestId.current = null; inputRef.current?.focus() }} /></div>
           <textarea id="cn-input" ref={inputRef} rows={3} maxLength={8000} value={text} disabled={busy} placeholder={selection ? "ან დაწერეთ, მაგალითად: ძალიან ოფიციალურია, უფრო ბუნებრივად ვთქვათ…" : "ან დაწერეთ კითხვა, შესწორება ან იდეა — როგორც თქვენს გუნდს ეტყოდით…"} onChange={e => { setText(e.target.value); if (!e.target.value) setHasVoiceDraft(false); requestId.current = null }} />
@@ -119,7 +120,7 @@ export function ContextualNotes({ brandId, brandName, section, sectionLabel, wee
         {!text && !selection ? <div className="cn-examples" aria-label="შენიშვნის მაგალითები">{examples[section].map(example => <button key={example} disabled={busy || voiceBusy} type="button" onClick={() => { setText(example); requestId.current = null; inputRef.current?.focus() }}>{example}</button>)}</div> : null}
         {section === "content" && !selection ? <p className="cn-hint">კონკრეტული ტექსტის შესაცვლელად პოსტთან აირჩიეთ „ამ პოსტზე შენიშვნა“.</p> : null}
         <p className="cn-hint">შენიშვნა ამ გვერდის კონტექსტს უკავშირდება. ფართო ცვლილებამდე შედეგს გაჩვენებთ.</p>
-        {(rules.length || channels.some(channel => !channel.active)) ? <details className="cn-policies"><summary>მოქმედი წესები და არხები</summary>{rules.length ? <ul>{rules.map(rule => <li key={rule.id}>{rule.directive} <small>{operatingRuleScopeLabel(rule.scope)}</small></li>)}</ul> : <p>მუდმივი წესი ჯერ არ არის.</p>}<p>{channels.map(channel => `${channel.channel === "instagram" ? "Instagram" : "Facebook"}: ${channel.active ? "აქტიური" : "შეჩერებული"}`).join(" · ")}</p></details> : null}
+        {(rules.length || channels.some(channel => !channel.active)) ? <details className="cn-policies"><summary>მოქმედი წესები და არხები</summary>{rules.length ? <ul>{rules.map(rule => <li key={rule.id}>{rule.directive} <small>{operatingRuleScopeLabel(rule.scope)}</small></li>)}</ul> : <p>მუდმივი წესი ჯერ არ არის.</p>}<p>{channels.map(channel => `${SOCIAL_CHANNEL_NAMES[channel.channel]}: ${channel.active ? "აქტიური" : "შეჩერებული"}`).join(" · ")}</p></details> : null}
         {busy ? <p className="cn-working" role="status">ვკითხულობთ შენიშვნას და ამ გვერდის კონტექსტს…</p> : null}
         {error ? <div className="cn-error" role="alert">{error}</div> : null}
         {historyError ? <div className="cn-error" role="alert">{historyError} <button type="button" onClick={() => { setHistoryError(""); setReload(n => n + 1) }}>ისტორიის განახლება</button></div> : null}

@@ -14,7 +14,7 @@ export async function POST(request: Request) {
     const raw = await readVisualJson(request)
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw Error()
     const b = raw as Record<string, unknown>
-    if (!visualUuid(b.generationId) || !visualUuid(b.runId) || typeof b.postKey !== "string" || !/^p([1-9]|10)$/.test(b.postKey) || typeof b.slot !== "number" || !Number.isInteger(b.slot) || b.slot < 0 || b.slot > 5) throw Error()
+    if (!visualUuid(b.generationId) || !visualUuid(b.runId) || typeof b.postKey !== "string" || !/^p([1-9]|1[0-5])$/.test(b.postKey) || typeof b.slot !== "number" || !Number.isInteger(b.slot) || b.slot < 0 || b.slot > 5) throw Error()
     const pool = getDatabasePool(); const access = await ensurePersonalWorkspace(pool, auth.session.user.id)
     const image = await readVisualAsset(pool, access, b.generationId)
     if (!image) return Response.json({ message: "გამოსახულება ვერ მოიძებნა." }, { status: 404 })

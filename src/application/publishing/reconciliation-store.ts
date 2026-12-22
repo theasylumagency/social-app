@@ -15,6 +15,7 @@ export type PublishReconciliationLookup = {
   readonly provider: string
   readonly providerPublicationRef?: string
   readonly attemptId?: string
+  readonly requestId?: string
 }
 
 export interface SocialPublishReconciliationStore {

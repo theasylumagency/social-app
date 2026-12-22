@@ -29,11 +29,11 @@ export function readZernioEnvironment(env: NodeJS.ProcessEnv = process.env): Zer
   const publishAttemptGraceSeconds = integer("SOCIAL_PUBLISH_ATTEMPT_GRACE_SECONDS", 120, 1, 86_400)
   const analyticsPollSeconds = integer("SOCIAL_ANALYTICS_POLL_SECONDS", 900, 60, 86_400)
   let url: URL
-  try { url = new URL(env.ZERNIO_API_BASE_URL ?? "https://zernio.com/api/v1") }
+  try { url = new URL(env.ZERNIO_API_BASE_URL ?? "https://api.zernio.com/v2") }
   catch { throw new Error("ZERNIO_API_BASE_URL is invalid") }
-  const productionEndpoint = url.origin === "https://zernio.com" && url.pathname.replace(/\/$/, "") === "/api/v1"
+  const productionEndpoint = url.origin === "https://api.zernio.com" && url.pathname.replace(/\/$/, "") === "/v2"
   const localEndpoint = env.NODE_ENV !== "production" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
-    && ["http:", "https:"].includes(url.protocol) && url.pathname.replace(/\/$/, "") === "/api/v1"
+    && ["http:", "https:"].includes(url.protocol) && url.pathname.replace(/\/$/, "") === "/v2"
   if ((!productionEndpoint && !localEndpoint) || url.username || url.password || url.search || url.hash) {
     throw new Error("ZERNIO_API_BASE_URL must use the approved API endpoint (local test servers are allowed outside production)")
   }

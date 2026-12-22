@@ -12,84 +12,101 @@ function count(value:unknown):Amount {
   return typeof value==="number"&&Number.isSafeInteger(value)&&value>=0?value:null
 }
 
-// A completed publication report can omit quiet days. Fill those only if the
-// daily counts reconcile with the provider's explicit all-source total.
-async function publications(client:Client,scope:AccountScope,from:string,to:string) {
-  const response=await client.request({method:"GET",path:"analytics/daily-metrics",
-    query:{accountId:scope.account,platform:scope.channel,fromDate:from,toDate:to,source:"all",attribution:"publish"}})
-  const data=object(response.data), result=new Map<string,Amount>()
-  if(response.status!==200||!Array.isArray(data.dailyData))return {result,complete:false}
-  for(const raw of data.dailyData){
-    const row=object(raw)
-    if(typeof row.date!=="string"||row.date<from||row.date>to||result.has(row.date))throw Error("Unexpected publication day")
-    result.set(row.date,count(row.postCount))
+type AccountQuery = {
+  metrics: string
+  granularity: "day" | "total"
+  attribution: "received" | "publish"
+  fromDate?: string
+  toDate?: string
+}
+
+async function accountMetrics(client:Client,scope:AccountScope,request:AccountQuery) {
+  const query={accountId:scope.account,groupBy:"account",origin:"all",limit:"100",...request}
+  const result=new Map<string,Row>()
+  let cursor:string|undefined
+  // One account, at most 180 daily rows in a comparison. Keep pagination
+  // bounded and reject a partial or repeated page instead of dropping days.
+  for(let i=0;i<10;i++){
+    const response=await client.request({method:"GET",path:"metrics/accounts",query:{...query,...(cursor?{cursor}:{})}})
+    const data=object(response.data),meta=object(data.meta),pagination=object(data.pagination)
+    if(response.status!==200||!Array.isArray(data.data)||meta.entity!=="accounts"||meta.groupBy!=="account"
+       ||meta.attribution!==request.attribution||meta.granularity!==request.granularity||meta.stale===true)throw Error("Invalid account report")
+    for(const raw of data.data){
+      const row=object(raw)
+      if(row.accountId!==scope.account||row.platform!==scope.channel||row.profileId!==scope.profile||
+        typeof row.date!=="string"||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(row.date)||result.has(row.date)||
+        (request.fromDate&&row.date<request.fromDate)||(request.toDate&&row.date>request.toDate))throw Error("Metrics outside scope")
+      result.set(row.date,object(row.metrics))
+    }
+    if(pagination.hasMore===false){
+      if(request.granularity==="total"&&result.size>1)throw Error("Unexpected account totals")
+      return result
+    }
+    if(pagination.hasMore!==true||typeof pagination.nextCursor!=="string"||!pagination.nextCursor||
+       pagination.nextCursor===cursor||pagination.nextCursor.length>8000)throw Error("Incomplete account metrics")
+    cursor=pagination.nextCursor
   }
-  const total=data.totals?count(object(data.totals).postCount):null
+  throw Error("Account metrics page limit exceeded")
+}
+
+// Only infer quiet days if the provider's total agrees with all reported counts.
+async function publications(client:Client,scope:AccountScope,from:string,to:string) {
+  const query={metrics:"postCount",attribution:"publish",fromDate:from,toDate:to} as const
+  const daily=await accountMetrics(client,scope,{...query,granularity:"day"})
+  const result=new Map([...daily].map(([date,m])=>[date,count(m.postCount)]))
+  if(result.size===days(from,to))return {result,complete:true}
+  const totals=await accountMetrics(client,scope,{...query,granularity:"total"}).catch(()=>null)
+  const total=count(totals?.values().next().value?.postCount)
   return {result,complete:total!==null&&total===(result.size?sum([...result.values()]):0)}
 }
 
 // A current count is not evidence of past follower growth.
 async function audience(client:Client,scope:AccountScope){
-  const {data}=await client.request({method:"GET",path:"accounts/follower-stats",query:{accountIds:scope.account}})
-  const rows=object(data).accounts
-  if(!Array.isArray(rows)||rows.length!==1)return null
-  const row=object(rows[0])
-  if(row._id!==scope.account||row.platform!==scope.channel||row.isActive!==true)return null
-  return count(row.currentFollowers)
+  const total=await accountMetrics(client,scope,{metrics:"followers",granularity:"total",attribution:"publish"})
+  return count(total.values().next().value?.followers)
 }
 
-// Native Page activity can be available long before any imported post history.
-// Never combine it with post-level counts for the same account and day.
+// Facebook's native Page activity can predate any imported post history.
 async function facebook(client:Client,scope:AccountScope,from:string,to:string) {
   const view=new Map<string,Amount>(),engagement=new Map<string,Amount>(),followers=new Map<string,Amount>()
   const metrics={page_media_view:view,page_post_engagements:engagement,page_follows:followers}
   for(let start=shift(from,-1);start<=to;start=shift(start,88)){
     const end=shift(start,87)<to?shift(start,87):to
-    const response=await client.request({method:"GET",path:"analytics/facebook/page-insights",
-      query:{accountId:scope.account,fromDate:start,toDate:end,metricType:"time_series",metrics:Object.keys(metrics).join(",")}})
-    const data=object(response.data)
-    if(response.status!==200||data.success!==true||data.accountId!==scope.account||data.platform!=="facebook"||
-        data.metricType!=="time_series")throw Error("Invalid page scope")
-    const returned=object(data.metrics)
-    for(const [name,map] of Object.entries(metrics)){
-      if(!returned[name])continue
-      const points=object(returned[name]).values
-      if(!Array.isArray(points))continue
-      for(const p of points){
-        const row=object(p)
-        if(typeof row.date!=="string"||row.date<start||row.date>end||map.has(row.date))throw Error("Unexpected Page day")
-        map.set(row.date,count(row.value))
-      }
+    const response=await client.request({method:"GET",path:"metrics/insights",
+      query:{accountId:scope.account,fromDate:start,toDate:end,granularity:"day",metrics:Object.keys(metrics).join(",")}})
+    const data=object(response.data),meta=object(data.meta)
+    if(response.status!==200||meta.entity!=="insights"||meta.accountId!==scope.account||meta.platform!=="facebook"||
+      meta.granularity!=="day"||meta.stale===true||meta.platformPostId!=null||!Array.isArray(data.data)||
+      object(data.pagination).hasMore!==false)throw Error("Invalid Page insights")
+    const unavailable=new Set(Array.isArray(meta.unavailableMetrics)?meta.unavailableMetrics.map(item=>object(item).metric):[])
+    for(const raw of data.data){
+      const row=object(raw),m=object(row.metrics)
+      if(typeof row.date!=="string"||row.date<start||row.date>end||view.has(row.date))throw Error("Unexpected Page day")
+      for(const [name,map] of Object.entries(metrics))map.set(row.date,unavailable.has(name)?null:count(m[name]))
     }
   }
   return {view,engagement,followers}
 }
 
-// Instagram account insights don't report views or interactions as a time series.
-// Read the actual day of each interaction, including those on older posts.
-async function instagram(client:Client,scope:AccountScope,from:string,to:string) {
+// Instagram and LinkedIn use the interactions received on each day, including
+// older publications. Missing views (e.g. LinkedIn) are never replaced by impressions.
+async function received(client:Client,scope:AccountScope,from:string,to:string) {
   const view=new Map<string,Amount>(),engagement=new Map<string,Amount>(),followers=new Map<string,Amount>()
   for(let start=shift(from,-1);start<=to;start=shift(start,92)){
     const end=shift(start,91)<to?shift(start,91):to
-    const query={accountId:scope.account,fromDate:start,toDate:end,granularity:"day",groupBy:"account",attribution:"received",limit:"100"}
-    const response=await client.request({method:"GET",path:"metrics/accounts",query})
-    const data=object(response.data)
-    if(response.status!==200||!Array.isArray(data.data)||object(data.pagination).hasMore!==false)throw Error("Incomplete response")
-    for(const raw of data.data){
-      const row=object(raw)
-      if(row.accountId!==scope.account||row.platform!==scope.channel||row.profileId!==scope.profile||
-          typeof row.date!=="string"||row.date<start||row.date>end||view.has(row.date))throw Error("Metrics outside scope")
-      const m=object(row.metrics)
-      view.set(row.date,count(m.views))
-      engagement.set(row.date,sum([count(m.likes),count(m.comments),count(m.shares)]))
-      followers.set(row.date,count(m.followers))
+    const data=await accountMetrics(client,scope,{fromDate:start,toDate:end,granularity:"day",
+      attribution:"received",metrics:"views,likes,comments,shares,followers"})
+    for(const [date,m] of data){
+      view.set(date,count(m.views))
+      engagement.set(date,sum([count(m.likes),count(m.comments),count(m.shares)]))
+      followers.set(date,count(m.followers))
     }
   }
   return {view,engagement,followers}
 }
 
 export async function readSeries(client:Client, scope:AccountScope, from:string, to:string):Promise<Series>{
-  const read=scope.channel==="facebook"?facebook:instagram
+  const read=scope.channel==="facebook"?facebook:received
   const [metrics,published,currentFollowers]=await Promise.all([
     read(client,scope,from,to),publications(client,scope,from,to).catch(()=>({result:new Map<string,Amount>(),complete:false})),
     audience(client,scope).catch(()=>null)
@@ -97,7 +114,7 @@ export async function readSeries(client:Client, scope:AccountScope, from:string,
   const points=Array.from({length:days(from,to)},(_,i):Point=>{
     const date=shift(from,i),current=metrics.followers.get(date),previous=metrics.followers.get(shift(date,-1))
     // A period total alone cannot establish that a page already existed on
-    // a missing day. An explicit zero in dailyData always survives.
+    // a missing day. An explicit zero in the daily report always survives.
     const posts=published.result.get(date)
     const covered=metrics.view.get(date)!=null||metrics.engagement.get(date)!=null||current!=null
     return {date,posts:posts===undefined&&covered&&published.complete?0:posts??null,views:metrics.view.get(date)??null,engagement:metrics.engagement.get(date)??null,

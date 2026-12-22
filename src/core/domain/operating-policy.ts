@@ -1,5 +1,11 @@
-export const SOCIAL_CHANNELS = ["facebook", "instagram"] as const
+export const SOCIAL_CHANNELS = ["facebook", "instagram", "linkedin"] as const
 export type SocialChannel = typeof SOCIAL_CHANNELS[number]
+
+export const SOCIAL_CHANNEL_NAMES: Record<SocialChannel, string> = {
+  facebook: "Facebook", instagram: "Instagram", linkedin: "LinkedIn",
+}
+export const isSocialChannel = (channel: unknown): channel is SocialChannel =>
+  typeof channel === "string" && Object.hasOwn(SOCIAL_CHANNEL_NAMES, channel)
 
 export const OPERATING_CONTENT_TYPES = ["organic", "advertising"] as const
 export type OperatingContentType = typeof OPERATING_CONTENT_TYPES[number]

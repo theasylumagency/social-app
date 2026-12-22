@@ -10,7 +10,7 @@ import { COMMUNICATION_ELEMENTS, normalizeRuleScope, operatingRuleEnforcement, o
 // and advertising-scoped rules therefore stay out until a future workflow supplies those fields.
 const organicContext = { contentType: "organic" as const, campaign: null }
 
-export function applicablePostOperatingRules(rules: readonly OperatingRuleDraft[], channels: readonly { channel: "facebook" | "instagram" }[]) {
+export function applicablePostOperatingRules(rules: readonly OperatingRuleDraft[], channels: readonly { channel: "facebook" | "instagram" | "linkedin" }[]) {
   return rules.filter(rule => channels.some(({ channel }) => COMMUNICATION_ELEMENTS.some(communicationElement => ruleApplies(rule, { channel, ...organicContext, communicationElement }))))
 }
 

@@ -96,7 +96,7 @@ Week now turns confirmed brand knowledge into a founder-facing list of proposed
 posts using independent [creative exploration and critique](docs/creative-agent.md).
 Creative directions are selected before writing and reviewed through the existing
 single repair pass. The content view includes count and channel rationale,
-full Facebook/Instagram text, format, visual
+full Facebook, Instagram and LinkedIn text, format, visual
 briefs and private image uploads. Strategic explanations remain expandable.
 Independent review, durable parallel writing, targeted repair and explicit
 approval preserve earlier versions. Image generation includes workspace credits,
@@ -104,7 +104,7 @@ durable history and explicit post attachment. See [Visual generation](docs/visua
 and [Weekly Planning and Posts](docs/Weekly%20Planning%20and%20Posts.md)
 for deployment, model choices, validation and current limits.
 
-Facebook and Instagram connection, UNDA-owned scheduling, durable immediate
+Facebook, Instagram and LinkedIn connections, UNDA-owned scheduling, durable immediate
 publishing through Zernio, reconciliation, and factual analytics ingestion are
 available when configured. Weekly observations can also be recorded manually
 with their sources. Real payment processing remains future work.
@@ -123,7 +123,7 @@ schedules, publication history, and analytics lineage intact.
 The Zernio transport client has bounded JSON requests/responses, a
 whole-request timeout, no redirects/retries, and redacted errors. Configuration
 uses the existing `BETTER_AUTH_URL` origin policy. The provider API defaults to
-`https://zernio.com/api/v1`; only local test servers may override it outside
+`https://api.zernio.com/v2`; only local test servers may override it outside
 production. `readZernioEnvironment` defaults publishing off and validates all
 required secrets when enabled. Connection and delivery adapters are composed
 server-side; provider-specific transport remains outside `src/core` and behind
@@ -141,98 +141,72 @@ npm run test:integration
 The focused test creates and removes only a randomly named isolated PostgreSQL
 schema. It fails, rather than skips persistence coverage, without `DATABASE_URL`.
 
-### Phase 2: social connection flow
+### Zernio API v2 and LinkedIn
 
-The Connections page reads canonical accounts and current binding health from
-PostgreSQL. Facebook uses Zernio headless mode: UNDA lists display-only Page
-choices and requires an explicit choice, even for a single Page. Instagram uses
-`instagram_login` for professional accounts, not `facebook_login`.
+UNDA supports Facebook Pages, Instagram professional accounts and LinkedIn
+members or organization pages. The owner confirms a Facebook or LinkedIn
+destination when the provider returns choices. Each brand uses one destination
+per channel. A reconnect must match the saved native identity. Only display
+fields cross into the UI. The server checks the connection against the saved
+brand profile, requested channel, account health and selected destination.
 
-Set `ZERNIO_API_KEY`, `SOCIAL_CONNECTION_CONTEXT_KEY` (32 random bytes encoded as
-base64), and the existing `BETTER_AUTH_URL` canonical application origin. Keep
-`SOCIAL_PUBLISHING_ENABLED=false`; connecting does not require the future
-webhook secret or enable publishing. No provider credentials use `NEXT_PUBLIC_`.
-Apply existing migrations through `0011` with `npm run db:migrate` before use;
-Phase 2 adds no migration. Configure the provider callback at
-`<BETTER_AUTH_URL>/api/social/connections/zernio/callback` and allow its server-issued
-`flow` query parameter. Production requires HTTPS.
+The weekly planner considers all three channels. Each may have zero to five
+placements. Saved two-channel plans keep their original counts and start with
+zero LinkedIn posts. LinkedIn accepts text, one image or a multi-image post
+with up to 3,000 characters of copy. It does not publish Stories, Reels, PDF
+documents or video. A Facebook or Instagram Story uses one frame per scheduled
+publication.
 
-Server routes:
+UNDA owns publication time. The worker sends a single-account immediate post
+with a stable external ID and idempotency key. A queued job stays pending until
+a verified outcome arrives by webhook or reconciliation. Check the original
+attempt before retrying any unresolved dispatch. Analytics starts with a
+baseline and follows the v2 `changedSince` cursor. Keep missing metrics
+unavailable and preserve historical snapshots across reconnects.
 
-- `POST /api/social/connections/facebook` or `/instagram`: verified session,
-  same-origin request and brand ownership required; returns the provider auth URL.
-- `GET /api/social/connections/zernio/callback`: verifies the owner-bound state,
-  profile and requested channel; redirects to a clean internal URL.
-- `GET /api/social/connections/facebook/pages?intent=<id>`: owner-only display
-  choices, without provider credentials.
-- `POST /api/social/connections/facebook/select-page`: accepts only an offered
-  Page for an unconsumed owner-bound intent; independently refetches the connected
-  account, profile, health and selected native Page before binding it.
+#### Rollout
 
-Intents expire after ten minutes and have SHA-256 state digests. Temporary
-Facebook context is AES-256-GCM encrypted with a fresh IV and intent-bound AAD.
-Success and terminal failure erase context; expired context is erased on the
-owner's next connection request (there is no background cleanup worker yet).
-Cancellation leaves the encrypted intent to expire. Changing the context key
-invalidates pending connections, so restart them after key rotation.
+1. Run `npm run check`, `npm run lint`, `npm run test:social`,
+   `npm run test:social:delivery-view` and `npm run build` with an isolated
+   test database and local configuration. The provider transport is mocked
+   in the automated social tests.
+2. Back up the database. Pause the old worker and review any pending v1
+   dispatches. Apply migrations through `0035_zernio_v2_linkedin.sql` with
+   `npm run db:migrate`. This expires unfinished v1 connection attempts and
+   resets Zernio analytics cursors. Existing account records, schedules and
+   observations remain in place. Reopen unfinished OAuth flows from UNDA.
+3. Set `BETTER_AUTH_URL=https://app.unda.pro`, `ZERNIO_API_KEY`,
+   `SOCIAL_CONNECTION_CONTEXT_KEY` (32 random bytes encoded as base64)
+   and a strong `ZERNIO_WEBHOOK_SECRET` in the server environment. Remove any
+   v1 base URL override. Use the default `https://api.zernio.com/v2`. The
+   cabinet overview uses a separate read-only `ZERNIO_ANALYTICS_KEY`.
+   Start with `SOCIAL_PUBLISHING_ENABLED=false`. Keep secrets out of logs
+   and client bundles.
+4. Deploy the app and update the proxy using `scripts/auth/accounts.conf`.
+   Permit the callback `/api/social/connections/callback` with its
+   server-generated `flow` query and the signed POST endpoint
+   `/api/webhooks/zernio`. Exclude callback query strings from access logs.
+   Test account selection, reconnect and destination identity on an owned
+   brand before enabling delivery.
+5. Set the intended `SOCIAL_ANALYTICS_ENABLED` flag before checking the webhook
+   so its event list includes `analytics.synced` when needed. Run
+   `node --env-file=.env.local --import tsx scripts/zernio-webhook.mts` with
+   the deployment environment. The default check reads the subscription and
+   verifies its scope, events and signing key without printing secrets. A
+   missing v2 subscription exits with code 2. Append `--register` to create
+   it once. Run the default check again. Existing subscriptions are never
+   edited or removed. Confirm a signed test delivery before retiring the
+   legacy subscription in Zernio.
+6. After the owner approves a test publication, enable
+   `SOCIAL_PUBLISHING_ENABLED=true` and run `npm run worker:operator` with
+   the same settings. Check the exact destination, final delivery status,
+   absence of duplicates and analytics attribution. To pause delivery, stop
+   the worker and turn off the flag. Keep the webhook endpoint available
+   while reviewing in-flight attempts.
 
-The server serializes connection changes under the existing brand lock. Account,
-binding and intent consumption commit atomically; no first-Page selection or
-provider POST retry is automatic. Ten persisted initiations per brand/owner/hour
-are allowed, including failed auth-URL requests. Profile creation uses a
-deterministic brand-derived name and idempotency key, with lookup recovery for a
-previous remote success. Callback responses use `private, no-store` and
-`no-referrer`; configure hosting/proxy/APM access logs to **omit callback query
-strings** because the provider's initial callback URL contains temporary tokens.
-
-Reconnect reuses the canonical account ID. The documented account-list response
-does not guarantee a native Instagram ID, so it remains null rather than being
-invented from a provider ID or username. Same-binding reconnect is supported;
-identity-changing reconnect/provider migration must wait for independently
-verified native identity. A returned account from another profile/channel or a
-different selected Facebook Page is rejected.
-
-Phase 2 gate (isolated real PostgreSQL plus mocked Zernio transport; no live
-provider accounts are changed):
-
-```powershell
-npm run check
-npm run lint
-npm run test:social:foundation
-npm run test:social:connections
-npm run build
-```
-
-The tests cover ownership/authentication/origin checks, expiry/replay,
-concurrent callbacks and selection, encrypted context, explicit Page choice,
-provider account/profile/channel refetch, reconnect identity, rollback safety
-and initiation limits. Keep the gate green before Phase 3. Before production
-rollout, also smoke-test both OAuth flows with a real configured test brand and
-confirm that deployment access logs redact the callback query string.
-
-### Durable publishing, scheduling, and analytics
-
-Apply migrations through `0016`. `SOCIAL_PUBLISHING_ENABLED=true` enables the
-existing operator worker's due-publication, webhook, orphan recovery, and
-reconciliation ticks. UNDA owns every exact publication time; Zernio receives
-only immediate, single-account requests. Configure retry policy with
-`SOCIAL_PUBLISH_MAX_ATTEMPTS` and `SOCIAL_PUBLISH_ATTEMPT_GRACE_SECONDS`.
-
-`SOCIAL_ANALYTICS_ENABLED=true` enables baseline ingestion followed by Zernio's
-opaque cursor feed. `SOCIAL_ANALYTICS_POLL_SECONDS` controls fallback polling;
-webhooks trigger the same ingestion path. Metrics are immutable snapshots,
-attributed to both the stable UNDA account and the exact provider binding. A
-missing metric remains unavailable rather than becoming zero.
-
-Production publishing requires `ZERNIO_API_KEY`, `ZERNIO_WEBHOOK_SECRET`,
-`SOCIAL_CONNECTION_CONTEXT_KEY`, and an HTTPS `BETTER_AUTH_URL`. These values
-must remain server-only. Start one or more restart-safe operators with
-`npm run worker:operator`; durable claims prevent duplicate provider dispatch.
-
-Provider contracts: [connection URL](https://docs.zernio.com/connect/get-connect-url),
-[headless Page list](https://docs.zernio.com/connect/list-facebook-pages),
-[Page selection](https://docs.zernio.com/connect/select-facebook-page), and
-[profile creation](https://docs.zernio.com/profiles/create-profile).
+Retry timing is controlled by `SOCIAL_PUBLISH_MAX_ATTEMPTS` and
+`SOCIAL_PUBLISH_ATTEMPT_GRACE_SECONDS`. Analytics fallback polling uses
+`SOCIAL_ANALYTICS_POLL_SECONDS`.
 
 ## Local commands
 

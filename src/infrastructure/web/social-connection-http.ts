@@ -50,10 +50,12 @@ export function createSocialConnectionHttp(deps: Dependencies) {
       const access = await deps.authenticate(request)
       if ("error" in access) return access.error
       try {
-        if (platform !== "facebook" && platform !== "instagram") throw new ConnectionFlowError("invalidFlow")
+        if (platform !== "facebook" && platform !== "instagram" && platform !== "linkedin") throw new ConnectionFlowError("invalidFlow")
         const input = await body(request)
         if (typeof input.brandId !== "string" || (input.accountId !== undefined && (typeof input.accountId !== "string" || input.accountId.length > 160))) throw new ConnectionFlowError("invalidFlow")
-        return Response.json(await deps.service().begin(access.session.user.id, input.brandId, platform, input.accountId as string | undefined ?? null), { headers: privateHeaders })
+        const result = await deps.service().begin(access.session.user.id, input.brandId, platform, input.accountId ?? null)
+        if ("connected" in result) await deps.rememberBrand(input.brandId)
+        return Response.json(result, { headers: privateHeaders })
       } catch (error) { return failure(error) }
     },
     async disconnect(request: Request) {

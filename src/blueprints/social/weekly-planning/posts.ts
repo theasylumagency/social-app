@@ -3,20 +3,25 @@ import { PRODUCT_CONTRAST_SCHEMA, type ProductContrast } from "./product-contras
 import type { JsonSchema } from "../brand-discovery/schemas"
 import type { PostEditorialReview } from "./post-editorial"
 import type { SequenceReview } from "./sequence"
-import type { OperatingRule } from "../../../core/domain/operating-policy"
+import { SOCIAL_CHANNELS, type SocialChannel, type OperatingRule } from "../../../core/domain/operating-policy"
 import { needsCreativeRepair, type CreativeExploration, type CreativeReview } from "../creative/model"
 import type { WeeklyChannelPlan } from "./channel-plan"
 
-export type PostChannel = "facebook" | "instagram"
-export type PostCadence = Record<PostChannel, number>
+export type PostChannel = SocialChannel
+// Plans saved before LinkedIn had no linkedin count. Missing means zero, never an implicit placement.
+export type PostCadence = { facebook: number; instagram: number; linkedin?: number }
+export function cadenceTotal(counts: PostCadence) {
+  return SOCIAL_CHANNELS.reduce((sum, channel) => sum + (counts[channel] ?? 0), 0)
+}
 export const MAX_POSTS_PER_CHANNEL = 5
 export function isPostCadence(value: unknown): value is PostCadence {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false
   const v = value as Record<string, unknown>
-  return Object.keys(v).length === 2 && [v.facebook, v.instagram].every((n) => typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= MAX_POSTS_PER_CHANNEL)
+  return Object.keys(v).every(key => SOCIAL_CHANNELS.some(channel => channel === key))
+    && [v.facebook, v.instagram, ...("linkedin" in v ? [v.linkedin] : [])].every((n) => typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= MAX_POSTS_PER_CHANNEL)
 }
 export function countPostChannels(posts: PostOutline[]): PostCadence {
-  return posts.reduce((n, p) => { for (const c of p.channels) n[c.channel]++; return n }, { facebook: 0, instagram: 0 })
+  return posts.reduce<Record<PostChannel, number>>((n, p) => { for (const c of p.channels) n[c.channel]++; return n }, { facebook: 0, instagram: 0, linkedin: 0 })
 }
 export type PostFormat = "text" | "image" | "carousel" | "story" | "reel"
 /** Private owner guidance only. These fields are never campaign settings. */
@@ -106,11 +111,11 @@ const obj = (properties: Record<string, JsonSchema>): JsonSchema => ({ type: "ob
 const enumeration = (...values: string[]) => ({ type: "string", enum: values })
 export const POST_SCHEDULE_SCHEMA = obj({ summary: str(250), cadenceReason: str(650), channelReason: str(650), posts: list(obj({
   contrast: PRODUCT_CONTRAST_SCHEMA, directionKey: str(10), dayOffset: { type: "integer", minimum: 0, maximum: 6 }, title: str(130), why: str(500), format: enumeration("text", "image", "carousel", "story", "reel"),
-  channels: list(obj({ channel: enumeration("facebook", "instagram"), reason: str(350) }), 1, 2),
+  channels: list(obj({ channel: enumeration(...SOCIAL_CHANNELS), reason: str(350) }), 1, 3),
   brief: obj({ job: str(400), takeaway: str(400), points: list(str(400), 2, 5), mustNotSay: list(str(350), 1, 6) }),
   visual: obj({ source: enumeration("none", "client_original", "illustrative"), kind: enumeration("none", "graphic", "photo", "slides", "video"), description: str(900), aspectRatio: enumeration("none", "1:1", "4:5", "9:16"), frames: list(str(400), 0, 6) }),
-}), 1, 10) })
-export const POST_COPY_SCHEMA = obj({ variants: list(obj({ channel: enumeration("facebook", "instagram"), caption: str(3000, 0), frames: list(obj({ heading: str(160, 0), body: str(500) }), 0, 6), script: str(1800, 0), onScreenText: list(str(180), 0, 6) }), 1, 2) })
+}), 1, MAX_POSTS_PER_CHANNEL * SOCIAL_CHANNELS.length) })
+export const POST_COPY_SCHEMA = obj({ variants: list(obj({ channel: enumeration(...SOCIAL_CHANNELS), caption: str(3000, 0), frames: list(obj({ heading: str(160, 0), body: str(500) }), 0, 6), script: str(1800, 0), onScreenText: list(str(180), 0, 6) }), 1, 3) })
 
 /** A planner may set aside every new idea. Preserve existing selection contracts. */
 export function creativePostScheduleSchema(directions: CreativeExploration["directions"], open = false): JsonSchema {
@@ -181,10 +186,11 @@ export function validatePostSchedule(value: PostSchedule, directions: string[]):
     if (!directions.includes(p.directionKey)) errors.push(`posts[${i}]: unknown direction`)
     if (new Set(p.channels.map((c) => c.channel)).size !== p.channels.length) errors.push(`posts[${i}]: duplicate channels`)
     if (i && p.dayOffset < value.posts[i - 1]!.dayOffset) errors.push("Posts must follow the proposed week order")
-    if (p.format === "text" && (p.channels.some((c) => c.channel === "instagram") || p.visual.kind !== "none" || p.visual.frames.length || p.visual.aspectRatio !== "none")) errors.push("Text-only posts require Facebook and no visual")
+    if (p.format === "text" && (p.channels.some((c) => c.channel === "instagram") || p.visual.kind !== "none" || p.visual.frames.length || p.visual.aspectRatio !== "none")) errors.push("Text-only posts require Facebook or LinkedIn and no visual")
+    if (p.channels.some(c => c.channel === "linkedin") && (p.format === "story" || p.format === "reel")) errors.push("LinkedIn requires text, image or multi-image posts")
     if (p.format === "image" && (!["graphic", "photo"].includes(p.visual.kind) || p.visual.frames.length !== 1 || p.visual.aspectRatio === "none")) errors.push("Image post requires one graphic/photo brief and an aspect ratio")
     if (p.format === "carousel" && (p.visual.kind !== "slides" || p.visual.frames.length < 2 || p.visual.aspectRatio === "none")) errors.push("Carousel requires 2–6 visual frame briefs")
-    if (p.format === "story" && (p.visual.kind !== "slides" || p.visual.frames.length < 1 || p.visual.frames.length > 3 || p.visual.aspectRatio !== "9:16")) errors.push("Story requires 1–3 vertical frame briefs")
+    if (p.format === "story" && (p.visual.kind !== "slides" || p.visual.frames.length !== 1 || p.visual.aspectRatio !== "9:16")) errors.push("A story requires one vertical frame per publication")
     if (p.format === "reel" && (p.visual.kind !== "video" || p.visual.aspectRatio !== "9:16" || !p.visual.frames.length)) errors.push("Reel requires vertical footage / scene briefs")
   })
   const normalize = (v: string) => v.normalize("NFKC").trim().toLocaleLowerCase().replace(/\s+/gu, " ")
@@ -200,6 +206,7 @@ export function validatePostCopy(value: PostCopy, post: PostOutline): string[] {
   if (value.variants.length !== post.channels.length || new Set(value.variants.map((v) => v.channel)).size !== value.variants.length || value.variants.some((v) => !post.channels.some((c) => c.channel === v.channel))) errors.push("Return exactly one variant per selected channel")
   for (const v of value.variants) {
     if (post.format === "text" && imageActivity(v.caption)) errors.push("An in-image activity needs the actual image in the post. Revise the text-only execution.")
+    if (v.channel === "linkedin" && v.caption.length > 3000) errors.push("LinkedIn caption exceeds 3000 characters")
     if (v.channel === "instagram" && v.caption.length > 2200) errors.push("Instagram caption exceeds 2200 characters")
     if (post.format !== "story" && !v.caption.trim()) errors.push("A complete caption is required")
     if (["carousel", "story"].includes(post.format) ? v.frames.length !== post.visual.frames.length : v.frames.length !== 0) errors.push("Copy frames must exactly match the selected format and visual frame count")

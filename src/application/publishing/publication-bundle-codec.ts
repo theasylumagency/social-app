@@ -38,7 +38,8 @@ function validateV1(value: unknown): SocialPublicationBundleV1 {
   const reviewDecision = object(bundle.reviewDecision) as SocialContentReviewDecision & Record<string, unknown>
   for (const [label, item] of [["brief ID", brief.id], ["execution spec ID", spec.id], ["draft ID", draft.id],
     ["audit ID", audit.id], ["review request ID", reviewRequest.id], ["review decision ID", reviewDecision.id]] as const) requiredText(item, label)
-  if (!Object.values(SOCIAL_CONTENT_MODES).includes(spec.contentMode) || !["facebook", "instagram"].includes(spec.channel)
+  if (!Object.values(SOCIAL_CONTENT_MODES).includes(spec.contentMode) || !["facebook", "instagram", "linkedin"].includes(spec.channel)
+    || (spec.channel === "linkedin" && !["staticPost", "carousel"].includes(spec.format))
     || !["staticPost", "carousel", "story", "reel"].includes(spec.format)) throw new Error("Publication bundle execution spec is invalid")
   projectSocialContentDraftText(draft)
   const eligibility = resolveSocialContentSchedulingEligibility({ draft, evaluationAudit: audit, contentExecutionSpec: spec,

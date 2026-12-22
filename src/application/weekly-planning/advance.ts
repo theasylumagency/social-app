@@ -1,3 +1,4 @@
+import { SOCIAL_CHANNEL_NAMES } from "../../core/domain/operating-policy"
 import { ACCOUNT_RULES, modelWeeks, planningModes } from "../../blueprints/social/strategy/small-account"
 import { currentProposal } from "../../blueprints/social/strategy/language"
 import { CONTRAST_RULE, productMeasurements } from "../../blueprints/social/weekly-planning/product-contrast"
@@ -90,8 +91,8 @@ export async function advanceWeeklyPlanning(run: PlanningRun, reason: BrandReaso
   const progressSignals = context.socialStrategy?.measurement.map(m => m.signal) ?? []
   const caseChannels = context.accountModes.filter(({ channel, mode }) =>
     mode === "caseReview" && p.channelPolicies?.find(c => c.channel === channel)?.active !== false &&
-    p.cadence?.[channel] !== 0 && context.socialStrategy?.channels.some(c => c.channel === channel && c.action !== "doNotUse"))
-    .map(c => c.channel === "instagram" ? "Instagram" : "Facebook")
+    (!p.cadence || (p.cadence[channel] ?? 0) > 0) && context.socialStrategy?.channels.some(c => c.channel === channel && c.action !== "doNotUse"))
+    .map(c => SOCIAL_CHANNEL_NAMES[c.channel])
   if (caseChannels.length) progressSignals.unshift(
     `${caseChannels.join(" / ")} · თითოეული მომართვა ცალკე აღვწეროთ. რა აინტერესებდა ადამიანს, საიდან მოვიდა და რა ნაბიჯი გადადგა პასუხის შემდეგ? პარტნიორთან ერთად მომზადებული მასალა ცალკე შევაფასოთ.`)
   p.review = { brandGoalKeys: context.selectedBrandGoals.map((g) => g.goalKey), progressSignals, checks: {

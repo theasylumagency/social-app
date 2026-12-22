@@ -3,9 +3,28 @@ import type { SocialContentPublishAttempt, SocialContentPublishReconciliation, S
 import type { PublishReconciliationCorrelation, PublishReconciliationLookup, SocialPublishReconciliationStore } from "../../application/publishing/reconciliation-store"
 import { PostgresSocialPublishStore } from "./social-publish-store"
 
+/** Shared read model for operator reports. The canonical result is never rewritten after a 202. */
+export function effectivePublishResults() {
+  const seconds = Number(process.env.SOCIAL_PUBLISH_ATTEMPT_GRACE_SECONDS ?? "120")
+  const grace = Number.isSafeInteger(seconds) && seconds > 0 && seconds <= 86400 ? seconds : 120
+  return `publish_outcomes AS NOT MATERIALIZED (
+    SELECT r.id, r.attempt_id, coalesce(c.checked_at,r.recorded_at) AS recorded_at,
+      CASE
+        WHEN c.status='publicationFound' THEN 'published'
+        WHEN c.status='publicationFailed' AND c.failure_type='permanent' THEN 'permanentFailure'
+        WHEN c.status IN ('publicationFailed','confirmedAbsent') THEN 'retryableFailure'
+        WHEN r.status='unknownOutcome' AND r.error_code='providerAcceptedPending'
+          AND r.recorded_at > now()-make_interval(secs => ${grace}) THEN 'confirming'
+        ELSE r.status END AS status
+    FROM social_publish_results r
+    LEFT JOIN social_publish_reconciliations c ON c.attempt_id=r.attempt_id
+      AND c.status IN ('publicationFound','publicationFailed','confirmedAbsent')
+  )`
+}
+
 type Row = {
   attempt_id: string; idempotency_key: string; attempt_number: number; content_id: string; draft_id: string; draft_version: number;
-  schedule_id: string; schedule_revision: number; publishing_account_id: string; channel: "facebook" | "instagram";
+  schedule_id: string; schedule_revision: number; publishing_account_id: string; channel: "facebook" | "instagram" | "linkedin";
   publish_at: Date; attempted_at: Date; result_id: string | null; recorded_at: Date | null; result_status: SocialContentPublishResult["status"] | null;
   provider_publication_ref: string | null; published_at: Date | null; error_code: string | null; message: string | null; retry_after: Date | null;
 }
@@ -49,6 +68,10 @@ export class PostgresSocialReconciliationStore implements SocialPublishReconcili
         WHERE provider=$1 AND ($2=provider_publication_ref OR $2=duplicate_publication_ref) ORDER BY created_at DESC LIMIT 1`,
       [lookup.provider, lookup.providerPublicationRef])).rows[0]?.attempt_id
     }
+    if (!attemptId && lookup.requestId && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/iu.test(lookup.requestId)) {
+      attemptId = (await this.pool.query<{ attempt_id: string }>(`SELECT attempt_id FROM social_provider_publish_requests
+        WHERE provider=$1 AND request_id=$2::uuid AND dispatch_started_at IS NOT NULL`, [lookup.provider, lookup.requestId])).rows[0]?.attempt_id
+    }
     attemptId ??= lookup.attemptId
     if (attemptId) {
       const request = await this.delivery.loadRequest(attemptId as SocialContentPublishAttempt["id"])
@@ -86,9 +109,17 @@ export class PostgresSocialReconciliationStore implements SocialPublishReconcili
     const ids = (await this.pool.query<{ id: string }>(`SELECT a.id FROM social_publish_attempts a
       JOIN social_publish_results r ON r.attempt_id=a.id AND r.status='unknownOutcome'
       JOIN social_provider_publish_requests j ON j.attempt_id=a.id AND j.provider=$1
-      WHERE NOT EXISTS (SELECT 1 FROM social_publish_reconciliations c WHERE c.attempt_id=a.id
+      LEFT JOIN LATERAL (
+        SELECT checked_at FROM social_publish_reconciliations WHERE attempt_id=a.id ORDER BY checked_at DESC LIMIT 1
+      ) recent ON true
+      WHERE (recent.checked_at IS NULL OR recent.checked_at <= now() - CASE
+        WHEN r.recorded_at > now() - interval '2 minutes' THEN interval '3 seconds'
+        WHEN r.recorded_at > now() - interval '1 hour' THEN interval '1 minute'
+        WHEN r.recorded_at > now() - interval '1 day' THEN interval '15 minutes'
+        ELSE interval '1 hour' END)
+        AND NOT EXISTS (SELECT 1 FROM social_publish_reconciliations c WHERE c.attempt_id=a.id
         AND c.status IN ('publicationFound','confirmedAbsent','publicationFailed'))
-      ORDER BY r.recorded_at,a.id LIMIT $2`, [provider, limit])).rows
+      ORDER BY recent.checked_at NULLS FIRST,r.recorded_at,a.id LIMIT $2`, [provider, limit])).rows
     const candidates = await Promise.all(ids.map(({ id }) => this.correlationByAttempt(id)))
     return candidates.filter((value): value is PublishReconciliationCorrelation => value !== null)
   }

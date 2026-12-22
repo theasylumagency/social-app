@@ -28,10 +28,10 @@ while True:
     if not re.fullmatch(r'[A-Za-z0-9_.-]{20,280}',key) or (sep and code!=str(checksum)):
         print('Check transfer and retry')
         continue
-    req=urllib.request.Request('https://zernio.com/api/v1/profiles',headers={'Authorization':'Bearer '+key,'Accept':'application/json'})
+    req=urllib.request.Request('https://api.zernio.com/v2/profiles',headers={'Authorization':'Bearer '+key,'Accept':'application/json'})
     try:
         with urllib.request.build_opener(NoRedirect).open(req,timeout=12) as r:
-            if not isinstance(json.load(r).get('profiles'),list):
+            if not isinstance(json.load(r).get('data'),list):
                 sys.exit('Invalid provider response')
     except Exception as err:
         sys.exit('Provider check failed: '+str(getattr(err,'code','network')))

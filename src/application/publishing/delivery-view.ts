@@ -9,7 +9,7 @@ export type DeliveryAttempt = {
   reconciledAt: string | null; reconciledPublishedAt: string | null; failureType: "retryable" | "permanent" | null
 }
 export type DeliveryRecord = {
-  id: string; week: string; runId: string; version: number; postKey: string; channel: "facebook" | "instagram"
+  id: string; week: string; runId: string; version: number; postKey: string; channel: "facebook" | "instagram" | "linkedin"
   accountName: string; publishAt: string; cancelled: boolean; canPublish: boolean; attempts: DeliveryAttempt[]
 }
 export type DeliveryPolicy = { enabled: boolean; maxAttempts: number; graceMs: number }

@@ -1,230 +1,165 @@
 import { createHash } from "node:crypto"
+import { setTimeout as delay } from "node:timers/promises"
 import { ConnectionFlowError, type PageChoice, type SocialConnectionProvider, type VerifiedConnection } from "../../application/social-connections/connection-flow"
 import type { SocialConnectionChannel } from "../../application/social-connections/connection-store"
+import { accountId as ref, accountObject as record, isMissingAccount, matchesChoice, readConnectedAccount, readNativeDestination, readZernioAccountHealth } from "./accounts"
 import { ZernioClientError, type createZernioClient } from "./client"
 
-function record(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new ConnectionFlowError("providerRejected")
-  return value as Record<string, unknown>
-}
 function text(value: unknown, max = 8000): string {
   if (typeof value !== "string" || !value.trim() || value.length > max) throw new ConnectionFlowError("providerRejected")
   return value
 }
-function ref(value: unknown): string {
-  const result = typeof value === "object" && value !== null ? record(value)._id : value
-  const id = text(result, 160)
-  if (!/^[A-Za-z0-9_-]+$/u.test(id)) throw new ConnectionFlowError("providerRejected")
-  return id
-}
-type FacebookContext = { tempToken: string; connectToken: string; userProfile: Record<string, unknown> }
 
-/** All Zernio response shapes and temporary credential handling stay in infrastructure. */
-export function createZernioConnectionProvider(client: ReturnType<typeof createZernioClient>, applicationOrigin: string): SocialConnectionProvider {
-  const finalRedirectUrl = new URL("/workspace/connections?connection=connected", applicationOrigin).href
-  const request = async (input: Parameters<typeof client.request>[0]) => record((await client.request(input)).data)
-  const verify = async (channel: SocialConnectionChannel, profileRef: string, accountRef: string, selectedPage?: string): Promise<VerifiedConnection> => {
-    const result = await request({ method: "GET", path: "accounts", query: { profileId: profileRef, platform: channel } })
-    if (!Array.isArray(result.accounts)) throw new ConnectionFlowError("providerRejected")
-    const account = result.accounts.map(record).find((a) => a._id === accountRef)
-    if (!account || account.platform !== channel || ref(account.profileId) !== profileRef || account.isActive !== true) throw new ConnectionFlowError("accountMismatch")
-    const health = await request({ method: "GET", path: `accounts/${ref(accountRef)}/health` })
-    if (health.accountId !== accountRef || health.platform !== channel || record(health.tokenStatus).valid !== true) throw new ConnectionFlowError("accountMismatch")
-    if (health.status !== "healthy" && health.status !== "warning") throw new ConnectionFlowError("providerRejected")
-    const permissions = record(health.permissions)
-    if (typeof permissions.canPost !== "boolean" || typeof permissions.canFetchAnalytics !== "boolean") throw new ConnectionFlowError("providerRejected")
-    let nativeAccountRef: string | null = null
-    if (channel === "facebook") {
-      const page = await request({ method: "GET", path: `accounts/${ref(accountRef)}/facebook-page` })
-      nativeAccountRef = ref(page.selectedPageId)
-      if (!selectedPage || nativeAccountRef !== selectedPage) throw new ConnectionFlowError("accountMismatch")
+function checkedConnection(data: Record<string, unknown>, channel: SocialConnectionChannel, profileRef: string, id?: string) {
+  if (data.platform !== channel || data.profileId !== profileRef || (id !== undefined && data.id !== id)) {
+    throw new ConnectionFlowError("accountMismatch")
+  }
+  if (data.status === "expired") throw new ConnectionFlowError("expired")
+  if (data.error != null && !(data.status === "awaiting_selection" && record(data.error).code === "options_truncated")) {
+    throw new ConnectionFlowError("providerRejected")
+  }
+  return ref(data.id)
+}
+
+function choices(channel: SocialConnectionChannel, data: unknown): PageChoice[] {
+  if (!Array.isArray(data) || data.length > 1000) throw new ConnectionFlowError("providerRejected")
+  const pages = data.map((item): PageChoice => {
+    const { id, name, kind } = record(item)
+    if (channel === "facebook" && kind === "page") return { id: ref(id), name: text(name, 300) }
+    if (channel === "linkedin" && (kind === "member" || kind === "organization")) {
+      // LinkedIn can use URNs. These ids only go in the body, never into an endpoint path.
+      const optionId = text(id, 160)
+      if (!/^[A-Za-z0-9_:-]+$/u.test(optionId)) throw new ConnectionFlowError("providerRejected")
+      return { id: optionId, name: text(name, 300), kind }
     }
-    // The account-list contract does not promise a native Instagram ID. Never
-    // substitute Zernio's _id or a username; reconnect uses the verified binding.
+    throw new ConnectionFlowError("providerRejected")
+  })
+  if (new Set(pages.map((page) => page.id)).size !== pages.length) throw new ConnectionFlowError("providerRejected")
+  return pages
+}
+
+function loginUrl(channel: SocialConnectionChannel, value: unknown) {
+  let url: URL
+  try { url = new URL(text(value)) } catch { throw new ConnectionFlowError("providerRejected") }
+  const hosts = [`${channel}.com`, `www.${channel}.com`, "zernio.com", "api.zernio.com"]
+  if (channel === "facebook") hosts.push("m.facebook.com")
+  if (url.protocol !== "https:" || url.username || url.password || url.port || !hosts.includes(url.hostname)) {
+    throw new ConnectionFlowError("providerRejected")
+  }
+  return url.href
+}
+
+export function createZernioConnectionProvider(client: ReturnType<typeof createZernioClient>, applicationOrigin: string): SocialConnectionProvider {
+  const request = async (input: Parameters<typeof client.request>[0]) => record((await client.request(input)).data)
+  const verify = async (channel: SocialConnectionChannel, profileRef: string, connection: Record<string, unknown>,
+    choice?: PageChoice): Promise<VerifiedConnection> => {
+    if (connection.status !== "connected" || !Array.isArray(connection.accountIds) || connection.accountIds.length !== 1) {
+      throw new ConnectionFlowError("providerRejected")
+    }
+    const providerAccountRef = ref(connection.accountIds[0])
+    const expected = { channel, profileRef }
+    const account = await readConnectedAccount(client, providerAccountRef, expected)
+    const health = await readZernioAccountHealth(client, providerAccountRef, expected)
+    if (health.connectionStatus !== "connected") throw new ConnectionFlowError("providerRejected")
+    const nativeAccountRef = await readNativeDestination(client, channel, providerAccountRef, account.platformUserId, choice)
     let profileUrl: string | null = null
     if (typeof account.profileUrl === "string") {
-      try { const url = new URL(account.profileUrl); if (url.protocol === "https:" && !url.username && !url.password) profileUrl = url.href } catch { /* Optional display metadata. */ }
+      try {
+        const url = new URL(account.profileUrl)
+        if (url.protocol === "https:" && !url.username && !url.password && !url.port
+          && (url.hostname === `${channel}.com` || url.hostname.endsWith(`.${channel}.com`))) profileUrl = url.origin + url.pathname
+      } catch { /* Optional display metadata. */ }
     }
-    return {
-      channel, providerAccountRef: accountRef, nativeAccountRef, username: typeof account.username === "string" ? account.username.slice(0, 200) : null,
-      displayName: typeof account.displayName === "string" ? account.displayName.slice(0, 200) : null, profileUrl,
-      connectionStatus: "connected", canPublish: permissions.canPost, canFetchAnalytics: permissions.canFetchAnalytics,
-      capabilities: { publish: permissions.canPost, analytics: permissions.canFetchAnalytics }
-    }
+    return { ...health, channel, providerAccountRef, nativeAccountRef, profileUrl,
+      username: typeof account.username === "string" ? account.username.slice(0, 200) : null,
+      displayName: channel === "linkedin" && choice ? choice.name.slice(0, 200)
+        : typeof account.displayName === "string" ? account.displayName.slice(0, 200) : null }
   }
   return {
     async ensureProfile(brandId) {
       const identity = createHash("sha256").update(brandId).digest("hex")
       const name = `UNDA ${identity}`
+      const externalId = `unda-${identity}`
       const lookup = async () => {
-        const data = await request({ method: "GET", path: "profiles", query: { name, includeOverLimit: "true" } })
-        if (!Array.isArray(data.profiles)) throw new ConnectionFlowError("providerRejected")
-        const profiles = data.profiles.map(record).filter((p) => p.name === name)
-        if (profiles.length > 1) throw new ConnectionFlowError("providerRejected")
-        return profiles[0] ? ref(profiles[0]._id) : null
+        // Names are exact and unique per workspace. This also recovers v1 profiles without an external id.
+        const result = await request({ method: "GET", path: "profiles", query: { name, includeOverLimit: "true" } })
+        if (!Array.isArray(result.data) || result.data.length > 1 || record(result.pagination).hasMore !== false) throw new ConnectionFlowError("providerRejected")
+        if (!result.data.length) return null
+        const profile = record(result.data[0])
+        if (profile.name !== name || (profile.externalId != null && profile.externalId !== externalId)) throw new ConnectionFlowError("accountMismatch")
+        return ref(profile.id)
       }
       const existing = await lookup()
       if (existing) return existing
       try {
-        const result = await request({ method: "POST", path: "profiles", idempotencyKey: `unda-profile-${identity}`, body: { name } })
-        const profile = record(result.profile)
-        if (profile.name !== name) throw new ConnectionFlowError("providerRejected")
-        return ref(profile._id)
+        const profile = await request({ method: "POST", path: "profiles", idempotencyKey: `unda-profile-${identity}`, body: { name, externalId } })
+        if (profile.name !== name || profile.externalId !== externalId) throw new ConnectionFlowError("accountMismatch")
+        return ref(profile.id)
       } catch (error) {
         if (error instanceof ZernioClientError && error.status === 409) { const found = await lookup(); if (found) return found }
         throw error
       }
     },
-    async connectUrl(channel, profileRef, callbackUrl) {
-      const data = await request({
-        method: "GET", path: `connect/${channel}`, query: {
-          profileId: profileRef, redirect_url: callbackUrl,
-          ...(channel === "facebook" ? { headless: "true" } : { loginMethod: "instagram_login" })
-        }
-      })
-      let url: URL
-      try { url = new URL(text(data.authUrl)) } catch { throw new ConnectionFlowError("providerRejected") }
-      if (url.protocol !== "https:" || url.username || url.password
-        || !["facebook.com", "www.facebook.com", "m.facebook.com", "instagram.com", "www.instagram.com", "zernio.com"].includes(url.hostname)) throw new ConnectionFlowError("providerRejected")
-      return url.href
+    async connectUrl(channel, profileRef, callbackUrl, reconnectAccountRef) {
+      if (new URL(callbackUrl).origin !== new URL(applicationOrigin).origin) throw new ConnectionFlowError("invalidFlow")
+      const connection = await request({ method: "POST", path: "connections", body: {
+        platform: channel, profileId: ref(profileRef), redirectUrl: callbackUrl, hostedSelection: false, welcome: false,
+        scopes: ["posting", "analytics"], ...(reconnectAccountRef ? { reconnectAccountId: ref(reconnectAccountRef) } : {}),
+        ...(channel === "instagram" ? { loginMethod: "instagram_login" } : {}),
+      } })
+      const context = checkedConnection(connection, channel, profileRef)
+      if (connection.status === "connected") return { type: "connected", account: await verify(channel, profileRef, connection) }
+      if (connection.status !== "awaiting_authorization") throw new ConnectionFlowError("providerRejected")
+      return { type: "redirect", authUrl: loginUrl(channel, connection.authUrl), context }
     },
-    async callback(channel, profileRef, query) {
-      let stage = "start"
-
-      try {
-        stage = "provider-error-check"
-        if (query.has("error")) throw new ConnectionFlowError("providerRejected")
-
-        stage = "profile-id-check"
-        if (query.get("profileId") !== profileRef) {
-          throw new ConnectionFlowError("accountMismatch")
-        }
-
-        if (channel === "instagram") {
-          stage = "instagram-shape-check"
-
-          if (
-            query.get("connected") !== "instagram" ||
-            query.has("step") ||
-            (query.has("platform") && query.get("platform") !== "instagram")
-          ) {
-            throw new ConnectionFlowError("accountMismatch")
-          }
-
-          stage = "instagram-verify"
-          return {
-            type: "connected",
-            account: await verify(channel, profileRef, ref(query.get("accountId"))),
-          }
-        }
-
-        stage = "facebook-shape-check"
-        if (
-          query.get("platform") !== "facebook" ||
-          query.get("step") !== "select_page"
-        ) {
-          throw new ConnectionFlowError("accountMismatch")
-        }
-
-        let userProfile: Record<string, unknown>
-        const rawUserProfile = text(query.get("userProfile"))
-
-        stage = "user-profile-parse"
-
-        try {
-          userProfile = record(JSON.parse(rawUserProfile))
-        } catch {
-          try {
-            userProfile = record(
-              JSON.parse(decodeURIComponent(rawUserProfile))
-            )
-          } catch {
-            throw new ConnectionFlowError("providerRejected")
-          }
-        }
-
-        stage = "user-profile-id"
-        ref(userProfile.id)
-
-        stage = "callback-token-shape"
-
-        const context: FacebookContext = {
-          userProfile,
-          tempToken: text(query.get("tempToken")),
-          connectToken: text(query.get("connect_token")),
-        }
-
-        stage = "select-page-list-request"
-
-        const data = await request({
-          method: "GET",
-          path: "connect/facebook/select-page",
-          query: {
-            profileId: profileRef,
-            tempToken: context.tempToken,
-          },
-          connectToken: context.connectToken,
-        })
-
-        stage = "select-page-list-parse"
-
-        if (!Array.isArray(data.pages) || data.pages.length > 1000) {
-          throw new ConnectionFlowError("providerRejected")
-        }
-
-        const pages: PageChoice[] = data.pages.map((value) => {
-          const p = record(value)
-          return {
-            id: ref(p.id),
-            name: text(p.name, 300),
-          }
-        })
-
-        if (new Set(pages.map((p) => p.id)).size !== pages.length) {
-          throw new ConnectionFlowError("providerRejected")
-        }
-
-        return {
-          type: "selection",
-          pages,
-          context: JSON.stringify(context),
-        }
-      } catch (error) {
-        console.error("[zernio-connect] callback failed", {
-          channel,
-          stage,
-          code: error instanceof ConnectionFlowError ? error.code : "unknown",
-          name: error instanceof Error ? error.name : typeof error,
-        })
-
-        throw error
+    async callback(channel, profileRef, context, query) {
+      if (query.has("error")) throw new ConnectionFlowError("providerRejected")
+      if (query.get("connectionId") !== context || (query.has("profileId") && query.get("profileId") !== profileRef)
+        || (query.has("platform") && query.get("platform") !== channel)) throw new ConnectionFlowError("accountMismatch")
+      // The redirect is only a signal to refetch. Use the id saved before OAuth, never a browser-supplied account.
+      const connection = await request({ method: "GET", path: `connections/${ref(context)}` })
+      checkedConnection(connection, channel, profileRef, context)
+      if (connection.status === "awaiting_selection" && channel !== "instagram") {
+        return { type: "selection", pages: choices(channel, connection.options) }
       }
+      const account = await verify(channel, profileRef, connection)
+      if (query.has("accountId") && query.get("accountId") !== account.providerAccountRef) throw new ConnectionFlowError("accountMismatch")
+      return { type: "connected", account }
     },
-    async selectPage(profileRef, sealedContext, pageId) {
-      const context = record(JSON.parse(sealedContext))
-      const data = await request({
-        method: "POST", path: "connect/facebook/select-page", connectToken: text(context.connectToken),
-        body: { profileId: profileRef, pageId, tempToken: text(context.tempToken), userProfile: record(context.userProfile), redirect_url: finalRedirectUrl }
-      })
-      const selected = record(data.account)
-      if (selected.platform !== "facebook") throw new ConnectionFlowError("accountMismatch")
-      return verify("facebook", profileRef, ref(selected.accountId), pageId)
+    async selectPage(channel, profileRef, context, choice, expectedNativeRef) {
+      if (channel === "instagram" || (channel === "linkedin") !== !!choice.kind
+        || (expectedNativeRef && !matchesChoice(choice, expectedNativeRef))) throw new ConnectionFlowError("accountMismatch")
+      const connection = await request({ method: "POST", path: `connections/${ref(context)}/complete`, body: { optionIds: [choice.id] } })
+      checkedConnection(connection, channel, profileRef, context)
+      return verify(channel, profileRef, connection, choice)
     },
     async disconnect(profileRef, providerAccountRef) {
-      // profileRef is intentionally part of the port: it was resolved from the
-      // owned binding, never supplied by the browser. Zernio's delete contract
-      // itself requires only the provider account ID.
-      if (!profileRef || !/^[A-Za-z0-9_-]+$/u.test(profileRef)) throw new ConnectionFlowError("accountMismatch")
-      try {
-        const response = await client.request({ method: "DELETE", path: `accounts/${ref(providerAccountRef)}`, acceptedStatuses: [404] })
-        if (response.status === 404) return { outcome: "alreadyDisconnected" as const }
-        const data = record(response.data)
-        if (data.message !== "Account disconnected successfully") throw new ConnectionFlowError("providerRejected")
-        return { outcome: "disconnected" as const }
-      } catch (error) {
-        if (error instanceof ZernioClientError && error.status === 404) return { outcome: "alreadyDisconnected" as const }
-        throw error
+      const path = `accounts/${ref(providerAccountRef)}`
+      const current = await client.request({ method: "GET", path, acceptedStatuses: [404] })
+      if (isMissingAccount(current)) return { outcome: "alreadyDisconnected" }
+      const account = record(current.data)
+      if (account.id !== providerAccountRef || account.profileId !== profileRef) throw new ConnectionFlowError("accountMismatch")
+      // Reuse the key for retries of this version of the account, never after a reconnect.
+      const identity = createHash("sha256").update(JSON.stringify([profileRef, providerAccountRef, text(account.updatedAt)])).digest("hex")
+      const response = await client.request({ method: "DELETE", path, idempotencyKey: `unda-disconnect-${identity}`, acceptedStatuses: [404] })
+      if (isMissingAccount(response)) return { outcome: "alreadyDisconnected" }
+      if (response.status !== 202) throw new ConnectionFlowError("providerRejected")
+      let job = record(response.data)
+      const jobId = ref(job.id)
+      // A queued job is not proof of disconnection. A later retry or account webhook can resolve a timeout.
+      for (const wait of [0, 200, 500, 1000, 2000, 3000, null]) {
+        if (job.id !== jobId || job.type !== "account_disconnect") throw new ConnectionFlowError("accountMismatch")
+        if (job.status === "succeeded") {
+          const result = record(job.result)
+          if (result.disconnected !== true || result.accountId !== providerAccountRef) throw new ConnectionFlowError("accountMismatch")
+          return { outcome: "disconnected" }
+        }
+        if (job.status !== "queued" && job.status !== "running") throw new ConnectionFlowError("providerRejected")
+        if (wait === null) break
+        if (wait) await delay(wait)
+        job = await request({ method: "GET", path: `jobs/${jobId}` })
       }
+      throw new ConnectionFlowError("unavailable")
     },
   }
 }

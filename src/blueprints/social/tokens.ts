@@ -191,6 +191,7 @@ export const SOCIAL_CLAIM_SIGNAL_TYPES = {
 export const SOCIAL_CHANNELS = {
   facebook: claimContextChannel("facebook"),
   instagram: claimContextChannel("instagram"),
+  linkedin: claimContextChannel("linkedin"),
 } as const
 
 type RegistryValue<Registry> = Registry[keyof Registry]

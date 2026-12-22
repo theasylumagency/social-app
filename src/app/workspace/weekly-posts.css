@@ -59,7 +59,7 @@
 .fp-channel-tabs button { display:flex; align-items:center; gap:8px; font:inherit; font-size:11px; color:#657655; background:transparent; border:1px solid #dde4d3; border-radius:7px; padding:7px 12px; cursor:pointer; }
 .fp-channel-tabs button[aria-pressed=true] { background:#edf3e2; border-color:#b6c99b; color:#304e34; }
 .fp-channel-icon { display:grid; place-items:center; font-family:Arial,sans-serif; font-weight:700; font-size:15px; width:20px; height:20px; background:#e4ead9; border-radius:5px; }
-.fp-channel-icon.facebook { color:#2263ac; }.fp-channel-icon.instagram { color:#974e7f; }
+.fp-channel-icon.linkedin { color:#0a66c2; }.fp-channel-icon.facebook { color:#2263ac; }.fp-channel-icon.instagram { color:#974e7f; }
 .ws-shell .fp-channel-reason { font-size:10px; line-height:1.8; color:#849172; margin:13px 0 23px; }
 .fp-caption { white-space:pre-wrap; font-size:14px; line-height:2.05; color:#314735; overflow-wrap:anywhere; }
 .fp-caption:empty { display:none; }

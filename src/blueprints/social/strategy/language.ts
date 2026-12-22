@@ -10,7 +10,7 @@ export type LocationSummary = {
   cities: LocationRow[]
 }
 export type FollowerLocations = LocationSummary & {
-  channel: "facebook" | "instagram"
+  channel: "facebook" | "instagram" | "linkedin"
   profileUrl: string
   confirmed: true
 }
@@ -32,6 +32,10 @@ export function socialProfile(href: string | null) {
   try {
     const url = new URL(href)
     const host = url.hostname.replace(/^(?:www|m)\./, "")
+    if (host === "linkedin.com" && url.protocol === "https:" && !url.port && !url.username && !url.password) {
+      const path = /^\/((?:company|in)\/[a-z0-9_.-]+)\/?$/i.exec(url.pathname)?.[1]
+      return path ? { channel: "linkedin", handle: path.toLowerCase() } : null
+    }
     const handle = /^\/([a-z0-9_.-]+)\/?$/i.exec(url.pathname)?.[1]?.toLowerCase()
     if (url.protocol !== "https:" || url.port || url.username || url.password || !handle ||
         !["instagram.com", "facebook.com"].includes(host) ||
@@ -141,7 +145,7 @@ function observation(samples: PublicLanguages | undefined, contentLanguage: "ka"
 }
 
 export function languageEvidence(sources: ReconSource[], weeks: WeekEvidence[], contentLanguage: "ka" | "en") {
-  return sources.filter(s => ["facebook", "instagram"].includes(s.channel)).map(source => {
+  return sources.filter(s => ["facebook", "instagram", "linkedin"].includes(s.channel)).map(source => {
     const samples = source.availability === "accessible" && socialProfile(source.url)?.channel === source.channel
       ? source.publicLanguages : undefined
     return { channel: source.channel, ...observation(samples, contentLanguage, locationSnapshot(source, weeks)) }

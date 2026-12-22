@@ -1,3 +1,4 @@
+import { SOCIAL_CHANNEL_NAMES } from "../../core/domain/operating-policy"
 import { createHash } from "node:crypto"
 import { projectSocialContentDraftText } from "../../blueprints/social"
 import { GE, localDay } from "../../blueprints/social/calendar"
@@ -55,7 +56,7 @@ export function publicationCalendarHold(input: CalendarPublication, confirmation
   for (const date of dates) {
     const decision = reviewCalendarPost({ date, content, declarations, communityEventIds: input.communityEventIds ?? [] })
     if (decision.state === "clear") continue
-    const label = spec.channel === "facebook" ? "Facebook" : "Instagram"
+    const label = SOCIAL_CHANNEL_NAMES[spec.channel as keyof typeof SOCIAL_CHANNEL_NAMES]
     const note = [label, date, ...decision.reasons,
       ...(decision.noDiscounts && decision.state !== "blocked" ? ["პოსტში, ვიზუალსა და აუდიოში ფასდაკლების შეთავაზება დაუშვებელია."] : []),
     ].join(" · ")

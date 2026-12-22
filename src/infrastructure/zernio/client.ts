@@ -16,7 +16,6 @@ export type ZernioRequest = {
   readonly path: string
   readonly query?: Readonly<Record<string, string>>
   readonly body?: unknown
-  readonly connectToken?: string
   readonly idempotencyKey?: string
   readonly requestId?: string
   /** Endpoint adapters may explicitly inspect bounded, sanitized error envelopes. */
@@ -47,12 +46,12 @@ export function createZernioClient(config: ZernioEnvironment, options: ZernioCli
   const base = new URL(`${config.apiBaseUrl}/`)
 
   return {
-    async request(input: ZernioRequest): Promise<{ readonly status: number; readonly data: unknown; readonly retryAfter?: string }> {
+    async request(input: ZernioRequest): Promise<{ readonly status: number; readonly data: unknown; readonly retryAfter?: string; readonly location?: string }> {
       if (!/^[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/u.test(input.path)
         || !["GET", "POST", "DELETE"].includes(input.method) || (input.method !== "POST" && input.body !== undefined)) {
         throw new ZernioClientError("invalidRequest")
       }
-      for (const header of [input.connectToken, input.idempotencyKey, input.requestId]) {
+      for (const header of [input.idempotencyKey, input.requestId]) {
         if (header !== undefined && (!header || header.length > 8000 || /[\r\n\u0000]/u.test(header))) throw new ZernioClientError("invalidRequest")
       }
       if (input.requestId !== undefined && !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/iu.test(input.requestId)) throw new ZernioClientError("invalidRequest")
@@ -72,7 +71,6 @@ export function createZernioClient(config: ZernioEnvironment, options: ZernioCli
         const response = await fetchRequest(url, {
           method: input.method, signal: controller.signal, redirect: "manual", cache: "no-store",
           headers: { Authorization: authorization, Accept: "application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-            ...(input.connectToken ? { "X-Connect-Token": input.connectToken } : {}),
             ...(input.idempotencyKey ? { "Idempotency-Key": input.idempotencyKey } : {}),
             ...(input.requestId ? { "X-Request-Id": input.requestId } : {}) },
           ...(body === undefined ? {} : { body }),
@@ -113,9 +111,10 @@ export function createZernioClient(config: ZernioEnvironment, options: ZernioCli
         }
         if (response.status === 204) return { status: response.status, data: null }
         try {
+          const location = response.headers.get("location")
           const retryAfter = response.headers.get("retry-after")
           return { status: response.status, data: JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown,
-            ...(retryAfter ? { retryAfter } : {}) }
+            ...(retryAfter ? { retryAfter } : {}), ...(location ? { location } : {}) }
         }
         catch { throw new ZernioClientError("invalidResponse", response.status) }
       }

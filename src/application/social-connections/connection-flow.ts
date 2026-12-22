@@ -1,6 +1,6 @@
 import type { ProviderBindingHealth, ProviderProfileRecord, SocialConnectionChannel, SocialConnectionsStore, SocialConnectionScope } from "./connection-store"
 
-export type PageChoice = { readonly id: string; readonly name: string }
+export type PageChoice = { readonly id: string; readonly name: string; readonly kind?: "organization" | "member" }
 export type VerifiedConnection = ProviderBindingHealth & {
   readonly providerAccountRef: string
   readonly nativeAccountRef: string | null
@@ -11,11 +11,13 @@ export type VerifiedConnection = ProviderBindingHealth & {
 }
 export interface SocialConnectionProvider {
   ensureProfile(brandId: string): Promise<string>
-  connectUrl(channel: SocialConnectionChannel, profileRef: string, callbackUrl: string): Promise<string>
-  callback(channel: SocialConnectionChannel, profileRef: string, query: URLSearchParams): Promise<
-    { readonly type: "selection"; readonly context: string; readonly pages: readonly PageChoice[] }
+  connectUrl(channel: SocialConnectionChannel, profileRef: string, callbackUrl: string, reconnectAccountRef?: string): Promise<
+    { readonly type: "redirect"; readonly authUrl: string; readonly context: string }
     | { readonly type: "connected"; readonly account: VerifiedConnection }>
-  selectPage(profileRef: string, context: string, pageId: string): Promise<VerifiedConnection>
+  callback(channel: SocialConnectionChannel, profileRef: string, context: string, query: URLSearchParams): Promise<
+    { readonly type: "selection"; readonly pages: readonly PageChoice[] }
+    | { readonly type: "connected"; readonly account: VerifiedConnection }>
+  selectPage(channel: SocialConnectionChannel, profileRef: string, context: string, choice: PageChoice, expectedNativeRef: string | null): Promise<VerifiedConnection>
   /** Removes the external account; a confirmed provider absence is safe to treat as disconnected. */
   disconnect(profileRef: string, providerAccountRef: string): Promise<{ readonly outcome: "disconnected" | "alreadyDisconnected" }>
 }
@@ -42,6 +44,7 @@ export interface ConnectionFlowSession {
   readonly intent: ConnectionIntent | null
   profile(provider: string): Promise<ProviderProfileRecord | null>
   createIntent(input: Omit<ConnectionIntent, "step" | "pages" | "consumedAt">): Promise<void>
+  setContext(context: EncryptedConnectionContext): Promise<void>
   select(pages: readonly PageChoice[], context: EncryptedConnectionContext): Promise<void>
   consume(step: "completed" | "failed"): Promise<void>
 }

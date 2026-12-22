@@ -3,7 +3,7 @@ import {useEffect,useState,type FormEvent} from "react"
 import {shift} from "../../application/analytics/brand-overview"
 import {displayDate,weekLabel} from "../../application/dashboard/model"
 import {fmt,measures,networks,shortDate} from "../../lib/brand/strategy"
-import {formats,stages,type Placement,type Outline,type WeekScreen,type WeekEdit} from "../../lib/brand/week"
+import {formats,supportsFormat,stages,type Placement,type Outline,type WeekScreen,type WeekEdit} from "../../lib/brand/week"
 import {DiscussionPanel,ConversationHistory} from "./discussion"
 import type {ConversationEntry} from "../../lib/brand/discussion"
 import {Icon} from "../workspace/icons"
@@ -99,10 +99,13 @@ function Editor({view,brandId,mode,onClose,onSave}:{view:WeekScreen;brandId:stri
             <div className="wk-cols">
               <label>თარიღი<select value={p.date} onChange={e=>change(i,{date:e.target.value})}>
                 {dates(start).filter(d=>d>=today).map(d=><option key={d} value={d}>{shortDate(d)}</option>)}</select></label>
-              <label>არხი<select value={p.channel} onChange={e=>change(i,{channel:e.target.value as Placement["channel"]})}>
+              <label>არხი<select value={p.channel} onChange={e=>{
+                const channel=e.target.value as Placement["channel"]
+                change(i,{channel,format:supportsFormat(channel,p.format)?p.format:"image"})
+              }}>
                 {available.map(ch=><option key={ch} value={ch}>{networks[ch]}</option>)}</select></label>
               <label>ფორმატი<select value={p.format} onChange={e=>change(i,{format:e.target.value as Placement["format"]})}>
-                {Object.entries(formats).map(([key,value])=><option key={key} value={key}>{value}</option>)}</select></label>
+                {Object.entries(formats).filter(([key])=>supportsFormat(p.channel,key)).map(([key,value])=><option key={key} value={key}>{value}</option>)}</select></label>
             </div>
             <label>რატომ გვჭირდება ეს პუბლიკაცია ახლა?<textarea required rows={2} maxLength={600} value={p.why} onChange={e=>change(i,{why:e.target.value})}/></label>
           </div>)}
@@ -205,7 +208,7 @@ export function WeekBoard({brandId,name,start,note,item,revision}:Props){
         {view.available.length>1&&!past&&<div className="wk-actions">{view.available.map(ch=>{
           const n=plan.items.filter(p=>p.channel===ch).length
           return <small key={ch}>{networks[ch]} · {n}{!n&&!changed&&!view.legacy&&!plan.deferred.length&&
-            (ch==="facebook"?" · ამჯერად იდეას ვიზუალურად ვაჩვენებთ.":" · თემას ერთი ტექსტით ვხსნით.")}</small>
+            (ch==="linkedin"?" · ამ კვირაში ცალკე პროფესიული პუბლიკაცია არ დაგვიგეგმავს.":ch==="facebook"?" · ამჯერად იდეას ვიზუალურად ვაჩვენებთ.":" · თემას ერთი ტექსტით ვხსნით.")}</small>
         })}</div>}
         {plan.preparation&&!past&&<details><summary>რა უნდა მოვამზადოთ?</summary><p>{plan.preparation}</p>
           {plan.items.some(p=>p.format!=="text")&&<p>მოვამზადოთ შესაბამისი ვიზუალური მასალა და შევამოწმოთ გამოყენების უფლება.</p>}</details>}

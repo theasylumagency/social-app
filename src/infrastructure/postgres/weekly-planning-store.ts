@@ -1,3 +1,4 @@
+import { cadenceTotal } from "../../blueprints/social/weekly-planning/posts"
 import { planningEvidenceSnapshot } from "../../blueprints/social/weekly-planning/account-evidence"
 import { preparationView, recordPreparation } from "../../application/weekly-planning/preparation"
 import { currentWeeklyOperation } from "./weekly-operation-access"
@@ -129,7 +130,7 @@ export async function beginWeeklyPlanning(pool: Pool, ownerId: string, input: Be
     if (previous?.payload.cadence) payload.cadence = previous.payload.cadence
     const allowed = operatingChannels(strategy.payload.proposal).filter(channel => channelPolicies.find(policy => policy.channel === channel)?.active !== false)
     if (!allowed.length) payload.cadence = { facebook: 0, instagram: 0 }
-    else if (payload.cadence) for (const channel of ["facebook", "instagram"] as const) if (!allowed.includes(channel)) payload.cadence[channel] = 0
+    else if (payload.cadence) for (const channel of ["facebook", "instagram", "linkedin"] as const) if (!allowed.includes(channel)) payload.cadence[channel] = 0
     if (previous && previous.status !== "approved") {
       const oldPayload = { ...previous.payload }
       if (oldPayload.plan?.state === "awaitingReview") oldPayload.plan = requestWeeklyPlanChanges(oldPayload.plan, payload.revisionNote, now).plan
@@ -182,7 +183,7 @@ export async function changeWeeklyCadence(pool: Pool, ownerId: string, id: strin
     if (duplicate.rows[0]) {
       const result = fromRow(duplicate.rows[0])
       if (result.brandId !== preview.brandId || result.week !== preview.week) throw Error("გეგმა ვერ მოიძებნა.")
-      if (result.payload.cadence?.facebook !== cadence.facebook || result.payload.cadence?.instagram !== cadence.instagram) throw new PlanningConflict("წინა ცვლილება უკვე შენახულია. გადაამოწმეთ მიმდინარე რაოდენობა და ხელახლა შეინახეთ.")
+      if (result.payload.cadence?.facebook !== cadence.facebook || result.payload.cadence?.instagram !== cadence.instagram || (result.payload.cadence?.linkedin ?? 0) !== (cadence.linkedin ?? 0)) throw new PlanningConflict("წინა ცვლილება უკვე შენახულია. გადაამოწმეთ მიმდინარე რაოდენობა და ხელახლა შეინახეთ.")
       return result
     }
     await c.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`weekly-assets:${ownerId}`])
@@ -191,17 +192,17 @@ export async function changeWeeklyCadence(pool: Pool, ownerId: string, id: strin
     if (!previous || previous.id !== parentId || previous.version !== version || !["ready", "approved"].includes(previous.status) || !previous.payload.plan || !previous.payload.review || previous.payload.review.concerns.some((v) => v.severity === "blocking")) throw new PlanningConflict("გეგმა შეიცვალა ან ჯერ დასაზუსტებელია. განაახლეთ გვერდი.")
     if ((await readStrategyView(c, ownerId, previous.brandId)).active?.id !== previous.payload.socialStrategy?.id || !previous.payload.socialStrategy) throw new PlanningConflict("ჯერ კვირის გეგმა მოქმედ სოციალურ სტრატეგიას მოარგეთ.")
     const allowed = permittedPostChannels(previous)
-    if ((["facebook", "instagram"] as const).some((channel) => cadence[channel] > 0 && !allowed.includes(channel))) throw new PlanningConflict("ეს არხი მოქმედ სტრატეგიაში გამოსაყენებელი არ არის. ჯერ სტრატეგიული რეკომენდაცია დააზუსტეთ.")
+    if ((["facebook", "instagram", "linkedin"] as const).some((channel) => (cadence[channel] ?? 0) > 0 && !allowed.includes(channel))) throw new PlanningConflict("ეს არხი მოქმედ სტრატეგიაში გამოსაყენებელი არ არის. ჯერ სტრატეგიული რეკომენდაცია დააზუსტეთ.")
     const foundation = await basis(c, ownerId, previous.brandId)
     if (!foundation || foundation.sessionId !== previous.payload.basis.sessionId || foundation.revision !== previous.payload.basis.revision) throw new PlanningConflict("ბრენდის საფუძველი განახლდა. ჯერ კვირის გეგმა განაახლეთ.")
     const batch = await c.query<{ payload: PostsPayload }>("SELECT payload FROM weekly_post_batches WHERE run_id=$1 FOR UPDATE", [parentId])
     const source = batch.rows[0]?.payload
     if (!source?.outline) throw new PlanningConflict("ჯერ პოსტების რაოდენობის რეკომენდაციას დაელოდეთ.")
     const current = source.cadence ?? countPostChannels(source.outline.posts)
-    if (current.facebook === cadence.facebook && current.instagram === cadence.instagram) return previous
+    if (current.facebook === cadence.facebook && current.instagram === cadence.instagram && (current.linkedin ?? 0) === (cadence.linkedin ?? 0)) return previous
     const resized = resizePostSchedule(source, cadence)
     const now = new Date().toISOString() as IsoDateTime
-    const note = `პოსტების რაოდენობა: Facebook ${cadence.facebook}, Instagram ${cadence.instagram}.`
+    const note = `პოსტების რაოდენობა: Facebook ${cadence.facebook}, Instagram ${cadence.instagram}, LinkedIn ${cadence.linkedin ?? 0}.`
     const payload = structuredClone(previous.payload)
     payload.cadence = cadence; payload.founderPosts = true
     payload.previousVersion = summarizePlan(previous.payload.plan)
@@ -217,7 +218,7 @@ export async function changeWeeklyCadence(pool: Pool, ownerId: string, id: strin
     // Invalidate a superseded worker's lease before it can save obsolete output.
     await c.query("UPDATE weekly_post_batches SET status='failed',lease_token=NULL,lease_until=NULL,error=$2,updated_at=now() WHERE run_id=$1 AND status IN ('queued','running')", [parentId, "მომზადება გაგრძელდა ახალ ვერსიაში."])
     await c.query("INSERT INTO weekly_planning_runs(id,owner_user_id,brand_id,week_start,version,status,step,payload) VALUES($1,$2,$3,$4::date,$5,'ready','ready',$6::jsonb)", [id, ownerId, next.brandId, next.week, next.version, JSON.stringify(payload)])
-    const noPosts = cadence.facebook + cadence.instagram === 0
+    const noPosts = cadenceTotal(cadence) === 0
     const step = noPosts ? "ready" : resized.needsAdditions ? "outline" : Object.keys(resized.payload.copies).length === resized.payload.outline!.posts.length ? "review" : "writing"
     await c.query("INSERT INTO weekly_post_batches(run_id,status,step,payload) VALUES($1,$2,$3,$4::jsonb)", [id, noPosts ? "ready" : "queued", step, JSON.stringify(resized.payload)])
     const total = await c.query<{ bytes: string }>("SELECT coalesce(sum(octet_length(a.content)),0)::text bytes FROM weekly_post_assets a JOIN weekly_planning_runs r ON r.id=a.run_id WHERE r.owner_user_id=$1", [ownerId])
@@ -246,7 +247,7 @@ export async function finishPlanningStep(pool: Pool, run: PlanningRun, token: st
     const changed = await c.query("UPDATE weekly_planning_runs SET payload=$4::jsonb,step=$5,status=$6,lease_token=NULL,lease_until=NULL,error=NULL,updated_at=now() WHERE id=$1 AND version=$2 AND lease_token=$3 RETURNING id", [run.id, run.version, token, JSON.stringify(payload), step, step === "ready" ? "ready" : "queued"])
     if (!changed.rowCount) return false
     if (step === "ready" && payload.founderPosts && !payload.manualPostDrafts && !payload.review?.concerns.some((c) => c.severity === "blocking")) await c.query("INSERT INTO weekly_post_batches(run_id,status,step,payload) VALUES($1,'queued','outline',$2::jsonb) ON CONFLICT(run_id) DO NOTHING", [run.id, JSON.stringify(emptyPosts())])
-    if (step === "ready" && payload.cadence?.facebook === 0 && payload.cadence?.instagram === 0) await c.query("UPDATE weekly_post_batches SET status='ready',step='ready',payload=$2::jsonb WHERE run_id=$1", [run.id, JSON.stringify({ ...emptyPosts(), cadence: payload.cadence, channelPlan: fixedChannelPlan({ ...run, payload }), outline: { summary: "ამ კვირაში პოსტები არჩეული არ არის.", cadenceReason: "მოქმედი სტრატეგიისა და შენახული რაოდენობის მიხედვით, ამ კვირაში ამ არხებზე პოსტები არ მზადდება.", channelReason: "რაოდენობის შეცვლა კვირის ტაბში შეგიძლიათ.", posts: [] }, review: { summary: "ტექსტები მოსამზადებელი არ არის.", issues: [] } })])
+    if (step === "ready" && payload.cadence && !cadenceTotal(payload.cadence)) await c.query("UPDATE weekly_post_batches SET status='ready',step='ready',payload=$2::jsonb WHERE run_id=$1", [run.id, JSON.stringify({ ...emptyPosts(), cadence: payload.cadence, channelPlan: fixedChannelPlan({ ...run, payload }), outline: { summary: "ამ კვირაში პოსტები არჩეული არ არის.", cadenceReason: "მოქმედი სტრატეგიისა და შენახული რაოდენობის მიხედვით, ამ კვირაში ამ არხებზე პოსტები არ მზადდება.", channelReason: "რაოდენობის შეცვლა კვირის ტაბში შეგიძლიათ.", posts: [] }, review: { summary: "ტექსტები მოსამზადებელი არ არის.", issues: [] } })])
     await event(c, run.id, `completed:${run.step}`, { step, ...(step === "ready" ? { plan: payload.plan, review: payload.review } : {}) })
     return true
   })

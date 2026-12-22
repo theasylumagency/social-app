@@ -130,7 +130,7 @@ export function StudyView({study,paid=false,invite=false,archived=false}:{study:
       {research?.horizon&&<p>{research.horizon}</p>}
       {plan.path.length>0&&<ol>{plan.path.map(s=><li key={s}>{s}</li>)}</ol>}
       {!!research?.channels.length&&<details className="fs-detail"><summary>რომელი არხი გამოვიყენოთ და რატომ</summary>
-        {research.channels.map((c,i)=><div key={i}><h4>{c.channel==="instagram"||c.channel==="facebook"?networks[c.channel]:c.channel} · {actionLabels[c.action]}</h4>
+        {research.channels.map((c,i)=><div key={i}><h4>{c.channel==="instagram"||c.channel==="facebook"||c.channel==="linkedin"?networks[c.channel]:c.channel} · {actionLabels[c.action]}</h4>
           <p>{c.role}</p><p>{c.reason}</p></div>)}
       </details>}
       {!!research?.measurement.length&&<><h3>როგორ შევაფასებთ წინსვლას</h3>

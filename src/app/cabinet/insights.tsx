@@ -1,3 +1,4 @@
+import { SOCIAL_CHANNEL_NAMES } from "../../core/domain/operating-policy"
 import type { Pool } from "pg"
 import Link from "next/link"
 import { cabinetRecommendations } from "../../infrastructure/postgres/cabinet-insights-store"
@@ -15,7 +16,7 @@ export async function CabinetInsights({ brandId, owner, week, pool, strategy }: 
       <h2>{strategy ? "რას გვიჩვენებს მიმოწერა და სტატისტიკა?" : "რას გავითვალისწინებთ ამ კვირაში?"}</h2>
       <p>ბოლო რვა კვირის ჩანაწერები · {strategy ? "მოქმედი სტრატეგია უცვლელია." : "ეს რჩევები შენახულ გეგმას არ ცვლის."}</p>
       {items.map(item => <div key={item.channel}>
-        <h3>{item.channel === "instagram" ? "Instagram" : "Facebook"}</h3>
+        <h3>{SOCIAL_CHANNEL_NAMES[item.channel]}</h3>
         {item.logged !== null && <p>მომართვები · {item.logged} &nbsp; პასუხს ელოდება · {item.pending}</p>}
         {!!item.places.length && <p>მიმდევრების წამყვანი მდებარეობები ({item.asOf}) · {item.places.join(" / ")}</p>}
         {item.advice.map(tip => <p key={tip}>{tip}</p>)}

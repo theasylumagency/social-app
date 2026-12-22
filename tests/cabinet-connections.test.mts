@@ -26,7 +26,7 @@ async function setup(t:TestContext){
   const dom=new JSDOM("<!doctype html><div id='root'></div>",{url:"https://app.unda.pro/cabinet?tab=connections"})
   const {window}=dom, doc=window.document
   const posts:unknown[]=[]
-  let response:unknown={brandId:"b",pages:[page]}
+  let response:unknown={brandId:"b",channel:"facebook",pages:[page]}
   const globals={window,document:doc,navigator:window.navigator,IS_REACT_ACT_ENVIRONMENT:true,self:window,
     fetch:async (_url:string,input?:RequestInit)=>{
       if(input?.method==="POST"){posts.push(JSON.parse(String(input.body)));return Response.json({code:"expired"},{status:422})}
@@ -101,7 +101,7 @@ test("one Facebook page is named and requires confirmation with no redundant rad
 
 test("multiple Facebook pages require explicit selection and only the chosen page is submitted",async t=>{
   const {doc,render,posts,reply}=await setup(t)
-  reply({brandId:"b",pages:[page,{id:"p2",name:"Studio"}]})
+  reply({brandId:"b",channel:"facebook",pages:[page,{id:"p2",name:"Studio"}]})
   await render({...base,intentId:"multiple"})
   const radios=doc.querySelectorAll<HTMLInputElement>('input[type="radio"]')
   assert.equal(radios.length,2)
@@ -115,7 +115,7 @@ test("multiple Facebook pages require explicit selection and only the chosen pag
 
 test("empty or cross-brand page lists never enable a confirmation or disclose page names",async t=>{
   const {doc,render,posts,reply}=await setup(t)
-  reply({brandId:"b",pages:[]})
+  reply({brandId:"b",channel:"facebook",pages:[]})
   await render({...base,intentId:"none"})
   assert.match(doc.body.textContent,/გვერდები არ მიგვიღია/)
   reply({brandId:"another",pages:[page]})
@@ -124,4 +124,22 @@ test("empty or cross-brand page lists never enable a confirmation or disclose pa
   assert.ok(!doc.body.textContent.includes(page.name))
   assert.equal(doc.querySelectorAll("button").length,0)
   assert.equal(posts.length,0)
+})
+
+test("LinkedIn distinguishes an organization from a member and never chooses on the user's behalf",async t=>{
+  const {doc,render,posts,reply}=await setup(t)
+  await render(base)
+  assert.match(doc.body.textContent,/LinkedIn-ზე გადასვლა/)
+  reply({brandId:"b",channel:"linkedin",pages:[
+    {id:"member",name:"Alex",kind:"member"},{id:"company",name:"UNDA",kind:"organization"}]})
+  await render({...base,intentId:"li"})
+  assert.match(doc.body.textContent,/კომპანიის გვერდი/)
+  assert.match(doc.body.textContent,/პირადი პროფილი/)
+  assert.doesNotMatch(doc.body.textContent,/Facebook|Instagram/)
+  const confirm=doc.querySelector("button")!
+  assert.equal(confirm.disabled,true)
+  assert.deepEqual(posts,[])
+  await act(async()=>doc.querySelector<HTMLInputElement>('[value="company"]')!.click())
+  await act(async()=>confirm.click())
+  assert.deepEqual(posts,[{intentId:"li",pageId:"company"}])
 })

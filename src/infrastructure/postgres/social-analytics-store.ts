@@ -27,7 +27,7 @@ export class PostgresSocialAnalyticsStore implements SocialAnalyticsStore {
     return result.rowCount === 1
   }
   async commit(profile: AnalyticsProfile, observations: readonly NormalizedSocialAnalytics[], nextCursor: string | null,
-    options: { readonly markBootstrapped?: boolean; readonly expectedCursor?: string | null } = {}) {
+    options: { readonly markBootstrapped?: boolean; readonly expectedCursor?: string | null; readonly skipUntracked?: boolean } = {}) {
     if (nextCursor !== null && (!nextCursor || nextCursor.length > 8000)) throw new Error("Invalid analytics cursor")
     const client = await this.pool.connect()
     try {
@@ -41,13 +41,18 @@ export class PostgresSocialAnalyticsStore implements SocialAnalyticsStore {
           WHERE provider=$1 AND provider_profile_ref=$2`, [profile.provider, profile.providerProfileRef])).rows[0]?.cursor ?? null
         if (current !== options.expectedCursor) throw new Error("Analytics cursor advanced concurrently")
       }
-      for (const observation of observations) await this.insert(client, profile, observation)
+      let tracked = 0
+      for (const observation of observations) {
+        if (await this.insert(client, profile, observation)) tracked++
+        else if (!options.skipUntracked) throw new Error("Analytics observation is not an UNDA publication for this binding")
+      }
       await client.query(`INSERT INTO social_analytics_cursors(provider,provider_profile_ref,cursor,bootstrapped_at)
         VALUES($1,$2,$3,CASE WHEN $4 THEN now() END)
         ON CONFLICT(provider,provider_profile_ref) DO UPDATE SET cursor=CASE WHEN $3::text IS NULL THEN social_analytics_cursors.cursor ELSE $3 END,
           bootstrapped_at=CASE WHEN $4 THEN coalesce(social_analytics_cursors.bootstrapped_at,now()) ELSE social_analytics_cursors.bootstrapped_at END,updated_at=now()`,
       [profile.provider, profile.providerProfileRef, nextCursor, options.markBootstrapped === true])
       await client.query("COMMIT")
+      return tracked
     } catch (error) { await client.query("ROLLBACK"); throw error } finally { client.release() }
   }
   private async insert(client: PoolClient, profile: AnalyticsProfile, observation: NormalizedSocialAnalytics) {
@@ -56,9 +61,11 @@ export class PostgresSocialAnalyticsStore implements SocialAnalyticsStore {
       FROM social_provider_account_bindings b WHERE b.provider=$1 AND b.provider_profile_ref=$2 AND b.provider_account_ref=$3 AND b.channel=$4
         AND b.can_fetch_analytics=true AND EXISTS(SELECT 1 FROM social_provider_publish_requests j JOIN social_publish_attempts a ON a.id=j.attempt_id
           WHERE j.provider_binding_id=b.id AND a.publishing_account_id=b.publishing_account_id
-            AND ($5=j.provider_publication_ref OR $5=j.duplicate_publication_ref))`,
+            AND ($5=j.provider_publication_ref OR $5=j.duplicate_publication_ref OR EXISTS(
+              SELECT 1 FROM social_publish_reconciliations r WHERE r.attempt_id=j.attempt_id
+                AND r.status='publicationFound' AND r.provider_publication_ref=$5)))`,
     [profile.provider, profile.providerProfileRef, observation.providerAccountRef, observation.channel, observation.providerPublicationRef])).rows[0]
-    if (!binding) throw new Error("Analytics observation is not an UNDA publication for this binding")
+    if (!binding) return false
     const m = observation.metrics
     await client.query(`INSERT INTO social_post_analytics(id,publishing_account_id,provider_binding_id,provider,provider_publication_ref,
       native_publication_ref,publication_url,provider_updated_at,observed_at,impressions,reach,likes,comments,shares,saves,clicks,views,follows,
@@ -68,6 +75,7 @@ export class PostgresSocialAnalyticsStore implements SocialAnalyticsStore {
       observation.provider, observation.providerPublicationRef, observation.nativePublicationRef, observation.publicationUrl,
       observation.providerUpdatedAt, observation.observedAt, ...SOCIAL_METRIC_NAMES.map((name) => m[name]), m.engagementRate,
       JSON.stringify(observation.availability), JSON.stringify(observation.rawMetrics)])
+    return true
   }
   async listResults(scope: { ownerId: string; brandId: string }): Promise<readonly SocialAnalyticsResult[]> {
     const rows = await this.pool.query(`SELECT a.*,b.provider_profile_ref,b.provider_account_ref,b.channel FROM social_post_analytics a

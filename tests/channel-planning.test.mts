@@ -3,7 +3,7 @@ import test from "node:test"
 import { createChannelPlan, channelPlanningContext } from "../src/application/weekly-planning/channel-plan"
 import { createPostSchedule, writePost } from "../src/application/weekly-planning/posts"
 import { CHANNEL_PLAN_SCHEMA, validateChannelPlan, validateChannelExecutions, type WeeklyChannelPlan } from "../src/blueprints/social/weekly-planning/channel-plan"
-import { emptyPosts, independentPostScheduleSchema, POST_SCHEDULE_SCHEMA, validatePostSchedule } from "../src/blueprints/social/weekly-planning/posts"
+import { emptyPosts, independentPostScheduleSchema, POST_SCHEDULE_SCHEMA, validatePostCopy, validatePostSchedule } from "../src/blueprints/social/weekly-planning/posts"
 import { resizePostSchedule } from "../src/blueprints/social/weekly-planning/cadence"
 import { validateSchema } from "../src/blueprints/social/brand-discovery/validation"
 import type { BrandReasoner, BrandModelCall } from "../src/infrastructure/models/brand-reasoning"
@@ -13,6 +13,7 @@ import { scheduleFixture, copyFixture } from "./weekly-posts-fixture"
 const channelPlan = (): WeeklyChannelPlan => ({ channels: [
   { channel: "facebook", count: 1, role: "ნივთის მფლობელის კითხვის განხილვა", reason: "ერთი ამბავი კვირის მიზანს ემსახურება", omissionReason: null },
   { channel: "instagram", count: 1, role: "შეფასების გზის ვიზუალურად ჩვენება", reason: "ერთი თვალსაჩინო მაგალითი", omissionReason: null },
+  { channel: "linkedin", count: 0, role: "პროფესიული აუდიტორია", reason: "ჯერ მაგალითს ვამზადებთ", omissionReason: "შესაბამისი შემთხვევა ჯერ შესამოწმებელია." },
 ] })
 const constraints = { allowed: ["facebook", "instagram"] as const, requested: null, retained: { facebook: 0, instagram: 0 } }
 const mockReasoner = (respond: (call: BrandModelCall) => unknown): BrandReasoner => async <T,>(call: BrandModelCall) => {
@@ -60,7 +61,7 @@ test("channel planning accounts for remaining dates and respects explicit counts
   const planned = await createChannelPlan(run, mockReasoner(call => {
     assert.equal(call.step, "post_channel_plan")
     const input = call.input as ReturnType<typeof channelPlanningContext>
-    assert.deepEqual(input.channels.map(c => c.channel), ["facebook", "instagram"])
+    assert.deepEqual(input.channels.map(c => c.channel), ["facebook", "instagram", "linkedin"])
     assert.equal(input.remainingDays, 3)
     assert.equal(input.weeklyObjective, run.payload.objective!.objective)
     return channelPlan()
@@ -68,7 +69,7 @@ test("channel planning accounts for remaining dates and respects explicit counts
   assert.deepEqual(planned, channelPlan())
   run.payload.cadence = { facebook: 2, instagram: 0 }
   const fixed = await createChannelPlan(run, noModel)
-  assert.deepEqual(fixed.channels.map(c => c.count), [2, 0])
+  assert.deepEqual(fixed.channels.map(c => c.count), [2, 0, 0])
   assert.ok(fixed.channels[1]!.omissionReason)
   run.payload.cadence = { facebook: 0, instagram: 0 }
   const paused = await createChannelPlan(run, noModel)
@@ -77,7 +78,7 @@ test("channel planning accounts for remaining dates and respects explicit counts
   delete run.payload.cadence
   run.payload.socialStrategy!.payload.proposal!.channels.forEach(c => { c.action = "doNotUse" })
   const disabled = await createChannelPlan(run, noModel)
-  assert.deepEqual(disabled.channels.map(c => c.count), [0, 0])
+  assert.deepEqual(disabled.channels.map(c => c.count), [0, 0, 0])
 })
 
 test("a shared idea can have a Facebook story and an Instagram carousel; quotas and same-channel duplication stay enforced", async () => {
@@ -109,11 +110,32 @@ test("cadence revisions preserve independent executions and copy while updating 
   const revised = resizePostSchedule(source, { facebook: 1, instagram: 0 })
   assert.deepEqual(revised.payload.outline!.posts, source.outline.posts.slice(0, 1))
   assert.deepEqual(revised.payload.copies.p1, source.copies.p1)
-  assert.deepEqual(revised.payload.channelPlan!.channels.map(c => c.count), [1, 0])
+  assert.deepEqual(revised.payload.channelPlan!.channels.map(c => c.count), [1, 0, 0])
   assert.ok(revised.payload.channelPlan!.channels[1]!.omissionReason)
   assert.equal(revised.payload.channelPlan!.channels[0]!.role, source.channelPlan.channels[0]!.role)
   const grown = resizePostSchedule(revised.payload, { facebook: 1, instagram: 2 })
   assert.equal(grown.needsAdditions, true)
   assert.equal(grown.payload.channelPlan!.channels[1]!.omissionReason, null)
   assert.equal(source.channelPlan.channels[1]!.count, 1)
+})
+
+test("a LinkedIn-only week respects the chosen destination, caption limit and format", async () => {
+  const run = await completePlanningFixture(await planningFixture())
+  run.payload.socialStrategy!.payload.proposal!.channels = [
+    { channel: "linkedin", action: "add", role: "საქმიანი მაგალითების გაზიარება", reason: "აქ პარტნიორებს ვესაუბრებით." },
+    { channel: "facebook", action: "doNotUse", role: "სიახლეები", reason: "ამ კვირაში შესაფერისი სიახლე არ გვაქვს." },
+  ]
+  run.payload.cadence = { facebook: 0, instagram: 0, linkedin: 1 }
+  const plan = await createChannelPlan(run, noModel)
+  assert.deepEqual(plan.channels.map(c => c.count), [0, 0, 1])
+  const outline = independentSchedule()
+  outline.posts = [{ ...outline.posts[0]!, channels: [{ channel: "linkedin", reason: "პარტნიორების აუდიტორია" }] }]
+  const scheduled = await createPostSchedule(run, mockReasoner(() => outline), { ...emptyPosts(), channelPlan: plan })
+  const post = scheduled.posts[0]!
+  const copy = { variants: [{ ...copyFixture().variants[0]!, channel: "linkedin" as const, caption: "ა".repeat(3000) }] }
+  assert.deepEqual(validatePostCopy(copy, post), [])
+  copy.variants[0]!.caption += "ა"
+  assert.ok(validatePostCopy(copy, post).some(error => error.includes("3000")))
+  post.format = "story"
+  assert.ok(validatePostSchedule(scheduled, ["d1"]).some(error => error.includes("LinkedIn")))
 })

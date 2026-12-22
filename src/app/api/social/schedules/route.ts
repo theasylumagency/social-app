@@ -1,3 +1,4 @@
+import { isSocialChannel } from "../../../../core/domain/operating-policy"
 import { randomUUID } from "node:crypto"
 import { authenticateWorkRequest } from "../../../_server/auth"
 import { getDatabasePool } from "../../../_server/database"
@@ -61,13 +62,13 @@ export async function POST(request: Request) {
     const brandId = typeof input.brandId === "string" ? input.brandId : ""
     const runId = typeof input.runId === "string" ? input.runId : ""
     const postKey = typeof input.postKey === "string" ? input.postKey : ""
-    if (!brandId || !runId || !/^p([1-9]|10)$/u.test(postKey) || !Array.isArray(input.destinations)) throw new Error("Invalid schedule request")
+    if (!brandId || !runId || !/^p([1-9]|1[0-5])$/u.test(postKey) || !Array.isArray(input.destinations)) throw new Error("Invalid schedule request")
     const destinations = input.destinations.map((raw) => {
       if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Invalid publishing destination")
       const value = raw as Record<string, unknown>
-      if ((value.channel !== "facebook" && value.channel !== "instagram") || typeof value.publishingAccountId !== "string"
+      if (!isSocialChannel(value.channel) || typeof value.publishingAccountId !== "string"
         || typeof value.publishAt !== "string" || typeof value.contentMode !== "string" || !modes.has(value.contentMode)) throw new Error("Invalid publishing destination")
-      const channel: "facebook" | "instagram" = value.channel
+      const channel = value.channel
       return { channel, publishingAccountId: value.publishingAccountId, publishAt: value.publishAt,
         communityEventIds: selectedCommunityEvents(value.publishAt, value.communityEventIds),
         contentMode: value.contentMode as (typeof SOCIAL_CONTENT_MODES)[keyof typeof SOCIAL_CONTENT_MODES] }

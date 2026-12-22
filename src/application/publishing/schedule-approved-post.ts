@@ -14,6 +14,7 @@ const id = (kind: string, values: readonly string[]) => `social:${kind}:${create
 function expectedAssets(format: string, frames: number) {
   if (format === "text") return 0
   if (format === "image") return 1
+  if (format === "story" && frames !== 1) throw new Error("თითოეულ სთორიში ერთი კადრი უნდა იყოს. კადრები ცალ-ცალკე დაგეგმე.")
   if (format === "carousel" || format === "story") return frames
   throw new Error("Reel scheduling requires a video asset, which weekly planning does not yet support")
 }

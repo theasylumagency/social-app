@@ -1,3 +1,5 @@
+> Historical API v1 design. For current API v2 behavior, LinkedIn support and rollout, see the [deployment guide](../../README.md#zernio-api-v2-and-linkedin).
+
 # Zernio Social Publishing Integration — Revised Implementation Specification
 
 ## Status

@@ -18,7 +18,7 @@ import type { PublicationAssetSource, PublishableAsset } from "../../application
 
 type ScheduleRow = {
   id: string; brand_id: string; publication_input_id: string; publishing_account_id: string; content_id: string;
-  draft_id: string; draft_version: number; content_execution_spec_id: string; channel: "facebook" | "instagram";
+  draft_id: string; draft_version: number; content_execution_spec_id: string; channel: "facebook" | "instagram" | "linkedin";
   authorization: SocialContentSchedule["authorization"]; publish_at: Date; scheduled_at: Date; post_key?: string;
 }
 type EventRow = { id: string; schedule_id: string; revision: number; event_type: "rescheduled" | "cancelled"; publish_at: Date | null;
@@ -197,7 +197,10 @@ export class PostgresSocialPublicationStore implements SocialPublicationStore {
       await assertBrand(client, scope.ownerId, scope.brandId)
       const rows = await client.query<ScheduleRow & CalendarRow & VisualRow & { finished: boolean }>(`SELECT s.*,i.post_key,${calendarColumns},${visualColumns},
         EXISTS (SELECT 1 FROM social_publish_attempts a JOIN social_publish_results r ON r.attempt_id=a.id
-          WHERE a.schedule_id=s.id AND r.status IN ('published','permanentFailure')) AS finished
+          WHERE a.schedule_id=s.id AND (r.status IN ('published','permanentFailure') OR EXISTS (
+            SELECT 1 FROM social_publish_reconciliations c WHERE c.attempt_id=a.id
+            AND (c.status='publicationFound' OR (c.status='publicationFailed' AND c.failure_type='permanent'))
+          ))) AS finished
         FROM social_content_schedules s JOIN social_publication_inputs i ON i.id=s.publication_input_id
         WHERE s.brand_id=$1 AND ($2::uuid IS NULL OR i.source_weekly_run_id=$2::uuid) ORDER BY s.publish_at,s.id`, [scope.brandId, scope.sourceRunId ?? null])
       const events = await eventsFor(client, rows.rows.map((row) => row.id))
