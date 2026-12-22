@@ -120,10 +120,9 @@
     if(!started || !page || active!==choice())return
     if(id===ids.ga && analytics() && !ga) {
       ga=true
-      gtag("js",new Date())
-      gtag("config",ids.ga,{...page,...campaign(),send_page_view:false,cookie_domain:"auto",
-        cookie_flags:"SameSite=Lax;Secure",allow_google_signals:false,allow_ad_personalization_signals:false})
-      script("https://www.googletagmanager.com/gtag/js?id="+ids.ga)
+      // Only the consent-scoped GA4 tag in GTM initializes the stream.
+      // A parallel direct loader would emit an extra unsanitized page_view.
+      window.dataLayer.push({event:"unda_ga_init"})
       gaQueue.splice(0).forEach(sendGA)
     }
     if(id===ids.meta && marketing() && !meta && vendorSafe() && !window.fbq) {
@@ -156,7 +155,11 @@
       started=true
       window.dataLayer=window.dataLayer||[]
       gtag("consent","default",flags)
-      if(analytics())gtag("consent","update",{...flags,analytics_storage:"granted"})
+      if(analytics()){
+        gtag("consent","update",{...flags,analytics_storage:"granted"})
+        gtag("set",{...page,...campaign(),send_page_view:false,cookie_domain:"auto",
+          cookie_flags:"SameSite=Lax;Secure",allow_google_signals:false,allow_ad_personalization_signals:false})
+      }
       window.dataLayer.push({"gtm.start":Date.now(),event:"gtm.js"})
       script("https://www.googletagmanager.com/gtm.js?id=GTM-P4KH2LQM")
     }

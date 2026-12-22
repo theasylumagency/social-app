@@ -46,7 +46,15 @@ function expectVendors(w, { analytics, ads, replay }) {
     s.origin === "https://" + host && s.pathname === path && (!id || s.searchParams.get("id") === id)
   ).length
   assert.equal(count("www.googletagmanager.com", "/gtm.js", gtm), Number(analytics || ads))
-  assert.equal(count("www.googletagmanager.com", "/gtag/js", ga), Number(analytics))
+  assert.equal(count("www.googletagmanager.com", "/gtag/js", ga), 0)
+  const layer=Array.from(w.dataLayer||[])
+  assert.equal(layer.filter(e=>e.event==="unda_ga_init").length,Number(analytics))
+  assert.equal(layer.filter(e=>e[0]==="config").length,0)
+  if(analytics) {
+    const init = layer.findIndex(e=>e.event==="unda_ga_init")
+    const defaults = layer.findIndex(e=>e[0]==="set" && e[1].send_page_view===false)
+    assert.ok(defaults>0 && defaults<init && init<layer.findIndex(e=>e[0]==="event" && e[1]==="page_view"))
+  }
   assert.equal(count("connect.facebook.net", "/en_US/fbevents.js"), Number(ads))
   assert.equal(count("www.clarity.ms", "/tag/" + clarity), Number(replay))
   assert.equal(events(w, "page_view").length, Number(analytics))
