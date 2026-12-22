@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
 import nodemailer from "nodemailer"
 import { Resend } from "resend"
+import { inlineArtwork, previewHtml } from "./email-artwork"
 
 export type AuthEmail = {
   to: string
@@ -21,7 +22,11 @@ export function createEmailSender(env: Record<string, string | undefined> = proc
     const resend = new Resend(apiKey)
 
     return async (message) => {
+      const images = await inlineArtwork(message.html)
       const response = await resend.emails.send({
+        ...(images.length ? { attachments: images.map(({ cid, content, ...image }) => ({
+          ...image, content: content.toString("base64"), contentId: cid,
+        })) } : {}),
         from,
         to: [message.to],
         subject: message.subject,
@@ -38,7 +43,8 @@ export function createEmailSender(env: Record<string, string | undefined> = proc
     return async (message) => {
       const directory = path.join(process.cwd(), ".local", "auth-mail")
       await mkdir(directory, { recursive: true })
-      await writeFile(path.join(directory, `${Date.now()}-${randomUUID()}.json`), JSON.stringify(message, null, 2), { mode: 0o600 })
+      const preview = message.html ? { ...message, html: await previewHtml(message.html) } : message
+      await writeFile(path.join(directory, `${Date.now()}-${randomUUID()}.json`), JSON.stringify(preview, null, 2), { mode: 0o600 })
     }
   }
 
@@ -56,7 +62,7 @@ export function createEmailSender(env: Record<string, string | undefined> = proc
     socketTimeout: 20_000,
   })
   return async (message) => {
-    await transport.sendMail({ from, ...message })
+    await transport.sendMail({ from, ...message, attachments: await inlineArtwork(message.html) })
   }
 }
 

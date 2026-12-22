@@ -83,6 +83,7 @@ test("authentication and workspace isolation against PostgreSQL", { skip: !proce
     assert.ok(message, "Expected authentication email")
     const match = message.text.match(/http:\/\/localhost:3000\S+/)
     assert.ok(match)
+    assert.ok(message.html?.includes('href="' + match[0].replaceAll("&", "&amp;") + '"'))
     return new URL(match[0])
   }
   async function googleLogin(client: ReturnType<typeof browser>, rememberMe: boolean, dest = "/account") {
@@ -193,6 +194,10 @@ test("authentication and workspace isolation against PostgreSQL", { skip: !proce
       assert.equal(first.headers.get("location"), dest === "/" ? "/cabinet?tab=subscription" : dest)
       const returning = await googleLogin(browser(), false, "/")
       assert.equal(returning.headers.get("location"), "/")
+      const welcome = messages.filter(item => item.to === googleEmail)
+      assert.equal(welcome.length, 1)
+      assert.match(welcome[0]!.text, /Google-ით/)
+      assert.ok(welcome[0]!.html?.includes('href="' + origin + '"'))
     }
   })
 
