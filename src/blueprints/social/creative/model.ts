@@ -1,3 +1,4 @@
+import { SOCIAL_CHANNEL_NAMES } from "../../../core/domain/operating-policy"
 import type { CommercialContext } from "../brand-discovery/commercial"
 import type { AssortmentContext } from "../brand-discovery/assortment"
 import { describeSituation, type AudienceSituation } from "./audience-research"
@@ -76,7 +77,7 @@ export type CreativeReviewInput = {
 const text = (maxLength = 650, minLength = 1) => ({ type: "string", minLength, maxLength })
 const obj = (properties: Record<string, JsonSchema>): JsonSchema => ({ type: "object", additionalProperties: false, properties, required: Object.keys(properties) })
 const list = (items: JsonSchema, minItems: number, maxItems: number) => ({ type: "array", items, minItems, maxItems })
-const channel = { type: "string", enum: ["facebook", "instagram"] }
+const channel = { type: "string", enum: ["facebook", "instagram", "linkedin"] }
 export const CREATIVE_EXPLORATION_SCHEMA = obj({
   ideas: { type: "array", items: { type: "string" } },
 })
@@ -118,6 +119,6 @@ export const needsCreativeRepair = (post: CreativeAssessment) => post.assessment
 /** Creative feedback can request the shared repair pass, but cannot block approval. */
 export function consolidateCreativeReview(review: PostsReview, creative: CreativeReview): PostsReview {
   return { ...review, creative, issues: [...review.issues, ...creative.posts.filter(needsCreativeRepair).map(p => ({
-    postKey: p.postKey, severity: "advisory" as const, message: `${p.channel === "facebook" ? "Facebook" : "Instagram"}: ${p.reason} — ${p.repairDirection}`,
+    postKey: p.postKey, severity: "advisory" as const, message: `${SOCIAL_CHANNEL_NAMES[p.channel]}: ${p.reason} — ${p.repairDirection}`,
   }))] }
 }

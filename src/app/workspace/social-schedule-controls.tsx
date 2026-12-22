@@ -1,5 +1,6 @@
 "use client"
 
+import { SOCIAL_CHANNEL_NAMES } from "../../core/domain/operating-policy"
 import { useEffect, useState } from "react"
 import type { PostChannel } from "../../blueprints/social/weekly-planning/posts"
 import { displayDate } from "../../application/dashboard/model"
@@ -121,7 +122,7 @@ export function SocialScheduleControls({ brandId, runId, postKey, channels, enab
   return <section className="fp-schedule" aria-label="გამოქვეყნების განრიგი">
     <h4>გამოქვეყნების დაგეგმვა</h4>
     {active.map((item) => <div key={item.schedule.id}>
-      <p><strong>{item.schedule.channel === "facebook" ? "Facebook" : "Instagram"}</strong> · <time dateTime={item.lifecycle.publishAt ?? item.schedule.publishAt}>{displayDate(item.lifecycle.publishAt ?? item.schedule.publishAt, { year: "numeric", hour: "2-digit" })}</time></p>
+      <p><strong>{SOCIAL_CHANNEL_NAMES[item.schedule.channel]}</strong> · <time dateTime={item.lifecycle.publishAt ?? item.schedule.publishAt}>{displayDate(item.lifecycle.publishAt ?? item.schedule.publishAt, { year: "numeric", hour: "2-digit" })}</time></p>
       {item.calendarWarning && <fieldset disabled={busy}>
         <legend>განრიგი გადასახედია</legend>
         <p>{item.calendarWarning}</p>
@@ -134,7 +135,7 @@ export function SocialScheduleControls({ brandId, runId, postKey, channels, enab
         </button>
       </fieldset>}
     </div>)}
-    {channels.map((channel) => { const choices = accounts.filter((item) => item.channel === channel && item.connected && item.canPublish); return <fieldset disabled={busy} onChange={resetReview} key={channel}><legend>{channel === "facebook" ? "Facebook" : "Instagram"}</legend>
+    {channels.map((channel) => { const choices = accounts.filter((item) => item.channel === channel && item.connected && item.canPublish); return <fieldset disabled={busy} onChange={resetReview} key={channel}><legend>{SOCIAL_CHANNEL_NAMES[channel]}</legend>
       <label>ანგარიში<select value={account[channel] ?? ""} onChange={event => { selectOccasions(channel, []); setAccount({ ...account, [channel]: event.target.value }) }}><option value="">აირჩიეთ</option>{choices.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>
       <label>ზუსტი დრო<input type="datetime-local" value={time[channel] ?? ""} onChange={event => { changeTime(channel, time[channel], event.target.value); setTime({ ...time, [channel]: event.target.value }) }} /></label>
       <label>კონტენტის ტიპი<select value={mode[channel] ?? ""} onChange={(event) => setMode((value) => ({ ...value, [channel]: event.target.value }))}><option value="">აირჩიეთ</option>{modeOptions.map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>

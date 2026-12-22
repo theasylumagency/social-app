@@ -1,3 +1,4 @@
+import { cadenceTotal } from "../blueprints/social/weekly-planning/posts"
 import { auditOmissions, advanceAssessment, freshF1, nextWave, exploreF1 } from "../application/weekly-planning/f1"
 import { advanceIdeaQueue, startIdeaQueue } from "../application/weekly-planning/idea-bank"
 import { freeGrant, hasDraftSubscription as hasSubscription } from "../infrastructure/postgres/studio-access"
@@ -135,7 +136,7 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
         payload.outline = await createPostSchedule(run, reason, payload)
         delete payload.sequenceReview
         const cadence = channelPlanCadence(payload.channelPlan)
-        step = cadence.facebook + cadence.instagram ? "writing" : "ready"
+        step = cadenceTotal(cadence) ? "writing" : "ready"
         if (grant && step==="writing" && (!payload.f1 || payload.f1.plannerAudit)) payload.outlineOnly=true
         if (step === "ready") payload.review = { summary: "ამ კვირაში პოსტები არ იგეგმება. თითოეული არხის მიზეზი გეგმაშია მითითებული.", issues: [] }
       }

@@ -13,7 +13,7 @@ test("environment defaults disable publishing and require no provider credential
   const config = readZernioEnvironment({ NODE_ENV: "test" })
   assert.equal(config.publishingEnabled, false)
   assert.equal(config.apiKey, null)
-  assert.equal(config.apiBaseUrl, "https://zernio.com/api/v1")
+  assert.equal(config.apiBaseUrl, "https://api.zernio.com/v2")
   assert.throws(() => createZernioClient(config), /ZERNIO_API_KEY is required/)
 })
 
@@ -25,8 +25,8 @@ test("enabled configuration fails closed on missing secrets and invalid origins"
   for (const value of ["1", "yes", "TRUE", "", "false "]) {
     assert.throws(() => readZernioEnvironment({ ...production, SOCIAL_PUBLISHING_ENABLED: value }), /must be true or false/)
   }
-  for (const value of ["http://zernio.com/api/v1", "https://evil.test/api/v1", "http://localhost:3000/api/v1",
-    "https://zernio.com/api/v1?token=secret", "https://secret@zernio.com/api/v1", "not-a-url"]) {
+  for (const value of ["https://zernio.com/api/v1", "http://api.zernio.com/v2", "https://evil.test/v2", "http://localhost:3000/v2",
+    "https://api.zernio.com/v2?token=secret", "https://secret@api.zernio.com/v2", "not-a-url"]) {
     assert.throws(() => readZernioEnvironment({ ...production, ZERNIO_API_BASE_URL: value }))
   }
   for (const value of ["http://app.unda.pro", "https://app.unda.pro/path", "https://secret:password@app.unda.pro", "invalid"]) {
@@ -57,14 +57,14 @@ test("HTTP foundation authenticates, bounds resources, rejects redirects, and ne
     for await (const chunk of req) chunks.push(Buffer.from(chunk))
     calls.push({ url: req.url!, method: req.method!, authorization: req.headers.authorization!, requestId: req.headers["x-request-id"] as string | undefined,
       body: Buffer.concat(chunks).toString() })
-    if (req.url === "/api/v1/error") { res.writeHead(429); res.end("secret-api-key secret-provider-body"); return }
-    if (req.url === "/api/v1/redirect") { res.writeHead(302, { Location: "/api/v1/profiles" }); res.end(); return }
-    if (req.url === "/api/v1/large") { res.end(JSON.stringify({ data: "x".repeat(5000) })); return }
-    if (req.url === "/api/v1/chunked") { res.writeHead(200); res.write("x".repeat(100)); res.end("x".repeat(100)); return }
-    if (req.url === "/api/v1/slow") return
-    if (req.url === "/api/v1/slow-body") { res.writeHead(200); res.write('{"data":'); return }
-    if (req.url === "/api/v1/invalid") { res.end("secret-invalid-json"); return }
-    if (req.url === "/api/v1/empty") { res.writeHead(204); res.end(); return }
+    if (req.url === "/v2/error") { res.writeHead(429); res.end("secret-api-key secret-provider-body"); return }
+    if (req.url === "/v2/redirect") { res.writeHead(302, { Location: "/v2/profiles" }); res.end(); return }
+    if (req.url === "/v2/large") { res.end(JSON.stringify({ data: "x".repeat(5000) })); return }
+    if (req.url === "/v2/chunked") { res.writeHead(200); res.write("x".repeat(100)); res.end("x".repeat(100)); return }
+    if (req.url === "/v2/slow") return
+    if (req.url === "/v2/slow-body") { res.writeHead(200); res.write('{"data":'); return }
+    if (req.url === "/v2/invalid") { res.end("secret-invalid-json"); return }
+    if (req.url === "/v2/empty") { res.writeHead(204); res.end(); return }
     res.setHeader("Content-Type", "application/json")
     res.end(JSON.stringify({ profiles: [{ id: "profile" }] }))
   })
@@ -72,12 +72,12 @@ test("HTTP foundation authenticates, bounds resources, rejects redirects, and ne
   t.after(async () => { server.closeAllConnections(); await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve())) })
   const address = server.address()
   assert.ok(address && typeof address !== "string")
-  const config = readZernioEnvironment({ NODE_ENV: "test", ZERNIO_API_KEY: "secret-api-key", ZERNIO_API_BASE_URL: `http://127.0.0.1:${address.port}/api/v1` })
+  const config = readZernioEnvironment({ NODE_ENV: "test", ZERNIO_API_KEY: "secret-api-key", ZERNIO_API_BASE_URL: `http://127.0.0.1:${address.port}/v2` })
   const client = createZernioClient(config)
 
   await t.test("GET/POST/DELETE use bearer auth and correctly encoded JSON/query", async () => {
     assert.deepEqual(await client.request({ method: "GET", path: "profiles", query: { search: "A & B" } }), { status: 200, data: { profiles: [{ id: "profile" }] } })
-    assert.equal(calls.at(-1)?.url, "/api/v1/profiles?search=A+%26+B")
+    assert.equal(calls.at(-1)?.url, "/v2/profiles?search=A+%26+B")
     assert.equal(calls.at(-1)?.authorization, "Bearer secret-api-key")
     await client.request({ method: "POST", path: "profiles", body: { name: "Test" } })
     assert.equal(calls.at(-1)?.method, "POST")

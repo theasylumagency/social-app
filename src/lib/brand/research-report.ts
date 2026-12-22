@@ -28,7 +28,7 @@ function buyerDecisions({payload}:DiscoverySession):StudyBuyer[]{
 }
 
 const unique=(items:string[])=>[...new Set(items.map(s=>s.trim()).filter(Boolean))]
-const supported=(s:string):s is Channel=>s==="facebook"||s==="instagram"
+const supported=(s:string):s is Channel=>s==="facebook"||s==="instagram"||s==="linkedin"
 
 // Read only from completed stages. Nothing in this projection generates
 // copy, reconstructs a missing stage, or approves a proposal on the owner's behalf.

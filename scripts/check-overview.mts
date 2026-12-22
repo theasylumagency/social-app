@@ -20,12 +20,16 @@ try{
     const last=shift(utcDate(Date.now()),-1)
     await overviewActions(pool,scope.owner,scope.brand,last)
     const accounts=await overviewAccounts(pool,scope.owner,scope.brand)
-    const first=accounts.find(a=>a.allowed)
-    if(first){
-      const s=await readSeries(client,first,shift(last,-59),last)
-      console.log("UNDA_METRICS_OK", "currentFollowers="+(s.currentFollowers!=null),...keys.map(k=>k+"Days="+s.points.filter(p=>p[k]!==null).length))
-    }else console.log("No eligible connection")
-  }
+    const checked=new Set<string>()
+    for(const account of accounts){
+      if(!account.allowed||checked.has(account.channel))continue
+      const s=await readSeries(client,account,shift(last,-59),last)
+      checked.add(account.channel)
+      console.log("UNDA_METRICS_OK",s.channel,"currentFollowers="+(s.currentFollowers!=null),
+        ...keys.map(k=>k+"Days="+s.points.filter(p=>p[k]!==null).length))
+    }
+    if(!checked.size)console.log("No eligible connection")
+  }else console.log("No active connection")
   console.log("UNDA_OVERVIEW_PREFLIGHT_OK")
 }catch(error){
   console.error("Preflight failed",error instanceof ZernioClientError?error.status:"check SQL or metric contract")

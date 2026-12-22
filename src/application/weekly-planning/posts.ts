@@ -1,3 +1,4 @@
+import { SOCIAL_CHANNEL_NAMES } from "../../core/domain/operating-policy"
 import { ACCOUNT_RULES } from "../../blueprints/social/strategy/small-account"
 import { SCHEDULE_CONTRAST_RULE, validateProductContrasts } from "../../blueprints/social/weekly-planning/product-contrast"
 import { validateVisualSource, visualProductBrand } from "../../blueprints/social/weekly-planning/visual-source"
@@ -8,7 +9,7 @@ import { duplicateCopyIssues } from "../../blueprints/social/weekly-planning/dup
 import type { PlanningRun } from "../../blueprints/social/weekly-planning/model"
 import { compilePlanningContext } from "./advance"
 import type { BrandReasoner } from "../../infrastructure/models/brand-reasoning"
-import { POST_COPY_SCHEMA, POSTS_REVIEW_SCHEMA, independentPostScheduleSchema, minimumPurchaseSteps, validatePostConsiderations, validatePostSchedule, validatePostCopy, type PostSchedule, type PostCopy, type PostsPayload, type PostsReview } from "../../blueprints/social/weekly-planning/posts"
+import { cadenceTotal, POST_COPY_SCHEMA, POSTS_REVIEW_SCHEMA, independentPostScheduleSchema, minimumPurchaseSteps, validatePostConsiderations, validatePostSchedule, validatePostCopy, type PostSchedule, type PostCopy, type PostsPayload, type PostsReview } from "../../blueprints/social/weekly-planning/posts"
 import { F1_SCHEDULE_PROMPT, POST_SCHEDULE_PROMPT, POST_WRITER_PROMPT, POSTS_REVIEW_PROMPT } from "../../blueprints/social/weekly-planning/prompts/posts"
 import { validatePlanningProse } from "../../blueprints/social/weekly-planning/validation"
 import { spreadPostDays } from "../../blueprints/social/weekly-planning/cadence"
@@ -16,11 +17,11 @@ import { compilePostGenerationContext, compilePostEditorialContext, validateVari
 import { POST_EDITORIAL_PROMPT, POST_EDITORIAL_SCHEMA, validatePostEditorialReview, consolidatePostReviews, type PostEditorialReview } from "../../blueprints/social/weekly-planning/post-editorial"
 import { creativeSituations, type CreativeDirection, type CreativeInput, CREATIVE_REVIEW_SCHEMA, consolidateCreativeReview, selectedCreativeDirection, validateCreativeReview, validateCreativeSelection, type CreativeReview, type CreativeReviewInput } from "../../blueprints/social/creative/model"
 import { CREATIVE_CRITIC_PROMPT } from "../../blueprints/social/creative/prompts"
-import { channelPlanCadence, validateChannelExecutions, validateChannelPlan } from "../../blueprints/social/weekly-planning/channel-plan"
+import { savedChannelPlan, channelPlanCadence, validateChannelExecutions, validateChannelPlan } from "../../blueprints/social/weekly-planning/channel-plan"
 import { channelPlanningContext, fixedChannelPlan, permittedPostChannels } from "./channel-plan"
 
 export function postChannels(run: PlanningRun, includePaused = false) {
-  return permittedPostChannels(run).filter(channel => includePaused || !run.payload.cadence || run.payload.cadence[channel] > 0)
+  return permittedPostChannels(run).filter(channel => includePaused || !run.payload.cadence || (run.payload.cadence[channel] ?? 0) > 0)
 }
 
 export function postsContext(run: PlanningRun) {
@@ -60,13 +61,13 @@ function draftPreparation(run: PlanningRun, payload: PostsPayload, key?: string)
 }
 
 export async function createPostSchedule(run: PlanningRun, reason: BrandReasoner, existing?: PostsPayload) {
-  const channelPlan = existing?.channelPlan ?? fixedChannelPlan(run)
+  const channelPlan = existing?.channelPlan ? savedChannelPlan(existing.channelPlan) : fixedChannelPlan(run)
   if (!channelPlan) throw Error("Plan channel roles and counts before creating posts")
   const context = channelPlanningContext(run, existing)
   const planErrors = validateChannelPlan(channelPlan, { allowed: permittedPostChannels(run), requested: run.payload.cadence ?? null, retained: context.retainedCounts })
   if (planErrors.length) throw Error(`Invalid saved channel plan: ${planErrors.join("; ")}`)
   const cadence = channelPlanCadence(channelPlan)
-  if (cadence.facebook + cadence.instagram === 0) return { summary: "ამ კვირაში პოსტების მომზადება შეჩერებულია.", cadenceReason: channelPlan.channels.map(c => c.omissionReason).join(" "), channelReason: channelPlan.channels.map(c => `${c.channel === "facebook" ? "Facebook" : "Instagram"}: ${c.omissionReason}`).join(" "), posts: [] }
+  if (cadenceTotal(cadence) === 0) return { summary: "ამ კვირაში პოსტების მომზადება შეჩერებულია.", cadenceReason: channelPlan.channels.map(c => c.omissionReason).join(" "), channelReason: channelPlan.channels.map(c => `${SOCIAL_CHANNEL_NAMES[c.channel]}: ${c.omissionReason}`).join(" "), posts: [] }
   const kept = existing?.outline?.posts ?? []
   const combine = (v: PostSchedule): PostSchedule => ({ ...v, posts: spreadPostDays([...kept, ...v.posts], run.week, run.payload.plannedOn) })
   const { available, candidates } = existing
@@ -76,7 +77,7 @@ export async function createPostSchedule(run: PlanningRun, reason: BrandReasoner
   const hasConditions = candidates.some(r => r.verdict.state === "conditional")
   const families = [...new Set(candidates.map(r => ideaFamily(r, bank)))]
   const f1 = existing?.f1?.strategyAudit !== undefined ? existing.f1 : undefined
-  const openings = cadence.facebook + cadence.instagram - context.retainedCounts.facebook - context.retainedCounts.instagram
+  const openings = cadenceTotal(cadence) - cadenceTotal(context.retainedCounts)
   // Match scores only to the reviewed pitch. Adaptations must stand on their own.
   // Never expose the jury, omissions, rejected alternatives or unrelated pitches.
   const scores = new Map(f1?.scores?.map(({ key, human, commercial, anchor, strength, series }) =>

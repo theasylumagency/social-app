@@ -1,32 +1,35 @@
 import { SocialAnalyticsCursorExpiredError, type AnalyticsProfile, type SocialAnalyticsSource, type SocialAnalyticsStore } from "./social-analytics-store"
 
 async function ingestProfile(profile: AnalyticsProfile, source: SocialAnalyticsSource, store: SocialAnalyticsStore, mayReset = true): Promise<number> {
-  let state = await store.readCursor(profile)
+  const state = await store.readCursor(profile)
   let observations = 0
-  if (!state?.bootstrapped) {
+  let cursor = state?.cursor ?? null
+  if (!state?.bootstrapped || !cursor) {
+    // Capture a watermark before paging the baseline. Otherwise a sync between
+    // two list requests can be lost. List cursors never enter the change feed.
+    const start = await source.delta(profile, null)
+    if (!start.nextCursor || start.hasMore || start.observations.length) throw new Error("Invalid analytics watermark")
+    let position: string | null = null
     for (let page = 1; page <= 100; page++) {
-      const baseline = await source.bootstrap(profile, page)
-      await store.commit(profile, baseline.observations, null, { markBootstrapped: !baseline.hasMore })
-      observations += baseline.observations.length
+      const baseline = await source.bootstrap(profile, position)
+      if (baseline.hasMore && (!baseline.nextCursor || baseline.nextCursor === position)) throw new Error("Analytics list did not advance")
+      observations += await store.commit(profile, baseline.observations, baseline.hasMore ? null : start.nextCursor,
+        { expectedCursor: cursor, markBootstrapped: !baseline.hasMore, skipUntracked: true })
       if (!baseline.hasMore) break
       if (page === 100) throw new Error("Analytics bootstrap page limit exceeded")
+      position = baseline.nextCursor
     }
-    state = await store.readCursor(profile)
+    cursor = start.nextCursor
   }
-  let cursor = state?.cursor ?? null
   try {
     for (let page = 1; page <= 100; page++) {
-      const previousCursor = cursor
       const delta = await source.delta(profile, cursor)
-      // The initial empty read establishes the feed position. For an established
-      // cursor, an empty page can be a settlement delay and must be polled again.
-      if (cursor === null || delta.observations.length > 0) {
-        await store.commit(profile, delta.observations, delta.nextCursor, { expectedCursor: previousCursor })
-        cursor = delta.nextCursor
-      }
-      observations += delta.observations.length
+      if (!delta.nextCursor || (delta.hasMore && delta.nextCursor === cursor)) throw new Error("Analytics cursor did not advance")
+      // V2 returns a durable watermark even on empty pages and pages containing
+      // only posts published outside UNDA. Save it with the matching snapshots.
+      observations += await store.commit(profile, delta.observations, delta.nextCursor, { expectedCursor: cursor, skipUntracked: true })
+      cursor = delta.nextCursor
       if (!delta.hasMore) break
-      if (delta.nextCursor === null || delta.nextCursor === previousCursor) throw new Error("Analytics cursor did not advance")
       if (page === 100) throw new Error("Analytics delta page limit exceeded")
     }
   } catch (error) {

@@ -2,7 +2,7 @@ import type { Pool } from "pg"
 import type { DeliveryAttempt, DeliveryRecord } from "../../application/publishing/delivery-view"
 
 type Row = {
-  id: string; week: string; run_id: string; version: number; post_key: string; channel: "facebook" | "instagram"
+  id: string; week: string; run_id: string; version: number; post_key: string; channel: "facebook" | "instagram" | "linkedin"
   account_name: string; publish_at: Date; cancelled: boolean; can_publish: boolean; attempts: DeliveryAttempt[]
 }
 

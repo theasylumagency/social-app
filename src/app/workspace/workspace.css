@@ -227,6 +227,7 @@
 .ws-channel-row + .ws-channel-row { border-top: 1px solid var(--ws-line); }
 .ws-channel-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 10px; flex-shrink: 0; }
 .ws-facebook { background: #edf1f8; color: #5978a5; }
+.ws-linkedin { background: #e6f2ff; color: #0a66c2; }
 .ws-instagram { background: #f7edf2; color: #a76f88; }
 .ws-channel-row > div { flex: 1; }
 .ws-channel-row h3 { font-family: Arial, sans-serif; font-size: 16px; }

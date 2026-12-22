@@ -65,6 +65,8 @@ test("subscription, persistent strategy, disagreement, evidence and weekly admis
     const body = JSON.parse(String(init?.body))
     const input = JSON.parse(body.input); modelInputs.push(input)
     const proposal = strategyProposal()
+    proposal.reconnaissance.push({channel:"linkedin", status:"unknown", observation:"საკმარისი მონაცემი არ გვაქვს.", sourceUrl:null, excerpt:null})
+    proposal.channels.push({channel:"linkedin", action:"doNotUse", role:"პროფესიული აუდიტორია", reason:"ჯერ ვამოწმებთ, ვინ იღებს გადაწყვეტილებას."})
     if (input.founderComment) proposal.rationale = `გავითვალისწინეთ ახალი კონტექსტი: ${input.founderComment}`
     return Response.json({ status: "completed", output: [{ content: [{ type: "output_text", text: JSON.stringify(proposal) }] }] })
   })

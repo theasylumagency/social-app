@@ -1,21 +1,23 @@
-import { SOCIAL_METRIC_NAMES, type AnalyticsProfile, type NormalizedSocialAnalytics, type SocialAnalyticsPage,
+import { SOCIAL_METRIC_NAMES, type AnalyticsProfile, type NormalizedSocialAnalytics,
   type SocialAnalyticsSource, SocialAnalyticsCursorExpiredError } from "../../application/analytics/social-analytics-store"
 import type { createZernioClient } from "./client"
 
-const object = (value: unknown): Record<string, unknown> => {
+type Row = Record<string, unknown>
+type Client = ReturnType<typeof createZernioClient>
+const path = "metrics/posts"
+function object(value: unknown): Row {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid Zernio analytics response")
-  return value as Record<string, unknown>
+  return value as Row
 }
-const ref = (value: unknown) => {
-  const raw = value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>)._id : value
-  if (typeof raw !== "string" || !/^[A-Za-z0-9_.:-]{1,300}$/u.test(raw)) throw new Error("Invalid Zernio analytics reference")
-  return raw
+function ref(value: unknown) {
+  if (typeof value !== "string" || !/^[A-Za-z0-9_.:-]{1,300}$/u.test(value)) throw new Error("Invalid Zernio analytics reference")
+  return value
 }
-const instant = (value: unknown) => {
+function instant(value: unknown) {
   if (typeof value !== "string" || !Number.isFinite(Date.parse(value))) throw new Error("Invalid Zernio analytics timestamp")
   return new Date(value).toISOString()
 }
-const safeUrl = (value: unknown) => {
+function safeUrl(value: unknown) {
   if (value === null || value === undefined) return null
   if (typeof value !== "string" || value.length > 4000) throw new Error("Invalid analytics publication URL")
   const url = new URL(value)
@@ -27,52 +29,93 @@ function metric(value: unknown, integer = true): number | null {
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || (integer && !Number.isSafeInteger(value))) throw new Error("Invalid analytics metric")
   return value
 }
+function supported(row: Row) {
+  return row.platform === "facebook" || row.platform === "instagram" || row.platform === "linkedin"
+}
 
-function normalize(profile: AnalyticsProfile, raw: unknown, observedAt: string): NormalizedSocialAnalytics[] {
-  const post = object(raw)
-  const providerPublicationRef = ref(post.postId ?? post._id ?? post.id)
-  const platforms = Array.isArray(post.platformAnalytics) ? post.platformAnalytics : [post]
-  return platforms.map(object).filter((platform) => platform.platform === "facebook" || platform.platform === "instagram").map((platform) => {
-    const analytics = object(platform.analytics ?? post.analytics)
-    const values = Object.fromEntries(SOCIAL_METRIC_NAMES.map((name) => [name, metric(analytics[name])])) as Record<typeof SOCIAL_METRIC_NAMES[number], number | null>
-    const engagementRate = metric(analytics.engagementRate, false)
-    const availability = Object.fromEntries([...SOCIAL_METRIC_NAMES.map((name) => [name, values[name] !== null] as const),
-      ["engagementRate", engagementRate !== null] as const]) as NormalizedSocialAnalytics["availability"]
-    const rawMetrics = Object.fromEntries([...SOCIAL_METRIC_NAMES.flatMap((name) => values[name] === null ? [] : [[name, values[name]!] as const]),
-      ...(engagementRate === null ? [] : [["engagementRate", engagementRate] as const])])
-    return { provider: profile.provider, providerProfileRef: profile.providerProfileRef, providerAccountRef: ref(platform.accountId ?? post.accountId),
-      channel: platform.platform as "facebook" | "instagram", providerPublicationRef,
-      nativePublicationRef: platform.platformPostId === null || platform.platformPostId === undefined ? null : ref(platform.platformPostId),
-      publicationUrl: safeUrl(platform.platformPostUrl ?? post.platformPostUrl),
-      providerUpdatedAt: instant(analytics.lastUpdated ?? post.syncedAt ?? post.updatedAt), observedAt,
-      metrics: { ...values, engagementRate }, availability, rawMetrics }
+function normalize(profile: AnalyticsProfile, row: Row, observedAt: string): NormalizedSocialAnalytics {
+  const channel = row.platform
+  if (row.profileId !== profile.providerProfileRef || (channel !== "facebook" && channel !== "instagram" && channel !== "linkedin")) {
+    throw new Error("Analytics outside profile")
+  }
+  const analytics = object(row.metrics)
+  const values = Object.fromEntries(SOCIAL_METRIC_NAMES.map((name) => [name, metric(analytics[name])])) as Record<typeof SOCIAL_METRIC_NAMES[number], number | null>
+  const metrics = { ...values, engagementRate: metric(analytics.engagementRate, false) }
+  const availability = Object.fromEntries(Object.entries(metrics).map(([key, value]) => [key, value !== null])) as NormalizedSocialAnalytics["availability"]
+  const rawMetrics = Object.fromEntries(Object.entries(metrics).filter((pair): pair is [string, number] => pair[1] !== null))
+  return { provider: profile.provider, providerProfileRef: profile.providerProfileRef, providerAccountRef: ref(row.accountId),
+    channel, providerPublicationRef: ref(row.postId),
+    nativePublicationRef: row.platformPostId == null ? null : ref(row.platformPostId),
+    publicationUrl: safeUrl(row.platformPostUrl), providerUpdatedAt: instant(row.lastSyncedAt), observedAt,
+    metrics, availability, rawMetrics }
+}
+
+function page(input: unknown, feed = false) {
+  const data = object(input), { nextCursor, hasMore } = object(data.pagination), meta = object(data.meta)
+  if (!Array.isArray(data.data) || data.data.length > 100 || typeof hasMore !== "boolean"
+      || (nextCursor === null && (feed || hasMore))
+      || (nextCursor !== null && (typeof nextCursor !== "string" || !nextCursor || nextCursor.length > (feed ? 600 : 8000)))
+      || meta.entity !== "posts" || meta.stale === true) throw new Error("Incomplete analytics page")
+  return { rows: data.data.map(object), nextCursor, hasMore, missing: meta.missingIds }
+}
+
+// changedSince gives an externalPostId (the synchronized copy), not the postId
+// used by our publication journal. Resolve each unique external id once per page
+// while retaining the feed's own measurements and timestamps for every sync.
+async function resolveChanges(client: Client, profile: AnalyticsProfile, rows: Row[], observedAt: string) {
+  const changes = rows.filter(row => row.deleted !== true && supported(row))
+  if (!changes.length) return []
+  const ids = new Set(changes.map(row => {
+    if (row.profileId !== profile.providerProfileRef) throw new Error("Analytics change outside profile")
+    return ref(row.externalPostId)
+  }))
+  const { data } = await client.request({ method: "GET", path, query: { postId: [...ids].join(",") } })
+  const details = page(data)
+  if (details.hasMore) throw new Error("Incomplete analytics lookup")
+  const posts = new Map<string, Row>()
+  for (const row of details.rows) {
+    const id = ref(row.externalPostId)
+    if (!ids.has(id) || posts.has(id) || (row.profileId !== profile.providerProfileRef && !(row.profileId === null && row.postId === null))) {
+      throw new Error("Unexpected analytics lookup")
+    }
+    posts.set(id, row)
+  }
+  const missing = details.missing
+  return changes.flatMap(change => {
+    const id = ref(change.externalPostId), post = posts.get(id)
+    if (!post && Array.isArray(missing) && missing.includes(id)) return []
+    if (!post || post.accountId !== change.accountId || post.platform !== change.platform || post.platformPostId !== change.platformPostId) {
+      throw new Error("Analytics publication mismatch")
+    }
+    if (post.postId === null) return [] // External posts have no UNDA publication.
+    return [normalize(profile, { ...post, metrics: change.metrics, lastSyncedAt: change.syncedAt }, observedAt)]
   })
 }
 
-function page(profile: AnalyticsProfile, value: unknown, observedAt: string, bootstrap: boolean): SocialAnalyticsPage {
-  const data = object(value)
-  const rows = Array.isArray(data.data) ? data.data : Array.isArray(data.posts) ? data.posts : []
-  const observations = rows.flatMap((row) => normalize(profile, row, observedAt))
-  const nextCursor = typeof data.nextCursor === "string" && data.nextCursor.length <= 8000 ? data.nextCursor : null
-  const pagination = data.pagination && typeof data.pagination === "object" ? object(data.pagination) : null
-  const hasMore = typeof data.hasMore === "boolean" ? data.hasMore
-    : bootstrap && pagination && typeof pagination.page === "number" && typeof pagination.totalPages === "number" ? pagination.page < pagination.totalPages : false
-  if (!bootstrap && (nextCursor === null || typeof data.hasMore !== "boolean")) throw new Error("Invalid Zernio analytics cursor page")
-  return { observations, nextCursor, hasMore }
-}
-
-export function createZernioAnalyticsSource(client: ReturnType<typeof createZernioClient>, now = () => new Date().toISOString()): SocialAnalyticsSource {
+export function createZernioAnalyticsSource(client: Client, now = () => new Date().toISOString()): SocialAnalyticsSource {
   return {
-    async bootstrap(profile, pageNumber) {
-      const response = await client.request({ method: "GET", path: "analytics", query: { profileId: profile.providerProfileRef,
-        source: "late", page: String(pageNumber), limit: "100", order: "asc" } })
-      return page(profile, response.data, now(), true)
+    async bootstrap(profile, cursor) {
+      const { data } = await client.request({ method: "GET", path, query: { profileId: ref(profile.providerProfileRef),
+        origin: "zernio", syncStatus: "synced", sort: "published-asc", limit: "100", ...(cursor ? { cursor } : {}) } })
+      const { rows, nextCursor, hasMore } = page(data)
+      const observedAt = now()
+      const observations = rows.filter(row => supported(row) && row.postId !== null && row.syncStatus === "synced")
+        .map(row => normalize(profile, row, observedAt))
+      return { observations, nextCursor, hasMore }
     },
     async delta(profile, cursor) {
-      const response = await client.request({ method: "GET", path: "analytics/delta", query: { profileId: profile.providerProfileRef,
-        limit: "100", ...(cursor === null ? {} : { cursor }) }, acceptedStatuses: [400] })
-      if (response.status === 400) throw new SocialAnalyticsCursorExpiredError()
-      return page(profile, response.data, now(), false)
+      const { status, data } = await client.request({ method: "GET", path, query: { profileId: ref(profile.providerProfileRef),
+        changedSince: cursor ?? "now", limit: "100" }, acceptedStatuses: [400] })
+      if (status === 400) {
+        const error = object(object(data).error)
+        if (cursor && error.code === "invalid_field_value" && error.details && object(error.details).reason === "cursor_expired") {
+          throw new SocialAnalyticsCursorExpiredError()
+        }
+        throw new Error("Invalid analytics query")
+      }
+      const { rows, nextCursor, hasMore } = page(data, true)
+      if (cursor === null && rows.length) throw new Error("Unexpected analytics watermark rows")
+      return { observations: await resolveChanges(client, profile, rows, now()), nextCursor, hasMore }
     },
   }
 }

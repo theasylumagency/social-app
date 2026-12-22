@@ -121,13 +121,13 @@ export async function cabinetWeek(pool:Pool,owner:string,brand:string,start:stri
       if(cmd.action==="review"&&past)await append("reviewed",plan,cmd.reason)
       else if(cmd.action==="refresh"&&proposal){
         const items=[...plan.items.filter(p=>p.date<today),...proposal.items]
-        if(["facebook","instagram"].some(ch=>items.filter(p=>p.channel===ch).length>5))throw new WeekInputError()
+        if(["facebook","instagram","linkedin"].some(ch=>items.filter(p=>p.channel===ch).length>5))throw new WeekInputError()
         await append("edited",{...proposal,items,basis:cmd.reason,comparison:""},cmd.reason)
       }
       else if(cmd.action==="edit"&&proposal){
         const items=cmd.edit.items
         if(plan.strategy!==proposal.strategy||!plan.goal)throw new StrategyConflict()
-        if(items.some(p=>p.date>=today&&!available.includes(p.channel))||["facebook","instagram"].some(ch=>items.filter(p=>p.channel===ch).length>5))
+        if(items.some(p=>p.date>=today&&!available.includes(p.channel))||["facebook","instagram","linkedin"].some(ch=>items.filter(p=>p.channel===ch).length>5))
           throw new WeekInputError()
         const frozen=(list:Outline["items"])=>list.filter(p=>p.date<today).map(p=>[p.date,p.channel,p.title,p.format,p.why])
         if(hash(frozen(items))!==hash(frozen(plan.items)))throw new WeekInputError()

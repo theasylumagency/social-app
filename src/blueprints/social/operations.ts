@@ -149,6 +149,12 @@ export const SOCIAL_CHANNEL_POLICIES = [
     supportedModes: allContentModes,
     connectedAccountRequiredForPublishing: true,
   },
+  {
+    channel: SOCIAL_CHANNELS.linkedin,
+    supportedFormats: ["staticPost", "carousel"],
+    supportedModes: allContentModes,
+    connectedAccountRequiredForPublishing: true,
+  },
 ] as const satisfies readonly SocialChannelPolicy[]
 
 export function getSocialTaskPolicy(taskType: TaskType): SocialTaskPolicy | undefined {

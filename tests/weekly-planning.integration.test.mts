@@ -201,7 +201,7 @@ test("weekly planning is owner-scoped, durable, revisioned, foundation-bound and
   const pauseBatch = (await readWeeklyPosts(pool, "owner", paused.id))!
   assert.equal(pauseBatch.status, "ready")
   assert.deepEqual(pauseBatch.payload.outline!.posts, [])
-  assert.deepEqual(pauseBatch.payload.channelPlan?.channels.map(c => c.count), [0, 0])
+  assert.deepEqual(pauseBatch.payload.channelPlan?.channels.map(c => c.count), [0, 0, 0])
   assert.ok(pauseBatch.payload.channelPlan?.channels.every(c => c.omissionReason))
   assert.equal(await claimWeeklyPosts(pool, "owner", paused.id), null)
   await approvePlanningRun(pool, "owner", paused.id, 4)
@@ -213,7 +213,7 @@ test("weekly planning is owner-scoped, durable, revisioned, foundation-bound and
   await saveWeeklyPosts(pool, restart.id, restartBatch.token, { ...restartBatch.batch.payload, outline: ten }, "writing")
   await mutatePostAsset(pool, "owner", restart.id, "p10", 0, { content, width: 20, height: 25, name: "tenth.webp" })
   assert.equal((await listPostAssets(pool, "owner", restart.id))[0]!.postKey, "p10")
-  await assert.rejects(() => mutatePostAsset(pool, "owner", restart.id, "p11", 0, { content, width: 20, height: 25, name: "invalid.webp" }))
+  await assert.rejects(() => mutatePostAsset(pool, "owner", restart.id, "p16", 0, { content, width: 20, height: 25, name: "invalid.webp" }))
   // Exercise the real worker + model adapter with fake HTTP, including one saved sibling.
   const runtimeBrand = await strategicBrandFixture(pool)
   const runtime = await beginWeeklyPlanning(pool, "owner", { ...input, id: randomUUID(), brandId: runtimeBrand })
@@ -293,7 +293,7 @@ test("weekly planning is owner-scoped, durable, revisioned, foundation-bound and
         boost:{decision:"observe",signal:"ფასის კითხვები",reason:"ვნახოთ რეაქცია",study:null},series:null,
       }})
     }
-    const channelPlan = { channels: [{ channel: "facebook", count: 2, role: "სამუშაო პროცესის ამბები", reason: "ორი განსხვავებული საკითხი", omissionReason: null }, { channel: "instagram", count: 1, role: "თვალსაჩინო მაგალითი", reason: "ერთი ვიზუალური კითხვა", omissionReason: null }] }
+    const channelPlan = { channels: [{ channel: "facebook", count: 2, role: "სამუშაო პროცესის ამბები", reason: "ორი განსხვავებული საკითხი", omissionReason: null }, { channel: "instagram", count: 1, role: "თვალსაჩინო მაგალითი", reason: "ერთი ვიზუალური კითხვა", omissionReason: null }, { channel: "linkedin", count: 0, role: "საქმიანი გამოცდილება", reason: "მეტი ინფორმაცია გვჭირდება", omissionReason: "ამ კვირაში შესაბამისი მაგალითი არ გვაქვს" }] }
     const critic = creativeReviewFixture(); critic.posts = critic.posts.filter(p => schedule.posts[Number(p.postKey.slice(1)) - 1]!.channels.some(c => c.channel === p.channel))
     const result = step === "idea_shortlist" ? {
       selected: ["c1","c2","c3"].map(key => ({ key, reason: "ასახავს მყიდველის საჭიროებას" })),
@@ -348,7 +348,7 @@ test("weekly planning is owner-scoped, durable, revisioned, foundation-bound and
   assert.deepEqual(checkpoint.payload.ideaShortlist?.map(s => s.key), ["c1", "c2", "c3"])
   assert.deepEqual(checkpoint.payload.ideaBank?.map(s => s.key), ["c1", "c2", "c3"])
   assert.deepEqual(reviewed, [["c1", "c2", "c3"]])
-  assert.deepEqual(checkpoint.payload.channelPlan?.channels.map(c => c.count), [2, 1])
+  assert.deepEqual(checkpoint.payload.channelPlan?.channels.map(c => c.count), [2, 1, 0])
   assert.equal(checkpoint.payload.outline, null)
   assert.ok(requests.filter(r => r.step === "creative_exploration").every(r => r.model === "test-creative"))
   assert.deepEqual([...seenSituations].sort(), situations.map(s => s.name).sort())

@@ -20,6 +20,11 @@ test("approved weekly post fans out to independent canonical-account schedules w
   await pool.query(`INSERT INTO social_provider_account_bindings(id,publishing_account_id,brand_id,channel,provider,provider_profile_ref,
     provider_account_ref,connection_status,can_publish,can_fetch_analytics,capabilities,connected_at)
     VALUES('instagram-binding','instagram-account','brand','instagram','zernio','provider-profile','provider-instagram','connected',true,true,'{"publish":true,"analytics":true}',now())`)
+  await pool.query(`INSERT INTO social_publishing_accounts(id,brand_id,channel,native_account_ref,display_name)
+    VALUES('linkedin-account','brand','linkedin','urn:li:organization:42','LinkedIn')`)
+  await pool.query(`INSERT INTO social_provider_account_bindings(id,publishing_account_id,brand_id,channel,provider,provider_profile_ref,
+    provider_account_ref,connection_status,can_publish,can_fetch_analytics,capabilities,connected_at)
+    VALUES('linkedin-binding','linkedin-account','brand','linkedin','zernio','provider-profile','provider-linkedin','connected',true,true,'{"publish":true,"analytics":true}',now())`)
   const fixture = approvedPublicationFixture()
   const createdAt = "2026-09-09T10:00:00.000Z"
   const planning = { id: fixture.sourceWeeklyRunId, ownerId: "owner", brandId: "brand", week: "2026-09-07", version: 1,
@@ -27,12 +32,13 @@ test("approved weekly post fans out to independent canonical-account schedules w
     payload: { basis: { payload: { input: { language: "ka" } } }, plan: { id: "weekly-plan", state: "approved",
       contentDirections: [{ id: "direction", audienceDirection: { primaryAudience: { source: "brand", id: "audience" }, secondaryAudiences: [], bias: "balanced" } }] } } } as unknown as PlanningRun
   const post = { directionKey: "d1", dayOffset: 1, title: "Post", why: "A useful reason", format: "image",
-    channels: [{ channel: "facebook", reason: "Facebook fit" }, { channel: "instagram", reason: "Instagram fit" }],
+    channels: [{ channel: "facebook", reason: "Facebook fit" }, { channel: "instagram", reason: "Instagram fit" }, { channel: "linkedin", reason: "Professional context" }],
     brief: { job: "Explain", takeaway: "A clear takeaway", points: ["First point", "Second point"], mustNotSay: ["Unsupported"] },
     visual: { kind: "photo", description: "Product image", aspectRatio: "1:1", frames: ["Product"] } }
   const posts = { runId: planning.id, status: "ready", step: "ready", error: null, leaseUntil: null, approvedAt: createdAt,
     approvedByUserId: "owner", updatedAt: createdAt, payload: { outline: { summary: "Summary", cadenceReason: "Reason", channelReason: "Reason", posts: [post] },
       copies: { p1: { variants: [{ channel: "facebook", caption: "Facebook copy", frames: [], script: "", onScreenText: [] },
+        { channel: "linkedin", caption: "LinkedIn copy", frames: [], script: "", onScreenText: [] },
         { channel: "instagram", caption: "Instagram copy", frames: [], script: "", onScreenText: [] }] } }, review: { summary: "Approved", issues: [] }, repairs: 0 } } as unknown as PostsBatch
   const approvedPosts = posts
   await pool.query(`INSERT INTO weekly_planning_runs(id,owner_user_id,brand_id,week_start,version,status,step,payload)
@@ -62,10 +68,11 @@ test("approved weekly post fans out to independent canonical-account schedules w
   const schedules = await scheduleApprovedPost({ ownerId: "owner", actorId: "owner", run: planning, posts: approvedPosts,
     assets: [{ id: assetId, postKey: "p1", slot: 0, width: 10, height: 10, name: "image.webp" }], postKey: "p1",
     destinations: [{ channel: "facebook", publishingAccountId: "account", publishAt: "2026-09-09T11:00:00.000Z", contentMode: SOCIAL_CONTENT_MODES.educational },
+      { channel: "linkedin", publishingAccountId: "linkedin-account", publishAt: "2026-09-09T11:10:00.000Z", contentMode: SOCIAL_CONTENT_MODES.educational },
       { channel: "instagram", publishingAccountId: "instagram-account", publishAt: "2026-09-09T11:05:00.000Z", contentMode: SOCIAL_CONTENT_MODES.educational }], now: createdAt }, store)
-  assert.equal(schedules.length, 2)
-  assert.equal(new Set(schedules.map((item) => item.schedule.id)).size, 2)
-  assert.deepEqual(new Set(schedules.map((item) => item.publishingAccountId)), new Set(["account", "instagram-account"]))
+  assert.equal(schedules.length, 3)
+  assert.equal(new Set(schedules.map((item) => item.schedule.id)).size, 3)
+  assert.deepEqual(new Set(schedules.map((item) => item.publishingAccountId)), new Set(["account", "instagram-account", "linkedin-account"]))
   assert.equal((await pool.query("SELECT count(*)::int n FROM social_provider_publish_requests")).rows[0].n, 0)
 
   const first = schedules[0]!

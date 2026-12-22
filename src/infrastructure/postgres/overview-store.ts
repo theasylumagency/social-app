@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from "pg"
+import { effectivePublishResults } from "./social-reconciliation-store"
 import type { Channel } from "../../application/analytics/brand-overview"
 
 export type AccountScope = { id:string; profile:string; account:string; channel:Channel; allowed:boolean }
@@ -22,7 +23,7 @@ export async function overviewAccounts(pool: Pool | PoolClient, owner: string, b
 /** These exceptions are current, regardless of the period selected in the chart. */
 export async function overviewActions(pool: Pool, owner: string, brand: string, week: string) {
   const {rows}=await pool.query<{pending:string[];failed:number;connection:boolean}>(`
-    WITH scope AS (
+    WITH ${effectivePublishResults()}, scope AS (
       SELECT b.id FROM brands b JOIN workspaces w ON w.id=b.workspace_id
       WHERE w.owner_user_id=$1 AND b.id=$2
     ), latest AS (
@@ -37,10 +38,8 @@ export async function overviewActions(pool: Pool, owner: string, brand: string, 
         THEN t.payload#>'{outline,posts}' ELSE '[]'::jsonb END) item
       WHERE r.owner_user_id=$1 AND r.status='approved' AND r.week_start >= $3::date
         AND t.status='ready' AND t.approved_at IS NULL AND item->>'title' IS NOT NULL ORDER BY r.week_start) AS pending,
-    (SELECT COUNT(*)::int FROM latest JOIN social_publish_results r ON r.attempt_id=latest.id
-       WHERE r.status IN ('permanentFailure','unknownOutcome','retryableFailure')
-       AND NOT EXISTS (SELECT 1 FROM social_publish_reconciliations c
-         WHERE c.attempt_id=latest.id AND c.status='publicationFound')) AS failed,
+    (SELECT COUNT(*)::int FROM latest JOIN publish_outcomes r ON r.attempt_id=latest.id
+       WHERE r.status IN ('permanentFailure','unknownOutcome','retryableFailure')) AS failed,
     EXISTS(SELECT 1 FROM social_provider_account_bindings a JOIN scope ON scope.id=a.brand_id
        WHERE a.binding_status='active' AND a.connection_status='error') AS connection`,[owner,brand,week])
   return rows[0]!

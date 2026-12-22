@@ -107,6 +107,7 @@ test("the last check runs after preparing media and before the provider call", a
     client: { request: () => assert.fail("unexpected provider post") } as never,
     journal: {
       loadRequest: async () => ({ provider: "zernio", publishingAccountId: "a", providerAccountRef: "r", channel: "facebook",
+        nativeAccountRef: "page-1", state: "prepared", dispatchStartedAt: null,
         bindingStatus: "active", connectionStatus: "connected", profileStatus: "active", canPublish: true }),
       transition: async (_id: string, _expected: string[], next: string) => transitions.push(next),
       listMedia: async () => [],

@@ -5,7 +5,7 @@ export type NormalizedSocialAnalytics = {
   readonly provider: string
   readonly providerProfileRef: string
   readonly providerAccountRef: string
-  readonly channel: "facebook" | "instagram"
+  readonly channel: keyof typeof import("../../blueprints/social/tokens").SOCIAL_CHANNELS
   readonly providerPublicationRef: string
   readonly nativePublicationRef: string | null
   readonly publicationUrl: string | null
@@ -25,7 +25,7 @@ export interface SocialAnalyticsStore {
   readCursor(profile: AnalyticsProfile): Promise<AnalyticsCursor | null>
   resetCursor(profile: AnalyticsProfile, expectedCursor: string | null): Promise<boolean>
   commit(profile: AnalyticsProfile, observations: readonly NormalizedSocialAnalytics[], nextCursor: string | null,
-    options?: { readonly markBootstrapped?: boolean; readonly expectedCursor?: string | null }): Promise<void>
+    options?: { readonly markBootstrapped?: boolean; readonly expectedCursor?: string | null; readonly skipUntracked?: boolean }): Promise<number>
   listResults(scope: { readonly ownerId: string; readonly brandId: string }): Promise<readonly SocialAnalyticsResult[]>
 }
 
@@ -34,6 +34,6 @@ export class SocialAnalyticsCursorExpiredError extends Error {
   constructor() { super("Social analytics cursor expired"); this.name = "SocialAnalyticsCursorExpiredError" }
 }
 export interface SocialAnalyticsSource {
-  bootstrap(profile: AnalyticsProfile, page: number): Promise<SocialAnalyticsPage>
+  bootstrap(profile: AnalyticsProfile, cursor: string | null): Promise<SocialAnalyticsPage>
   delta(profile: AnalyticsProfile, cursor: string | null): Promise<SocialAnalyticsPage>
 }

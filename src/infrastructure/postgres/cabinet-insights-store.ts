@@ -64,7 +64,7 @@ export async function cabinetInsights(pool: Pool, owner: string, form: FormData)
 export function cabinetAdvice(reviews: WeekEvidence[], week: string, now: Date) {
   const applicable = reviews.filter(r => r.week <= week && r.week <= currentWeek(now))
   // A missing or ambiguous profile cannot contribute a geographic claim.
-  const signals = languageEvidence(["instagram","facebook"].map(channel => ({
+  const signals = languageEvidence(["instagram","facebook","linkedin"].map(channel => ({
     channel, url: null, text: "", availability: "unknown", capturedAt: now.toISOString(),
   })), applicable, "ka")
   return accountModes(applicable, signals, week).flatMap(mode => {

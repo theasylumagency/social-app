@@ -21,7 +21,7 @@ class Direct(urllib.request.HTTPRedirectHandler):
         return None
 
 def get_data(path, params):
-    url = "https://zernio.com/api/v1/" + path + "?" + urllib.parse.urlencode(params)
+    url = "https://api.zernio.com/v2/" + path + "?" + urllib.parse.urlencode(params)
     request = urllib.request.Request(url, headers={"Authorization": "Bearer " + key, "Accept": "application/json"})
     try:
         with urllib.request.build_opener(Direct).open(request, timeout=12) as response:
@@ -42,12 +42,12 @@ text = loc.read_text()
 if 'BETTER_AUTH_URL=https://app.unda.pro' not in text:
     sys.exit("Wrong app")
 print("Active release", subprocess.check_output(["systemctl","show","-p","WorkingDirectory","--value","unda-accounts"],text=True).strip())
-query = """SELECT b.provider_account_ref FROM social_provider_account_bindings b JOIN
+query = """SELECT b.provider_account_ref, b.channel FROM social_provider_account_bindings b JOIN
  social_provider_profiles p USING (brand_id,provider,provider_profile_ref)
  WHERE b.provider='zernio' AND p.status='active' AND b.binding_status='active'
  AND b.connection_status='connected' AND b.can_fetch_analytics
  ORDER BY b.connected_at LIMIT 1"""
-account = subprocess.check_output(["sudo","-Hu","unda","psql","-XAt","-d","unda","-c",query],text=True).strip()
+account, _, channel = subprocess.check_output(["sudo","-Hu","unda","psql","-XAt","-d","unda","-c",query],text=True).strip().partition("|")
 if not re.fullmatch("[a-zA-Z0-9_-]{10,96}",account):
     sys.exit("No active analytics account")
 existing = re.search("^ZERNIO_ANALYTICS_KEY=([a-zA-Z0-9_.-]+)$", text, re.M)
@@ -96,22 +96,20 @@ if existing and len(sys.argv)>1 and sys.argv[1]=='check':
     def shape(record):
         return ','.join(k for k in record if re.fullmatch('[A-Za-z_]{1,36}',k)) if isinstance(record,dict) else '-'
     window = dict(accountId=account,fromDate=str(today-dt.timedelta(days=61)),toDate=str(today-dt.timedelta(days=1)))
-    for endpoint,options in [
-        ("analytics/facebook/page-insights",dict(window,metrics="page_media_view,page_post_engagements,page_follows",metricType="time_series")),
-        ("analytics/daily-metrics",dict(window,source="all",attribution="publish")),
-        ("accounts/follower-stats",dict(accountIds=account,fromDate=window['fromDate'])),
-    ]:
+    checks = [
+        ("metrics/accounts",dict(window,origin="all",attribution="publish",metrics="postCount",granularity="day",limit=100)),
+        ("metrics/accounts",dict(accountId=account,metrics="followers",granularity="total")),
+    ]
+    if channel == "facebook":
+        checks.append(("metrics/insights",dict(window,metrics="page_media_view,page_post_engagements,page_follows",granularity="day")))
+    for endpoint,options in checks:
         try:
             data=get_data(endpoint,options)
-            print(endpoint,shape(data))
-            for name,statistic in data.get('metrics',{}).items():
-                if name in ('page_media_view','page_post_engagements','page_follows'):
-                    points=statistic.get('values',[])
-                    print(name,len(points),points[0]['date'] if points else '-',points[-1]['date'] if points else '-')
-            if 'dailyData' in data:
-                print('published days',len(data['dailyData']),'none',data.get('totals',{}).get('postCount')==0)
-            for item in data.get('accounts',[]):
-                print('account fields',shape(item))
-                print('stats fields',shape(data.get('stats',{}).get(account)))
+            rows=data["data"]
+            if endpoint=="metrics/accounts" and any(r.get("accountId")!=account or r.get("platform")!=channel for r in rows):
+                sys.exit("Unexpected analytics account")
+            if endpoint=="metrics/insights" and data["meta"].get("accountId")!=account:
+                sys.exit("Unexpected analytics scope")
+            print(endpoint,shape(data),"rows",len(rows),"reported",shape(rows[0]["metrics"]) if rows else "-")
         except (SystemExit,Exception) as exc:
             print(endpoint, str(exc) if isinstance(exc,SystemExit) else 'schema mismatch')

@@ -7,8 +7,9 @@ export type ProviderDeliveryRequest = {
   provider: string
   providerProfileRef: string
   providerAccountRef: string
+  nativeAccountRef: string | null
   publishingAccountId: string
-  channel: "facebook" | "instagram"
+  channel: "facebook" | "instagram" | "linkedin"
   requestId: string
   requestFingerprint: string
   state: ProviderRequestState

@@ -125,6 +125,8 @@ export class PostgresSocialConnectionsStore implements SocialConnectionsStore {
         LEFT JOIN social_provider_publish_requests j ON j.attempt_id=a.id
         WHERE a.publishing_account_id=$1 AND (r.id IS NULL OR r.status='unknownOutcome')
           AND (j.attempt_id IS NULL OR j.dispatch_started_at IS NOT NULL)
+          AND NOT EXISTS (SELECT 1 FROM social_publish_reconciliations c WHERE c.attempt_id=a.id
+            AND c.status IN ('publicationFound','confirmedAbsent','publicationFailed'))
         LIMIT 1`, [account.id])
       if (unresolved.rowCount) throw new SocialConnectionConflict("Unresolved publication attempt prevents binding replacement")
       if (active) await c.query("UPDATE social_provider_account_bindings SET binding_status='retired',updated_at=now() WHERE id=$1", [active.id])

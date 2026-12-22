@@ -1,3 +1,4 @@
+import { SOCIAL_CHANNEL_NAMES } from "../../core/domain/operating-policy"
 import { createHash, randomUUID } from "node:crypto"
 import type { Pool, PoolClient } from "pg"
 import { currentWeek } from "../../application/dashboard/model"
@@ -321,7 +322,7 @@ export async function applyNote(pool: Pool, ownerId: string, id: string, confirm
         planId = next.id
       }
       result = { targetId: planId ?? policy.eventId ?? n.id, ...(previousId ? { previousId } : {}), targetUrl: `/workspace/week?week=${n.context.week}`, canUndo: !!policy.eventId, policyEventId: policy.eventId, policyRevision: policy.revision, cancelledSchedules: stopped.cancelled, unresolvedSchedules: stopped.unresolved }
-      message = `${change.channel === "instagram" ? "Instagram" : "Facebook"} ${change.active ? "კვლავ აქტიური სამუშაო არხია" : "აღარ არის აქტიური სამუშაო არხი"}. კავშირი, ისტორია და ანალიტიკა შენარჩუნდა.${stopped.cancelled ? ` ${stopped.cancelled} მომავალი განრიგი გაუქმდა და ისტორიაში დარჩა.` : ""}${stopped.unresolved ? ` ${stopped.unresolved} გაგზავნის გაურკვეველი შედეგი გასარკვევად დარჩა.` : ""}${planId ? " მიმდინარე კვირის გეგმის ახალი კანდიდატი მზადდება." : ""}`
+      message = `${SOCIAL_CHANNEL_NAMES[change.channel]} ${change.active ? "კვლავ აქტიური სამუშაო არხია" : "აღარ არის აქტიური სამუშაო არხი"}. კავშირი, ისტორია და ანალიტიკა შენარჩუნდა.${stopped.cancelled ? ` ${stopped.cancelled} მომავალი განრიგი გაუქმდა და ისტორიაში დარჩა.` : ""}${stopped.unresolved ? ` ${stopped.unresolved} გაგზავნის გაურკვეველი შედეგი გასარკვევად დარჩა.` : ""}${planId ? " მიმდინარე კვირის გეგმის ახალი კანდიდატი მზადდება." : ""}`
     } else throw Error("ამ ცვლილების შესრულება ჯერ არ არის მხარდაჭერილი.")
     const row = (await c.query<Row>("UPDATE contextual_notes SET status='applied',message=$2,result=$3::jsonb,confirmed_at=CASE WHEN $4 THEN now() ELSE NULL END,updated_at=now() WHERE id=$1 RETURNING *", [id, message, JSON.stringify(result), confirmed])).rows[0]!
     return publicNote(row)

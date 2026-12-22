@@ -12,7 +12,7 @@ export function recentEditorialWork(payload: PlanningPayload, week: string): Rec
     seen.add(p.week); return true
   }).flatMap((p, i) => {
     const work = p.posts?.length ? p.posts : (p.directionDetails ?? p.directions.map((direction) => ({ direction, purpose: "", rationale: "" }))).map((d) => ({ title: d.direction, job: d.direction, takeaway: d.purpose, points: [] }))
-    return work.slice(0, 10).map((w, j) => ({ ...w, historyKey: `h${i + 1}p${j + 1}`, week: p.week, status: p.status ?? "unknown" }))
+    return work.slice(0, 15).map((w, j) => ({ ...w, historyKey: `h${i + 1}p${j + 1}`, week: p.week, status: p.status ?? "unknown" }))
   })
 }
 

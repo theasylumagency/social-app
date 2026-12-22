@@ -31,10 +31,17 @@ test("before any approval, history is factual. Zero, unknown and negative change
 })
 test("sparse provider totals do not add zeroes before coverage exists",async()=>{
   const scope={channel:"facebook" as const,account:"a",id:"i",profile:"p",allowed:true}
-  const series=await readSeries({async request({path}){
-    if(path==="analytics/daily-metrics")return {status:200,data:{dailyData:[],totals:{postCount:0}}}
-    return {status:200,data:{success:true,accountId:"a",platform:"facebook",metricType:"time_series",metrics:{
-      page_media_view:{values:[{date:end,value:0}]}}}}
+  const series=await readSeries({async request({path,query}){
+    const pagination={hasMore:false,nextCursor:null}
+    if(path==="metrics/accounts"){
+      const data=query?.granularity==="total"&&query.metrics==="postCount"?
+        [{date:query.fromDate,accountId:"a",profileId:"p",platform:"facebook",metrics:{postCount:0}}]:[]
+      return {status:200,data:{data,pagination,meta:{entity:"accounts",groupBy:"account",
+        attribution:"publish",granularity:query?.granularity,stale:false}}}
+    }
+    assert.equal(path,"metrics/insights")
+    return {status:200,data:{data:[{date:end,metrics:{page_media_view:0}}],pagination,
+      meta:{entity:"insights",accountId:"a",platform:"facebook",granularity:"day",unavailableMetrics:[]}}}
   }},scope,shift(end,-1),end)
   assert.deepEqual(series.points.map(p=>p.posts),[null,0])
 })

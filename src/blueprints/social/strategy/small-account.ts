@@ -1,7 +1,7 @@
 import type { LanguageEvidence } from "./language"
 import type { SocialStrategyProposal, WeekEvidence } from "./model"
 
-const channels = ["instagram", "facebook"] as const
+const channels = ["instagram", "facebook", "linkedin"] as const
 const sources = ["directMessage", "comment", "collaboration", "event", "privateLink", "unknown"] as const
 const topics = ["price", "size", "viewing", "availability", "shipping", "order", "other"] as const
 const actions = ["pending", "answered", "assetShared", "meeting", "purchased", "closed"] as const
@@ -30,7 +30,7 @@ function privateLabel(value: string, size: number) {
     !/[@\p{Cc}]|https?:|(?:\d[ -]*){8}/iu.test(value)
 }
 export function validateCaseReview({ inquiries = [], channelReviews = [] }: WeekEvidence) {
-  if (!Array.isArray(inquiries) || inquiries.length > 500 || !Array.isArray(channelReviews) || channelReviews.length > 2)
+  if (!Array.isArray(inquiries) || inquiries.length > 500 || !Array.isArray(channelReviews) || channelReviews.length > channels.length)
     throw Error("შეამოწმეთ კვირის მომართვები და არხები.")
   const ids = new Set<string>(), seen = new Set<Channel>()
   for (const row of inquiries) {

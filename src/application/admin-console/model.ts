@@ -153,7 +153,7 @@ export function deriveWorkspaceHealth(input: HealthInput): { status: WorkspaceHe
     code: "publishingConnectionUnavailable", label: "გამომცემლობის კავშირი მიუწვდომელია",
     detail: input.affectedScheduleCount > 0
       ? `${input.affectedScheduleCount} დაგეგმილი პუბლიკაცია შეიძლება დაზიანდეს.`
-      : "Facebook-ის ან Instagram-ის კავშირი შემოწმებას საჭიროებს.",
+      : "სოციალური ქსელის კავშირი შემოწმებას საჭიროებს.",
     priority: input.affectedScheduleCount > 0 ? "urgent" : "normal", interventionWorthy: true,
   })
   if (input.workflowFailureCount > 0) reasons.push({

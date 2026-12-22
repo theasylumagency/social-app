@@ -1,3 +1,4 @@
+import { SOCIAL_CHANNEL_NAMES } from "../../core/domain/operating-policy"
 import type { Pool,PoolClient } from "pg"
 import { domain, inspect, type Snapshot } from "../../lib/preview/website"
 import type { DocumentRow } from "../../lib/preview/store"
@@ -79,7 +80,7 @@ export async function portrait(pool:Pool,owner:string,id:string,docs:DocumentRow
     pool.query<SiteRow>("SELECT *,"+due+" AS due FROM brand_portrait_sites WHERE brand_id=$1",[id]),
     latest(pool,id),
     pool.query<EventRow>("SELECT * FROM brand_portrait_events WHERE brand_id=$1 ORDER BY id DESC LIMIT 30",[id]),
-    pool.query<{channel:string;name:string;connected_at:Date|null}>(`SELECT a.channel,coalesce(nullif(a.display_name,''),a.username,a.channel) AS name,c.connected_at
+    pool.query<{channel:keyof typeof SOCIAL_CHANNEL_NAMES;name:string;connected_at:Date|null}>(`SELECT a.channel,coalesce(nullif(a.display_name,''),a.username,a.channel) AS name,c.connected_at
       FROM social_publishing_accounts a JOIN social_provider_account_bindings c ON a.id=c.publishing_account_id AND a.brand_id=c.brand_id
       WHERE a.brand_id=$1 AND c.binding_status='active' AND c.connection_status='connected' ORDER BY a.channel,a.id`,[id])
   ])
@@ -92,7 +93,7 @@ export async function portrait(pool:Pool,owner:string,id:string,docs:DocumentRow
     "მიმართვის ფორმად აირჩიე „"+voices[e.value as keyof typeof voices]+"“.":e.value}))
   if(!events.rows.some(e=>e.kind==="profile"))history.push({at:brand.updated_at,text:"ბრენდის პროფილი შენახულია."})
   const accounts=social.rows.map(a=>{
-    const channel=a.channel==="facebook"?"Facebook":"Instagram"
+    const channel=SOCIAL_CHANNEL_NAMES[a.channel]
     if(a.connected_at)history.push({at:a.connected_at,text:"დაუკავშირდა "+channel+" · "+a.name})
     return {name:a.name,channel}
   })

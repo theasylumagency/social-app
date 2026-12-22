@@ -9,7 +9,7 @@ import type { SocialProviderRegistry } from "./provider-registry"
 
 export const isConnectionIntentId = (value: string) => /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/iu.test(value)
 const digest = (value: string) => createHash("sha256").update(value).digest()
-type ContextEnvelope = { targetAccountId: string | null; providerContext: string | null }
+type ContextEnvelope = { targetAccountId: string | null; providerContext: string }
 
 export class SocialConnectionService {
   constructor(private readonly store: SocialConnectionFlowStore,
@@ -17,9 +17,11 @@ export class SocialConnectionService {
     private readonly cipher: ConnectionContextCipher, private readonly origin: string) { }
 
   async begin(ownerId: string, brandId: string, channel: SocialConnectionChannel, targetAccountId: string | null = null) {
-    if (!["facebook", "instagram"].includes(channel) || !brandId || brandId.length > 160) throw new ConnectionFlowError("invalidFlow")
+    if (!["facebook", "instagram", "linkedin"].includes(channel) || !brandId || brandId.length > 160
+      || (targetAccountId !== null && (!targetAccountId || targetAccountId.length > 160))) throw new ConnectionFlowError("invalidFlow")
     const prepared = await this.store.transaction(ownerId, { brandId }, async (session) => {
-      if (targetAccountId && !(await session.accounts.listAccounts(session.scope)).some((a) => a.id === targetAccountId && a.channel === channel)) {
+      const target = targetAccountId ? await session.accounts.resolveAccount(session.scope, targetAccountId as SocialPublishingAccountId) : null
+      if (targetAccountId && (!target || target.binding.channel !== channel || target.binding.provider !== "zernio")) {
         throw new ConnectionFlowError("accountMismatch")
       }
       const provider = this.providers.resolve("zernio")
@@ -29,20 +31,33 @@ export class SocialConnectionService {
         providerProfileRef: await provider.ensureProfile(brandId)
       })
       if (profile.status !== "active") throw new ConnectionFlowError("unavailable")
+      if (target && target.binding.providerProfileRef !== profile.providerProfileRef) throw new ConnectionFlowError("accountMismatch")
       const id = randomUUID()
       const flow = `${id}.${randomBytes(32).toString("base64url")}`
       await session.createIntent({
         id, provider: "zernio", profileRef: profile.providerProfileRef, channel, digest: digest(flow),
-        expiresAt: new Date(Date.now() + 10 * 60_000), context: this.cipher.seal(JSON.stringify({ targetAccountId, providerContext: null }), id)
+        expiresAt: new Date(Date.now() + 10 * 60_000), context: null
       })
-      const callback = new URL("/api/social/connections/zernio/callback", this.origin)
+      const callback = new URL("/api/social/connections/callback", this.origin)
       callback.searchParams.set("flow", flow)
-      return { id, provider, profileRef: profile.providerProfileRef, callback: callback.href }
+      return { id, provider, profileRef: profile.providerProfileRef, callback: callback.href, reconnectAccountRef: target?.binding.providerAccountRef }
     })
     // Persist the intent before the remote call: failed attempts still count
     // toward the limit and uncertain responses can be safely abandoned.
-    try { return { authUrl: await prepared.provider.connectUrl(channel, prepared.profileRef, prepared.callback) } }
-    catch (error) { await this.fail(ownerId, prepared.id); throw error }
+    try {
+      const result = await prepared.provider.connectUrl(channel, prepared.profileRef, prepared.callback, prepared.reconnectAccountRef)
+      return await this.store.transaction(ownerId, { intentId: prepared.id }, async (session) => {
+        this.live(session.intent, "initiated")
+        await this.activeProfile(session, session.intent)
+        if (result.type === "connected") {
+          await this.bind(session, result.account, targetAccountId)
+          return { connected: true as const }
+        }
+        // Bind the provider's connection to this intent before sending the browser to OAuth.
+        await session.setContext(this.cipher.seal(JSON.stringify({ targetAccountId, providerContext: result.context }), prepared.id))
+        return { authUrl: result.authUrl }
+      })
+    } catch (error) { await this.fail(ownerId, prepared.id); throw error }
   }
 
   /**
@@ -82,12 +97,19 @@ export class SocialConnectionService {
     if (intent.consumedAt || intent.step !== step) throw new ConnectionFlowError("invalidFlow")
   }
 
+  private async activeProfile(session: ConnectionFlowSession, intent: ConnectionIntent) {
+    const profile = await session.profile(intent.provider)
+    if (!profile || profile.status !== "active" || profile.providerProfileRef !== intent.profileRef) {
+      throw new ConnectionFlowError("unavailable")
+    }
+  }
+
   private envelope(intent: ConnectionIntent): ContextEnvelope {
     if (!intent.context) throw new ConnectionFlowError("invalidFlow")
     try {
       const value = JSON.parse(this.cipher.open(intent.context, intent.id)) as ContextEnvelope
       if (!value || !(value.targetAccountId === null || typeof value.targetAccountId === "string")
-        || !(value.providerContext === null || typeof value.providerContext === "string")) throw Error()
+        || typeof value.providerContext !== "string" || !value.providerContext) throw Error()
       return value
     } catch { throw new ConnectionFlowError("invalidFlow") }
   }
@@ -140,12 +162,13 @@ export class SocialConnectionService {
         this.live(session.intent, "initiated")
         if (!timingSafeEqual(session.intent.digest, digest(flow))) throw new ConnectionFlowError("invalidFlow")
         verifiedState = true
+        await this.activeProfile(session, session.intent)
         const context = this.envelope(session.intent)
-        const result = await this.providers.resolve(session.intent.provider).callback(session.intent.channel, session.intent.profileRef, query)
+        const result = await this.providers.resolve(session.intent.provider).callback(session.intent.channel, session.intent.profileRef, context.providerContext, query)
         if (session.intent.expiresAt.getTime() <= Date.now()) throw new ConnectionFlowError("expired")
         if (result.type === "connected") return this.bind(session, result.account, context.targetAccountId)
-        if (session.intent.channel !== "facebook") throw new ConnectionFlowError("invalidFlow")
-        await session.select(result.pages, this.cipher.seal(JSON.stringify({ ...context, providerContext: result.context }), id))
+        if (session.intent.channel !== "facebook" && session.intent.channel !== "linkedin") throw new ConnectionFlowError("invalidFlow")
+        await session.select(result.pages, this.cipher.seal(JSON.stringify(context), id))
         return { type: "selection" as const, intentId: id, brandId: session.scope.brandId }
       })
     } catch (error) {
@@ -165,7 +188,8 @@ export class SocialConnectionService {
     if (!isConnectionIntentId(intentId)) throw new ConnectionFlowError("invalidFlow")
     return this.store.transaction(ownerId, { intentId }, async (session) => {
       this.live(session.intent, "select_page")
-      return { intentId, brandId: session.scope.brandId, pages: session.intent.pages }
+      await this.activeProfile(session, session.intent)
+      return { intentId, brandId: session.scope.brandId, channel: session.intent.channel, pages: session.intent.pages }
     })
   }
 
@@ -175,11 +199,17 @@ export class SocialConnectionService {
     try {
       return await this.store.transaction(ownerId, { intentId }, async (session) => {
         this.live(session.intent, "select_page")
-        if (!session.intent.pages.some((p) => p.id === pageId)) throw new ConnectionFlowError("invalidFlow")
+        const choice = session.intent.pages.find((p) => p.id === pageId)
+        if (!choice) throw new ConnectionFlowError("invalidFlow")
         accepted = true
+        await this.activeProfile(session, session.intent)
         const context = this.envelope(session.intent)
-        if (!context.providerContext) throw new ConnectionFlowError("invalidFlow")
-        const account = await this.providers.resolve(session.intent.provider).selectPage(session.intent.profileRef, context.providerContext, pageId)
+        const target = context.targetAccountId
+          ? (await session.accounts.listAccounts(session.scope)).find((a) => a.id === context.targetAccountId) : null
+        if (context.targetAccountId && !target) throw new ConnectionFlowError("accountMismatch")
+        const account = await this.providers.resolve(session.intent.provider).selectPage(
+          session.intent.channel, session.intent.profileRef, context.providerContext, choice, target?.nativeAccountRef ?? null
+        )
         return this.bind(session, account, context.targetAccountId)
       })
     } catch (error) {

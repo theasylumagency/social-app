@@ -1,3 +1,4 @@
+import { SOCIAL_CHANNEL_NAMES } from "../../core/domain/operating-policy"
 import type { PlanningView } from "../../blueprints/social/weekly-planning/model"
 import { operatingChannels, type StrategyView } from "../../blueprints/social/strategy/model"
 import type { ConnectionAccountView } from "../social-connections/view"
@@ -41,7 +42,7 @@ export function buildBriefing({ strategy, planning, accounts, week }: {
 
   const channels = posts?.payload.outline ? [...new Set(posts.payload.outline.posts.flatMap((p) => p.channels.map((c) => c.channel)))] : operatingChannels(strategy.active?.payload.proposal)
   const missing = channels.filter((channel) => !accounts.some((a) => a.channel === channel && a.connected && a.canPublish))
-  if (missing.length) add("connections", "action", "გამოქვეყნებისთვის არხებია დასაკავშირებელი", `${missing.map((c) => c === "facebook" ? "Facebook" : "Instagram").join(" · ")} — გამოსაქვეყნებელი კავშირი ხელმისაწვდომი არ არის.`, "/workspace/connections", "კავშირების შემოწმება")
+  if (missing.length) add("connections", "action", "გამოქვეყნებისთვის არხებია დასაკავშირებელი", `${missing.map((c) => SOCIAL_CHANNEL_NAMES[c]).join(" · ")} — გამოსაქვეყნებელი კავშირი ხელმისაწვდომი არ არის.`, "/workspace/connections", "კავშირების შემოწმება")
 
   return { decisions: items.filter((i) => i.kind === "decision"), actions: items.filter((i) => i.kind === "action"), work }
 }

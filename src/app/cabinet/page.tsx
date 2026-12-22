@@ -87,7 +87,7 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
   const range=typeof query.from==="string"&&typeof query.to==="string"&&validPeriod(query.from,query.to,lastDay)
     ?{from:query.from,to:query.to}:{from:shift(lastDay,-6),to:lastDay}
   const choosingPage=tab==="connections"&&!!m&&!!brand&&typeof query.intent==="string"&&!!query.intent
-  const heading=<div><span className="cab-tag">UNDA Social{brand?" · "+brand.name:""}</span><h1>{choosingPage?"Facebook გვერდის არჩევა":titles[tab]}</h1></div>
+  const heading=<div><span className="cab-tag">UNDA Social{brand?" · "+brand.name:""}</span><h1>{choosingPage?"ანგარიშის არჩევა":titles[tab]}</h1></div>
   const select=list.length>1&&<div className="cab-actions" aria-label="აქტიური ბრენდი">{list.map(b=>b.id===brand?.id?<b key={b.id}>{b.name}</b>:
     <Command key={b.id} id={b.id} action="select" label={b.name} next={tab}/>)}</div>
   const subscribe=<section className="cab-panel"><h2>{pending?"გადახდა არ დასრულებულა":pick?pick.name+" · "+pick.price+" ₾ "+(pick.period==="month"?"თვეში":"წელიწადში"):"აირჩიე ტარიფი"}</h2>
@@ -95,7 +95,7 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
     <div className="cab-actions">{(pending||pick)&&<Link href={pending?"/sandbox?result=1":checkout(pick!)} prefetch={false} className="cab-button">{pending?"შეკვეთის ნახვა":"გადახდაზე გადასვლა"} →</Link>}
     <Link className={pending||pick?"":"cab-button"} href={manage+choice}>ტარიფების ნახვა →</Link></div></section>
   const create=<section className="cab-focus"><span>პირველი ნაბიჯი</span><h2>{tab==="connections"?"რომელი ბრენდის ანგარიშები დავაკავშიროთ?":"დაამატე შენი ბრენდი"}</h2>
-    <p>დასაწყისისთვის სახელიც საკმარისია. შემდეგ აირჩიე Facebook გვერდი ან Instagram-ის პროფესიული ანგარიში.</p>
+    <p>დასაწყისისთვის სახელიც საკმარისია. შემდეგ აირჩიე Facebook-ის გვერდი, Instagram-ის პროფესიული ანგარიში ან LinkedIn-ის პროფილი თუ კომპანიის გვერდი.</p>
     <Link className="cab-button" href={brandLink}>ბრენდის დამატება →</Link></section>
   const dataNeeded=tab==="brand"&&!!m
   const state=dataNeeded?await homeState(pool,user.id):null

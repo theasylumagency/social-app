@@ -77,7 +77,7 @@ export async function mutatePostAsset(pool: Pool, ownerId: string, runId: string
     const found = await c.query<{ payload: PostsPayload; visual_brand: VisualBrand }>(
       `SELECT p.payload,r.payload#>'{basis,payload,understanding}' AS visual_brand FROM weekly_post_batches p JOIN weekly_planning_runs r ON r.id=p.run_id WHERE ${access} AND r.id=$2 AND r.status IN ('ready','approved') AND NOT EXISTS(SELECT 1 FROM weekly_planning_runs n WHERE n.brand_id=r.brand_id AND n.week_start=r.week_start AND n.version>r.version) FOR UPDATE OF p,r`, [ownerId, runId])
     const post = found.rows[0]?.payload.outline?.posts[Number(key.slice(1)) - 1]
-    if (!/^p([1-9]|10)$/.test(key) || !post || !Number.isInteger(slot) || slot < 0 || slot >= post.visual.frames.length || !["image", "carousel", "story"].includes(post.format)) throw Error("ამ პოსტისთვის გამოსახულების ატვირთვა ვერ მოხერხდა. განაახლეთ გვერდი.")
+    if (!/^p([1-9]|1[0-5])$/.test(key) || !post || !Number.isInteger(slot) || slot < 0 || slot >= post.visual.frames.length || !["image", "carousel", "story"].includes(post.format)) throw Error("ამ პოსტისთვის გამოსახულების ატვირთვა ვერ მოხერხდა. განაახლეთ გვერდი.")
     if (upload) {
       // Use trusted attach provenance under lock, even for a generation made elsewhere.
       if ((upload.origin === "generated" || markedGenerated(upload)) && needsClientOriginal(post, found.rows[0]?.visual_brand))

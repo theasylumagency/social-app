@@ -47,7 +47,7 @@ test("cadence edits retain exact channel copy, remap assets and never duplicate 
   for (let facebook = 0; facebook <= 5; facebook++) for (let instagram = 0; instagram <= 5; instagram++) {
     const { payload, mapping, needsAdditions } = resizePostSchedule(previous, { facebook, instagram })
     const actual = countPostChannels(payload.outline!.posts)
-    assert.deepEqual(actual, { facebook: Math.min(facebook, 3), instagram: Math.min(instagram, 3) })
+    assert.deepEqual(actual, { facebook: Math.min(facebook, 3), instagram: Math.min(instagram, 3), linkedin: 0 })
     assert.equal(needsAdditions, facebook > 3 || instagram > 3)
     for (const m of mapping) {
       const post = payload.outline!.posts[Number(m.to.slice(1)) - 1]!

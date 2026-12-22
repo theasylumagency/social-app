@@ -46,6 +46,14 @@ export class PostgresSocialConnectionFlowStore implements SocialConnectionFlowSt
             VALUES($1,$2,$3,$4,$5,$6,$7,'/workspace/connections',$8,$9,$10,$11)`, [input.id, brand, input.provider, input.profileRef,
             input.channel, ownerId, input.digest, input.expiresAt, input.context?.ciphertext, input.context?.iv, input.context?.tag])
         },
+        setContext: async (context) => {
+          if (!intent || intent.step !== "initiated" || intent.consumedAt) throw new ConnectionFlowError("invalidFlow")
+          const saved = await c.query(`UPDATE social_connection_intents SET
+            provider_context_ciphertext=$2,provider_context_iv=$3,provider_context_tag=$4,updated_at=now()
+            WHERE id=$1 AND flow_step='initiated' AND consumed_at IS NULL AND expires_at > clock_timestamp()`,
+          [intent.id, context.ciphertext, context.iv, context.tag])
+          if (saved.rowCount !== 1) throw new ConnectionFlowError("expired")
+        },
         select: async (pages, context) => {
           if (!intent) throw new ConnectionFlowError("invalidFlow")
           await c.query(`UPDATE social_connection_intents SET flow_step='select_page',selection_options=$2::jsonb,

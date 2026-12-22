@@ -26,7 +26,7 @@ export function materializeApprovedPost(input: { readonly run: PlanningRun; read
   }
   requirePostPreparation(run, posts.payload, input.assets ?? [], postKey)
   const index = Number(postKey.slice(1)) - 1
-  const post = /^p([1-9]|10)$/u.test(postKey) ? posts.payload.outline?.posts[index] : undefined
+  const post = /^p([1-9]|1[0-5])$/u.test(postKey) ? posts.payload.outline?.posts[index] : undefined
   const copy = posts.payload.copies[postKey]
   const variant = copy?.variants.find((candidate) => candidate.channel === channel)
   const directionIndex = post ? Number(post.directionKey.slice(1)) - 1 : -1

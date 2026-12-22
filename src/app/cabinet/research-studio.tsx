@@ -1,5 +1,6 @@
 "use client"
 
+import { SOCIAL_CHANNEL_NAMES, isSocialChannel } from "../../core/domain/operating-policy"
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react"
 import { isWeek, weekLabel } from "../../application/dashboard/model"
 import type { StudioSnapshot } from "../../lib/brand/studio-model"
@@ -54,7 +55,7 @@ function Drafts({ posts }: { posts: NonNullable<StudioSnapshot["posts"]> }) {
       {posts.notes.length > 0 && <><strong>რედაქტორის შენიშვნები</strong><List rows={posts.notes} /></>}
     </div>
     {posts.items.map((item, index) => <article key={index} className="rs-draft">
-      <small>{item.channel === "instagram" ? "Instagram" : item.channel === "facebook" ? "Facebook" : item.channel} · {item.date}</small>
+      <small>{isSocialChannel(item.channel) ? SOCIAL_CHANNEL_NAMES[item.channel] : item.channel} · {item.date}</small>
       <h3>{item.title}</h3>
       {item.copy && <div className="rs-copy">{item.copy}</div>}
       {item.visual && <div className="rs-visual"><strong>ვიზუალური მასალა</strong><p>{item.visual}</p></div>}

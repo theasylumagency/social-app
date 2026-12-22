@@ -1,3 +1,4 @@
+import { cadenceTotal } from "../../blueprints/social/weekly-planning/posts"
 import { blindOrder } from "./f1"
 import type { F1State } from "../../blueprints/social/creative/f1"
 import { commercialProjection } from "../../blueprints/social/brand-discovery/commercial"
@@ -73,7 +74,7 @@ export async function shortlistIdeas(
       directions.some(d => !d.key.trim() || !d.coreThought.trim())) throw Error("Ambiguous shortlist input")
 
   // One primary and one alternative per placement, shared across the week.
-  const limit = Math.min(2 * (cadence.facebook + cadence.instagram), new Set(thoughts.values()).size)
+  const limit = Math.min(2 * (cadenceTotal(cadence)), new Set(thoughts.values()).size)
   const queue: IdeaQueue = { pending: [], reviewed: [], transform: [], adapted: false }
   if (!limit) return { queue, selected: [] }
   if (f1 && (!f1.joint || creative.directions.some(d => !f1.scores.some(s => s.key === d.key))))

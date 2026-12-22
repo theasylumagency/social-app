@@ -1,3 +1,4 @@
+import { SOCIAL_CHANNEL_NAMES } from "../../core/domain/operating-policy"
 import type { Discussion } from "./discussion"
 import { shift, sum, utcDate, windowData, type Amount, type Channel, type Point, type Report } from "../../application/analytics/brand-overview"
 import { findings, type Evidence } from "./portrait"
@@ -10,7 +11,7 @@ export const priorities = {
 export type Priority = keyof typeof priorities
 export type Signal = "views" | "engagement"
 export const measures = { views:"ნახვები", engagement:"ჩართულობა", posts:"პოსტები" }
-export const networks = { facebook:"Facebook", instagram:"Instagram" }
+export const networks = SOCIAL_CHANNEL_NAMES
 export type Week = Pick<Point,"date"|"views"|"posts"|"engagement">
 export type Frame = {
   weeks: Week[]
@@ -120,7 +121,8 @@ export function propose(name:string,e:Evidence,frame:Frame,priority?:Priority,br
     demand:"დავეხმაროთ დაინტერესებულ ადამიანებს შეთავაზების შეფასებასა და შეკითხვის დასმაში."
   }[choice],rationale,signal,topic,path:[first,approach,end],format:route,
     threshold:medianLimit(recent.map(w=>w[signal])),
-    roles:frame.channels.map(channel=>({channel,reason:channel==="facebook"?
+    roles:frame.channels.map(channel=>({channel,reason:channel==="linkedin"?
+      "გავარჩიოთ პროფესიული ამოცანა და ვაჩვენოთ, რას ცვლის ჩვენი გადაწყვეტილება კონკრეტულ სამუშაო სიტუაციაში.":channel==="facebook"?
       choice==="dialogue"?"ერთი მსჯელობა და კონკრეტული კითხვა კომენტარებში საუბრის გასაგრძელებლად.":"მოკლე ამბავი და მასთან დაკავშირებული მაგალითი, რომ მთავარი სათქმელი ცალკე პოსტშიც გასაგები იყოს.":
       "ფოტოების სერიით ან მოკლე ვიდეოთი თვალსაჩინოდ ვაჩვენოთ მთავარი იდეა და შედეგი."}))}
 }
