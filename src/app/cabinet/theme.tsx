@@ -1,5 +1,6 @@
 "use client"
-import { useSyncExternalStore } from "react"
+import { createContext, useContext, useSyncExternalStore } from "react"
+import { SignOutButton } from "../account/account-controls"
 import { ReportDock, type DockOptions } from "./report-dock"
 
 const options = [["auto","სისტემის მიხედვით"],["light","ღია თემა"],["dark","მუქი თემა"]] as const
@@ -17,9 +18,16 @@ function choose(mode:Mode) {
   document.cookie="unda-theme="+mode+"; Path=/; SameSite=Lax; Max-Age="+(mode==="auto"?0:31536000)+(location.protocol==="https:"?"; Secure":"")
   window.dispatchEvent(new Event("unda-theme"))
 }
+// The live cabinet frame belongs to the Accounting overlay, so it stays as it is.
+// A page places CabinetDock inside it and picks up the logo and theme from here.
+const Tools=createContext<{logo:React.ReactNode;theme:React.ReactNode}|null>(null)
+export function CabinetDock(options:DockOptions){
+  const tools=useContext(Tools)
+  return tools&&<ReportDock {...options} {...tools} signOut={<SignOutButton/>}/>
+}
 export function CabinetShell({initial,header,children,dock}:{initial:string;header:React.ReactNode;children:React.ReactNode;dock?:DockOptions|null}){
   const mode=useSyncExternalStore(subscribe,current,()=>initial)
-  const logo=<a href="/cabinet" aria-label="UNDA მთავარი გვერდი" className="unda-logo">UNDA</a>
+  const logo=<a href={dock?.home??"/cabinet"} aria-label="UNDA მთავარი გვერდი" className="unda-logo">UNDA</a>
   const theme=<div className="cab-theme" role="group" aria-label="ფერის თემა">
     {options.map(([id,label])=><button key={id} type="button" title={label} aria-label={label} aria-pressed={mode===id} onClick={()=>choose(id)}>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -28,9 +36,9 @@ export function CabinetShell({initial,header,children,dock}:{initial:string;head
       </svg>
     </button>)}
   </div>
-  return <div className={dock?"cab cab-reading":"cab"} data-theme={mode}>
+  return <div className={dock?.links?"cab cab-wide":dock?"cab cab-reading":"cab"} data-theme={mode}>
     {!dock&&<header className="cab-top">{logo}{theme}{header}</header>}
-    {children}
+    <Tools.Provider value={{logo,theme}}>{children}</Tools.Provider>
     {dock&&<ReportDock {...dock} logo={logo} theme={theme} signOut={header}/>}
   </div>
 }

@@ -10,6 +10,8 @@ import { canStartStudy, getFreeStudy } from "../../lib/brand/free-study"
 import { recordFriendVisit } from "../../lib/brand/study-metrics"
 import { entryPaths } from "../../lib/auth/entry"
 import { Frame } from "../cabinet/frame"
+import { CabinetDock } from "../cabinet/theme"
+import { cabinetLinks } from "../cabinet/dock-links"
 import { ReportFrame } from "./report-frame"
 import { StudyForm } from "./controls"
 import { StudyView } from "./study-view"
@@ -86,5 +88,7 @@ export default async function Research({searchParams}:{searchParams:Promise<Reco
     {!reader&&<Link href={paid?"/cabinet?tab=brand":"/cabinet"} className="fs-no-print">← კაბინეტში დაბრუნება</Link>}
   </>
   return reader?<ReportFrame name={name}>{contents}</ReportFrame>:
-    <Frame name={name} tab={paid?"brand":"research"} paid={paid}>{contents}</Frame>
+    <Frame name={name} tab={paid?"brand":"research"} paid={paid}>
+      <CabinetDock name={name} links={cabinetLinks(paid?"brand":"research",paid)}/>{contents}
+    </Frame>
 }

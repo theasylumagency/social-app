@@ -30,6 +30,9 @@ import { capacity,selection } from "../../lib/billing/orders"
 import { profiles } from "../../lib/billing/workspace"
 import { getPending,homeState } from "../../lib/preview/store"
 import { Frame } from "./frame"
+import { CabinetDock } from "./theme"
+import { cabinetLinks } from "./dock-links"
+import { subscribed } from "../../lib/brand/access"
 import { Subscription,manage,checkout } from "./subscription"
 import { ACTIVE_BRAND_COOKIE } from "../_server/active-brand"
 import { socialConnectionsAvailable } from "../_server/social-connections"
@@ -71,7 +74,9 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
   const pool=getDatabasePool(),store=orders()
   if(query.tab==="study-stats"){
     if(!studyAdmin(user))notFound()
-    return <Frame name={user.name||"ანგარიში"} owner={user.id} tab="account">
+    const paid=await subscribed(pool,user.id)
+    return <Frame name={user.name||"ანგარიში"} paid={paid} tab="account">
+      <CabinetDock name={user.name||"ანგარიში"} links={cabinetLinks("account",paid)}/>
       <StudyStats pool={pool} user={user}/><Link href="/account">← პარამეტრები</Link>
     </Frame>
   }
@@ -117,6 +122,7 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
     await gaView(pool,{owner:user.id,session:(await currentSession())?.session.id??""},brand.id,brand.website,
       tab==="connections"&&!!m&&jar.has("unda-ga-pick")):{link:null,pending:null}
   return <Frame name={user.name||"ანგარიში"} tab={tab} choice={choice} paid={!!m}>
+    <CabinetDock name={user.name||"ანგარიში"} links={cabinetLinks(tab,!!m,choice)}/>
     {tab!=="subscription"&&!dashboard&&!report&&!((tab==="strategy"||tab==="week")&&m&&brand)&&heading}
     {tab!=="subscription"&&!dashboard&&tab!=="overview"&&!choosingPage&&select}
     {tab!=="subscription"&&query.saved==="1"&&<p role="status" className="cab-notice">ცვლილება შენახულია.</p>}

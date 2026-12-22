@@ -1,13 +1,14 @@
-/* The report owns its navigation space. Other cabinet screens use the shared frame. */
+/* One navigation for the study, the cabinet and the project admin: a left rail on
+   wide screens and a bottom bar below that. It reserves its own space. */
 @media screen {
-  html:has(.cab-reading) {
+  html:has(.report-dock) {
     --dock-height: calc(76px + env(safe-area-inset-bottom, 0px));
     scroll-padding-bottom: calc(var(--dock-height) + 12px);
   }
   /* Leave room for the cookie control past the last card, above the mobile bar. */
-  .cab.cab-reading { padding-bottom: calc(var(--dock-height) + 64px); }
-  body:has(.cab-reading) { position: relative; }
-  body:has(.cab-reading) > #unda-choices[data-report-inline] {
+  .cab:has(.report-dock) { padding-bottom: calc(var(--dock-height) + 64px); }
+  body:has(.report-dock) { position: relative; }
+  body:has(.report-dock) > #unda-choices[data-report-inline] {
     position: absolute;
     z-index: 1;
     left: 50%;
@@ -108,9 +109,9 @@
   .report-dock .unda-logo:before { left: 6px; }
 }
 @media (max-width: 800px) {
-  .dock-tools > .cab-theme { display: none; }
+  .report-dock .dock-tools > .cab-theme { display: none; }
   .dock-color { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 4px 8px 10px 12px; }
-  .dock-color .cab-theme button { width: 44px; height: 44px; }
+  .report-dock .dock-color .cab-theme button { width: 44px; height: 44px; }
 }
 @media (max-width: 640px) {
   .report-dock {
@@ -137,17 +138,17 @@
 /* Preserve the report's original centre on large displays, only shifting it
    when the panel would encroach on its 1160px reading area. */
 @media screen and (min-width: 1024px) {
-  html:has(.cab-reading) {
+  html:has(.report-dock) {
     --dock-height: 0px;
     --rail-width: clamp(198px, 15vw, 232px);
     --rail-gap: clamp(22px, 2.45vw, 42px);
     --rail-space: calc(var(--rail-width) + var(--rail-gap));
     --reading-right: clamp(var(--rail-gap), 100% - 1160px - var(--rail-space), var(--rail-space));
   }
-  .cab.cab-reading {
+  .cab:has(.report-dock) {
     padding-inline: var(--rail-space) var(--reading-right);
   }
-  body:has(.cab-reading) > #unda-choices[data-report-inline] {
+  body:has(.report-dock) > #unda-choices[data-report-inline] {
     left: auto;
     right: max(var(--reading-right), (100% - 1160px) / 2);
     transform: none;
@@ -175,8 +176,8 @@
   .report-dock nav a { min-height: 48px; padding-inline: 12px; gap: 11px; }
   .report-dock nav svg, .dock-account > :not(.dock-long) { flex-shrink: 0; }
   .dock-tools { justify-self: stretch; padding-top: 18px; border-top: 1px solid var(--line); }
-  .dock-tools > .cab-theme { justify-content: space-between; background: var(--canvas); }
-  .dock-tools > .cab-theme button { flex: 1; min-height: 38px; }
+  .report-dock .dock-tools > .cab-theme { justify-content: space-between; background: var(--canvas); }
+  .report-dock .dock-tools > .cab-theme button { flex: 1; min-height: 38px; }
   .dock-account { min-width: 0; gap: 8px; }
   .dock-account .dock-long { display: block; text-align: left; min-width: 0; }
   .dock-account svg { margin-left: auto; transform: rotate(-90deg); }
@@ -194,6 +195,44 @@
   .cab-reading .fs-index small { font-size: 12px; }
   .cab-reading .fs-index a > svg:first-child { width: 20px; }
 }
+/* Shared by the paid cabinet and the project admin. */
+.dock-home { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.dock-area { padding: 2px 9px; border-radius: 20px; background: var(--tint); color: var(--muted); font-size: 13px; font-weight: 550; white-space: nowrap; }
+.dock-item { display: contents; }
+.report-dock .dock-badge { display: grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: var(--accent); color: var(--on-accent); font-size: 13px; font-weight: 650; }
+.dock-panel .dock-badge { margin-left: auto; }
+.dock-panel a[aria-current] { background: var(--accent-soft); color: var(--blue); }
+.dock-account[data-current] { color: var(--blue); }
+.cab .cab-main .report-dock a { text-decoration: none; }
+@media (max-width: 1023px) {
+  .dock-extra { display: none; }
+  .report-dock[data-main="4"] .dock-account .dock-short { display: inline; }
+  .dock-area { display: none; }
+}
+@media (min-width: 1024px) {
+  .dock-panel-extra { display: none; }
+  .report-dock .dock-badge { margin-left: auto; }
+  .report-dock .dock-home { flex-wrap: wrap; row-gap: 4px; }
+}
+@media (max-width: 640px) {
+  .report-dock[data-main="4"] .report-dock-inner { grid-template-columns: minmax(0, 1fr) 20%; }
+  .report-dock[data-main="4"] .dock-home { display: none; }
+  .report-dock[data-main="4"] nav { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .report-dock nav a { position: relative; }
+  .report-dock nav .dock-badge { position: absolute; top: 3px; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 4px; font-size: 11px; }
+}
+/* The shared cabinet frame keeps its old menu in the markup. Accounting users
+   still get the service switch from that header. */
+@media screen {
+  .cab:has(.cab-main > .report-dock) .cab-menu,
+  .cab:has(.cab-main > .report-dock) .cab-top:not(:has(.unda-switch)),
+  .cab:has(.cab-main > .report-dock) .cab-top > :not(.unda-switch) { display: none; }
+  .cab:has(.cab-main > .report-dock) .cab-top { min-height: 0; padding: 18px 0 0; border: 0; }
+  .cab:has(.cab-main > .report-dock) .cab-body { grid-template-columns: minmax(0, 1fr); max-width: 1160px; padding-block: 34px 24px; }
+}
+@media screen and (max-width: 640px) {
+  .cab:has(.cab-main > .report-dock) .cab-body { padding-block: 20px 16px; }
+}
 @media print {
-  body:has(.cab-reading) > #unda-choices, .report-dock, .report-dock .dock-panel { display: none !important; }
+  body:has(.report-dock) > #unda-choices, .report-dock, .report-dock .dock-panel { display: none !important; }
 }

@@ -5,6 +5,8 @@ import { getDatabasePool } from "../_server/database"
 import { subscribed } from "../../lib/brand/access"
 import { profiles } from "../../lib/billing/workspace"
 import { Frame } from "../cabinet/frame"
+import { CabinetDock } from "../cabinet/theme"
+import { cabinetLinks } from "../cabinet/dock-links"
 import { Policies } from "../policy-links"
 import { testingPayments } from "../_server/sandbox"
 import Link from "next/link"
@@ -23,11 +25,13 @@ export default async function AccountPage() {
     const previous=!active&&(await profiles(pool,session.user.id)).length>0&&
       (!await getFreeStudy(pool,session.user.id)||!!await orders().first(session.user.id))
     return <Frame name={session.user.name||"ანგარიში"} paid={active} tab="account">
+    <CabinetDock name={session.user.name||"ანგარიში"} links={cabinetLinks("account",active)}/>
     <div><h1>პარამეტრები</h1><p className="account-identity">{session.user.name} · {session.user.email}</p></div>
     <div className="account-card">
       <PasswordControl email={session.user.email} hasPassword={accounts.some(a=>a.providerId==="credential")} hasGoogle={accounts.some(a=>a.providerId==="google")}/>
       <RevokeOtherSessions/>
     </div>
+    {isInternalAdminEmail(session.user.email)&&<Link href="/admin" prefetch={false}>პროექტის ადმინი →</Link>}
     {studyAdmin(session.user)&&<Link href="/cabinet?tab=study-stats" prefetch={false}>უფასო კვლევების სტატისტიკა →</Link>}
     {previous&&<div className="cab-actions"><Link href="/cabinet?tab=connections">კავშირების მართვა</Link><Link href="/cabinet?tab=brand">ბრენდების მართვა</Link></div>}
   </Frame>
