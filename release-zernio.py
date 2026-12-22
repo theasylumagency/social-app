@@ -257,11 +257,13 @@ def stage(previous,release,backup,env):
     shutil.copytree(previous,tmp,dirs_exist_ok=True,ignore=shutil.ignore_patterns(
         'node_modules','.next','next-env.d.ts','tsconfig.tsbuildinfo','.env*','.git'))
     patch=git('diff','--no-ext-diff','--no-textconv','--binary','--no-renames',BASE,V2,'--',
-              'src','db/migrations/'+MIGRATION,'scripts/public/policies.mjs','scripts/zernio-webhook.mts','scripts/check-overview.mts')
+              'src','tests','db/migrations/'+MIGRATION,'scripts/public/policies.mjs','scripts/zernio-webhook.mts','scripts/check-overview.mts')
     (backup/'source.patch').write_bytes(patch)
     for flag in [['--check'],[]]:
         with (backup/'patch.log').open('wb') as log:
             run('git','-C',tmp,'apply',*flag,backup/'source.patch',err=log)
+    # Next checks the .mts tests in production builds. Match the adapter and all fixtures.
+    (tmp/'tests/zernio-setup.test.mts').write_bytes(git('show','HEAD:tests/zernio-setup.test.mts'))
     (tmp/'scripts/zernio-webhook.mts').write_bytes(git('show','HEAD:scripts/zernio-webhook.mts'))
     (tmp/'scripts/auth/accounts.conf').write_text(proxy)
     require((tmp/'db/migrations'/MIGRATION).read_bytes()==git('show',V2+':db/migrations/'+MIGRATION),'migration differs')
@@ -269,8 +271,14 @@ def stage(previous,release,backup,env):
     run('cp','-a','--reflink=auto',previous/'node_modules',tmp/'node_modules',timeout=180)
     step('build')
     run('chown','-R','unda:unda',tmp)
-    with (backup/'build.log').open('wb') as log:
-        app('npm','run','build',cwd=tmp,err=subprocess.STDOUT,out=log,timeout=480)
+    try:
+        with (backup/'build.log').open('wb') as log:
+            app('npm','run','build',cwd=tmp,err=subprocess.STDOUT,out=log,timeout=480)
+    except RuntimeError:
+        errors=[line for line in (backup/'build.log').read_text(errors='replace').splitlines()
+                if re.match(r'^(?:src|tests|scripts)/[a-zA-Z0-9_./()-]+.*error TS[0-9]+:',line)]
+        for line in errors[:5]: print(line[:185],flush=True)
+        raise
     require((tmp/'.next/BUILD_ID').is_file(),'no build')
     (tmp/'.next/cache').mkdir(exist_ok=True)
     run('chown','-R','root:unda',tmp)
@@ -278,6 +286,26 @@ def stage(previous,release,backup,env):
     run('chown','-R','unda:unda',tmp/'.next/cache')
     tmp.rename(release)
     validate(release)
+
+def overview(release,env):
+    if not env.get('ZERNIO_ANALYTICS_KEY'): return
+    step('read-only metrics')
+    owner=pwd.getpwnam('unda')
+    child=dict(PATH=os.environ['PATH'],HOME=owner.pw_dir,NODE_ENV='production',BETTER_AUTH_URL=ORIGIN,
+               ZERNIO_ANALYTICS_KEY=env['ZERNIO_ANALYTICS_KEY'])
+    pid=int(run('systemctl','show','-p','MainPID','--value',UNIT.name))
+    for item in Path(f'/proc/{pid}/environ').read_bytes().split(b'\0'):
+        if item.startswith(b'DATABASE_URL='): child['DATABASE_URL']=item.partition(b'=')[2].decode()
+    if not child.get('DATABASE_URL'): return
+    try:
+        result=subprocess.run(['node','--import','tsx','scripts/check-overview.mts'],cwd=release,env=child,
+            user=owner.pw_uid,group=owner.pw_gid,extra_groups=[],capture_output=True,timeout=90)
+        if result.returncode:
+            print('OVERVIEW_REVIEW',flush=True)
+        else:
+            print('OVERVIEW_OK', 'live_metrics' if b'UNDA_METRICS_OK' in result.stdout else 'no_eligible_connection',flush=True)
+    except subprocess.TimeoutExpired:
+        print('OVERVIEW_TIMEOUT',flush=True)
 
 def checkpoint(previous,release,backup):
     step('backup')
@@ -359,6 +387,7 @@ def main():
             (backup/'commit').write_text(commit)
             print('CHECKPOINT',backup,flush=True)
             stage(active,release,backup,env)
+            overview(release,env)
             if mode=='prepare':
                 print('Z2_PREPARED',release.name,flush=True)
                 return
