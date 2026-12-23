@@ -1,7 +1,7 @@
 import { authenticateAccountRequest } from "../../../_server/auth"
 import { getDatabasePool } from "../../../_server/database"
 import { claimOffer, payOffer } from "../../../../lib/billing/offers"
-import { entry, go, validId } from "../paths"
+import { checkoutResponse, entry, go, validId } from "../paths"
 
 export async function POST(request: Request, { params }: { params: Promise<{ code: string }> }) {
   const { code } = await params
@@ -22,7 +22,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
       await claimOffer(pool, code, owner)
       return go(path)
     }
-    if (action === "pay") return go(await payOffer(pool, code, owner))
+    if (action === "pay") return checkoutResponse(await payOffer(pool, code, owner))
     return new Response(null, { status: 400 })
   } catch {
     return go(path + (action === "pay" ? "?issue=payment" : "?issue=claim"))

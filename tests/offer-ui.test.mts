@@ -4,7 +4,7 @@ import test from "node:test"
 import { JSDOM } from "jsdom"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
-import { entry, go, validId } from "../src/app/offer/[code]/paths"
+import { checkoutResponse, entry, go, validId } from "../src/app/offer/[code]/paths"
 import { OfferDetails } from "../src/app/offer/[code]/view"
 import { entryPaths, verificationReturn } from "../src/lib/auth/entry"
 import type { OfferView } from "../src/lib/billing/offers"
@@ -44,15 +44,18 @@ test("an invitation and bank return survive login, registration and verification
   }
 })
 
-test("redirects keep the invitation out of the bank's referrer and refuse external domains", () => {
+test("the normal login, invitation and receipt responses are same-origin redirects only", () => {
   const previous = process.env.BETTER_AUTH_URL
   try {
     process.env.BETTER_AUTH_URL = origin
     assert.equal(go(path).headers.get("Location"), origin + path)
-    const bank = go("https://payment.bog.ge/?order_id=" + paymentId)
-    assert.equal(bank.status, 303)
-    assert.equal(bank.headers.get("Referrer-Policy"), "no-referrer")
-    assert.match(bank.headers.get("Cache-Control")!, /no-store/)
+    for (const next of [path, receipt]) {
+      const result = checkoutResponse(next)
+      assert.equal(result.status, 303)
+      assert.equal(result.headers.get("Location"), origin + next)
+    }
+    assert.equal(go(entry(path)).headers.get("Location"), origin + entry(path))
+    assert.throws(() => go("https://payment.bog.ge/?order_id=" + paymentId))
     assert.throws(() => go("//payment.bog.ge.example/"))
     assert.throws(() => go("https://user@payment.bog.ge/"))
     assert.throws(() => go("javascript:alert(1)"))
@@ -60,6 +63,38 @@ test("redirects keep the invitation out of the bank's referrer and refuse extern
     if (previous === undefined) delete process.env.BETTER_AUTH_URL
     else process.env.BETTER_AUTH_URL = previous
   }
+})
+
+test("the bank handoff ends the POST locally, includes a safe fallback and hides the invitation URL", async () => {
+  const destination = "https://payment.bog.ge/?order_id=" + paymentId + "&lang=ka&test='\"><script>alert(1)</script>"
+  const bank = checkoutResponse(destination)
+  assert.equal(bank.status, 200)
+  assert.equal(bank.headers.get("Location"), null)
+  assert.match(bank.headers.get("Content-Type")!, /text\/html/)
+  assert.equal(bank.headers.get("Referrer-Policy"), "no-referrer")
+  assert.match(bank.headers.get("Cache-Control")!, /no-store/)
+  assert.match(bank.headers.get("Content-Security-Policy")!, /default-src 'none'/)
+  const html = await bank.text()
+  assert.ok(!html.includes(code))
+  assert.match(html, /&amp;lang=ka&amp;test=/)
+  const doc = new JSDOM(html).window.document
+  const link = doc.querySelector("a")!
+  assert.equal(doc.querySelectorAll("script, form, img, iframe, [onclick]").length, 0)
+  assert.equal(doc.querySelectorAll("a").length, 1)
+  assert.equal(link.textContent, "გადადი საქართველოს ბანკში")
+  assert.equal(link.rel, "noreferrer")
+  assert.equal(link.href, new URL(destination).href)
+  assert.equal(doc.querySelector('meta[http-equiv="refresh"]')?.getAttribute("content"), "0;url=" + link.href)
+})
+
+test("invalid checkouts cannot become arbitrary documents or redirects", () => {
+  for (const url of [
+    "/cabinet", "/offer/bad", path + "?next=https://example.org", "//payment.bog.ge/",
+    "javascript:alert(1)", "data:text/plain,checkout", "http://payment.bog.ge/?order_id=" + id,
+    "https://payment.bog.ge.example/?order_id=" + id, "https://user@payment.bog.ge/?order_id=" + id,
+    "https://payment.bog.ge/", "https://payment.bog.ge/?order_id=invalid",
+    "https://payment.bog.ge/?order_id=" + id + "&order_id=" + id,
+  ]) assert.throws(() => checkoutResponse(url))
 })
 
 test("only an explicit claim POST is available until the administrator approves", () => {
