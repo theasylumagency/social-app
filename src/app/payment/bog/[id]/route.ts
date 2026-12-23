@@ -1,0 +1,30 @@
+import { currentSession } from "../../../_server/auth"
+import { getDatabasePool } from "../../../_server/database"
+import { entry, go, validId } from "../../../offer/[code]/paths"
+import { getPayment } from "../../../../lib/billing/offers"
+
+type Context = { params: Promise<{ id: string }> }
+
+// Never accept payment data from a browser. A POST first becomes a same-site GET
+// so a Lax session cookie also works after cross-site form returns from the bank.
+export async function POST(_request: Request, { params }: Context) {
+  const { id } = await params
+  if (!validId(id)) return new Response(null, { status: 404 })
+  return go("/payment/bog/" + id)
+}
+
+export async function GET(_request: Request, { params }: Context) {
+  const { id } = await params
+  if (!validId(id)) return new Response(null, { status: 404 })
+  const session = await currentSession()
+  if (!session?.user.emailVerified) return go(entry("/payment/bog/" + id))
+  try {
+    const offer = await getPayment(getDatabasePool(), id, session.user.id)
+    if (offer && validId(offer.code)) {
+      return go("/offer/" + offer.code + (offer.status === "approved" ? "?issue=retry" : ""))
+    }
+  } catch {
+    // No payment failure is inferred from a connection error.
+  }
+  return go("/cabinet?tab=subscription&issue=bog")
+}

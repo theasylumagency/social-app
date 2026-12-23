@@ -17,7 +17,7 @@ const fingerprint=(o:unknown)=>createHash("sha256").update(JSON.stringify(o)).di
 const scope=`SELECT b.id,coalesce(bp.name,'ბრენდი') AS name,bp.updated_at
   FROM brands b JOIN workspaces w ON w.id=b.workspace_id
   LEFT JOIN brand_profiles bp ON bp.brand_id=b.id
-  JOIN sandbox_checkouts c ON c.workspace_id=w.id AND c.state='approved'
+  JOIN billing_access c ON c.workspace_id=w.id AND c.state='approved'
     AND c.demo_expired_at IS NULL AND c.demo_refund_at IS NULL AND c.cycle_end>now()
   WHERE w.owner_user_id=$1 AND b.id=$2 AND NOT coalesce(bp.archived,false)`
 type DbEntry=Entry&{account_set:string}
@@ -97,7 +97,7 @@ export async function cabinetStrategy(pool:Pool,owner:string,brand:string,cmd:St
   const db=await pool.connect()
   try{
     await db.query("BEGIN")
-    const live=(await db.query(scope+" FOR UPDATE OF b,c",params)).rows[0]
+    const live=(await db.query(scope+" FOR UPDATE OF b,w",params)).rows[0]
     if(!live){await db.query("ROLLBACK");return null}
     if(fingerprint(live)!==fingerprint(profile)||fingerprint(await overviewAccounts(db,owner,brand))!==fingerprint(accounts))throw new StrategyConflict()
     const previous=await history(db,owner,brand)

@@ -35,7 +35,7 @@ const target=`SELECT f.owner_id,f.workspace_id,f.brand_id,f.input#>>'{flow,id}' 
  WHERE f.status='ready' AND f.result->>'engine'='f1' AND f.input->>'name'='UNDA'
  AND f.input->>'website'='https://unda.pro/' AND p.name=f.input->>'name' AND p.website=f.input->>'website'
  AND f.input#>'{flow,previous}' IS NOT NULL AND f.input#>'{flow,priceReview}' IS NULL
- AND NOT EXISTS (SELECT 1 FROM sandbox_checkouts WHERE workspace_id=w.id AND cycle_start IS NOT NULL)
+ AND NOT EXISTS (SELECT 1 FROM billing_access WHERE workspace_id=w.id AND cycle_start IS NOT NULL)
  AND NOT EXISTS (SELECT 1 FROM workspace_subscriptions WHERE workspace_id=w.id)`
 
 export async function reviewFirstPartyPrices(pool:Pool,observed:string,model?:BrandReasoner){

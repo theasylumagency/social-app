@@ -7,7 +7,7 @@ import { validAnswer,voices,type Evidence,type AnswerKey } from "../../lib/brand
 const scope=`FROM brands b JOIN workspaces w ON w.id=b.workspace_id
   JOIN brand_profiles p ON p.brand_id=b.id
   WHERE w.owner_user_id=$1 AND b.id=$2 AND NOT p.archived
-    AND EXISTS(SELECT 1 FROM sandbox_checkouts c WHERE c.workspace_id=w.id AND c.state='approved'
+    AND EXISTS(SELECT 1 FROM billing_access c WHERE c.workspace_id=w.id AND c.state='approved'
       AND c.demo_expired_at IS NULL AND c.demo_refund_at IS NULL AND c.cycle_end>now())`
 type EventRow={kind:"profile"|"site"|AnswerKey;value:string;created_at:Date;id:string}
 type SiteRow={host:string;snapshot:Snapshot|null;observed_at:Date|null;state:"checking"|"ready"|"unavailable"|"insufficient";due:boolean}

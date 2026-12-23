@@ -1,0 +1,38 @@
+.cab .unda-offer {
+  max-width: 620px;
+  margin: clamp(28px, 6vh, 78px) auto 0;
+  gap: 0;
+}
+.unda-offer .cab-panel { gap: 19px; border-radius: 24px }
+.unda-offer .offer-tag { font-size: 14px; color: var(--blue); font-weight: 560 }
+.cab .unda-offer h1 { font-size: clamp(25px, 3vw, 34px); margin: 7px 0 0; text-wrap: balance }
+.unda-offer .offer-terms {
+  width: 100%;
+  padding: 14px 20px;
+  border-radius: 14px;
+  background: var(--tint);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.offer-terms > div, .offer-account {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  padding-block: 6px;
+}
+.offer-terms dt, .offer-account { color: var(--muted) }
+.offer-terms dd { font-weight: 570 }
+.offer-terms > div:last-child { border-top: 1px solid var(--line); margin-top: 8px; padding-bottom: 0 }
+.offer-terms > div:last-child dd { font-size: clamp(22px, 3vw, 28px); letter-spacing: -.02em }
+.unda-offer .offer-account { width: 100%; border-top: 1px solid var(--line); padding: 12px 0 0; font-size: 14px }
+.unda-offer .offer-account button { padding-block: 3px }
+.unda-offer .offer-home { color: var(--muted); font-size: 14px }
+.unda-offer button:disabled { cursor: wait; opacity: .68 }
+@media (max-width: 540px) {
+  .unda-offer .cab-panel { gap: 15px; padding: 20px 17px }
+  .unda-offer .offer-terms { padding: 10px 13px; font-size: 14px }
+  .unda-offer .cab-actions, .unda-offer form, .unda-offer .cab-button { width: 100% }
+  .unda-offer .cab-actions { justify-content: center }
+}

@@ -1,7 +1,7 @@
 import Link from "next/link"
 import { redirect } from "next/navigation"
 import { orders,verified } from "../_server/sandbox"
-import { selection,upgradeAmount } from "../../lib/billing/orders"
+import { selection,upgradeAmount,personal } from "../../lib/billing/orders"
 import { CheckStatus,CopyTestCard } from "./_parts/controls"
 import { Shell } from "./_parts/shell"
 import { SiteBenefit } from "../cabinet/site-benefit"
@@ -13,7 +13,7 @@ export default async function Checkout({searchParams}:{searchParams:Promise<Reco
   const chosen=selection(args.plan,args.period)
   const user=await verified(chosen?`/cabinet?plan=${chosen.plan}&period=${chosen.period}`:"/cabinet",!!chosen)
   const {current,pending:open,last:order}=await orders().account(user.id,args.result==="1")
-  if(current?.refund_requested_at)redirect("/cabinet?tab=subscription")
+  if(personal(current)||current?.refund_requested_at)redirect("/cabinet?tab=subscription")
   const diff=current&&chosen?upgradeAmount(current,chosen):null
   const approved=current&&order?.id===current.id&&args.result==="1"
   const failed=order&&["declined","expired","reversed"].includes(order.state)

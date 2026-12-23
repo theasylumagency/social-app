@@ -49,7 +49,7 @@ export function googleSettings():Config{
   return {client:{clientId,clientSecret,redirectUri:authOrigin()+"/cabinet/brand"},secret}
 }
 const active=` FROM brands b JOIN workspaces w ON w.id=b.workspace_id
-  JOIN brand_profiles p ON p.brand_id=b.id JOIN sandbox_checkouts c ON c.workspace_id=w.id
+  JOIN brand_profiles p ON p.brand_id=b.id JOIN billing_access c ON c.workspace_id=w.id
   WHERE w.owner_user_id=$1 AND b.id=$2 AND NOT p.archived AND p.website<>'' AND c.state='approved'
   AND c.access_plan IN ('solo','studio','agency') AND c.access_period IN ('month','year')
   AND c.demo_expired_at IS NULL AND c.demo_refund_at IS NULL AND c.cycle_start<=now() AND c.cycle_end>now()`
@@ -142,7 +142,7 @@ export async function chooseGA(pool:Pool,a:Viewer,brand:string,version:string,bo
   const db=await pool.connect()
   try{
     await db.query("BEGIN")
-    const row=(await db.query("SELECT p.website"+active+" FOR UPDATE OF b,p,c",[a.owner,brand])).rows[0]
+    const row=(await db.query("SELECT p.website"+active+" FOR UPDATE OF b,p,w",[a.owner,brand])).rows[0]
     if(!row||siteHost(row.website)!==i.host||!(await db.query("DELETE FROM ga_intents"+where,args)).rowCount)fail()
     await db.query(`INSERT INTO ga_connections(owner_id,brand_id,host,link,property,stream,name,token_box)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(brand_id) DO UPDATE SET

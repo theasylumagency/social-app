@@ -29,7 +29,7 @@ export function studioEnabled() {
 const eligible = `FROM brands b JOIN workspaces w ON w.id=b.workspace_id
   JOIN auth_user u ON u.id=w.owner_user_id AND u."emailVerified"=true
   LEFT JOIN brand_profiles bp ON bp.brand_id=b.id
-  JOIN sandbox_checkouts c ON c.workspace_id=w.id AND c.state='approved'
+  JOIN billing_access c ON c.workspace_id=w.id AND c.state='approved'
     AND c.demo_expired_at IS NULL AND c.demo_refund_at IS NULL AND c.cycle_end>now()
   WHERE NOT coalesce(bp.archived,false)`
 export async function studioProfile(db: Pool | PoolClient, owner: string, brand: string) {

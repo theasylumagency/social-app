@@ -27,7 +27,7 @@ export async function editWorkspace(pool:Pool,owner:string,form:FormData){
       // Keep a free study attached to its confirmed brand. Existing paid
       // workspaces retain the ability to archive after their term ends.
       if(!m&&(await c.query(`SELECT 1 FROM free_studies s WHERE s.brand_id=$1 AND s.workspace_id=$2
-        AND NOT EXISTS(SELECT 1 FROM sandbox_checkouts c WHERE c.workspace_id=s.workspace_id AND c.cycle_start IS NOT NULL)`,
+        AND NOT EXISTS(SELECT 1 FROM billing_access c WHERE c.workspace_id=s.workspace_id AND c.cycle_start IS NOT NULL)`,
       [id,workspaceId])).rowCount)return null
       const busy=await c.query(`SELECT 1 FROM social_provider_account_bindings WHERE brand_id=$1 AND binding_status='active' AND connection_status='connected'
         UNION ALL SELECT 1 FROM social_connection_intents WHERE brand_id=$1 AND consumed_at IS NULL AND expires_at>now()`,[id])
@@ -36,6 +36,7 @@ export async function editWorkspace(pool:Pool,owner:string,form:FormData){
     }
     if(!m)return null
     const max=Math.min(capacity(m.access_plan),capacity(m.next_plan??m.access_plan))
+    if((!brand||action==="restore")&&(await c.query("SELECT 1 FROM personal_offers WHERE workspace_id=$1 AND status='processing'",[workspaceId])).rowCount)return null
     if((!brand||action==="restore")&&await brandCount(c,workspaceId)>=max)return null
     if(action==="restore"&&brand?.archived){
       await c.query("UPDATE brand_profiles SET archived=false WHERE brand_id=$1",[id])

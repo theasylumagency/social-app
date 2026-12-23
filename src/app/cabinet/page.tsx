@@ -1,3 +1,4 @@
+import { myOffer } from "../../lib/billing/offers"
 import { notFound } from "next/navigation"
 import { canStartStudy, getFreeStudy } from "../../lib/brand/free-study"
 import { studyAdmin } from "../../lib/brand/study-metrics"
@@ -81,6 +82,7 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
     </Frame>
   }
   const [{readAt,current:m,pending,last},all,jar]=await Promise.all([store.account(user.id),profiles(pool,user.id),cookies()])
+  const personalOffer=tab==="subscription"||tab==="overview"?await myOffer(pool,user.id):null
   const study=(!m||tab==="brand")?await getFreeStudy(pool,user.id):null
   const eligible=!m&&!study&&(tab==="subscription"||tab==="overview")&&await canStartStudy(pool,user.id)
   const former=!m&&!!all.length&&(!study||!!await store.first(user.id))
@@ -126,9 +128,19 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
     {tab!=="subscription"&&!dashboard&&!report&&!((tab==="strategy"||tab==="week")&&m&&brand)&&heading}
     {tab!=="subscription"&&!dashboard&&tab!=="overview"&&!choosingPage&&select}
     {tab!=="subscription"&&query.saved==="1"&&<p role="status" className="cab-notice">ცვლილება შენახულია.</p>}
+    {query.issue==="bog"&&<p className="cab-alert" role="alert">გადახდის სტატუსი ვერ გადავამოწმეთ. სანამ ხელახლა გადაიხდი, შეამოწმე შეთავაზება ან მოგვწერე hello@unda.pro-ზე.</p>}
+    {personalOffer&&(!m||personalOffer.status!=="active"||tab==="subscription")&&
+      <section className="cab-focus"><span>პერსონალური შეთავაზება</span>
+        <h2>{selection(personalOffer.plan,"month")?.name} · {personalOffer.amount?(personalOffer.amount/100).toLocaleString("ka-GE")+" ₾":"უფასო"}</h2>
+        <p>{personalOffer.duration} {personalOffer.unit==="months"?"თვე":"დღე"} · ავტომატური განახლების გარეშე</p>
+        {personalOffer.endsAt&&<p>წვდომა მოქმედებს {personalOffer.endsAt.toLocaleString("ka-GE",{timeZone:"Asia/Tbilisi"})}-მდე</p>}
+        <div className="cab-actions"><a className="cab-button" href={"/offer/"+personalOffer.code}>{personalOffer.status==="approved"?"გადახდაზე გადასვლა":"შეთავაზების ნახვა"} →</a>
+        {personalOffer.amount>0&&personalOffer.startsAt&&<a href="/refunds">თანხის დაბრუნების წესები</a>}</div>
+        {personalOffer.amount>0&&personalOffer.startsAt&&<p>დაბრუნების მოთხოვნა გამოგვიგზავნე შენი ანგარიშის ელფოსტიდან <a href="mailto:hello@unda.pro">hello@unda.pro</a>-ზე.</p>}
+      </section>}
     {query.issue==="website"&&<p role="alert" className="cab-alert">შეამოწმე ვებსაიტის მისამართი. შეგიძლია მიუთითო მხოლოდ დომენი, მაგალითად example.com.</p>}
     {query.issue==="brand"&&<p className="cab-alert" role="alert">ცვლილება ვერ შეინახა. შეამოწმე მონაცემები და ტარიფის ლიმიტი. არქივში გადატანამდე გათიშე აქტიური კავშირები და დაასრულე დაწყებული დაკავშირება.</p>}
-    {tab==="subscription"?<Subscription hasStudy={!!study} canStartStudy={eligible} readAt={readAt} current={m} last={last} pending={pending} first={await store.first(user.id)} count={list.length} query={query} pick={pick}/>:
+    {tab==="subscription"?personalOffer?null:<Subscription hasStudy={!!study} canStartStudy={eligible} readAt={readAt} current={m} last={last} pending={pending} first={await store.first(user.id)} count={list.length} query={query} pick={pick}/>:
      dashboard?<Overview gaHost={ga.link?.host??""} key={[brand?.id,tab,range.from,range.to].join("/")} brandId={brand?.id??""} brandName={brand?.name??""}
        accounts={connected.map(a=>a.channel)} last={lastDay} initial={range} details={tab==="results"}>
        {select}

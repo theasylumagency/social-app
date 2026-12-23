@@ -11,7 +11,13 @@ const iso = (value: Date | null) => value?.toISOString() ?? null
 
 // Entitlement as the cabinet reads it. The admin never expires, renews or refunds
 // anything by looking, so it repeats the condition instead of calling membership().
-const CURRENT = `c.state='approved' AND c.demo_refund_at IS NULL AND c.demo_expired_at IS NULL AND c.cycle_end>now()`
+const CURRENT = `c.state='approved' AND c.demo_refund_at IS NULL AND c.demo_expired_at IS NULL AND c.cycle_start<=now() AND c.cycle_end>now()`
+
+// Only sandbox orders have catalogue billing periods. The projection supplies a
+// compatibility period to older readers, never a basis for pricing an offer.
+const CATALOGUE_PERIOD = `CASE WHEN c.merchant_id NOT IN ('bog','grant') THEN c.access_period END`
+const SOURCE = `CASE WHEN c.merchant_id IN ('bog','grant') THEN c.merchant_id ELSE 'test' END`
+type Source = "bog" | "grant" | "test"
 
 // ---- Model usage --------------------------------------------------------------
 
@@ -50,11 +56,11 @@ export async function readMonthCosts(pool: Pool, month: Month, previous: Month):
     readUsage(pool, { freeStudy: true }),
     pool.query<{ owner_id: string }>("SELECT owner_id FROM free_studies WHERE status='ready' AND completed_at>=$1 AND completed_at<$2", [month.from, month.to]),
     pool.query<{ id: string; name: string; email: string; plan: string | null; period: string | null; converted: boolean }>(`
-      SELECT u.id,u.name,u.email,c.access_plan AS plan,c.access_period AS period,
+      SELECT u.id,u.name,u.email,c.access_plan AS plan,${CATALOGUE_PERIOD} AS period,
         coalesce(first.at>=$1 AND first.at<$2 AND f.completed_at<=first.at,false) AS converted
       FROM auth_user u LEFT JOIN workspaces w ON w.owner_user_id=u.id
-      LEFT JOIN sandbox_checkouts c ON c.workspace_id=w.id AND ${CURRENT}
-      LEFT JOIN LATERAL (SELECT min(cycle_start) AS at FROM sandbox_checkouts WHERE workspace_id=w.id AND state='approved') first ON true
+      LEFT JOIN billing_access c ON c.workspace_id=w.id AND ${CURRENT}
+      LEFT JOIN LATERAL (SELECT min(cycle_start) AS at FROM billing_access WHERE workspace_id=w.id AND merchant_id='bog' AND state='approved') first ON true
       LEFT JOIN free_studies f ON f.owner_id=u.id`, [month.from, month.to]),
   ])
   const finished = new Set(studies.rows.map(r => r.owner_id))
@@ -72,24 +78,24 @@ export async function readMonthCosts(pool: Pool, month: Month, previous: Month):
 export type Person = {
   id: string; name: string; email: string; joinedAt: string; segment: Segment
   brands: string[]; plan: string | null; period: string | null; renewsAt: string | null; renews: boolean
-  lastSeenAt: string | null; monthUsd: number; totalUsd: number
+  source: Source | null; lastSeenAt: string | null; monthUsd: number; totalUsd: number
 }
 export async function listPeople(pool: Pool, month: Month, id?: string): Promise<Person[]> {
   const [{ rows }, usage] = await Promise.all([
     pool.query<{
       id: string; name: string; email: string; verified: boolean; joined: Date; brands: string[]
       study: "running" | "ready" | "failed" | null; stale: boolean; plan: string | null; period: string | null
-      cycle_end: Date | null; renews: boolean; refund: boolean; ever: boolean; seen: Date | null
+      source: Source | null; cycle_end: Date | null; renews: boolean; refund: boolean; ever: boolean; seen: Date | null
     }>(`SELECT u.id,u.name,u.email,u."emailVerified" AS verified,u."createdAt" AS joined,
         coalesce((SELECT array_agg(p.name ORDER BY b.created_at) FROM brands b JOIN brand_profiles p ON p.brand_id=b.id
           WHERE b.workspace_id=w.id AND NOT p.archived),'{}') AS brands,
         f.status AS study, coalesce(f.status='running' AND f.lease_until<=now(),false) AS stale,
-        c.access_plan AS plan,c.access_period AS period,c.cycle_end,coalesce(c.demo_renew,false) AS renews,
-        EXISTS(SELECT 1 FROM sandbox_checkouts x WHERE x.workspace_id=w.id AND x.refund_requested_at IS NOT NULL AND x.demo_refund_at IS NULL) AS refund,
-        EXISTS(SELECT 1 FROM sandbox_checkouts x WHERE x.workspace_id=w.id AND x.cycle_start IS NOT NULL) AS ever,
+        c.access_plan AS plan,${CATALOGUE_PERIOD} AS period,CASE WHEN c.id IS NOT NULL THEN ${SOURCE} END AS source,c.cycle_end,coalesce(c.demo_renew,false) AS renews,
+        EXISTS(SELECT 1 FROM billing_access x WHERE x.workspace_id=w.id AND x.refund_requested_at IS NOT NULL AND x.demo_refund_at IS NULL) AS refund,
+        EXISTS(SELECT 1 FROM billing_access x WHERE x.workspace_id=w.id AND x.cycle_start IS NOT NULL) AS ever,
         (SELECT max(s."updatedAt") FROM auth_session s WHERE s."userId"=u.id) AS seen
       FROM auth_user u LEFT JOIN workspaces w ON w.owner_user_id=u.id LEFT JOIN free_studies f ON f.owner_id=u.id
-      LEFT JOIN sandbox_checkouts c ON c.workspace_id=w.id AND ${CURRENT}
+      LEFT JOIN billing_access c ON c.workspace_id=w.id AND ${CURRENT}
       WHERE $1::text IS NULL OR u.id=$1 ORDER BY u."createdAt" DESC,u.id`, [id ?? null]),
     readUsage(pool, id ? { owner: id } : {}),
   ])
@@ -100,27 +106,27 @@ export async function listPeople(pool: Pool, month: Month, id?: string): Promise
       id: r.id, name: r.name, email: r.email, joinedAt: r.joined.toISOString(), brands: r.brands,
       segment: segmentOf({ emailVerified: r.verified, study: r.study ? { status: r.study, stale: r.stale } : null,
         paying: !!r.plan, refundWaiting: r.refund, everPaid: r.ever }),
-      plan: r.plan, period: r.period, renewsAt: iso(r.cycle_end), renews: r.renews, lastSeenAt: iso(r.seen),
+      plan: r.plan, period: r.period, source: r.source, renewsAt: iso(r.cycle_end), renews: r.renews, lastSeenAt: iso(r.seen),
       monthUsd: summarizeCosts(own.filter(row => row.day.startsWith(month.key))).usd, totalUsd: summarizeCosts(own).usd,
     }
   })
 }
 
 export type Order = {
-  id: string; ownerId: string; person: string; plan: string; period: string; amountGel: number
+  id: string; ownerId: string; person: string; source: Source; plan: string; period: string; amountGel: number
   state: "created" | "processing" | "approved" | "declined" | "expired" | "reversed"
   createdAt: string; cycleStart: string | null; cycleEnd: string | null; renewal: boolean; renews: boolean
   current: boolean; refundRequestedAt: string | null; refundedAt: string | null
 }
 async function listOrders(db: Db, where: string, params: unknown[]): Promise<Order[]> {
   const { rows } = await db.query<{
-    id: string; owner: string; person: string; plan: string; period: string; amount: number; state: Order["state"]
+    id: string; owner: string; person: string; source: Source; plan: string; period: string; amount: number; state: Order["state"]
     created_at: Date; cycle_start: Date | null; cycle_end: Date | null; renewal: boolean; renews: boolean; current: boolean
     refund_requested_at: Date | null; demo_refund_at: Date | null
-  }>(`SELECT c.id,u.id AS owner,u.name AS person,c.plan,c.period,c.amount,c.state,c.created_at,c.cycle_start,c.cycle_end,
+  }>(`SELECT c.id,u.id AS owner,u.name AS person,${SOURCE} AS source,c.plan,c.period,c.amount,c.state,c.created_at,c.cycle_start,c.cycle_end,
       c.renewal_of IS NOT NULL AS renewal,c.demo_renew AS renews,(${CURRENT}) IS TRUE AS current,c.refund_requested_at,c.demo_refund_at
-    FROM sandbox_checkouts c JOIN workspaces w ON w.id=c.workspace_id JOIN auth_user u ON u.id=w.owner_user_id ${where}`, params)
-  return rows.map(r => ({ id: r.id, ownerId: r.owner, person: r.person, plan: r.plan, period: r.period, amountGel: r.amount / 100, state: r.state,
+    FROM billing_access c JOIN workspaces w ON w.id=c.workspace_id JOIN auth_user u ON u.id=w.owner_user_id ${where}`, params)
+  return rows.map(r => ({ id: r.id, ownerId: r.owner, person: r.person, source: r.source, plan: r.plan, period: r.period, amountGel: r.amount / 100, state: r.state,
     createdAt: r.created_at.toISOString(), cycleStart: iso(r.cycle_start), cycleEnd: iso(r.cycle_end), renewal: r.renewal, renews: r.renews,
     current: r.current, refundRequestedAt: iso(r.refund_requested_at), refundedAt: iso(r.demo_refund_at) }))
 }
@@ -191,11 +197,12 @@ export async function readPublishing(db: Db, owner: string) {
 // ---- Today ----------------------------------------------------------------------
 
 export async function readToday(pool: Pool, month: Month): Promise<TodayItem[]> {
-  const [requests, refunds, payments, studies, work, posts, usage] = await Promise.all([
+  const [requests, refunds, payments, offerIssues, studies, work, posts, usage] = await Promise.all([
     pool.query(`SELECT r.id,r.kind,r.status,r.brand_name,r.site_host,r.plan,r.period,r.note,r.created_at,u.id AS owner,u.name AS person,
+        EXISTS (SELECT 1 FROM personal_offers o WHERE o.workspace_id=r.workspace_id AND o.starts_at=r.cycle_start) AS personal,
         CASE WHEN p.archived THEN 'ბრენდი არქივშია'
           WHEN p.name<>r.brand_name OR p.site_state<>r.site_state THEN 'მოთხოვნის შემდეგ ბრენდის პროფილი შეიცვალა'
-          WHEN NOT EXISTS (SELECT 1 FROM sandbox_checkouts c WHERE c.workspace_id=r.workspace_id AND ${CURRENT} AND c.refund_requested_at IS NULL)
+          WHEN NOT EXISTS (SELECT 1 FROM billing_access c WHERE c.workspace_id=r.workspace_id AND ${CURRENT} AND c.refund_requested_at IS NULL)
             THEN 'მოქმედი გამოწერა აღარ აქვს' END AS warning
       FROM cabinet_site_requests r JOIN auth_user u ON u.id=r.owner_id LEFT JOIN brand_profiles p ON p.brand_id=r.brand_id
       WHERE r.status IN ('pending','working')`),
@@ -209,6 +216,12 @@ export async function readToday(pool: Pool, month: Month): Promise<TodayItem[]> 
       UNION ALL SELECT c.id,'stuck',c.state,c.created_at,c.id,u.id,u.name
       FROM sandbox_checkouts c JOIN workspaces w ON w.id=c.workspace_id JOIN auth_user u ON u.id=w.owner_user_id
       WHERE c.state='processing' AND c.created_at<now()-interval '2 hours'`),
+    pool.query(`SELECT o.id,o.status,o.amount,u.id AS owner,u.name AS person,
+        coalesce(o.refund_requested_at,p.created_at,o.created_at) AS at
+      FROM personal_offers o JOIN workspaces w ON w.id=o.workspace_id JOIN auth_user u ON u.id=w.owner_user_id
+      LEFT JOIN LATERAL (SELECT created_at FROM offer_payments WHERE offer_id=o.id ORDER BY created_at DESC LIMIT 1) p ON true
+      WHERE o.status='review' OR (o.status='refund_pending' AND o.refund_requested_at<now()-interval '1 hour')
+        OR (o.status='processing' AND p.created_at<now()-interval '2 hours')`),
     // "insufficient" and "unavailable" wait for the client, who sees what to add.
     pool.query(`SELECT f.owner_id AS owner,u.name AS person,coalesce(p.name,f.input->>'name','') AS brand,f.attempts,
         coalesce(f.lease_until,f.created_at) AS at,f.status,coalesce(f.input#>>'{flow,stage}','') AS stage
@@ -217,7 +230,7 @@ export async function readToday(pool: Pool, month: Month): Promise<TodayItem[]> 
     pool.query(`SELECT u.id AS owner,u.name AS person,coalesce(p.name,'') AS brand,s.status='failed' AS strategy,r.status='failed' AS week,x.status='failed' AS posts,
         least(CASE WHEN s.status='failed' THEN s.updated_at END,CASE WHEN r.status='failed' THEN r.updated_at END,CASE WHEN x.status='failed' THEN x.updated_at END) AS at
       FROM brands b JOIN workspaces w ON w.id=b.workspace_id JOIN auth_user u ON u.id=w.owner_user_id
-      JOIN sandbox_checkouts c ON c.workspace_id=w.id AND ${CURRENT} LEFT JOIN brand_profiles p ON p.brand_id=b.id
+      JOIN billing_access c ON c.workspace_id=w.id AND ${CURRENT} LEFT JOIN brand_profiles p ON p.brand_id=b.id
       LEFT JOIN LATERAL (SELECT status,updated_at FROM social_strategies WHERE brand_id=b.id ORDER BY updated_at DESC,revision DESC LIMIT 1) s ON true
       LEFT JOIN LATERAL (SELECT id,status,updated_at FROM weekly_planning_runs WHERE brand_id=b.id ORDER BY updated_at DESC,version DESC LIMIT 1) r ON true
       LEFT JOIN weekly_post_batches x ON x.run_id=r.id
@@ -232,13 +245,17 @@ export async function readToday(pool: Pool, month: Month): Promise<TodayItem[]> 
   ])
   const items: TodayItem[] = []
   for (const r of requests.rows) items.push({ key: "request-" + r.id, kind: "request", since: r.created_at.toISOString(), ownerId: r.owner, person: r.person,
-    title: `${requestLabels[r.kind]}: ${r.brand_name}`, detail: [`${planName(r.plan)}, ${r.period === "year" ? "წლიური" : "თვიური"}`, r.site_host, r.warning].filter(Boolean).join(" · "),
+    title: `${requestLabels[r.kind]}: ${r.brand_name}`, detail: [`${planName(r.plan)}, ${r.personal ? "პერსონალური შეთავაზება" : r.period === "year" ? "წლიური" : "თვიური"}`, r.site_host, r.warning].filter(Boolean).join(" · "),
     note: r.note, request: { id: r.id, status: r.status, label: requestLabels[r.kind]! } })
   for (const r of refunds.rows) items.push({ key: "refund-" + r.id, kind: "refund", since: r.at.toISOString(), ownerId: r.owner, person: r.person,
     title: `თანხა ჯერ არ დაბრუნებულა: ${r.amount / 100} ₾`, detail: "სისტემა თავად ცდის. შეამოწმე შეკვეთა Flitt-ის პორტალზე." })
   for (const r of payments.rows) items.push({ key: "payment-" + r.id, kind: "payment", since: r.at.toISOString(), ownerId: r.owner, person: r.person ?? "უცნობი შეკვეთა",
     title: r.category === "chargeback" ? "კლიენტმა გადახდა ბანკში გაასაჩივრა" : r.category === "stuck" ? "გადახდის შედეგი ორ საათზე მეტია უცნობია" : "შეტყობინება უცნობ შეკვეთაზე",
     detail: "შეკვეთა " + r.order_id, ...(r.category === "stuck" ? {} : { event: r.id }) })
+  for (const r of offerIssues.rows) items.push({ key: "offer-" + r.id, kind: r.status === "refund_pending" ? "refund" : "payment",
+    since: r.at.toISOString(), ownerId: r.owner, person: r.person,
+    title: r.status === "refund_pending" ? "დაბრუნება ჯერ არ დადასტურებულა" : "პერსონალური შეთავაზების გადახდა გადასამოწმებელია",
+    detail: "საქართველოს ბანკი · " + r.amount / 100 + " ₾" })
   for (const r of studies.rows) items.push({ key: "study-" + r.owner, kind: "study", since: r.at.toISOString(), ownerId: r.owner, person: r.person,
     title: `უფასო კვლევა ტექნიკურად ჩავარდა${r.brand ? ": " + r.brand : ""}`, detail: `ცდა ${r.attempts}. შეჩერდა ეტაპზე: ${studyStage(r.stage)}. კლიენტს თავიდან გაშვება შეუძლია.` })
   for (const r of work.rows) items.push({ key: "work-" + r.owner + r.brand, kind: "work", since: r.at.toISOString(), ownerId: r.owner, person: r.person,
@@ -263,7 +280,7 @@ export async function readLastDay(pool: Pool, now = new Date()): Promise<DayFact
   const [{ rows: [r] }, usage] = await Promise.all([
     pool.query<Omit<DayFacts, "usd">>(`SELECT (SELECT count(*)::int FROM auth_user WHERE "createdAt">=$1) AS registered,
       (SELECT count(*)::int FROM free_studies WHERE completed_at>=$1) AS studies,
-      (SELECT count(*)::int FROM sandbox_checkouts WHERE state='approved' AND checked_at>=$1) AS payments`, [since]),
+      (SELECT count(*)::int FROM offer_events WHERE event='paid' AND occurred_at>=$1) AS payments`, [since]),
     readUsage(pool, { from: since.toISOString() }),
   ])
   return { ...r!, usd: summarizeCosts(usage).usd }
@@ -272,11 +289,12 @@ export async function readLastDay(pool: Pool, now = new Date()): Promise<DayFact
 // ---- Money -----------------------------------------------------------------------
 
 export async function readMoney(pool: Pool) {
-  const [current, recent] = await Promise.all([
+  const [current, recent, testOrders] = await Promise.all([
     listOrders(pool, `WHERE ${CURRENT} ORDER BY c.cycle_end,c.id`, []),
-    listOrders(pool, "ORDER BY c.created_at DESC,c.id LIMIT 60", []),
+    listOrders(pool, "WHERE c.merchant_id IN ('bog','grant') ORDER BY c.created_at DESC,c.id LIMIT 60", []),
+    listOrders(pool, "WHERE c.merchant_id NOT IN ('bog','grant') ORDER BY c.created_at DESC,c.id LIMIT 60", []),
   ])
-  return { current, recent }
+  return { current, recent, testOrders }
 }
 
 // ---- Log -------------------------------------------------------------------------
@@ -290,12 +308,16 @@ export async function readLog(pool: Pool, limit = 120): Promise<LogEntry[]> {
       UNION ALL SELECT 'f'||f.owner_id,coalesce(f.completed_at,f.created_at),'study',u.id,u.name,'study.'||f.status,NULL
         FROM free_studies f JOIN auth_user u ON u.id=f.owner_id
       UNION ALL SELECT 'c'||c.id,coalesce(c.checked_at,c.created_at),'payment',u.id,u.name,
-          CASE WHEN c.renewal_of IS NOT NULL AND c.state='approved' THEN 'payment.renewed' ELSE 'payment.'||c.state END,(c.amount/100.0)::float8::text
+          'test.'||CASE WHEN c.renewal_of IS NOT NULL AND c.state='approved' THEN 'payment.renewed' ELSE 'payment.'||c.state END,(c.amount/100.0)::float8::text
         FROM sandbox_checkouts c JOIN workspaces w ON w.id=c.workspace_id JOIN auth_user u ON u.id=w.owner_user_id
       UNION ALL SELECT 'r'||c.id,coalesce(c.demo_refund_at,c.refund_requested_at),'payment',u.id,u.name,
-          CASE WHEN c.demo_refund_at IS NULL THEN 'refund.requested' ELSE 'refund.done' END,(c.amount/100.0)::float8::text
+          'test.'||CASE WHEN c.demo_refund_at IS NULL THEN 'refund.requested' ELSE 'refund.done' END,(c.amount/100.0)::float8::text
         FROM sandbox_checkouts c JOIN workspaces w ON w.id=c.workspace_id JOIN auth_user u ON u.id=w.owner_user_id
         WHERE c.demo_refund_at IS NOT NULL OR c.refund_requested_at IS NOT NULL
+      UNION ALL SELECT 'o'||e.event_id,e.occurred_at,'admin',u.id,coalesce(u.name,o.email),
+          'offer.'||e.event,concat_ws(' · ',a.email,(o.amount/100.0)::float8::text||' ₾')
+        FROM offer_events e JOIN personal_offers o ON o.id=e.offer_id LEFT JOIN auth_user a ON a.id=e.actor
+        LEFT JOIN workspaces w ON w.id=o.workspace_id LEFT JOIN auth_user u ON u.id=w.owner_user_id
       UNION ALL SELECT 'q'||r.id,r.created_at,'request',u.id,u.name,'request.new',r.kind FROM cabinet_site_requests r JOIN auth_user u ON u.id=r.owner_id
       UNION ALL SELECT 'p'||o.id,o.recorded_at,'publish',u.id,u.name,'publish.'||o.status,p.name
         FROM publish_outcomes o JOIN social_publish_attempts a ON a.id=o.attempt_id JOIN social_content_schedules s ON s.id=a.schedule_id
@@ -304,7 +326,20 @@ export async function readLog(pool: Pool, limit = 120): Promise<LogEntry[]> {
     ) events ORDER BY at DESC,id LIMIT $1`, [limit])
   return rows.map(r => ({ id: r.id, at: r.at.toISOString(), kind: r.kind, ownerId: r.owner, person: r.person ?? "—", text: logText(r.code, r.extra) }))
 }
-function logText(code: string, extra: string | null) {
+function logText(code: string, extra: string | null): string {
+  if (code.startsWith("test.")) return "სატესტო · " + logText(code.slice(5), extra)
+  if (code.startsWith("offer.")) {
+    const events: Record<string, string> = {
+      created: "შეთავაზება შეიქმნა", claimed: "მიმღებმა დადასტურება მოითხოვა", approved: "მიმღები დადასტურდა",
+      revoked: "შეთავაზება გაუქმდა", rejected: "მოთხოვნა უარყოფილია", granted: "უფასო წვდომა ჩაირთო",
+      paid: "საქართველოს ბანკმა გადახდა დაადასტურა", emailed: "მიმღებს წერილი გაეგზავნა", email_failed: "წერილი ვერ გაიგზავნა",
+      processing: "გადახდა მოწმდება", declined: "გადახდა უარყოფილია", review: "გადახდა გადასამოწმებელია",
+      reserved: "გადახდის მოთხოვნა შეიქმნა", checkout: "გადახდის ბმული მზადაა", unissued_expired: "გადახდის მოთხოვნის ვადა ამოიწურა",
+      refund_retry: "დაბრუნება ხელახლა მოითხოვეს", refund_requested: "დაბრუნება მოთხოვნილია", refunded: "თანხა დაბრუნდა", refund_check_required: "დაბრუნება გადასამოწმებელია",
+      partial: "თანხის ნაწილი დაბრუნდა",
+    }
+    return (events[code.slice(6)] ?? "პერსონალური შეთავაზება") + (extra ? " · " + extra : "")
+  }
   const gel = extra ? ` · ${extra} ₾` : "", brand = extra ? `: ${extra}` : ""
   return ({
     registered: "დარეგისტრირდა",

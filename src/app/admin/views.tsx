@@ -26,7 +26,7 @@ function ago(value: string) {
 }
 const Time = ({ value }: { value: string }) => <time dateTime={value} title={moment(value)}>{ago(value)}</time>
 const Head = ({ title, children }: { title: string; children?: ReactNode }) => <header className="adm-head"><h1>{title}</h1>{children}</header>
-const Testing = () => <p className="adm-test">ყველა გადახდა სატესტოა. ეს თანხები შემოსავალი არ არის.</p>
+const Testing = () => <p className="adm-test">სატესტო შეკვეთების თანხები შემოსავალში არ შედის.</p>
 
 // ---- Today ------------------------------------------------------------------
 
@@ -59,21 +59,25 @@ export function TodayList({ items, link = true }: { items: TodayItem[]; link?: b
     <h2>{item.title}</h2>
     <p>{link && item.ownerId ? <Link href={personLink(item.ownerId)}>{item.person}</Link> : item.person}{item.detail && <> · {item.detail}</>}</p>
     {item.note && <blockquote>{item.note}</blockquote>}
+    {item.key.startsWith("offer-") && <Link href={"/admin/offers?show=check#" + item.key}>შეთავაზების გადამოწმება →</Link>}
     {(item.request || item.event) && <div className="adm-actions"><Actions item={item} /></div>}
   </li>)}</ul>
 }
 
-export function TodayView({ items, facts, saved, changed }: { items: TodayItem[]; facts: DayFacts; saved: boolean; changed: boolean }) {
+export function TodayView({ items, facts, saved, changed, pendingOffers = 0 }: { items: TodayItem[]; facts: DayFacts; saved: boolean; changed: boolean; pendingOffers?: number }) {
   const open = items.filter(i => i.request?.status !== "working"), working = items.filter(i => i.request?.status === "working")
+  const waiting = open.length + pendingOffers
   return <>
-    <Head title={open.length ? `გადასახედია ${open.length} საქმე` : "გადასახედი არაფერია"}>
+    <Head title={waiting ? `გადასახედია ${waiting} საქმე` : "გადასახედი არაფერია"}>
       <p>{new Date().toLocaleDateString("ka-GE", { timeZone: zone, weekday: "long", day: "numeric", month: "long" })}</p>
+      <Link href="/admin/offers">პერსონალური შეთავაზებები</Link>
     </Head>
     {saved && <p role="status" className="cab-notice">ცვლილება შენახულია.</p>}
     {changed && <p role="alert" className="cab-alert">ეს საქმე უკვე შეცვლილია, შესაძლოა კლიენტმა გააუქმა. ქვემოთ ახალი მდგომარეობაა.</p>}
     <div className="adm-split">
       <div>
-        {open.length ? <TodayList items={open} /> : <p className="adm-quiet">აქ საქმე მხოლოდ მაშინ გამოჩნდება, როცა ადამიანი დასჭირდება.</p>}
+        {pendingOffers > 0 && <p className="cab-notice"><Link href="/admin/offers?show=claimed">მიმღების დადასტურებას ელოდება {pendingOffers} შეთავაზება →</Link></p>}
+        {open.length ? <TodayList items={open} /> : !waiting && <p className="adm-quiet">აქ საქმე მხოლოდ მაშინ გამოჩნდება, როცა ადამიანი დასჭირდება.</p>}
         {!!working.length && <section className="adm-block"><h2 className="adm-label">მიმდინარეობს</h2><TodayList items={working} /></section>}
       </div>
       <aside>
@@ -81,7 +85,7 @@ export function TodayView({ items, facts, saved, changed }: { items: TodayItem[]
         <dl className="adm-facts">
           <div><dt>რეგისტრაცია</dt><dd>{facts.registered}</dd></div>
           <div><dt>დასრულებული კვლევა</dt><dd>{facts.studies}</dd></div>
-          <div><dt>დადასტურებული გადახდა</dt><dd>{facts.payments}</dd></div>
+          <div><dt>გადახდა საქართველოს ბანკით</dt><dd>{facts.payments}</dd></div>
           <div><dt>მოდელების ხარჯი</dt><dd>{usd(facts.usd)}</dd></div>
         </dl>
       </aside>
@@ -98,6 +102,7 @@ const filters: { key: string; label: string; has: Segment[] }[] = [
   { key: "paying", label: "გამოწერა აქვს", has: ["paying", "refund"] },
   { key: "former", label: "წავიდა", has: ["former"] },
 ]
+const planSource = (p: Person) => p.source === "bog" ? "პერსონალური შეთავაზება" : p.source === "grant" ? "უფასო წვდომა" : periodName(p.period) + " · სატესტო"
 const SegmentTag = ({ value }: { value: Segment }) => <span className="adm-tag" data-segment={value}>{segmentLabels[value]}</span>
 
 export function PeopleView({ people, search, filter, stats }: { people: Person[]; search: string; filter: string; stats: boolean }) {
@@ -118,7 +123,7 @@ export function PeopleView({ people, search, filter, stats }: { people: Person[]
       <thead><tr><th scope="col">ადამიანი</th><th scope="col">სად არის</th><th scope="col">ბრენდი</th><th scope="col">ბოლოს შემოვიდა</th><th scope="col" className="num">ხარჯი ამ თვეში</th></tr></thead>
       <tbody>{shown.map(p => <tr key={p.id}>
         <th scope="row"><Link href={personLink(p.id)}>{p.name}</Link><small>{p.email}</small></th>
-        <td><SegmentTag value={p.segment} />{p.plan && <small>{planName(p.plan)}, {periodName(p.period)}</small>}</td>
+        <td><SegmentTag value={p.segment} />{p.plan && <small>{planName(p.plan)}, {planSource(p)}</small>}</td>
         <td data-label="ბრენდი" data-none={!p.brands.length || undefined}>{p.brands.join(", ") || "—"}</td>
         <td data-label="ბოლოს შემოვიდა" data-none={!p.lastSeenAt || undefined}>{p.lastSeenAt ? <Time value={p.lastSeenAt} /> : "—"}</td>
         <td data-label="ხარჯი ამ თვეში" className="num"><Cost value={p.monthUsd} /></td>
@@ -136,7 +141,7 @@ const work: Record<string, string> = { queued: "რიგშია", running: "�
 const failures: Record<string, string> = { technical: "ტექნიკური შეფერხება", busy: "სერვისი გადატვირთული იყო", unavailable: "საიტი ვერ გაიხსნა", insufficient: "ინფორმაცია არ ეყო" }
 
 export function PersonView({ detail: d, items, rate, testing }: { detail: PersonDetail; items: TodayItem[]; rate: Rate; testing: boolean }) {
-  const p = d.person, first = [...d.orders].reverse().find(o => o.cycleStart)
+  const p = d.person, first = [...d.orders].reverse().find(o => o.cycleStart && o.source === "bog")
   const monthly = p.plan && p.period ? monthlyGel(p.plan, p.period) : null
   const steps: { name: string; done: boolean; text: string }[] = [
     { name: "რეგისტრაცია", done: true, text: day(p.joinedAt) + (p.segment === "unverified" ? ", ელფოსტა დასადასტურებელია" : "") },
@@ -146,7 +151,8 @@ export function PersonView({ detail: d, items, rate, testing }: { detail: Person
   ]
   return <>
     <Link href="/admin/people" className="adm-more">← ადამიანები</Link>
-    <Head title={p.name}><p><a href={"mailto:" + p.email}>{p.email}</a></p><SegmentTag value={p.segment} /></Head>
+    <Head title={p.name}><p><a href={"mailto:" + p.email}>{p.email}</a></p><SegmentTag value={p.segment} />
+      <Link prefetch={false} href={"/admin/offers?person=" + encodeURIComponent(p.id) + "#create"}>პერსონალური შეთავაზების შექმნა</Link></Head>
     <ol className="adm-steps">{steps.map(s => <li key={s.name} data-done={s.done}><strong>{s.name}</strong><span>{s.text}</span></li>)}</ol>
     {!!items.length && <section className="adm-block"><h2 className="adm-label">გადასახედი</h2><TodayList items={items} link={false} /></section>}
 
@@ -170,7 +176,7 @@ export function PersonView({ detail: d, items, rate, testing }: { detail: Person
       {d.publishing.published + d.publishing.failed + d.publishing.unresolved > 0 && <p>პოსტები: გამოქვეყნდა {d.publishing.published}, ჩავარდა {d.publishing.failed}, შედეგი უცნობია {d.publishing.unresolved}.</p>}
     </section>
 
-    <section className="adm-block"><h2>გადახდები</h2>{testing && !!d.orders.length && <Testing />}
+    <section className="adm-block"><h2>გადახდები და წვდომა</h2>{testing && d.orders.some(o => o.source === "test") && <Testing />}
       {d.orders.length ? <Orders orders={d.orders} /> : <p className="adm-quiet">შეკვეთა ჯერ არ აქვს.</p>}</section>
     {!!d.requests.length && <section className="adm-block"><h2>მოთხოვნები</h2><ul className="adm-plainlist">{d.requests.map(r => <li key={r.id}>
       <strong>{requestLabels[r.kind]}</strong> · {r.brand} · {requestStatusLabels[r.status]} · {day(r.createdAt)}{r.note && <blockquote>{r.note}</blockquote>}</li>)}</ul></section>}
@@ -192,24 +198,29 @@ function Orders({ orders, person }: { orders: Order[]; person?: boolean }) {
       <td data-label="მდგომარეობა">{orderState(o)}</td><td data-label="თანხა" className="num">{gel(o.amountGel)}</td></tr>)}</tbody></table>
 }
 const within = (date: string, days: number) => Date.parse(date) < Date.now() + days * 86_400_000
-export function MoneyView({ current, recent, testing }: { current: Order[]; recent: Order[]; testing: boolean }) {
-  const active = current.filter(o => !o.refundRequestedAt)
-  const monthly = active.reduce((sum, o) => sum + (monthlyGel(o.plan, o.period) ?? 0), 0)
-  const ending = active.filter(o => within(o.cycleEnd!, 14))
+export function MoneyView({ current, recent, testOrders, testing }: { current: Order[]; recent: Order[]; testOrders: Order[]; testing: boolean }) {
+  const live = current.filter(o => o.source !== "test")
+  const paid = live.filter(o => o.source === "bog" && !o.refundRequestedAt)
+  const ending = live.filter(o => !o.refundRequestedAt && within(o.cycleEnd!, 14))
+  const activeTests = current.filter(o => o.source === "test")
   return <>
-    <Head title="ფული">{testing && <Testing />}</Head>
+    <Head title="ფული"><Link href="/admin/offers">პერსონალური შეთავაზებების მართვა →</Link></Head>
     <dl className="adm-figures">
-      <div><dt>მოქმედი გამოწერა</dt><dd>{active.length}</dd></div>
-      <div><dt>თვიური ღირებულება</dt><dd>{gel(Math.round(monthly))}</dd><small>წლიური ტარიფი 12 თვეზეა გაყოფილი</small></div>
-      <div><dt>14 დღეში იწურება</dt><dd>{ending.length}</dd><small>{ending.filter(o => o.renews).length} თავად განახლდება</small></div>
+      <div><dt>მოქმედი ფასიანი პაკეტი</dt><dd>{paid.length}</dd><small>დაბრუნების მოთხოვნების გარეშე</small></div>
+      <div><dt>ამ პაკეტებში გადახდილი თანხა</dt><dd>{gel(paid.reduce((sum, o) => sum + Math.round(o.amountGel * 100), 0) / 100)}</dd>
+        <small>სრული ვადისთვის, ერთჯერადად</small></div>
+      <div><dt>მოქმედი უფასო პაკეტი</dt><dd>{live.filter(o => o.source === "grant").length}</dd></div>
+      <div><dt>14 დღეში იწურება</dt><dd>{ending.length}</dd></div>
     </dl>
-    <section className="adm-block"><h2>მოქმედი გამოწერები</h2>{current.length ? <table className="adm-table">
-      <thead><tr><th scope="col">ადამიანი</th><th scope="col">ტარიფი</th><th scope="col">მოქმედებს</th><th scope="col">შემდეგ</th></tr></thead>
-      <tbody>{current.map(o => <tr key={o.id}><th scope="row"><Link href={personLink(o.ownerId)}>{o.person}</Link></th>
-        <td data-label="ტარიფი">{planName(o.plan)}, {periodName(o.period)}</td><td data-label="მოქმედებს">{day(o.cycleEnd!)}-მდე</td>
-        <td data-label="შემდეგ">{o.refundRequestedAt ? "თანხა დაბრუნდება" : o.renews ? "თავად განახლდება" : "დასრულდება"}</td></tr>)}</tbody></table>
-      : <p className="adm-quiet">მოქმედი გამოწერა არ არის.</p>}</section>
-    <section className="adm-block"><h2>ბოლო შეკვეთები</h2>{recent.length ? <Orders orders={recent} person /> : <p className="adm-quiet">შეკვეთა ჯერ არ ყოფილა.</p>}</section>
+    <section className="adm-block"><h2>მოქმედი პაკეტები</h2>{live.length ? <Orders orders={live} person />
+      : <p className="adm-quiet">მოქმედი პაკეტი არ არის.</p>}</section>
+    <section className="adm-block"><h2>ბოლო აქტივაციები</h2>{recent.length ? <Orders orders={recent} person /> : <p className="adm-quiet">ჩანაწერები ჯერ არ არის.</p>}</section>
+    {(testing || testOrders.length > 0) && <details className="adm-offer-create">
+      <summary>სატესტო შეკვეთები · მოქმედია {activeTests.length}</summary>
+      <Testing />
+      {activeTests.length > 0 && <section className="adm-block"><h2>მოქმედი სატესტო პაკეტები</h2><Orders orders={activeTests} person /></section>}
+      {testOrders.length > 0 && <section className="adm-block"><h2>ბოლო სატესტო შეკვეთები</h2><Orders orders={testOrders} person /></section>}
+    </details>}
   </>
 }
 
@@ -260,7 +271,7 @@ export function CostsView({ costs: c, month, current, rate }: { costs: MonthCost
         <thead><tr><th scope="col">ადამიანი</th><th scope="col">ტარიფი</th><th scope="col" className="num">გამოძახება</th><th scope="col" className="num">ხარჯი</th><th scope="col" className="num">ფასის წილი</th></tr></thead>
         <tbody>{people.map(o => { const p = c.people.get(o.key), monthly = p?.plan && p.period ? monthlyGel(p.plan, p.period) : null
           return <tr key={o.key || "deleted"}><th scope="row">{p ? <Link href={personLink(o.key)}>{p.name}</Link> : "წაშლილი ანგარიშები"}{p && <small>{p.email}</small>}</th>
-            <td data-label="ტარიფი">{p?.plan ? `${planName(p.plan)}, ${periodName(p.period)}` : p ? "უფასო" : "—"}</td><td data-label="გამოძახება" className="num">{number(o.calls)}</td>
+            <td data-label="ტარიფი">{p?.plan ? `${planName(p.plan)}, ${p.period ? periodName(p.period) + " · სატესტო" : "პერსონალური შეთავაზება"}` : p ? "უფასო" : "—"}</td><td data-label="გამოძახება" className="num">{number(o.calls)}</td>
             <td data-label="ხარჯი" className="num"><Cost value={o.usd} /></td>
             <td data-label="ფასის წილი" className="num" data-none={!monthly || !rate || undefined}>{monthly && rate ? percent(o.usd * rate.rate, monthly) : "—"}</td></tr> })}</tbody>
       </table></section>

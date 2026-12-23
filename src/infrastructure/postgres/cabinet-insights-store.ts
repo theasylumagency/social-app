@@ -9,7 +9,7 @@ import { prepareReview, ReviewConflict, type OwnerInsights } from "./social-stra
 // workspace subscription. Reading insights must never renew a checkout.
 const scope = `FROM brands b JOIN workspaces w ON w.id=b.workspace_id
   LEFT JOIN brand_profiles bp ON bp.brand_id=b.id
-  JOIN sandbox_checkouts c ON c.workspace_id=w.id AND c.state='approved'
+  JOIN billing_access c ON c.workspace_id=w.id AND c.state='approved'
     AND c.demo_expired_at IS NULL AND c.demo_refund_at IS NULL AND c.cycle_end>now()
   WHERE w.owner_user_id=$1 AND b.id=$2 AND NOT coalesce(bp.archived,false)`
 const headers = { "Cache-Control": "private, no-store" }
@@ -26,7 +26,7 @@ export async function cabinetInsights(pool: Pool, owner: string, form: FormData)
   try {
     await c.query("BEGIN")
     const editing = action === "insights.save"
-    const allowed = await c.query("SELECT b.id " + scope + (editing ? " FOR UPDATE OF w,b,c" : ""), [owner, brand])
+    const allowed = await c.query("SELECT b.id " + scope + (editing ? " FOR UPDATE OF w,b" : ""), [owner, brand])
     if (!allowed.rowCount) {
       await c.query("ROLLBACK")
       return error("გადაამოწმეთ ბრენდი და გამოწერა.", 403)

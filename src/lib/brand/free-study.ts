@@ -43,7 +43,7 @@ const eligible=`SELECT 1 FROM auth_user u LEFT JOIN workspaces w ON w.owner_user
   WHERE u.id=$1 AND u."emailVerified"
     AND NOT EXISTS (SELECT 1 FROM brands b WHERE b.workspace_id=w.id)
     AND NOT EXISTS (SELECT 1 FROM workspace_subscriptions s WHERE s.workspace_id=w.id)
-    AND NOT EXISTS (SELECT 1 FROM sandbox_checkouts c WHERE c.workspace_id=w.id
+    AND NOT EXISTS (SELECT 1 FROM billing_access c WHERE c.workspace_id=w.id
       AND (c.cycle_start IS NOT NULL OR c.state IN ('approved','reversed')))`
 
 export async function canStartStudy(pool:Pool|PoolClient,owner:string):Promise<boolean>{

@@ -21,9 +21,9 @@ test("guest handoff, one-week cooldown, no double spend, two lifetime credits an
   await admin.query("CREATE SCHEMA "+schema)
   const pool=new Pool({connectionString:process.env.DATABASE_URL,options:"-c search_path="+schema})
   t.after(async()=>{await pool.end();await admin.query("DROP SCHEMA "+schema+" CASCADE");await admin.end()})
-  await pool.query("CREATE TABLE workspaces(id text primary key,owner_user_id text unique)")
+  await pool.query("CREATE TABLE auth_user(id text primary key); CREATE TABLE workspaces(id text primary key,owner_user_id text unique)")
   await pool.query("CREATE TABLE brands(id text primary key,workspace_id text references workspaces(id))")
-  for(const file of ["0020_authenticated_sandbox","0021_account_previews","0022_workspace_access"])await pool.query(await readFile(new URL("../db/migrations/"+file+".sql",import.meta.url),"utf8"))
+  for(const file of ["0020_authenticated_sandbox","0021_account_previews","0022_workspace_access","0023_flitt_test_merchant","0037_personal_offers"])await pool.query(await readFile(new URL("../db/migrations/"+file+".sql",import.meta.url),"utf8"))
   let calls=0
   const reader=async (name:string)=>{calls++;return {name,url:"https://"+name,description:"sample",topics:[],contact:false}}
   const v={browser:"own",network:"one"}

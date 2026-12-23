@@ -31,7 +31,7 @@ export async function queueFreeResearch(pool:Pool,owner:string,action:"start"|"r
     const allowed=await db.query(`SELECT 1 FROM workspaces w JOIN auth_user u ON u.id=w.owner_user_id
       WHERE w.id=$1 AND u.id=$2 AND u."emailVerified"
       AND NOT EXISTS(SELECT 1 FROM workspace_subscriptions WHERE workspace_id=w.id)
-      AND NOT EXISTS(SELECT 1 FROM sandbox_checkouts WHERE workspace_id=w.id
+      AND NOT EXISTS(SELECT 1 FROM billing_access WHERE workspace_id=w.id
           AND (cycle_start IS NOT NULL OR state IN ('approved','reversed')))`,[workspace,owner])
     if(!allowed.rowCount)return null
     const old=(await db.query<Row>(`SELECT *,lease_until<=now() AS stale FROM free_studies

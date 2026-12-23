@@ -8,11 +8,12 @@ import "../cabinet/palette.css"
 
 const icons = { today: "target", people: "brand", money: "wallet", costs: "results", log: "clock" } as const
 
-export async function AdminShell({ section, name, waiting, children }: { section: AdminSection; name: string; waiting: number; children: ReactNode }) {
+export async function AdminShell({ section, name, waiting, children }: { section: AdminSection | "offers"; name: string; waiting: number; children: ReactNode }) {
   const mode = (await cookies()).get("unda-theme")?.value
   const links: DockLink[] = [
     ...ADMIN_SECTIONS.map(key => ({ key, text: adminSectionLabels[key], icon: icons[key], href: key === "today" ? "/admin" : "/admin/" + key,
       current: key === section, more: key === "log", ...(key === "today" ? { badge: waiting } : {}) })),
+    { key: "offers", text: "შეთავაზებები", icon: "connections", href: "/admin/offers", more: true, current: section === "offers" },
     { key: "account", text: "ჩემი კაბინეტი", icon: "settings", href: "/cabinet", more: true },
   ]
   return <CabinetShell initial={mode === "light" || mode === "dark" ? mode : "auto"} header={<SignOutButton />}

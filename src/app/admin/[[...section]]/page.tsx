@@ -3,10 +3,12 @@ import { ADMIN_SECTIONS, adminSectionLabels, monthRange, orderToday, type AdminS
 import { usdToGel } from "../../../infrastructure/exchange-rate"
 import { listPeople, readLastDay, readLog, readMoney, readMonthCosts, readPerson, readToday } from "../../../infrastructure/postgres/admin-console-store"
 import { studyAdmin } from "../../../lib/brand/study-metrics"
+import { countPendingOffers, listOffers } from "../../../lib/billing/offers"
 import { requireInternalAdmin } from "../../_server/admin"
 import { getDatabasePool } from "../../_server/database"
 import { testingPayments } from "../../_server/sandbox"
 import { AdminShell } from "../shell"
+import { OffersView } from "../offers"
 import { CostsView, LogView, MoneyView, PeopleView, PersonView, TodayView } from "../views"
 import "../admin.css"
 
@@ -16,21 +18,27 @@ const isSection = (value: string): value is AdminSection => (ADMIN_SECTIONS as r
 export const dynamic = "force-dynamic"
 export async function generateMetadata({ params }: Props) {
   const section = (await params).section?.[0] ?? "today"
-  return { title: (isSection(section) ? adminSectionLabels[section] : "ადმინი") + " — UNDA ადმინი", robots: { index: false, follow: false } }
+  return { title: (section === "offers" ? "შეთავაზებები" : isSection(section) ? adminSectionLabels[section] : "ადმინი") + " — UNDA ადმინი", robots: { index: false, follow: false } }
 }
 
 export default async function AdminPage({ params, searchParams }: Props) {
   const [{ section: path = [] }, query] = await Promise.all([params, searchParams])
   const section = path[0] ?? "today", id = path[1]
-  if (!isSection(section) || path[0] === "today" || path.length > (section === "people" ? 2 : 1)) notFound()
+  if ((section !== "offers" && !isSection(section)) || path[0] === "today" || path.length > (section === "people" ? 2 : 1)) notFound()
   const { user } = await requireInternalAdmin("/admin" + path.map(p => "/" + encodeURIComponent(p)).join(""))
   const pool = getDatabasePool(), current = monthRange(null)
   const text = (key: string) => typeof query[key] === "string" ? query[key] : ""
-  const items = orderToday(await readToday(pool, current))
+  const [today, pendingOffers] = await Promise.all([readToday(pool, current), countPendingOffers(pool)])
+  const items = orderToday(today)
   const testing = testingPayments()
 
   let view
-  if (section === "people" && id) {
+  if (section === "offers") {
+    const person = text("person")
+    const [offers, target] = await Promise.all([listOffers(pool), person ? readPerson(pool, person, current) : null])
+    if (person && !target) notFound()
+    view = <OffersView offers={offers} email={target?.person.email ?? ""} show={text("show")} issue={text("issue")} saved={text("saved")} />
+  } else if (section === "people" && id) {
     const [detail, rate] = await Promise.all([readPerson(pool, decodeURIComponent(id), current), usdToGel()])
     if (!detail) notFound()
     view = <PersonView detail={detail} items={items.filter(i => i.ownerId === detail.person.id)} rate={rate} testing={testing} />
@@ -43,7 +51,7 @@ export default async function AdminPage({ params, searchParams }: Props) {
     const [costs, rate] = await Promise.all([readMonthCosts(pool, month, monthRange(month.previous)), usdToGel()])
     view = <CostsView costs={costs} month={month} current={current.key} rate={rate} />
   } else if (section === "log") view = <LogView entries={await readLog(pool)} />
-  else view = <TodayView items={items} facts={await readLastDay(pool)} saved={text("saved") === "1"} changed={text("issue") === "changed"} />
+  else view = <TodayView items={items} pendingOffers={pendingOffers} facts={await readLastDay(pool)} saved={text("saved") === "1"} changed={text("issue") === "changed"} />
 
-  return <AdminShell section={section} name={user.name || "ადმინი"} waiting={items.filter(i => i.request?.status !== "working").length}>{view}</AdminShell>
+  return <AdminShell section={section} name={user.name || "ადმინი"} waiting={pendingOffers + items.filter(i => i.request?.status !== "working").length}>{view}</AdminShell>
 }

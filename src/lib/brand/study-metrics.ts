@@ -74,7 +74,7 @@ export async function recordStudyShare(pool: Pool, owner: string, kind: ShareAct
     const result = await pool.query(`INSERT INTO study_daily_totals(day,click,share,copy)
       SELECT ${localDay},$2,$3,$4 FROM free_studies f
       WHERE f.owner_id=$1 AND f.status='ready' AND NOT EXISTS (
-        SELECT 1 FROM sandbox_checkouts c WHERE c.workspace_id=f.workspace_id
+        SELECT 1 FROM billing_access c WHERE c.workspace_id=f.workspace_id
         AND (c.cycle_start IS NOT NULL OR c.state IN ('approved','reversed')))
         AND NOT EXISTS (SELECT 1 FROM workspace_subscriptions s WHERE s.workspace_id=f.workspace_id)
       ON CONFLICT(day) DO UPDATE SET
@@ -138,7 +138,7 @@ export async function readStudyStats(pool: Pool, user: Viewer) {
   if (!studyAdmin(user)) return null
   const {rows:[row]} = await pool.query<Totals>(`WITH activation AS (
       SELECT w.owner_user_id AS owner_id, min(coalesce(c.cycle_start,c.created_at)) AS activated
-      FROM workspaces w JOIN sandbox_checkouts c ON c.workspace_id=w.id
+      FROM workspaces w JOIN billing_access c ON c.workspace_id=w.id
       WHERE c.state='approved' AND c.demo_refund_at IS NULL
       GROUP BY w.owner_user_id
     ), studies AS (

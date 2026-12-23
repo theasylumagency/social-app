@@ -14,7 +14,7 @@ export async function overviewAccounts(pool: Pool | PoolClient, owner: string, b
     JOIN brands b ON b.id=a.brand_id JOIN workspaces w ON w.id=b.workspace_id
     LEFT JOIN brand_profiles bp ON bp.brand_id=b.id
     WHERE w.owner_user_id=$1 AND b.id=$2 AND NOT COALESCE(bp.archived,false)
-      AND EXISTS (SELECT 1 FROM sandbox_checkouts c WHERE c.workspace_id=w.id AND c.state='approved'
+      AND EXISTS (SELECT 1 FROM billing_access c WHERE c.workspace_id=w.id AND c.state='approved'
         AND c.demo_refund_at IS NULL AND c.demo_expired_at IS NULL AND c.cycle_end>now())
       AND a.provider='zernio' AND a.binding_status='active' AND a.connection_status='connected'
     ORDER BY a.channel,a.id`,[owner,brand])).rows

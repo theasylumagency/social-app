@@ -30,7 +30,9 @@ export function active(order?: Order | null) {
 }
 // Calculate in tetri, in whole remaining days, so the preview and checkout agree.
 // Never start a payment that might straddle a scheduled renewal.
+export function personal(m?:Order|null) {return m?.merchant_id==="bog"||m?.merchant_id==="grant"}
 export function upgradeAmount(m:Membership,choice:Choice,now=Date.now()) {
+  if(personal(m))return null
   const old=selection(m.access_plan,m.access_period), next=selection(choice.plan,choice.period)
   const remaining=m.cycle_end.getTime()-now
   if (!next||!old||next.period!==old.period||next.amount<=old.amount||remaining<=35*60000) return null
@@ -60,6 +62,11 @@ export async function brandCount(c:PoolClient,workspace:string){
 // Only historical public-demo orders have local simulations. Never renew a personal
 // merchant order without a separate signed approval from Flitt.
 export async function membership(c:PoolClient,workspace:string):Promise<Membership|null>{
+  const {rows:[offer]}=await c.query<Membership>(`SELECT *,NULL::text AS url,''::text AS pid,false AS save_card,
+    NULL::text AS token_box,NULL::text AS token_source,NULL::timestamptz AS refund_sent_at
+    FROM billing_access WHERE workspace_id=$1 AND merchant_id IN ('bog','grant') AND state='approved'
+    AND demo_refund_at IS NULL AND cycle_start<=now() AND cycle_end>now() ORDER BY cycle_start DESC LIMIT 1`,[workspace])
+  if(offer)return offer
   const {rows:[m]}=await c.query<Membership>(`SELECT * FROM sandbox_checkouts WHERE workspace_id=$1 AND state='approved'
     AND demo_refund_at IS NULL AND demo_expired_at IS NULL FOR UPDATE`,[workspace])
   if(!m) return null
@@ -92,6 +99,7 @@ export function sandboxStore(pool: Pool, api: Gateway = flitt) {
   }
   async function inspect(c:PoolClient,workspace:string,force:boolean){
     let current=await membership(c,workspace)
+    if(current&&personal(current))return {readAt:Date.now(),current,last:current as Order,pending:null}
     const {rows:[recent]}=await c.query<Order>(
       "SELECT * FROM sandbox_checkouts WHERE workspace_id=$1 ORDER BY created_at DESC,id DESC LIMIT 1",[workspace])
     let last=recent??null
@@ -142,7 +150,7 @@ export function sandboxStore(pool: Pool, api: Gateway = flitt) {
     renewalReady,
     async read(owner:string){ const a=await account(owner);return a.current??a.last },
     async first(owner:string){
-      const {rows}=await pool.query<Order>(`SELECT s.* FROM sandbox_checkouts s JOIN workspaces w ON s.workspace_id=w.id
+      const {rows}=await pool.query<Order>(`SELECT s.* FROM billing_access s JOIN workspaces w ON s.workspace_id=w.id
         WHERE w.owner_user_id=$1 AND s.cycle_start IS NOT NULL AND s.replaces IS NULL AND s.renewal_of IS NULL ORDER BY s.checked_at,s.id LIMIT 1`,[owner])
       return rows[0]??null
     },
@@ -150,7 +158,7 @@ export function sandboxStore(pool: Pool, api: Gateway = flitt) {
       const {workspaceId}=await ensurePersonalWorkspace(pool,owner)
       return serialized(pool,workspaceId,async c=>{
         const {current,pending}=await inspect(c,workspaceId,false)
-        if(!current||pending||current.refund_requested_at)return false
+        if(!current||personal(current)||pending||current.refund_requested_at)return false
         if(current.merchant_id!==flitt.legacyId&&["renew","schedule"].includes(action)
           &&(!current.token_box||!await renewalReady(c)))return false
         if(action==="refund"){
@@ -235,6 +243,7 @@ export function sandboxStore(pool: Pool, api: Gateway = flitt) {
       if(!q)throw Error("Invalid plan")
       const {workspaceId}=await ensurePersonalWorkspace(pool,owner)
       return serialized(pool,workspaceId,async c=>{
+        if((await c.query("SELECT 1 FROM personal_offers WHERE workspace_id=$1 AND status='processing'",[workspaceId])).rowCount)return null
         if(expected?.save&&!await renewalReady(c))return null
         const {pending,current}=await inspect(c,workspaceId,true)
         if(pending){

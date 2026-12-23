@@ -128,3 +128,45 @@
   .adm-log li { grid-template-columns: 52px minmax(0, 1fr); }
   .adm-log li > :last-child { grid-column: 2; }
 }
+
+/* Personal offers use the same typography and controls as the rest of the admin. */
+.adm-offer-create { background: var(--paper); border: 1px solid var(--line); border-radius: 18px; padding-inline: clamp(16px, 3vw, 28px); }
+.adm-offer-create summary { padding-block: 18px; cursor: pointer; color: var(--blue); font-weight: 600; font-size: 18px; }
+.adm-offer-create[open] { padding-bottom: 24px; }
+.adm-offer-create :is(form, .adm-block) { margin-top: 20px; display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); }
+.adm-offer-fields { border: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 20px 32px; min-width: 0; padding: 0; margin: 0; }
+.adm-offer-fields label { font-weight: 560; }
+.adm-offer-fields :is(label, .adm-quiet) { display: block; }
+.adm-offer-fields .adm-quiet { display: inline; font-size: 14px; font-weight: 400; }
+.adm-offer-fields small { margin-top: 5px; }
+.adm-offer-fields :is(input, select, textarea), .adm-offer-copy input {
+  display: block; margin-top: 6px; padding: 9px 12px; min-width: 0; min-height: 46px; width: 100%; border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--line), var(--muted) 35%); background: var(--paper); color: var(--ink);
+  font: inherit; font-weight: 400;
+}
+.adm-offer-fields textarea { resize: vertical; }
+.adm-offer-fields [aria-invalid] { border-color: var(--danger); }
+.adm-offer-fields [aria-invalid] + small, .adm-offer-list [data-state=review] .adm-meta span { color: var(--danger); }
+.adm-offer-term { display: grid; grid-template-columns: minmax(0, 1fr) minmax(95px, 1fr); gap: 8px; }
+.adm-offer-create .adm-button { justify-self: start; }
+.adm-offer-create .adm-button:disabled { cursor: wait; opacity: .7; }
+.adm-offer-list li { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; gap: 10px; scroll-margin-top: 16px; }
+.adm-offer-list li:target { box-shadow: inset 4px 0 var(--blue); padding-left: 16px; }
+.adm-offer-list h3, .adm-offer-list strong { color: var(--ink); font-size: 17px; margin-bottom: 0; font-weight: 560; }
+.adm-offer-list .adm-meta { flex-wrap: wrap; gap: 4px 16px; }
+.adm-offer-list :is([data-state=active], [data-state=open]) .adm-meta span { color: var(--green); }
+.adm-offer-list :is([data-state=claimed], [data-state=approved]) .adm-meta span { color: var(--blue); }
+.adm-offer-list .adm-confirm > div { max-width: min(46ch, 100%); }
+.adm-offer-list .adm-confirm[open] { flex-basis: 100%; }
+.adm-offer-list [data-state=claimed] .adm-actions > form { flex: 1 0 100%; }
+.adm-offer-list .adm-button[name=action]:is([value=refund], [value=retryRefund], [value=revoke]) { color: var(--danger); }
+.adm-offer-check { display: flex; gap: 10px; align-items: center; cursor: pointer; min-height: 44px; margin-bottom: 6px; }
+.adm-offer-check input { flex: none; width: 20px; height: 20px; accent-color: var(--blue); }
+.adm-offer-copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; max-width: 760px; gap: 8px 12px; }
+.adm-offer-copy input { margin-top: 0; }
+.adm-offer-copy small { grid-column: 1 / -1; color: var(--green); }
+.adm-offer-copy small:empty { display: none; }
+@media (max-width: 700px) {
+  .adm-offer-fields, .adm-offer-copy { grid-template-columns: minmax(0, 1fr); }
+  .adm-offer-copy .adm-button { justify-self: start; }
+}

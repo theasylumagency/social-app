@@ -24,9 +24,9 @@ export async function cabinetWeek(pool:Pool,owner:string,brand:string,start:stri
     const args=[owner,brand,start]
     const live=(await db.query<{name:string}>(`SELECT coalesce(p.name,'ბრენდი') name
       FROM brands b JOIN workspaces w ON w.id=b.workspace_id LEFT JOIN brand_profiles p ON p.brand_id=b.id
-      JOIN sandbox_checkouts c ON c.workspace_id=w.id AND c.state='approved'
+      JOIN billing_access c ON c.workspace_id=w.id AND c.state='approved'
         AND c.demo_expired_at IS NULL AND c.demo_refund_at IS NULL AND c.cycle_end>now()
-      WHERE w.owner_user_id=$1 AND b.id=$2 AND NOT coalesce(p.archived,false) FOR UPDATE OF b,c`,[owner,brand])).rows[0]
+      WHERE w.owner_user_id=$1 AND b.id=$2 AND NOT coalesce(p.archived,false) FOR UPDATE OF b,w`,[owner,brand])).rows[0]
     if(!live){await db.query("ROLLBACK");return null}
     const last=(await db.query(`SELECT id::text FROM cabinet_strategy_events WHERE actor_id=$1 AND brand_id=$2 ORDER BY cabinet_strategy_events.id DESC LIMIT 1`,[owner,brand])).rows[0]
     const accounts=await overviewAccounts(db,owner,brand)

@@ -19,7 +19,7 @@ try{
     SELECT b.id AS brand,w.owner_user_id AS owner FROM approved a JOIN brands b ON b.id=a.brand_id
       JOIN workspaces w ON w.id=b.workspace_id AND w.owner_user_id=a.actor_id
       JOIN brand_profiles bp ON bp.brand_id=b.id AND NOT bp.archived
-      JOIN sandbox_checkouts c ON c.workspace_id=w.id AND c.state='approved'
+      JOIN billing_access c ON c.workspace_id=w.id AND c.state='approved'
         AND c.demo_expired_at IS NULL AND c.demo_refund_at IS NULL AND c.cycle_end>now()
       WHERE ((a.recorded_at AT TIME ZONE 'UTC')::date<$2::date AND NOT EXISTS (SELECT 1 FROM cabinet_strategy_events e WHERE e.brand_id=b.id AND e.kind='review' AND e.period_end=$1::date)
         OR NOT EXISTS (SELECT 1 FROM cabinet_week_versions v WHERE v.brand_id=b.id AND v.owner_id=w.owner_user_id AND v.week_start=$3::date))
