@@ -7,8 +7,10 @@
     sudo python3 -I release-offers.py <12+ hex SHA> verify
     sudo python3 -I release-offers.py <12+ hex SHA> auth      # optional OAuth check only
     sudo python3 -I release-offers.py <12+ hex SHA> rollback
+    sudo python3 -I release-offers.py <12+ hex SHA> patch       # from the initial BOG release only
+    sudo python3 -I release-offers.py <12+ hex SHA> undo-patch
 
-Only switch and rollback change the live app. Keep all existing host overlays,
+Only switch, patch and their rollback commands change the live app. Keep all existing host overlays,
 admin settings and data. Rollback leaves the additive migration in place.
 Only keys creates /etc/unda/bog.env (root:root 0600) after successful OAuth.
 Skipping keys keeps paid checkouts disabled when this file is absent. If keys
@@ -32,6 +34,7 @@ import time
 import warnings
 
 BASE = '12507925c1fd0504e350440065bcbf7e7756bc2b'
+PATCH_BASE = '233bfc3d7057958ecfd31de99fb6643c0f558c16'
 MIGRATION = '0037_personal_offers.sql'
 ADMIN = 'george@theasylum.agency'
 ORIGIN = 'https://app.unda.pro'
@@ -400,7 +403,7 @@ def data_check(release, backup):
     require(p.returncode == 0 and b'ADMIN_DATA_OK' in p.stdout, 'an admin page fails on the real data')
 
 
-def stage(previous, release, backup, commit, files):
+def stage(previous, release, backup, commit, files, *, app_only=False):
     require(min(shutil.disk_usage(ROOT).free, shutil.disk_usage(BACKUPS).free) > 3 * 1024 ** 3, 'less than 3 GB free')
     checkpoint = Path(tempfile.mkdtemp(prefix='unda-offers.', dir=BACKUPS))
     print('OFFERS_CHECKPOINT', checkpoint, flush=True)
@@ -412,7 +415,8 @@ def stage(previous, release, backup, commit, files):
         text = (checkpoint / key).read_text()
         require('WorkingDirectory=' + str(previous) in text, 'unit path')
         (checkpoint / ('next-' + key)).write_text(text.replace(str(previous), str(release)))
-    (checkpoint / 'next-site').write_text(proxy((checkpoint / 'site').read_text()))
+    site = (checkpoint / 'site').read_text()
+    (checkpoint / 'next-site').write_text(site if app_only else proxy(site))
     (checkpoint / 'previous-admin').write_bytes(admin_setting())
     # Test the new rules in a private copy of the proxy configuration.
     sites = checkpoint / 'sites'
@@ -556,12 +560,73 @@ def installed(backup, prefix):
         require(not os.path.lexists(DROPIN), 'setting file exists: ' + DROPIN.name)
 
 
+def patch(mode, commit, release, backup):
+    """Patch one app module on top of the verified checkout. No DB, nginx or credential writes."""
+    previous = ROOT / PATCH_BASE[:12]
+    origin_backup = BACKUPS / ('unda-offers-' + previous.name)
+    target = 'src/lib/billing/offers.ts'
+    require(git('rev-parse', 'HEAD^').decode().strip() == PATCH_BASE, 'unexpected patch base')
+    require(set(git('diff', '--name-only', PATCH_BASE, commit).decode().splitlines()) ==
+            {target, SCRIPT.name, 'tests/personal-offers.integration.test.mts'}, 'unexpected patch contents')
+    undo = mode == 'undo-patch'
+    current, next_dir = (release, previous) if undo else (previous, release)
+    validate(previous)
+    smoke(current, True)
+    installed(backup if undo else origin_backup, 'next-')
+    require(credentials(True) and migrated(), 'need the configured gateway and existing tables')
+    require((previous / target).read_bytes() == blob(PATCH_BASE, target), 'live billing source drift')
+    if not undo and not os.path.lexists(backup):
+        require(not os.path.lexists(release), 'release exists without backup')
+        stage(previous, release, backup, commit, [target], app_only=True)
+    validate(release)
+    require(not backup.is_symlink() and backup.stat().st_uid == 0 and (backup / 'commit').read_text() == commit
+            and (backup / 'previous').read_text() == str(previous), 'unexpected patch checkpoint')
+    require((release / target).read_bytes() == blob(commit, target), 'patch source drift')
+    data_check(next_dir, backup)
+    smoke(current, True)
+    installed(backup if undo else origin_backup, 'next-')
+    for key, path in LIVE.items():
+        require((backup / (('next-' if undo else '') + key)).read_bytes() == path.read_bytes(), 'host drift ' + key)
+    require(busy() == 0, 'client work in progress, retry later')
+    require(sql("SELECT count(*) FROM personal_offers WHERE status IN ('processing','refund_pending');") == '0',
+            'payment in progress, retry later')
+
+    def restart(folder):
+        for key in ('web', 'job'):
+            source = backup / (('next-' if folder == release else '') + key)
+            install(source.read_bytes(), LIVE[key], LIVE[key])
+        run('systemctl', 'daemon-reload')
+        run('systemctl', 'restart', WEB.name)
+        for _ in range(30):
+            try:
+                if probe('/login') == '200':
+                    break
+            except RuntimeError:
+                pass
+            time.sleep(1)
+        installed(backup if folder == release else origin_backup, 'next-')
+        require(credentials(True), 'gateway settings')
+        smoke(folder, True)
+
+    step('patch')
+    signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGHUP, signal.SIGINT, signal.SIGTERM])
+    try:
+        restart(next_dir)
+    except BaseException:
+        restart(current)
+        print('OFFERS_RESTORED', current.name, flush=True)
+        raise
+    print('OFFERS_LIVE', next_dir.name, flush=True)
+
+
 def execute(mode, sha):
     commit = git('rev-parse', '--verify', 'HEAD').decode().strip()
     require(commit.startswith(sha) and SCRIPT.read_bytes() == blob(commit, SCRIPT.name), 'use the reviewed commit')
     release, active = ROOT / commit[:12], working(WEB)
     backup = BACKUPS / ('unda-offers-' + release.name)
     print('OFFERS_ACTIVE', active, flush=True)
+    if mode in ('patch', 'undo-patch'):
+        return patch(mode, commit, release, backup)
     if mode in ('check', 'prepare'):
         step('check')
         require(not os.path.lexists(release) and not os.path.lexists(backup), 'this commit is already prepared')
@@ -584,6 +649,8 @@ def execute(mode, sha):
     require(backup.is_dir() and not backup.is_symlink() and backup.stat().st_uid == 0
             and (backup / 'commit').read_text() == commit, 'run prepare first')
     previous = Path((backup / 'previous').read_text())
+    if previous.name == PATCH_BASE[:12]:
+        require(mode in ('auth', 'verify'), 'use patch or undo-patch for this release')
     validate(previous)
     validate(release)
     if mode == 'keys':
@@ -657,7 +724,7 @@ if __name__ == '__main__':
                 and socket.gethostname().split('.')[0] == 'unda-prod-01', 'run on unda-prod-01 as ubuntu with sudo')
         require(len(sys.argv) in (2, 3) and re.fullmatch('[0-9a-f]{12,40}', sys.argv[1]), 'arguments')
         mode = sys.argv[2] if len(sys.argv) == 3 else 'check'
-        require(mode in ('check', 'prepare', 'keys', 'switch', 'verify', 'auth', 'rollback'), 'arguments')
+        require(mode in ('check', 'prepare', 'keys', 'switch', 'verify', 'auth', 'rollback', 'patch', 'undo-patch'), 'arguments')
         with open('/run/lock/unda-public.lock', 'a') as lock:
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

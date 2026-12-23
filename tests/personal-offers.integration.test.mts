@@ -73,6 +73,10 @@ test("an invitation has one verified owner, explicit approval, exact tetri, one 
   const r=await getOffer(pool,code,"owner")
   assert.ok(r && r.status==="active" && r.endsAt && r.startsAt)
   assert.ok(!("note" in r))
+  // The admin can still be looking at a pending order after the signed callback.
+  await assert.rejects(actOnOffer(pool,"other",id,"refresh"))
+  await actOnOffer(pool,"admin",id,"refresh")
+  assert.deepEqual(await getOffer(pool,code,"owner"),r)
   assert.equal((await pool.query("SELECT * FROM offer_events WHERE event='paid'")).rowCount,1)
   assert.equal((await pool.query("SELECT * FROM sandbox_checkouts")).rowCount,0)
   assert.equal(await subscribed(pool,"owner"),true)

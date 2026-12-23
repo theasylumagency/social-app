@@ -269,6 +269,9 @@ export async function actOnOffer(pool:Pool,adminId:string,id:string,action:Actio
     return sendRefund(pool,r)
   }
   if(action==="refresh"){
+    // A callback or the buyer's return can settle the order while the admin
+    // still has the previous screen open. A stale refresh only reloads the row.
+    if(r.orderId && ["active","ended","refunded","approved","expired","revoked"].includes(r.status))return
     requireState(["processing","refund_pending","review"].includes(r.status))
     if(!r.orderId){
       // No checkout URL has ever been issued to the user. On expiration, close
