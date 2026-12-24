@@ -1,0 +1,66 @@
+#!/bin/bash
+# Read-only pilot audit from the same release and queries the admin uses.
+set -eu
+exec sudo python3 -I - <<'PY'
+import importlib.util,os,re,socket,sys,resource
+from pathlib import Path
+resource.setrlimit(resource.RLIMIT_CORE,(0,0))
+if os.geteuid()!=0 or os.environ.get('SUDO_USER')!='ubuntu' or socket.gethostname().split('.')[0]!='unda-prod-01':
+    sys.exit(1)
+os.environ['PATH']='/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin'
+spec=importlib.util.spec_from_file_location('release',Path.cwd()/'release-offers.py')
+r=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(r)
+head=r.git('rev-parse','HEAD').decode().strip()
+for f in ('a','release-offers.py'):
+    r.require((Path.cwd()/f).read_bytes()==r.blob(head,f),'local change')
+live=r.working(r.WEB)
+r.validate(live)
+script="""
+const {Pool}=require('pg')
+const {readImageCosts}=require('./src/infrastructure/postgres/image-costs.ts')
+const {readMonthCosts,readUsage}=require('./src/infrastructure/postgres/admin-console-store.ts')
+const {monthRange,summarizeCosts}=require('./src/application/admin-console/model.ts')
+const {imageAmount}=require('./src/application/admin-console/image-costs.ts')
+const {createElement:h}=require('react')
+const {renderToStaticMarkup}=require('react-dom/server')
+const {ImageCosts}=require('./src/app/admin/image-costs.tsx')
+const p=new Pool({connectionString:process.env.DATABASE_URL,options:'-c default_transaction_read_only=on -c statement_timeout=20000'})
+async function read(){
+  const m=monthRange(null)
+  const pilot=await readImageCosts(p,m,true)
+  const current=await readImageCosts(p,m)
+  const costs=await readMonthCosts(p,m,monthRange(m.previous))
+  const ledger=summarizeCosts(await readUsage(p,m)).byStage.find(row=>row.key==='images')
+  const html=renderToStaticMarkup(h(ImageCosts,{images:pilot,people:costs.people,month:m.key,pilot:true}))
+  const {rows:[counts]}=await p.query(`SELECT count(*)::int AS attempts, count(a.generation_id)::int AS files,
+    count(u.id)::int AS journal,count(g.provider_request_id)::int AS ids,
+    coalesce(sum(u.input_tokens),0) AS inputs, coalesce(sum(u.output_tokens),0) AS outputs,
+    count(*) FILTER (WHERE g.metadata ? 'firstAttachedAt')::int AS attached,
+    count(*) FILTER (WHERE g.status='succeeded' AND g.sandbox_order)::int AS successful,
+    count(*) FILTER (WHERE g.status='succeeded' AND EXISTS
+    (SELECT FROM brand_work_notes n WHERE n.brand_id=g.brand_id AND g.id::text=any(n.visuals)))::int AS drafts
+    FROM visual_generations g LEFT JOIN visual_assets a ON a.generation_id=g.id
+    LEFT JOIN model_usage u ON u.id=g.id::text AND u.stage='images'
+    WHERE g.sandbox_order AND g.started_at IS NOT NULL AND g.completed_at>='2026-12-24T00:00+04:00'
+    AND g.completed_at<'2027-01-15T00:00+04:00'`)
+  console.log('PERIOD',m.key,'calls',current.all.calls,'ledger',ledger?.calls??0)
+  console.log('PILOT',pilot.all.calls,'delivered',pilot.all.delivered,'used',pilot.all.used,'credits',pilot.all.credits)
+  for(const [k,v] of Object.entries(counts))console.log(k,v)
+  console.log('USD',imageAmount(pilot.all)?.usd?.toFixed(6)??'unknown','GEL',imageAmount(pilot.all)?.gel?.toFixed(6)??'unknown')
+  console.log('confirmed',pilot.all.confirmed,'unknown',pilot.all.unknown,'owners',pilot.byOwner.length)
+  console.log('ADMIN_RENDER_OK',html.includes('პილოტი · პირველი ვიზუალი'))
+  const wallet=(await p.query(`SELECT coalesce(sum(delta) FILTER (WHERE fund='allowance'),0) AS monthly,
+    coalesce(sum(delta) FILTER (WHERE fund='sandbox'),0) AS purchased
+    FROM visual_credit_ledger l WHERE EXISTS(SELECT FROM sandbox_checkouts s WHERE s.workspace_id=l.workspace_id AND merchant_id='pilot')`)).rows[0]
+  console.log('PILOT_WALLET',wallet.monthly,wallet.purchased)
+  if(current.all.calls!==(ledger?.calls??0)||pilot.all.calls!==counts.journal||pilot.all.delivered!==counts.files||pilot.all.credits!==counts.files||pilot.all.unknown)throw Error()
+}
+read().catch(()=>{console.log('AUDIT_REVIEW');process.exitCode=1}).finally(()=>p.end())
+"""
+p=r.node(live,'--import','tsx','-e',script,timeout=90)
+for l in p.stdout.decode().splitlines():
+    if re.fullmatch(r'[a-zA-Z0-9._ -]{1,130}',l):print(l)
+print('AUDIT_STATUS',p.returncode, 'PAYMENT_JOB',r.show('unda-test-payments.service','Result'),'TIMER',r.show('unda-test-payments.timer','ActiveState'))
+sys.exit(p.returncode)
+PY
