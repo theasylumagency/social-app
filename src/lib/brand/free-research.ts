@@ -1,3 +1,4 @@
+import {hasBusinessDescription} from "../../application/brand-discovery/source-notes"
 import {randomUUID} from "node:crypto"
 import type {Pool} from "pg"
 import {ensurePersonalWorkspace} from "../../infrastructure/postgres/workspace-store"
@@ -46,7 +47,7 @@ export async function queueFreeResearch(pool:Pool,owner:string,action:"start"|"r
     const base=old?.input??raw
     if(!base)return null
     extra=extra.trim()
-    if(extra&&(action!=="retry"||!old||base.notes.length>=12||extra.length<12||!["insufficient","unavailable"].includes(old.error)))return null
+    if(extra&&(action!=="retry"||!old||hasBusinessDescription(base.notes)||extra.length<12||!["insufficient","unavailable"].includes(old.error)))return null
     const input=validateStudy({...base,notes:[base.notes,extra].filter(Boolean).join("\n")})
     if(!input||old&&input.website!==old.input.website)return null
     const brand=old?.brand_id??"brand:"+randomUUID(), token=randomUUID()

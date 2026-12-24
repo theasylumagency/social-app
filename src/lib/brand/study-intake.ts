@@ -15,7 +15,7 @@ export type IntakeSuggestion = {
   offerQuote:string
   audience:string
   audienceQuote:string
-  questions:Omit<IntakeQuestion,"required">[]
+  questions:{id:"audience"|"priority"|"delivery"|"onsite";evidence:string;alternative:string}[]
 }
 
 const offerQuestion: IntakeQuestion = {
@@ -52,29 +52,46 @@ export function intakeBrief(input:StudyInput,source:IntakeSource,suggestion?:Int
   const excerpts=[source.name,source.title,source.description,...source.headings,source.context].map(trim)
   const backed=(quote:string)=>trim(quote).length>=4&&excerpts.some(s=>s.includes(trim(quote)))
   const fallbackName=simpleName(source.name)||simpleName(source.title)||input.name
-  const suggested=trim(suggestion?.name??"")
-  const name=!input.website?input.name:(suggested.length<=100&&plain(suggested)&&suggested&&
-    excerpts.some(s=>s.toLowerCase().includes(suggested.toLowerCase()))?suggested:fallbackName)
-  let offer="", audience=""
-  const questions:IntakeQuestion[]=[]
+  const suggested=simpleName(suggestion?.name??"")
+  const name=!input.website?input.name:(suggested&&excerpts.slice(0,2).some(s=>
+    s.toLowerCase().includes(suggested.toLowerCase()))?suggested:fallbackName)
+  const description=trim(source.description)
+  const addressed=/(?:\p{L}+სთვის|ვემსახურებ|ჩვენი მომხმარებლ|ჩვენი კლიენტ|თქვენი ბიზნეს|\b(?:for|customers|clients)\b)/iu
+  const claim=(s:string)=>plain(s)&&!s.includes("?")&&/[ა-ჰ]/u.test(s)
+  let offer="",audience=""
   if(suggestion){
-    if(plain(suggestion.offer)&&backed(suggestion.offerQuote))offer=clip(trim(suggestion.offer),240)
-    if(plain(suggestion.audience)&&backed(suggestion.audienceQuote))audience=clip(trim(suggestion.audience),140)
-    for(const q of suggestion.questions){
-      if(questions.some(prev=>prev.id===q.id)||q.id==="offer"&&offer||q.id==="audience"&&audience)continue
-      if(!plain(q.text)||!/[ა-ჰ]/u.test(q.text)||!q.text.endsWith("?")||q.text.length>140)continue
-      const reason=q.reason&&plain(q.reason)&&q.reason.length<=150?q.reason:""
-      questions.push({id:q.id,text:q.text,required:q.id==="offer",...(reason?{reason}:{})})
-    }
-  }else{
-    const description=trim(source.description)
-    if(plain(description)&&description.length>=12)offer=clip(description,240)
-    // A grammatical marker alone (e.g. "ჩვენთვის") cannot identify a buyer.
-    // Keep any audience detail inside the original excerpt in fallback mode.
-    const addressed=/(?:\p{L}+სთვის|ვემსახურებ|ჩვენი მომხმარებლ|ჩვენი კლიენტ|\b(?:for|customers|clients)\b)/iu
-    if(offer&&!addressed.test(description))questions.push(audienceQuestion)
+    if(claim(suggestion.offer)&&backed(suggestion.offerQuote))offer=clip(trim(suggestion.offer),240)
+    if(claim(suggestion.audience)&&backed(suggestion.audienceQuote))audience=clip(trim(suggestion.audience),140)
   }
-  if(!offer&&!questions.some(q=>q.id==="offer"))questions.unshift(offerQuestion)
-  questions.sort((a,b)=>Number(b.required)-Number(a.required))
+  // A missing citation should discard the generated claim, not a service
+  // already described in the source. Never replace that with a compulsory form.
+  const concrete=/მომსახურებ|წარმოებ|მიწოდებ|ვ(ამზადებ|თავაზობ|ყიდი|ქმნი|ატარებ|აკეთებ|აშენებ|ზრუნავ)|ამზადებს|ზრუნავს|მართვ|გაყიდვ|შეკვეთ|სწავლება|\b(?:offer|build|sell|provide|make|design|delivery|services)\b/iu
+  if(!offer&&plain(description)&&description.length>=12&&
+    (!suggestion||concrete.test(description)||addressed.test(description))){
+    const first=description.split(/(?<=[.!?])\s+/u)[0]!
+    offer=clip(concrete.test(first)&&first.length>=12?first:description,240)
+  }
+  const questions:IntakeQuestion[]=[]
+  if(!offer)questions.push(offerQuestion)
+  else if(!audience&&!addressed.test(description)&&(!suggestion||suggestion.questions.some(q=>q.id==="audience")))
+    questions.push(audienceQuestion)
+
+  // The model selects a missing decision. Only reviewed Georgian copy and
+  // verifiable names of the two lines of work can appear in a question.
+  for(const q of suggestion?.questions??[]){
+    if(!offer||!backed(q.evidence)||!plain(q.evidence))continue
+    if(q.id==="priority"&&!questions.some(p=>p.id==="priority")&&plain(q.alternative)&&backed(q.alternative)){
+      const a=trim(q.evidence),b=trim(q.alternative)
+      if(a.length>48||b.length>48||a.includes(b)||b.includes(a)||/[?!]/.test(a+b))continue
+      questions.push({id:"priority",required:false,
+        text:"„"+a+"“ და „"+b+"“ — რომელზე გინდა მეტი შეკვეთის მიღება?",
+        reason:"ამ პასუხით შევარჩევთ, რომელ მიმართულებას დავუთმოთ პირველი კვირა."})
+    }
+    if((q.id==="delivery"||q.id==="onsite")&&!questions.some(p=>p.id==="market")){
+      questions.push({id:"market",required:false,
+        text:q.id==="delivery"?"სად აწვდი შეკვეთებს?":"რომელ ქალაქებსა თუ რაიონებში შეგიძლია მომსახურების გაწევა?",
+        reason:"ეს დაგვეხმარება, იმ ადამიანებს მივმართოთ, ვისაც შენი შეთავაზებით სარგებლობა შეუძლია."})
+    }
+  }
   return {name,offer,audience,questions:questions.slice(0,2)}
 }

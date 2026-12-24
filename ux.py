@@ -11,6 +11,7 @@ import socket
 import sys
 
 BASE = 'af5ef845a43fe25185d5293521f31049eadd6c78'
+INITIAL = '760a68f8be2e524156f3109802cac3cd3d3b1cbb'
 SCRIPT = Path(__file__).resolve()
 HELPER = SCRIPT.with_name('graphite.py')
 spec = importlib.util.spec_from_file_location('cabinet_release', HELPER)
@@ -18,6 +19,9 @@ g = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(g)
 r, require = g.r, g.require
 EXISTING = {
+    'src/application/brand-discovery/advance.ts',
+    'src/infrastructure/web/website-discovery.ts',
+    'src/lib/brand/free-research.ts',
     'src/app/(auth)/auth-form.tsx',
     'src/app/account/page.tsx',
     'src/app/cabinet/actions.tsx',
@@ -39,6 +43,7 @@ EXISTING = {
     'src/lib/preview/website.ts',
 }
 NEW = {
+    'src/application/brand-discovery/source-notes.ts',
     'scripts/check-briefing.mts',
     'src/app/cabinet/briefing.css',
     'src/app/cabinet/briefing.tsx',
@@ -48,6 +53,8 @@ NEW = {
     'src/worker/study-intake.ts',
 }
 TESTS = {
+    'tests/brand-discovery.test.mts',
+    'tests/price-capture.test.mts',
     'tests/auth-emails.test.mts',
     'tests/brand-overview.test.mts',
     'tests/briefing.test.mts',
@@ -79,11 +86,16 @@ def smoke(folder):
 
 
 def no_drift(folder):
-    for name in EXISTING:
+    # The first UX rollout introduced the intake files. Accept its exact
+    # checked versions as well as the original graphite baseline.
+    initial = folder.name == INITIAL[:12]
+    previous = INITIAL if initial else BASE
+    added = {'src/application/brand-discovery/source-notes.ts'} if initial else NEW
+    for name in (EXISTING | NEW) - added:
         path = folder / name
-        require(not path.is_symlink() and path.is_file() and path.read_bytes() == r.blob(BASE, name),
+        require(not path.is_symlink() and path.is_file() and path.read_bytes() == r.blob(previous, name),
                 'installed source differs ' + name)
-    for name in NEW:
+    for name in added:
         require(not os.path.lexists(folder / name), 'existing file ' + name)
 
 

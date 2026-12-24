@@ -1,3 +1,4 @@
+import {hasBusinessDescription} from "../../application/brand-discovery/source-notes"
 import Link from "next/link"
 import type { ReactNode } from "react"
 import { ReportBrief, hasReportLayout } from "./report-brief"
@@ -96,7 +97,7 @@ export function StudyView({study,paid=false,invite=false,archived=false,section}
     return <section className="cab-panel" role="status"><h2>{study.name}</h2>
       <p>{siteIssue?"ვებსაიტის მთავარი გვერდიდან საკმარისი ინფორმაცია ვერ მივიღეთ.":"კვლევის დასრულება დროებით ვერ მოხერხდა."} მონაცემები შენახულია და უფასო კვლევა არ დაგიკარგავს.</p>
       {study.website&&<p>{study.website}</p>}
-      {!paid&&<Retry supplement={siteIssue&&study.notes.length<12}/>}
+      {!paid&&<Retry supplement={siteIssue&&!hasBusinessDescription(study.notes)} remaining={1400-study.notes.length-(study.notes?1:0)}/>}
     </section>
   }
   const {plan,week,evidence,research}=r

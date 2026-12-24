@@ -185,3 +185,9 @@ test("a one-time service in a pricing section still takes its standalone price",
   const [page]=await capture('<section class="pricing"><article class="service-card"><h3>Repair</h3><span class="price">29 GEL</span></article></section>')
   assert.deepEqual(page?.prices?.map(p=>[p.name,p.amount,p.currency]),[["Repair","29","GEL"]])
 })
+
+test("the research corpus retains the public metadata used in the preliminary brand review",async()=>{
+  const pages=await capture('<meta property="og:site_name" content="River Design"><meta name="description" content="ავეჯი მცირე ბინებისთვის."><main><h1>ჩვენი ნამუშევრები</h1></main>')
+  assert.match(pages[0]!.text,/River Design/)
+  assert.match(pages[0]!.text,/ავეჯი მცირე ბინებისთვის/)
+})

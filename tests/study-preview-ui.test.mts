@@ -88,7 +88,7 @@ test("intake → corrections → signature → start sends only founder correcti
     const input=validateStudy({website:data.get("website")??"",name:data.get("name")??"",notes:data.get("notes")??""})!
     if(data.get("action")==="intake")return studyIntake("owner",input,async()=>({
       name:"Clay",offer:"ჭიქები",offerQuote:"ჭიქებს",audience:"კაფეები",audienceQuote:"კაფეებისთვის",
-      questions:[{id:"market",text:"სად აწვდი შეკვეთებს?",reason:"მიწოდების არეალს გავითვალისწინებთ."}]
+      questions:[{id:"delivery",evidence:"ჭიქებს",alternative:""}]
     }),async()=>({title:mock.title,icon:null,image:null,site:{url:mock.url,name:"Clay",contact:false,topics:[],description:about}}))
     const form=new FormData()
     data.forEach((value,key)=>form.set(key,value))

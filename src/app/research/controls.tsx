@@ -377,11 +377,11 @@ function StudyReview({input,info,back}:{input:IntakeRequest;info:StudyIntake;bac
   </form>
 }
 
-export function Retry({supplement}:{supplement:boolean}){
+export function Retry({supplement,remaining=1400}:{supplement:boolean;remaining?:number}){
   const [busy,setBusy]=useState(false)
   return <form className="cab-editor" action="/research/action" method="post" onSubmit={()=>setBusy(true)}>
     <input type="hidden" name="action" value="retry"/><input type="hidden" name="confirm" value="yes"/>
-    {supplement&&<label>თუ საიტი არ იხსნება, ამავე ბრენდის აღწერაც საკმარისია<textarea name="notes" minLength={12} maxLength={1400} rows={3}/></label>}
+    {supplement&&remaining>=12&&<label>თუ საიტი არ იხსნება, ამავე ბრენდის აღწერაც საკმარისია<textarea name="notes" minLength={12} maxLength={remaining} rows={3}/></label>}
     <button className="cab-button" disabled={busy}>{busy?"ვცდილობთ ხელახლა…":"კვლევის გაგრძელება →"}</button>
   </form>
 }

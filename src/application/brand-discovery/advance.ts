@@ -1,3 +1,4 @@
+import { canContinueWithoutSite } from "./source-notes"
 import { BUYER_PROMPT, BUYER_SCHEMA, capturePrices, commercialContext, makeBuyerInput, validateBuyerResearch, type BuyerResearch } from "../../blueprints/social/brand-discovery/commercial"
 import { buildAssortment, projectAssortment } from "../../blueprints/social/brand-discovery/assortment"
 import type { AudienceHypothesis, AudienceCommunicationProfile, CommunicationEnvelope } from "../../blueprints/social/audience"
@@ -71,7 +72,7 @@ export async function advanceDiscovery(session: DiscoverySession, deps: Discover
         }
         p.sources = pages.filter(page => !page.catalogOnly).map((page, i) => ({ key: `s${i + 1}`, url: page.url, title: page.title ?? new URL(page.url).hostname, text: page.text, capturedAt: now }))
       } catch {
-        if (p.input.notes.length < 40) throw new Error("SOURCE_UNAVAILABLE")
+        if (!canContinueWithoutSite(p.input.notes)) throw new Error("SOURCE_UNAVAILABLE")
         p.sourceWarnings.push("ვებსაიტი ვერ წავიკითხეთ. ანალიზი თქვენ მიერ მოწოდებულ ინფორმაციას ეყრდნობა.")
       }
     }

@@ -66,12 +66,12 @@ test("a complete website is read once and reviewed without questions or silently
 test("unsupported claims, duplicate questions and requests for secrets are filtered; manual answers keep the supplied name",async()=>{
   const source=intakeSource(input,card)
   const result=intakeBrief(input,source,{...proposal,name:"Not in source",offerQuote:"missing evidence",
-    questions:[{id:"market",text:"რა არის შენი პაროლი?"},{id:"audience",text:"ვინ არის შენი მყიდველი?"},
-      {id:"priority",text:"რომელი შეკვეთის შესრულება შეგიძლია ამ კვირაში?"},{id:"priority",text:"რა არის პრიორიტეტი?"}]})
+    questions:[{id:"onsite",evidence:"პაროლი",alternative:""},{id:"audience",evidence:"",alternative:""},
+      {id:"priority",evidence:"ავეჯი",alternative:"მაგიდა"},{id:"priority",evidence:"ავეჯი",alternative:"მაგიდა"}]})
   assert.equal(result.name,"River")
-  assert.equal(result.offer,"")
-  assert.deepEqual(result.questions.map(q=>[q.id,q.required]),[["offer",true],["priority",false]])
-  const ask={id:"audience" as const,text:"ვისთვის დაამზადე ბოლო ნივთი?",reason:"მყიდველის საჭიროებას გავითვალისწინებთ."}
+  assert.equal(result.offer,site.description)
+  assert.deepEqual(result.questions,[])
+  const ask={id:"audience" as const,evidence:"",alternative:""}
   const response=await studyIntake("owner",manual,async()=>({...proposal,name:"Other",questions:[ask]}),
     async()=>{throw Error("manual intake must not read a website")})
   assert.equal(response.status,200)
@@ -79,7 +79,31 @@ test("unsupported claims, duplicate questions and requests for secrets are filte
   assert.equal(brief.name,manual.name)
   assert.equal(brief.token,"")
   assert.equal(brief.audience,"")
-  assert.deepEqual(brief.questions,[{...ask,required:false}])
+  assert.deepEqual(brief.questions.map(q=>[q.id,q.required]),[["audience",false]])
+  assert.match(brief.questions[0]!.text,/ვინ მოგმართა/)
+})
+
+test("a title with a slogan and incomplete model output cannot obscure a clear service",()=>{
+  const title="UNDA — რაც უნდა კეთდებოდეს, კეთდება."
+  const source={name:title,title,description:"UNDA-ს AI გუნდი თქვენი ბიზნესის სოციალურ მედიაზე ზრუნავს. გადაწყვეტილება თქვენია, საქმე ჩვენი.",headings:[],context:""}
+  const review=intakeBrief(input,source,{name:title,offer:"",offerQuote:"",audience:"",audienceQuote:"",
+    questions:[{id:"audience",evidence:"",alternative:""},{id:"priority",evidence:"მედია",alternative:"პოსტები"}]})
+  assert.equal(review.name,"UNDA")
+  assert.equal(review.offer,"UNDA-ს AI გუნდი თქვენი ბიზნესის სოციალურ მედიაზე ზრუნავს.")
+  assert.deepEqual(review.questions,[])
+  const sparse=intakeBrief(input,{...source,description:"სულ სხვა სამყარო."},{...proposal,questions:[]})
+  assert.equal(sparse.offer,"")
+  assert.deepEqual(sparse.questions.map(q=>q.id),["offer"])
+})
+
+test("the question about focus requires two different service names in the actual source",()=>{
+  const source={...intakeSource(input,card),headings:["ავეჯი","რემონტი"]}
+  const choice={id:"priority" as const,evidence:"ავეჯი",alternative:"რემონტი"}
+  const reader=intakeBrief(input,source,{...proposal,questions:[choice,choice]})
+  assert.equal(reader.questions.length,1)
+  assert.match(reader.questions[0]!.text,/ავეჯი.*რემონტი/)
+  for(const alternative of ["ავეჯი","მონტაჟი"])assert.equal(
+    intakeBrief(input,source,{...proposal,questions:[{...choice,alternative}]}).questions.length,0)
 })
 
 test("reader failure stops before model use; missing inference preserves the website excerpt and manual path",async t=>{

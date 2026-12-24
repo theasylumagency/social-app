@@ -78,3 +78,9 @@ test("free sections show just the selected work, with the plan link after the we
     assert.ok(view.textContent?.includes(section==="brand"?result.summary:section==="strategy"?result.plan.objective:result.week.focus))
   }
 })
+
+test("a region answer alone never hides the chance to add a description after a failed crawl",()=>{
+  const notes="ბაზარი — მცხეთა"
+  const failed=JSDOM.fragment(renderToStaticMarkup(createElement(FreeOverview,{study:{...study,website:"https://river.ge/",notes,result:null,status:"failed",error:"unavailable"},eligible:false})))
+  assert.equal(failed.querySelector('textarea[name="notes"]')?.getAttribute("maxlength"),String(1399-notes.length))
+})

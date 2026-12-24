@@ -18,6 +18,11 @@ test("source failure needs honest fallback, never fabricated successful crawl", 
   const withNotes = await advanceDiscovery(session, { reason: fixtureReasoner(), capture: async () => { throw Error() } })
   assert.equal(withNotes.payload.sources[0]?.key, "founder")
   assert.equal(withNotes.payload.sourceWarnings.length, 1)
+  session.payload.input.notes = "ბრენდის სახელი: River Design — Design your future with us\nბიზნესის აღწერა: ბაზარი — მცხეთა"
+  await assert.rejects(() => advanceDiscovery(session, { reason: fixtureReasoner(), capture: async () => { throw Error() } }), /SOURCE_UNAVAILABLE/)
+  session.payload.input.notes += "\nვქმნით ავეჯს ოჯახებისთვის."
+  const supplemented = await advanceDiscovery(session, { reason: fixtureReasoner(), capture: async () => { throw Error() } })
+  assert.equal(supplemented.payload.sources[0]?.key, "founder")
   session.payload.input.notes = ""
   await assert.rejects(() => advanceDiscovery(session, { reason: fixtureReasoner(), capture: async () => { throw Error() } }), /SOURCE_UNAVAILABLE/)
 })

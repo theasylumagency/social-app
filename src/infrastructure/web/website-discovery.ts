@@ -619,6 +619,10 @@ function corpusDocument(html: Buffer, url: string): WebsiteCorpusPage {
   }
 
   add(title)
+  // Carry the same public identity and description used in the preview as
+  // website evidence. They are never attributed to the business owner.
+  add($('meta[property="og:site_name"]').first().attr("content"))
+  add($('meta[name="description"],meta[property="og:description"]').first().attr("content"))
   // A plan selector often uses only div, strong and span. Preserve the active
   // quote together, before prose deduplication or truncation loses its unit.
   const plans = servicePlanPrices($)
