@@ -62,7 +62,7 @@ test("one-hour confirmation and single-use password reset explain the actual flo
 test("welcomes distinguish entry methods and avoid injecting account names or providers", () => {
   for (const [message] of messages.slice(2)) {
     assert.match(message.text, /გამარჯობა, ანა!/)
-    assert.match(message.text, /„ჩემი კვლევები“/)
+    assert.match(message.text, /კვლევის დასაწყებად მიუთითე ვებსაიტი/)
     assert.match(message.text, /პირველი კვირის გეგმა/)
     assert.match(message.text, /ბარათი არ გჭირდება/)
   }

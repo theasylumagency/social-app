@@ -138,6 +138,22 @@ function Chart({k,current,previous,empty,retry}:{k:Metric;current:Point[];previo
   </section>
 }
 
+/** Only compare complete periods. A partial series is still useful in Results. */
+function Snapshot({totals,followers,empty}:{
+  totals:ReturnType<typeof windowData>;followers:Amount;empty:ReactNode
+}){
+  const metric=(["views","engagement","posts","followers"] as const).find(m=>totals.total[m]!==null)
+  if(!metric){
+    if(followers!==null)return <>გამომწერები ახლა · <strong>{number(followers)}</strong></>
+    return <>{empty||"პერიოდის მონაცემები არასრულია."}</>
+  }
+  const current=totals.total[metric],before=totals.before[metric]
+  return <>
+    {metric==="posts"?labels.posts:titles[metric]} · <strong>{amount(current,metric)}</strong>
+    {before!==null&&<span>წინა პერიოდში · {amount(before,metric)}</span>}
+  </>
+}
+
 type OverviewProps={gaHost?:string;brandId:string;brandName:string;accounts:Channel[];last:string;initial:Period;children?:ReactNode;details:boolean}
 export function Overview({gaHost,brandId,brandName,accounts,last,initial,details,children}:OverviewProps){
   const [range,setRange]=useState(initial)
@@ -201,13 +217,13 @@ export function Overview({gaHost,brandId,brandName,accounts,last,initial,details
         <strong>{brandName||"UNDA Social"}</strong>
         {[...new Set(accounts)].map(a=><span key={a}><Icon name={a}/>{networks[a]}</span>)}
       </p></div>
-      {(!setup||gaHost)&&<div className="ov-dates" role="group" aria-label="საანგარიშო პერიოდი">
+      {details&&(!setup||gaHost)&&<div className="ov-dates" role="group" aria-label="საანგარიშო პერიოდი">
         <div>{[1,7,30].map(n=><button key={n} type="button" aria-pressed={preset===n} onClick={()=>change(shift(last,1-n),last)}>{n} დღე</button>)}</div>
         <button className="ov-calendar" type="button" aria-label="კალენდარი" aria-expanded={calendar}
           aria-pressed={!preset} onClick={()=>{setCalendar(!calendar);setError("")}}><Icon name="week"/><span>კალენდარი</span></button>
       </div>}
     </div>
-    {(!setup||gaHost)&&calendar&&<form className="ov-custom" onSubmit={e=>{
+    {details&&(!setup||gaHost)&&calendar&&<form className="ov-custom" onSubmit={e=>{
       e.preventDefault()
       const fields=new FormData(e.currentTarget)
       change(String(fields.get("start")),String(fields.get("end")))
@@ -218,6 +234,24 @@ export function Overview({gaHost,brandId,brandName,accounts,last,initial,details
       {error&&<span role="alert">{error}</span>}
     </form>}
     {children}
+    {!details&&brandId?<div className="ub-status">
+      {setup&&<section className="ub-connect">
+        <div><h2>სოციალური ანგარიშები</h2>
+          <p>ანგარიშის დაკავშირების შემდეგ შეძლებ პოსტების გამოქვეყნებას და სტატისტიკის ნახვას.</p></div>
+        <Link href="/cabinet?tab=connections">ანგარიშის დაკავშირება →</Link>
+      </section>}
+      {(!setup||gaHost)&&<section className="ub-metrics">
+        <div>
+          <h2>შედეგები · {period(from,to)}{!setup&&" · UTC"}</h2>
+          {!setup&&<p aria-live="polite">
+            <Snapshot totals={totals} followers={followers} empty={available?null:issue}/>
+            {report?.status==="unavailable"&&<button type="button" className="cab-tool" onClick={()=>setAttempt(attempt+1)}>სცადე თავიდან</button>}
+          </p>}
+          {gaHost&&<p>ვებსაიტის სტატისტიკა · {gaHost}</p>}
+        </div>
+        <Link href={"/cabinet?tab=results&from="+from+"&to="+to}>დეტალური შედეგები →</Link>
+      </section>}
+    </div>:<>
     {setup?<section className="ov-empty ov-setup" role="status">
       <Icon name={brandId?"connections":"brand"}/>
       <div><h2>{brandId?"დააკავშირე სოციალური ანგარიში":"დაამატე შენი ბრენდი"}</h2>
@@ -255,5 +289,6 @@ export function Overview({gaHost,brandId,brandName,accounts,last,initial,details
     {(!setup||gaHost||details)&&<div className="ov-line ov-bottom"><span>{!setup&&"სრული დღეები · UTC"}{!setup&&keys.some(m=>totals.total[m]===null)?" · „—“ მონაცემი ჯერ არ გვაქვს":""}</span>
       {brandId&&<Link href={"/cabinet?tab="+(details?"overview":"results")+"&from="+from+"&to="+to}>
         {details?"მიმოხილვა":"დეტალური შედეგები"}</Link>}</div>}
+    </>}
   </div>
 }

@@ -22,7 +22,7 @@ const { Overview }: typeof import("../src/app/cabinet/overview") = require("../s
 type Props = ComponentProps<typeof Overview>
 const defaults: Props = {
   brandId:"sample", brandName:"Sample Brand", accounts:["facebook","instagram"],
-  last:"2026-12-23", initial:{from:"2026-12-17",to:"2026-12-23"}, details:false,
+  last:"2026-12-23", initial:{from:"2026-12-17",to:"2026-12-23"}, details:true,
 }
 const channels = ["facebook","instagram"] as const
 function report() {
@@ -90,7 +90,7 @@ function checkLink(tab:string,from:string,to:string) {
 }
 
 test("paid overview receives the graphite class and keeps its action slot",async () => {
-  await mount({children:createElement("span",{id:"action-slot"},"pending")})
+  await mount({details:false,children:createElement("span",{id:"action-slot"},"pending")})
   one(".ov-graphite")
   assert.match(one("h1").textContent,/მიმოხილვა/)
   assert.equal(one("#action-slot").textContent,"pending")
@@ -98,8 +98,34 @@ test("paid overview receives the graphite class and keeps its action slot",async
   checkLink("results","2026-12-17","2026-12-23")
 })
 
+test("overview shows a complete comparison while chart controls stay in results",async()=>{
+  await mount({details:false})
+  assert.match(one(".ub-metrics").textContent,/ნახვები.*560.*წინა პერიოდში.*350/)
+  assert.equal(document.querySelector(".ov-stats,.ov-plot,.ov-dates,.ov-breakdown"),null)
+  checkLink("results","2026-12-17","2026-12-23")
+})
+
+test("partial reports never turn into a fabricated zero or a complete comparison",async()=>{
+  const partial = report()
+  partial.series[0]!.points.splice(3,1)
+  reply = async()=>Response.json(partial)
+  await mount({details:false})
+  assert.doesNotMatch(one(".ub-metrics").textContent,/ნახვები|წინა პერიოდში/)
+  assert.match(one(".ub-metrics").textContent,/გამომწერები ახლა.*300/)
+})
+
+test("an unavailable report can be retried while reading a briefing",async()=>{
+  reply = async()=>new Response(null,{status:503})
+  await mount({details:false,children:createElement("span",{id:"brief"},"ჩანაწერი")})
+  assert.ok(one("#brief"))
+  reply = async()=>Response.json(report())
+  await click(button("სცადე თავიდან"))
+  assert.match(one(".ub-metrics").textContent,/560/)
+  assert.ok(one("#brief"))
+})
+
 test("no brand offers setup without requesting analytics",async () => {
-  await mount({brandId:"",brandName:"",accounts:[]})
+  await mount({details:false,brandId:"",brandName:"",accounts:[]})
   one('.ov-graphite .ov-empty.ov-setup a[href*="tab=brand"]')
   assert.equal(document.querySelector(".ov-stats,.ov-plot,.ov-dates,.ov-bottom"),null)
   assert.equal(calls.length,0)
@@ -107,8 +133,10 @@ test("no brand offers setup without requesting analytics",async () => {
 })
 
 test("disconnected brand offers connections without requesting analytics",async () => {
-  await mount({accounts:[]})
-  one('.ov-graphite .ov-empty.ov-setup a[href*="tab=connections"]')
+  await mount({details:false,accounts:[],children:createElement("h2",null,"გეგმა")})
+  one('.ov-graphite .ub-connect a[href*="tab=connections"]')
+  assert.ok(document.body.textContent.indexOf("გეგმა")<document.body.textContent.indexOf("ანგარიშის დაკავშირება"))
+  assert.equal(document.querySelector(".ov-setup,.cab-button"),null)
   assert.equal(document.querySelector(".ov-stats,.ov-plot,.ov-dates,.ov-bottom"),null)
   assert.equal(calls.length,0)
   assert.match(document.body.textContent,/Sample Brand/)
@@ -200,7 +228,7 @@ test("1/30/7-day controls keep full UTC boundaries and update the detail link",a
       assert.equal(document.querySelector(".ov-chart-switch,.ov-traces"),null)
       assert.equal(document.querySelectorAll(".ov-column").length,2)
     }
-    checkLink("results",start,"2026-12-23")
+    checkLink("overview",start,"2026-12-23")
   }
   assert.equal(calls.length,1)
 })
@@ -228,10 +256,10 @@ test("calendar rejects reversed and excessive ranges and accepts a valid histori
   assert.equal(calls[1]!.url.searchParams.get("from"),"2026-12-10")
   assert.equal(calls[1]!.url.searchParams.get("to"),"2026-12-12")
   assert.match(button("ნახვები").textContent,/150/)
-  checkLink("results","2026-12-10","2026-12-12")
+  checkLink("overview","2026-12-10","2026-12-12")
 })
 
-test("a failed load can be retried without leaving the overview",async () => {
+test("a failed load can be retried without leaving the results",async () => {
   reply = async () => new Response(null,{status:503})
   await mount()
   reply = async () => Response.json(report())
@@ -240,7 +268,7 @@ test("a failed load can be retried without leaving the overview",async () => {
   assert.match(button("ნახვები").textContent,/560/)
 })
 
-test("results share the overview chart and display daily comparisons by network",async () => {
+test("results retain the chart and display daily comparisons by network",async () => {
   await mount({details:true})
   assert.ok(one(".ov-graphite .ov-traces"))
   assert.ok(one(".ov-chart-switch"))

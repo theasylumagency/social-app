@@ -10,7 +10,9 @@ import { canStartStudy, getFreeStudy } from "../../lib/brand/free-study"
 import { recordFriendVisit } from "../../lib/brand/study-metrics"
 import { entryPaths } from "../../lib/auth/entry"
 import { Frame } from "../cabinet/frame"
-import { CabinetDock } from "../cabinet/theme"
+import { cookies } from "next/headers"
+import { SessionRefresh, SignOutButton } from "../account/account-controls"
+import { CabinetDock, CabinetShell } from "../cabinet/theme"
 import { cabinetLinks } from "../cabinet/dock-links"
 import { ReportFrame } from "./report-frame"
 import { StudyForm } from "./controls"
@@ -18,6 +20,7 @@ import { StudyView } from "./study-view"
 import { hasReportLayout } from "./report-brief"
 import "./study.css"
 import "./report-reader.css"
+import "./intake.css"
 
 export const dynamic="force-dynamic"
 export const metadata={title:"ბრენდის კვლევა — UNDA",robots:{index:false,follow:false}}
@@ -61,9 +64,9 @@ export default async function Research({searchParams}:{searchParams:Promise<Reco
   const reader=hasReportLayout(study,paid,archived)
   const name=user.name||"ანგარიში"
   const contents=<>
-    {!reader&&<div><span className="cab-tag">UNDA Social{!paid&&!first?" · უფასო ტარიფი":""}</span>
-      <h1>{study?"ჩემი კვლევა":eligible?"ბრენდის კვლევა":"ჩემი კვლევები"}</h1>
-      {!study&&eligible&&<p>უფასოდ მიიღებ ერთი ბრენდის პირველად დიაგნოსტიკას, სტრატეგიას და პირველი კვირის გეგმას. ბარათი საჭირო არ არის.</p>}</div>}
+    {!reader&&!eligible&&<div><span className="cab-tag">UNDA Social{!paid&&!first?" · უფასო ტარიფი":""}</span>
+      <h1>{study?"ბრენდის კვლევა":"კვლევების არქივი"}</h1>
+    </div>}
     {typeof args.issue==="string"&&Object.hasOwn(errors,args.issue)&&<p className="cab-alert" role="alert">{errors[args.issue]}</p>}
     {archived&&<p className="cab-alert">ეს წინა შეფასებაა. მიმდინარე კვლევა ცალკეა შენახული.</p>}
     {!reader&&study?.previous&&<Link className="fs-no-print" href={archived?(paid?"/research?view=initial":"/research"):"/research?view=previous"} prefetch={false}>
@@ -85,10 +88,19 @@ export default async function Research({searchParams}:{searchParams:Promise<Reco
       {pending&&<Previous row={pending} pending/>}
       {previous.list.map(row=><Previous key={row.id} row={row}/>)}
     </section>}
-    {!reader&&<Link href={paid?"/cabinet?tab=brand":"/cabinet"} className="fs-no-print">← კაბინეტში დაბრუნება</Link>}
+    {!reader&&!eligible&&<Link href={paid?"/cabinet?tab=brand":"/cabinet"} className="fs-no-print">← კაბინეტში დაბრუნება</Link>}
   </>
+  if(eligible){
+    const mode=(await cookies()).get("unda-theme")?.value
+    return <CabinetShell initial={mode==="light"||mode==="dark"?mode:"auto"}
+      header={<><Link className="cab-profile" href="/account">{name}</Link><SignOutButton/></>}>
+      <div className="cab-public"><main className="cab-main"><SessionRefresh/>{contents}
+        <Link className="cab-help" href="/cabinet?tab=subscription">ტარიფების ნახვა →</Link>
+      </main></div>
+    </CabinetShell>
+  }
   return reader?<ReportFrame name={name}>{contents}</ReportFrame>:
-    <Frame name={name} tab={paid?"brand":"research"} paid={paid}>
-      <CabinetDock name={name} links={cabinetLinks(paid?"brand":"research",paid)}/>{contents}
+    <Frame name={name} tab="brand" paid={paid}>
+      <CabinetDock name={name} links={cabinetLinks("brand",paid,"",!!(study?.result||study?.previous))}/>{contents}
     </Frame>
 }

@@ -3,7 +3,7 @@
 import {useEffect,useRef,useState,type FormEvent} from "react"
 import {useRouter} from "next/navigation"
 import Image from "next/image"
-import type {CheckedSite} from "../../lib/brand/study-preview"
+import type {CheckedSite,StudyIntake} from "../../lib/brand/study-preview"
 import {brandWebsite} from "../../lib/brand/website"
 
 type Mic={
@@ -17,7 +17,7 @@ function domain(value:string){
   if(!normalized||/[?#]/.test(normalized))return ""
   const url=new URL(normalized), host=url.hostname
   if(url.port||host.length>241||!/[.][a-z]{2,63}$/i.test(host)||
-    /(^|\.)(facebook\.com|fb\.com|fb\.me|instagram\.com|localhost|local|internal|test|invalid|example|onion|arpa)$/i.test(host))return ""
+    /(^|\.)(facebook\.com|fb\.com|fb\.me|instagram\.com|linkedin\.com|tiktok\.com|x\.com|twitter\.com|youtube\.com|localhost|local|internal|test|invalid|example|onion|arpa)$/i.test(host))return ""
   return host
 }
 function VoiceInput({value,change,disabled}:{value:string;change:(v:string)=>void;disabled:(busy:boolean)=>void}){
@@ -37,7 +37,10 @@ function VoiceInput({value,change,disabled}:{value:string;change:(v:string)=>voi
       active.onresult=e=>{
         if(mic.current!==active)return
         const words=Array.from(e.results,r=>r[0]?.transcript??"").join(" ").trim()
-        if(words)change((value.trim()+" "+words).trim().slice(0,1400))
+        if(!words)return
+        const text=(value.trim()+" "+words).trim()
+        if(text.length>900)setError("აღწერაში პირველი 900 სიმბოლო ჩაეტია. გაგრძელებამდე გადაამოწმე ტექსტი.")
+        change(text.slice(0,900).replace(/[\uD800-\uDBFF]$/u,""))
       }
       active.onerror=()=>{if(mic.current===active){setError("ხმის ამოცნობა ვერ მოხერხდა. შეამოწმე მიკროფონი ან აკრიფე ტექსტი.");finish()}}
       active.onend=()=>{if(mic.current===active)finish()}
@@ -46,7 +49,7 @@ function VoiceInput({value,change,disabled}:{value:string;change:(v:string)=>voi
   }
   return <div className="fs-voice">
     <button type="button" className="cab-tool" aria-pressed={listening} onClick={listen}>{listening?"კარნახის შეჩერება":"ქართულად კარნახი"}</button>
-    <small aria-live="polite">{error||"ხმას შენი ბრაუზერი ამოიცნობს. UNDA მხოლოდ დადასტურებულ ტექსტს მიიღებს."}</small>
+    <small aria-live="polite">{error||"ხმას შენი ბრაუზერი ამოიცნობს. გაგრძელებამდე შეგიძლია ტექსტი შეასწორო."}</small>
   </div>
 }
 
@@ -92,7 +95,6 @@ function PreviewCard({info}:{info:CheckedSite}){
     <div className="fs-check-head">
       {info.icon&&<Image unoptimized src={info.icon} alt="" width={32} height={32}/>}
       <bdi dir="ltr">{new URL(info.url).hostname}</bdi>
-      <span>საიტის წინასწარი ხედი</span>
     </div>
     <div className="fs-check-main">
       <div><h3>{info.title}</h3>
@@ -104,86 +106,273 @@ function PreviewCard({info}:{info:CheckedSite}){
   </section>
 }
 
+type Source = "website" | "manual" | "unavailable"
+type IntakeRequest = {website:string;name:string;notes:string;source:Source}
+type Facts = Pick<StudyIntake,"name"|"offer"|"audience">
+type AnswerId = StudyIntake["questions"][number]["id"]
+const answerLabels:Record<AnswerId,string>={
+  offer:"შეთავაზება",audience:"მომხმარებელი",priority:"პრიორიტეტი",market:"ბაზარი"
+}
+
+class IntakeError extends Error {
+  constructor(message:string,readonly issue:string,readonly status:number){super(message)}
+}
+
+// The server can redirect a stale session or a previously started study. Never
+// follow URLs copied from website content or an external source.
+async function send<T>(data:Record<string,string>,controller:AbortController):Promise<T|null>{
+  const timeout=setTimeout(()=>controller.abort(),35_000)
+  try{
+    const response=await fetch("/research/action",{method:"POST",redirect:"error",cache:"no-store",
+      headers:{Accept:"application/json"},body:new URLSearchParams(data),signal:controller.signal})
+    const result=await response.json()
+    controller.signal.throwIfAborted()
+    const redirect=result.redirect??(response.ok&&result.started&&data.action==="start"?
+      "/cabinet?tab=overview"+(data.noSite==="yes"?"&from=no-site":""):null)
+    if(typeof redirect==="string"){
+      const target=new URL(redirect,window.location.origin)
+      if(target.origin!==window.location.origin||!["/cabinet","/research","/login","/register"].includes(target.pathname))
+        throw Error("invalid return path")
+      window.location.assign(target.href)
+      return null
+    }
+    if(!response.ok||result.issue)throw new IntakeError(result.message||"გადაამოწმე ინფორმაცია და სცადე ხელახლა.",result.issue,response.status)
+    return result
+  }finally{clearTimeout(timeout)}
+}
+
 export function StudyForm({website}:{website:string}){
-  const [site,setSite]=useState(website),[name,setName]=useState(""),[notes,setNotes]=useState("")
-  const [topic,setTopic]=useState(""),[voice,setVoice]=useState("")
-  const [review,setReview]=useState(!!website&&!!domain(website))
-  const [error,setError]=useState(""),[speaking,setSpeaking]=useState(false),[busy,setBusy]=useState(false)
-  const top=useRef<HTMLHeadingElement>(null)
-  const websiteHost=domain(site)
-  const label=name.trim()||websiteHost.replace(/^www\./,"").slice(0,100)
-  const [preview,setPreview]=useState<CheckedSite|null>(null)
-  const [ack,setAck]=useState(false)
-  const [attempt,setAttempt]=useState(0)
-  const checked=!websiteHost||!!(preview&&(!preview.warning||ack))
+  const [source,setSource]=useState<Source>("website")
+  const [site,setSite]=useState(website)
+  const [name,setName]=useState("")
+  const [notes,setNotes]=useState("")
+  const [speaking,setSpeaking]=useState(false)
+  const [error,setError]=useState("")
+  const [unavailable,setUnavailable]=useState(false)
+  const [request,setRequest]=useState<IntakeRequest|null>(()=>domain(website)?
+    {source:"website",website:domain(website),name:"",notes:""}:null)
+  const [review,setReview]=useState<{input:IntakeRequest;info:StudyIntake}|null>(null)
+  const heading=useRef<HTMLHeadingElement>(null)
+  const online=source==="website",busy=!!request
+  const host=domain(site)
+
+  // A carried domain goes directly to intake. The cancellable task also keeps
+  // Strict Mode's mount replay and late responses from duplicating the request.
   useEffect(()=>{
-    if(!review||!websiteHost)return
+    if(!request)return
     const controller=new AbortController()
     let active=true
-    const expired=setTimeout(()=>{
-      setPreview(null);setAck(false)
-      setError("წინასწარი შემოწმების ვადა გავიდა. გადაამოწმე ინფორმაცია ხელახლა.")
-    },14*60_000)
-    const timeout=setTimeout(()=>controller.abort(),22_000)
-    const start=setTimeout(async()=>{
+    const timer=setTimeout(async()=>{
       try{
-        const response=await fetch("/research/action",{method:"POST",redirect:"error",cache:"no-store",
-          body:new URLSearchParams({action:"preview",website:websiteHost,name:label,notes,topic,voice}),signal:controller.signal})
-        const result=await response.json()
+        const fields=request.website?{website:request.website}:{name:request.name,notes:request.notes}
+        const info=await send<StudyIntake>({action:"intake",...fields},controller)
+        if(!active||!info)return
+        if(!info.name||!Array.isArray(info.questions)||request.website&&!info.token)throw Error("incomplete intake")
+        setReview({input:request,info})
+        setRequest(null)
+      }catch(cause){
         if(!active)return
-        if(response.ok&&result.token)setPreview(result)
-        else setError(result.message||"საიტის შემოწმება ვერ მოხერხდა. სცადე ხელახლა.")
-      }catch{
-        if(active)setError("ვებსაიტი ვერ შევამოწმეთ. გადაამოწმე მისამართი და სცადე ხელახლა. უფასო კვლევა არ დაგიხარჯავს.")
-      }finally{clearTimeout(timeout)}
+        const failedSite=!!request.website&&(cause instanceof IntakeError?cause.status===422:controller.signal.aborted)
+        setUnavailable(failedSite)
+        setError(failedSite?"ვებსაიტის წაკითხვა ვერ მოვახერხეთ. გადაამოწმე მისამართი ან კვლევა მოკლე აღწერით გააგრძელე. უფასო კვლევა არ დაგიხარჯავს.":
+          cause instanceof IntakeError?cause.message:"ინფორმაციის შემოწმება ვერ მოხერხდა. ჩანაწერი შენარჩუნებულია. სცადე ხელახლა.")
+        setRequest(null)
+      }
     },0)
-    return ()=>{active=false;controller.abort();clearTimeout(start);clearTimeout(timeout);clearTimeout(expired)}
-  },[review,websiteHost,label,notes,topic,voice,attempt])
+    return ()=>{active=false;clearTimeout(timer);controller.abort()}
+  },[request])
 
-  function advance(event:FormEvent<HTMLFormElement>){
-    if(busy||speaking||(review&&!checked)){event.preventDefault();return}
-    if(review){setBusy(true);return}
-    event.preventDefault()
-    if(site.trim()&&!websiteHost){setError("შეიყვანე ბიზნესის საჯარო ვებსაიტის მისამართი, მაგალითად unda.pro. სოციალური ქსელის გვერდს ვერ გამოვიყენებთ.");return}
-    if(!websiteHost&&(!name.trim()||notes.trim().length<12)){setError("ვებსაიტის გარეშე მიუთითე ბრენდის სახელი და მოკლედ აღწერე, რას აკეთებს შენი ბიზნესი.");return}
-    if(topic.trim()&&topic.trim().length<3){setError("თემისთვის სულ მცირე სამი სიმბოლოა საჭირო.");return}
-    setError("");setReview(true);requestAnimationFrame(()=>top.current?.focus())
+  function change(next:Source){
+    setReview(null);setError("");setRequest(null);setUnavailable(false);setSource(next)
+    requestAnimationFrame(()=>heading.current?.focus())
   }
-  return <form className="cab-panel cab-editor fs-form" method="post" action="/research/action" onSubmit={advance}>
-    <h2 tabIndex={-1} ref={top}>{review?"ამ ბიზნესის კვლევას ვიწყებთ?":"რომელი ბიზნესი შევისწავლოთ?"}</h2>
-    {review?<><input type="hidden" name="action" value="start"/><input type="hidden" name="confirm" value="yes"/>
-      <input type="hidden" name="website" value={websiteHost}/><input type="hidden" name="name" value={label}/>
-      <input type="hidden" name="notes" value={notes}/><input type="hidden" name="topic" value={topic}/>
-      <input type="hidden" name="voice" value={voice}/>
-      {websiteHost&&<>{preview?<><PreviewCard info={preview}/>
-        <input type="hidden" name="preview" value={preview.token}/>
-        {preview.warning&&<div className="fs-check-alert cab-alert">
-          <p role="alert">{preview.warning}</p>
-          <label><input required type="checkbox" name="websiteVerified" value="yes" checked={ack} onChange={e=>setAck(e.target.checked)}/>
-            <span>ვადასტურებ, რომ <bdi dir="ltr">{websiteHost}</bdi> სწორი მისამართია.</span></label>
-        </div>}
-      </>:error?<div className="cab-alert"><p role="alert">{error}</p>
-        <button type="button" className="cab-tool" onClick={()=>{setError("");setAttempt(n=>n+1)}}>ხელახლა შემოწმება</button>
-      </div>:<p role="status">ვკითხულობთ საიტის მთავარ გვერდს…</p>}</>}
-      <div className="fs-review"><strong>{label}</strong>
-        {websiteHost&&<p>{'https://'+websiteHost}</p>}{notes&&<p>{notes}</p>}
-        {topic&&<p>პირველი თემა · {topic}</p>}{voice&&<p>{voice==="formal"?"თქვენობით":"შენობით"}</p>}</div>
-      <p>უფასო ტარიფი ერთ ბრენდს მოიცავს. დადასტურების შემდეგ ამ ტარიფზე ბრენდსა და ვებსაიტს ვეღარ შეცვლი. კვლევის შედეგი, სტრატეგია და ერთი კვირის გეგმა შენს კაბინეტში დარჩება.</p>
-      <div className="cab-actions"><button type="submit" className="cab-button" disabled={busy||!checked}>კვლევის დაწყება →</button>
-        <button type="button" className="cab-tool" disabled={busy} onClick={()=>{setPreview(null);setError("");setAck(false);setReview(false);requestAnimationFrame(()=>top.current?.focus())}}>ინფორმაციის შესწორება</button></div>
-      {busy&&<p role="status">{busyMessage}</p>}
+  function check(event:FormEvent<HTMLFormElement>){
+    event.preventDefault()
+    if(busy||speaking)return
+    if(online&&!host){
+      setError("ჩაწერე ბიზნესის ვებსაიტის მისამართი, მაგალითად unda.pro. სოციალური გვერდის ბმული ვერ გამოგვადგება.")
+      return
+    }
+    if(!online&&(!name.trim()||notes.trim().length<12)){
+      setError("მიუთითე ბრენდის სახელი და აღწერე საქმიანობა სულ მცირე 12 სიმბოლოთი.")
+      return
+    }
+    setError("");setUnavailable(false)
+    setRequest({source,website:online?host:"",name:online?"":name.trim(),notes:online?"":notes.trim()})
+  }
+  if(review)return <StudyReview {...review} back={()=>change(source)}/>
+
+  return <form method="post" action="/research/action" className="cab-panel cab-editor fs-form fs-intake" onSubmit={check}>
+    <div className="fs-intro">
+      <span className="cab-tag">ბრენდის უფასო კვლევა</span>
+      <h1 ref={heading} tabIndex={-1}>{busy?"ვეცნობით შენს ბრენდს":online?"რომელი ვებსაიტი შევისწავლოთ?":"მოკლედ მოგვიყევი შენს საქმეზე"}</h1>
+      <p>{online?"საიტიდან გავიგებთ, რას სთავაზობ მომხმარებელს. თუ რამე დაგვაკლდება, თავად გკითხავთ.":
+        "ორი-სამი წინადადებაც საკმარისია. შეგიძლია აკრიფო ან გვიკარნახო."}</p>
+    </div>
+    {online?<label>ბრენდის ვებსაიტი
+      <input name="website" inputMode="url" autoComplete="url" autoCapitalize="none" spellCheck={false}
+        required readOnly={busy} value={site} placeholder="მაგ. unda.pro" maxLength={250}
+        onChange={e=>{setSite(e.target.value);setError("");setUnavailable(false)}}/>
+    </label>:<>
+      {source==="unavailable"&&<p className="cab-help">კვლევას შენი აღწერით ჩავატარებთ. ვებსაიტი <bdi dir="ltr">{host}</bdi> კვლევაში არ შევა.</p>}
+      <label>რა ჰქვია შენს ბრენდს?
+        <input name="name" required readOnly={busy} value={name} maxLength={100} onChange={e=>setName(e.target.value)}/>
+      </label>
+      <label>რას აკეთებ?
+        <textarea name="notes" required readOnly={busy||speaking} value={notes} rows={4} maxLength={900}
+          placeholder="მაგ. მცხეთაში კერამიკის სახელოსნო გვაქვს. ჭურჭელს ვამზადებთ და მასტერკლასებს ვატარებთ."
+          onChange={e=>setNotes(e.target.value)}/>
+      </label>
+      {!busy&&<VoiceInput value={notes} change={setNotes} disabled={setSpeaking}/>}
+    </>}
+    {error&&<p className="cab-alert" role="alert">{error}</p>}
+    <div className="cab-actions">
+      {busy?<p role="status">{online?"ვკითხულობთ ვებსაიტს…":"ვეცნობით შენს საქმიანობას…"}</p>:
+        <button type="submit" className="cab-button" disabled={speaking}>
+          {unavailable?"ხელახლა შემოწმება":online?"საიტის შემოწმება →":"გაგრძელება →"}
+        </button>}
+      {busy?<button type="button" className="cab-tool" onClick={()=>change(source)}>შესწორება</button>:
+        <button type="button" className="cab-tool" disabled={speaking}
+          onClick={()=>change(online?(unavailable?"unavailable":"manual"):"website")}>
+          {online?(unavailable?"აღწერით გაგრძელება":"ვებსაიტი არ მაქვს"):"ვებსაიტის მითითება"}
+        </button>}
+    </div>
+    <p className="cab-help">უფასოდ მიიღებ ერთი ბრენდის შეფასებას, სტრატეგიას და პირველი კვირის გეგმას. ბარათი არ გჭირდება.</p>
+  </form>
+}
+
+function StudyReview({input,info,back}:{input:IntakeRequest;info:StudyIntake;back:()=>void}){
+  const [facts,setFacts]=useState<Facts>({name:info.name,offer:info.offer,audience:info.audience})
+  const [editing,setEditing]=useState(false)
+  const [answers,setAnswers]=useState<Partial<Record<AnswerId,string>>>({})
+  const [siteCard,setSiteCard]=useState<CheckedSite>(info)
+  const [signed,setSigned]=useState({token:info.token,warning:info.warning,name:info.name,notes:""})
+  const [ack,setAck]=useState(false)
+  const [error,setError]=useState("")
+  const [busy,setBusy]=useState(false)
+  const active=useRef<AbortController|null>(null)
+  const heading=useRef<HTMLHeadingElement>(null)
+  const {website}=input
+  const name=website?facts.name.trim():input.name
+  useEffect(()=>{
+    heading.current?.focus()
+    return ()=>active.current?.abort()
+  },[])
+
+  // Keep inferred site copy out of founder notes. Only explicitly supplied or
+  // corrected facts are passed on as the customer's description.
+  const lines=[input.notes]
+  if(website){
+    for(const key of ["offer","audience"] as const){
+      const value=facts[key].trim()
+      if(value!==info[key].trim()&&value)lines.push(answerLabels[key]+" — "+value)
+    }
+  }
+  for(const q of info.questions){
+    const value=answers[q.id]?.trim()
+    if(value)lines.push(answerLabels[q.id]+" — "+value)
+  }
+  const notes=lines.filter(Boolean).join("\n")
+  const missing=info.questions.some(q=>q.required&&!answers[q.id]?.trim())
+  // Surface the required domain check as soon as the name changes, before
+  // the user presses Start. The server still signs and enforces that check.
+  const warning=!website?"":name===signed.name?signed.warning:name===info.name?info.warning:
+    "ბრენდის სახელი შეცვალე. გადაამოწმე, რომ ვებსაიტი ამ ბრენდს ეკუთვნის."
+  const ready=!!name&&!missing&&(!warning||ack)
+  const submit=async(event:FormEvent<HTMLFormElement>)=>{
+    event.preventDefault()
+    if(active.current)return
+    if(editing){
+      if(!name)return
+      setEditing(false);setError("");heading.current?.focus()
+      return
+    }
+    if(!ready)return
+    const controller=new AbortController()
+    active.current=controller
+    setBusy(true);setError("")
+    const fields={website,name,notes}
+    let leaving=false
+    try{
+      let token=signed.token
+      if(website&&(name!==signed.name||notes!==signed.notes)){
+        const checked=await send<CheckedSite>({action:"preview",...fields,intakeToken:info.token,intakeName:info.name},controller)
+        if(!checked)return
+        if(!checked.token)throw Error("missing preview")
+        token=checked.token
+        setSigned({name,notes,token,warning:checked.warning})
+        if(checked.warning&&!ack)return
+      }
+      const result=await send<{started:boolean}>({action:"start",confirm:"yes",...fields,
+        ...(website?{preview:token,...(ack?{websiteVerified:"yes"}:{})}:input.source==="manual"?{noSite:"yes"}:{})},controller)
+      if(result!==null)throw Error("unknown start status")
+      leaving=true
+    }catch(cause){
+      if(website&&cause instanceof IntakeError&&cause.issue==="confirm"){
+        // Refresh stale site evidence without repeating the study request or
+        // losing answers. The user sees the refreshed preview before launch.
+        try{
+          const refreshed=await send<CheckedSite>({action:"preview",...fields},controller)
+          if(!refreshed)return
+          setSiteCard(refreshed)
+          setSigned({name,notes,token:refreshed.token,warning:refreshed.warning})
+          setAck(false)
+          setError("საიტის წინასწარი შემოწმების ვადა გავიდა. მონაცემები განვაახლეთ. გადაამოწმე და დაადასტურე კვლევა.")
+        }catch{setError("ვებსაიტის ხელახლა შემოწმება ვერ მოხერხდა. შენი პასუხები შენარჩუნებულია. სცადე ხელახლა.")}
+      }else setError(cause instanceof IntakeError?cause.message:"კვლევის დაწყება ვერ გადავამოწმეთ. ხელახლა ცდამდე შეამოწმე მიმოხილვა.")
+    }finally{
+      if(!leaving){active.current=null;setBusy(false)}
+    }
+  }
+
+  return <form method="post" action="/research/action" className="cab-panel cab-editor fs-form fs-intake" onSubmit={submit}>
+    <div className="fs-intro">
+      <span className="cab-tag">ბრენდის უფასო კვლევა</span>
+      <h1 ref={heading} tabIndex={-1}>{editing?"შეასწორე ცნობები":website?"რა გავიგეთ საიტიდან":"შენი ბრენდი"}</h1>
+    </div>
+    {editing?<>
+      <label>ბრენდის სახელი<input required maxLength={100} value={facts.name} onChange={e=>setFacts({...facts,name:e.target.value})}/></label>
+      {(["offer","audience"] as const).map(key=>info[key]&&<label key={key}>{answerLabels[key]}
+        <textarea required rows={3} value={facts[key]} maxLength={key==="offer"?400:260} onChange={e=>setFacts({...facts,[key]:e.target.value})}/>
+      </label>)}
+      <div className="cab-actions">
+        <button type="submit" className="cab-button" disabled={!name}>ცნობების შენახვა</button>
+        <button type="button" className="cab-tool" onClick={back}>მისამართის შეცვლა</button>
+      </div>
     </>:<>
-      <p>შეიყვანე ვებსაიტი ან მოგვიყევი შენი ბიზნესის შესახებ. შეგიძლია ორივე წყაროც გამოიყენო.</p>
-      <label>ვებსაიტი · სურვილისამებრ<input inputMode="url" autoCapitalize="none" spellCheck={false} value={site} placeholder="მაგ. unda.pro" maxLength={250} onChange={e=>setSite(e.target.value)}/></label>
-      <label>ბრენდის სახელი{site.trim()?" · სურვილისამებრ":""}<input value={name} maxLength={100} required={!site.trim()} onChange={e=>setName(e.target.value)}/></label>
-      <label>რას აკეთებ და ვისთვის?{site.trim()?" · სურვილისამებრ":""}<textarea value={notes} onChange={e=>setNotes(e.target.value)} readOnly={speaking} rows={4} maxLength={1400} placeholder="აღწერე შენი საქმიანობა ორი-სამი წინადადებით" required={!site.trim()}/></label>
-      <VoiceInput value={notes} change={setNotes} disabled={setSpeaking}/>
-      <details className="fs-options" open={!!topic||!!voice||undefined}><summary>თემა და საუბრის ტონი · სურვილისამებრ</summary>
-        <label>რას გეკითხებიან ყველაზე ხშირად?<input value={topic} onChange={e=>setTopic(e.target.value)} maxLength={180}/></label>
-        <label>როგორ მივმართოთ მკითხველს?<select value={voice} onChange={e=>setVoice(e.target.value)}>
-          <option value="">ჯერ არ გადამიწყვეტია</option><option value="formal">თქვენობით</option><option value="informal">შენობით</option></select></label></details>
-      {error&&<p className="cab-alert" role="alert">{error}</p>}
-      <button type="submit" className="cab-button" disabled={speaking}>ინფორმაციის გადამოწმება →</button>
+      <div className="fs-review">
+        <strong>{name}</strong>
+        {website?<><bdi dir="ltr">{website}</bdi>
+          {facts.offer&&<p>{facts.offer}</p>}
+          {facts.audience&&<p><span>მომხმარებელი · </span>{facts.audience}</p>}
+        </>:<p>{input.notes}</p>}
+        <button className="cab-tool" type="button" disabled={busy} onClick={()=>{
+          if(!website)return back()
+          setEditing(true);setAck(false);setError("")
+        }}>ცნობების შესწორება</button>
+      </div>
+      {website&&<details className="fs-source" open={warning?true:undefined}>
+        <summary>საიტის წინასწარი ხედი</summary>
+        <PreviewCard info={siteCard}/>
+      </details>}
+      {info.questions.map(q=><label key={q.id} className="fs-question">
+        {q.text}
+        {q.reason&&<span className="cab-help">{q.reason}</span>}
+        <textarea required={q.required} rows={2} maxLength={200} readOnly={busy}
+          value={answers[q.id]??""} placeholder={q.required?"ჩაწერე მოკლე პასუხი":"თუ ჯერ არ იცი, შეგიძლია გამოტოვო"}
+          onChange={e=>setAnswers({...answers,[q.id]:e.target.value})}/>
+      </label>)}
+      {warning&&<div className="fs-check-alert cab-alert">
+        <p role="alert">{warning}</p>
+        <label><input type="checkbox" required name="websiteVerified" value="yes" disabled={busy} checked={ack} onChange={e=>setAck(e.target.checked)}/>
+          <span>ვადასტურებ, რომ <bdi dir="ltr">{website}</bdi> სწორი მისამართია.</span></label>
+      </div>}
+      <p className="cab-help">უფასო კვლევა ერთ ბრენდზე ტარდება. დადასტურების შემდეგ ამ ტარიფზე ბრენდსა და ვებსაიტს ვეღარ შეცვლი.</p>
+      {error&&<p role="alert" className="cab-alert">{error} <a href="/cabinet?tab=overview">მიმოხილვა →</a></p>}
+      <div className="cab-actions">
+        <button type="submit" className="cab-button" disabled={!ready||busy}>{busy?"ვამოწმებთ…":"დაადასტურე და დაიწყე კვლევა →"}</button>
+        {website&&<button type="button" className="cab-tool" disabled={busy} onClick={back}>მისამართის შეცვლა</button>}
+      </div>
     </>}
   </form>
 }

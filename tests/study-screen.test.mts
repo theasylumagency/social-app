@@ -13,13 +13,13 @@ const input={name:"River Design",website:"",notes:"ვქმნით მცი�
 const result=initialStudy(input,null,now)
 const study:FreeStudy={...input,brandId:"only-for-test",createdAt:now.toISOString(),retryAt:null,durationMs:1,error:"",status:"ready",result}
 
-test("free cabinet opens with an actionable first step, then retains the result",()=>{
+test("fresh accounts bypass the old gate and a completed study links to its sections",()=>{
   const before=renderToStaticMarkup(createElement(FreeOverview,{study:null,eligible:true}))
-  assert.match(before,/დაიწყე უფასო კვლევა/)
+  assert.equal(before,"")
   assert.doesNotMatch(before,/აირჩიე ტარიფი|გაუზიარე მეგობარს/)
   const ready=renderToStaticMarkup(createElement(FreeOverview,{study,eligible:false}))
   assert.match(ready,/River Design/)
-  assert.match(ready,/research#week/)
+  assert.match(ready,/cabinet\?tab=week/)
   assert.doesNotMatch(ready,/დაიწყე უფასო კვლევა|გაუზიარე მეგობარს/)
 })
 test("a completed free study is the only place with an invitation; no posts or paid promotions leak",()=>{
@@ -35,13 +35,15 @@ test("a completed free study is the only place with an invitation; no posts or p
   assert.match(failed,/კვლევის გაგრძელება/)
   assert.doesNotMatch(failed,/გაუზიარე მეგობარს|name="website"/)
 })
-test("a carried website is offered for confirmation before submission",()=>{
+test("a carried website is checked without starting a study; an empty form asks for a website first",()=>{
   const view=JSDOM.fragment(renderToStaticMarkup(createElement(StudyForm,{website:"www.unda.pro"})))
   assert.equal(view.querySelector("input[name=website]")?.getAttribute("value"),"www.unda.pro")
-  assert.match(view.textContent,/ინფორმაციის შესწორება/)
-  assert.equal(view.querySelector("input[name=confirm]")?.getAttribute("value"),"yes")
+  assert.match(view.textContent,/ვკითხულობთ ვებსაიტს/)
+  assert.equal(view.querySelector("input[name=confirm],button[type=submit]"),null)
   const empty=JSDOM.fragment(renderToStaticMarkup(createElement(StudyForm,{website:""})))
-  assert.ok(empty.querySelector("textarea[required]"))
+  assert.ok(empty.querySelector("input[name=website][required]"))
+  assert.equal(empty.querySelector("textarea,input[name=name]"),null)
+  assert.match(empty.textContent,/ვებსაიტი არ მაქვს/)
   assert.equal(empty.querySelector("input[name=confirm]"),null)
 })
 test("clipboard and events are independent of the private research URL and content",async t=>{
@@ -64,4 +66,15 @@ test("clipboard and events are independent of the private research URL and conte
   await act(async()=>document.querySelector("button")!.click())
   assert.deepEqual(written,["https://app.unda.pro/research/action?via=friend"])
   assert.deepEqual(events,["/research/action?action=invite&kind=click","/research/action?action=invite&kind=copy"])
+})
+
+test("free sections show just the selected work, with the plan link after the week only",()=>{
+  for(const section of ["brand","strategy","week"] as const){
+    const view=JSDOM.fragment(renderToStaticMarkup(createElement(StudyView,{study,section,invite:true})))
+    for(const id of ["brand","strategy","week"])assert.equal(!!view.querySelector("#"+id),section===id)
+    assert.equal(!!view.querySelector(".fs-proposal"),section==="week")
+    assert.equal(!!view.querySelector('a[href="/research"]'),section==="brand")
+    assert.equal(view.querySelector(".fs-invite"),null)
+    assert.ok(view.textContent?.includes(section==="brand"?result.summary:section==="strategy"?result.plan.objective:result.week.focus))
+  }
 })

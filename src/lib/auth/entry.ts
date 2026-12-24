@@ -29,7 +29,7 @@ export function entryPaths(value: unknown, cabinet: boolean) {
   // Better Auth can create an account from either Google button. A returning user retains
   // their ordinary destination. Never override an explicit research or checkout choice.
   const direct = next === "/" || next === "/cabinet" || next === "/cabinet?tab=overview"
-  return { next, newUserNext: direct ? plans : next }
+  return { next, newUserNext: direct ? "/research" : next }
 }
 
 export function verificationReturn(newUserNext: string) {

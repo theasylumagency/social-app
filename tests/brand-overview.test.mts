@@ -93,7 +93,7 @@ test("real component: periods, date picker, metric selection, pending work and e
     for(const [key,descriptor] of originals)if(descriptor)Object.defineProperty(globalThis,key,descriptor);else Reflect.deleteProperty(globalThis,key)
   })
   const view=(connected=true)=>createElement(Overview,{key:String(connected),brandId:"b",brandName:"ბრენდი",
-    accounts:connected?["facebook"]:[],last,initial:{from:shift(last,-6),to:last},details:false},"დასადასტურებელი")
+    accounts:connected?["facebook"]:[],last,initial:{from:shift(last,-6),to:last},details:true},"დასადასტურებელი")
   const press=async(selector:string)=>act(async()=>doc.querySelector<HTMLButtonElement>(selector)!.click())
   const value=()=>doc.querySelector(".ov-stats button[aria-pressed=true] strong")!.textContent
   await act(async()=>root.render(view()))

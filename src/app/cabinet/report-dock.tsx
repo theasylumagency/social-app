@@ -16,7 +16,7 @@ function DockIcon({name}:{name:DockLink["icon"]}){
   </svg>
 }
 
-const studyLinks=():DockLink[]=>cabinetLinks("research",false).map(link=>link.current?{...link,href:"#brief"}:link)
+const studyLinks=():DockLink[]=>cabinetLinks("brand",false)
 
 // The shared cookie panel is mounted independently on document.body.
 // Keep the launcher below the report while the expanded dialog stays fixed.

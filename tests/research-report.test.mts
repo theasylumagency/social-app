@@ -161,6 +161,7 @@ test("refuse cross-tenant, incomplete or copy-generating batches",()=>{
 test("both cabinet and detailed report show the actual active step while a study is running",()=>{
   const waiting:FreeStudy={...study(fixture().report()),status:"running",result:null,stage:"strategy"}
   for(const screen of [StudyView({study:waiting}),FreeOverview({study:waiting,eligible:false})]){
+    assert.ok(screen)
     assert.equal(screen.type,Waiting)
     assert.equal(screen.props.stage,"strategy")
   }

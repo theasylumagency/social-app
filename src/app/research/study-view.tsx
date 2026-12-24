@@ -1,6 +1,7 @@
 import Link from "next/link"
 import type { ReactNode } from "react"
 import { ReportBrief, hasReportLayout } from "./report-brief"
+import { StudyBriefing } from "../cabinet/briefing"
 import { ResearchResult } from "../measurement"
 import { studyKey } from "../../lib/measurement-receipts"
 import type { StudyBuyer,StudyPlacement } from "../../lib/brand/initial-study"
@@ -14,31 +15,19 @@ const prefix="/cabinet?tab=subscription"
 const day=(d:string)=>new Intl.DateTimeFormat("ka-GE",{weekday:"long",day:"numeric",month:"long",timeZone:"Asia/Tbilisi"}).format(new Date(d+"T00:00:00Z"))
 
 export function FreeOverview({study,eligible}:{study:FreeStudy|null;eligible:boolean}){
-  if(!study)return eligible?<section className="cab-focus">
-    <span>უფასო ტარიფი · 1 ბრენდი</span>
-    <h2>დავიწყოთ შენი ბიზნესის გაცნობით</h2>
-    <p>მიუთითე ვებსაიტი ან მოკლედ აღწერე შენი საქმიანობა. მიიღებ ბრენდის პირველად შეფასებას, სტრატეგიას და პირველი კვირის გეგმას.</p>
-    <Link className="cab-button" href="/research" prefetch={false}>დაიწყე უფასო კვლევა →</Link>
-    <span>საბანკო ბარათი საჭირო არ არის.</span>
-  </section>:<section className="cab-panel">
+  if(!study)return eligible?null:<section className="cab-panel">
     <h2>შენი სამუშაო სივრცე</h2>
     <p>შენახული შედეგები შეგიძლია ნებისმიერ დროს ნახო. ბრენდზე მუშაობის გასაგრძელებლად განაახლე გამოწერა.</p>
-    <div className="cab-actions"><Link href="/research">ჩემი კვლევები →</Link><Link href={prefix}>გამოწერის მართვა →</Link></div>
+    <div className="cab-actions"><Link href="/research">კვლევების არქივი →</Link><Link href={prefix}>გამოწერის მართვა →</Link></div>
   </section>
-  if(study.status==="running")return <Waiting stage={study.stage}/>
-  if(!study.result)return <section className="cab-panel"><h2>კვლევა შესასრულებელია</h2>
-    <p>კვლევა შეჩერდა. ამავე ბრენდზე გაგრძელება უფასოდ შეგიძლია.</p>
-    <Link href="/research" className="cab-button">კვლევის გაგრძელება →</Link></section>
-  const {result:r}=study
+  if(study.status==="running"&&!study.previous)return <Waiting stage={study.stage}/>
+  if(!study.result)return <>
+    <StudyView study={study}/>
+    {study.previous&&<Link href="/research?view=previous">წინა შეფასების ნახვა →</Link>}
+  </>
   return <>
     {study.status==="ready"&&study.brandId&&<ResearchResult receipt={studyKey(study.brandId)}/>}
-    <section className="cab-focus"><span>{r.research?"ბრენდის კვლევა":"ბრენდის პირველადი დიაგნოსტიკა"} · შენახულია</span>
-      <h2>{study.name}</h2><p>{r.summary}</p><Link href="/research" className="cab-button">სრული კვლევის ნახვა →</Link></section>
-    <div className="cab-grid fs-links">
-      {/* A document navigation sets :target even when arriving from the cabinet. */}
-      <a href="/research#strategy"><span>სტრატეგია</span><strong>{r.research?"მიზანი და მოქმედების გეგმა":priorities[r.plan.priority]} →</strong><p>{r.plan.objective}</p></a>
-      <a href="/research#week"><span>პირველი კვირა · {shortDate(r.start)} – {shortDate(shift(r.start,6))}</span><strong>კვირის გეგმა →</strong><p>{r.week.focus}</p></a>
-    </div>
+    <StudyBriefing study={study}/>
   </>
 }
 
@@ -99,7 +88,7 @@ function Guidance({item}:{item:StudyPlacement}){
   </>
 }
 
-export function StudyView({study,paid=false,invite=false,archived=false}:{study:FreeStudy;paid?:boolean;invite?:boolean;archived?:boolean}){
+export function StudyView({study,paid=false,invite=false,archived=false,section}:{study:FreeStudy;section?:"brand"|"strategy"|"week";paid?:boolean;invite?:boolean;archived?:boolean}){
   const {result:r}=study
   if(study.status==="running")return <Waiting stage={study.stage}/>
   if(!r){
@@ -111,7 +100,7 @@ export function StudyView({study,paid=false,invite=false,archived=false}:{study:
     </section>
   }
   const {plan,week,evidence,research}=r
-  const reader=hasReportLayout(study,paid,archived)
+  const reader=!section&&hasReportLayout(study,paid,archived)
   const brand=<>
     {research?.positioning&&research.positioning!==r.summary&&
       <Fold title="როგორ არის წარმოდგენილი ბრენდი" reader={reader}><p>{research.positioning}</p></Fold>}
@@ -127,14 +116,15 @@ export function StudyView({study,paid=false,invite=false,archived=false}:{study:
     </details>}
   </>
   return <article className={reader?"fs-report fs-reader":"fs-report"} id={reader?"brief":undefined} tabIndex={reader?-1:undefined}>
-    {!archived&&study.status==="ready"&&study.brandId&&<ResearchResult receipt={studyKey(study.brandId)} full/>}
-    {reader?<ReportBrief study={study} result={r}/>:<header className="fs-head">
+    {!section&&!archived&&study.status==="ready"&&study.brandId&&<ResearchResult receipt={studyKey(study.brandId)} full/>}
+    {section?null:reader?<ReportBrief study={study} result={r}/>:<header className="fs-head">
       <span className="cab-tag">{r.research?"ბრენდის კვლევა":"ბრენდის პირველადი დიაგნოსტიკა"} · {new Date(study.createdAt).toLocaleDateString("ka-GE",{timeZone:"Asia/Tbilisi"})}</span>
       <h2>{study.name}</h2>
       <p>{r.summary}</p>
       <div className="cab-actions fs-no-print">{!!research?.buyers.length&&<a href="#buyers">მყიდველი ↓</a>}<a href="#strategy">სტრატეგია ↓</a><a href="#week">პირველი კვირის გეგმა ↓</a><PrintReport/></div>
     </header>}
-    {reader?<section id="brand" className="fs-block" tabIndex={-1}>
+    {(!section||section==="brand")&&<>
+    {reader||section?<section id="brand" className="fs-block" tabIndex={-1}>
       <h2>ბრენდის შეფასება</h2><p className="fs-lead">{r.summary}</p>{brand}
     </section>:brand}
     {!!research?.buyers.length&&<section id="buyers" className="fs-block" tabIndex={reader?-1:undefined}>
@@ -148,7 +138,12 @@ export function StudyView({study,paid=false,invite=false,archived=false}:{study:
       </details>}
       {research.buyers.map((buyer,i)=><BuyerCard key={i} buyer={buyer} reader={reader}/>)}
     </section>}
-    <section id="strategy" className="fs-block" tabIndex={reader?-1:undefined}>
+    {section&&<div className="cab-actions fs-no-print">
+      <Link href="/research" prefetch={false}>სრული კვლევა და არქივი →</Link>
+      <Link href="/cabinet?tab=strategy">სტრატეგია →</Link>
+    </div>}
+    </>}
+    {(!section||section==="strategy")&&<section id="strategy" className="fs-block" tabIndex={reader?-1:undefined}>
       <span className="cab-tag">სტრატეგია</span><h2>{research?"რის მიღწევას ვგეგმავთ":priorities[plan.priority]}</h2>
       <p className="fs-lead">{plan.objective}</p>
       <Fold reader={reader} title="რატომ შევარჩიეთ ეს მიმართულება">
@@ -167,8 +162,9 @@ export function StudyView({study,paid=false,invite=false,archived=false}:{study:
         {research.measurement.map((m,i)=><div key={i}><span className="cab-tag">{levelLabels[m.level]}</span>
           <p><strong>{m.signal}</strong></p><p>{m.interpretation}</p></div>)}</Fold>}
       {!research&&<p className="cab-help">პირველი მაჩვენებელი · {measures[plan.signal]}</p>}
-    </section>
-    <section id="week" className="fs-block" tabIndex={reader?-1:undefined}>
+      {section&&<Link href="/cabinet?tab=week" className="fs-no-print">პირველი კვირის გეგმა →</Link>}
+    </section>}
+    {(!section||section==="week")&&<section id="week" className="fs-block" tabIndex={reader?-1:undefined}>
       <span className="cab-tag">{shortDate(r.start)} – {shortDate(shift(r.start,6))}</span>
       <h2>პირველი კვირის გეგმა</h2>
       <p className="fs-lead">{week.focus}</p>
@@ -186,12 +182,13 @@ export function StudyView({study,paid=false,invite=false,archived=false}:{study:
       {research?.progress.length?<Fold reader={reader} title="რას დავაკვირდებით პირველ კვირაში">
         {!reader&&<h3>რას დავაკვირდებით პირველ კვირაში</h3>}
         <ul>{research.progress.map(s=><li key={s}>{s}</li>)}</ul></Fold>:!research&&week.watch&&<><h3>როგორ შევაფასებთ შედეგს</h3><p>{week.watch}</p></>}
-    </section>
-    {archived?null:paid?<Link className="fs-no-print" href="/cabinet?tab=week">მიმდინარე კვირის ნახვა →</Link>:
+    </section>}
+    {section&&<PrintReport/>}
+    {archived||(section&&section!=="week")?null:paid?<Link className="fs-no-print" href="/cabinet?tab=week">მიმდინარე კვირის ნახვა →</Link>:
       <section className="cab-panel fs-no-print fs-proposal"><h2>{reader?"გინდა, პოსტებიც მოვამზადოთ?":"გავაგრძელოთ ამ გეგმით?"}</h2>
         <p>პოსტების მომზადება ფასიან ტარიფში შედის. ბრენდის მონაცემები, სტრატეგია და გეგმა შენარჩუნდება.</p>
-        <Link className="cab-button" href={prefix+"#plans"}>{reader?"ტარიფების ნახვა →":"პირველი კვირის პოსტების მომზადება →"}</Link>
+        <Link className="cab-button" href={prefix+"#plans"}>{reader||section?"ტარიფების ნახვა →":"პირველი კვირის პოსტების მომზადება →"}</Link>
       </section>}
-    {invite&&!paid&&!archived&&<Invite/>}
+    {!section&&invite&&!paid&&!archived&&<Invite/>}
   </article>
 }

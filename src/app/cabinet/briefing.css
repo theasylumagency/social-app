@@ -1,0 +1,93 @@
+/* One reading order across tariffs. The compact status row follows the work. */
+.cab[data-theme] :is(.ub-brief,.ub-status,.ub-blocked) {
+  --ub-space:clamp(18px,2.3vw,32px);
+  min-width:0;
+  overflow-wrap:anywhere;
+  color:var(--ink);
+  font-variant-numeric:tabular-nums;
+}
+.cab[data-theme] .ub-brief {container:briefing / inline-size;}
+.cab[data-theme] .ub-lead {
+  display:grid;
+  justify-items:start;
+  gap:12px;
+  padding-block:var(--ub-space) 4px;
+  border-top:1px solid var(--line);
+}
+.cab[data-theme] .cab-actions+.ub-brief .ub-lead {border-top:0;padding-top:0;}
+.cab[data-theme] :is(.ub-lead,.ub-pair section)>span {
+  font-size:.875rem;
+  font-weight:520;
+  color:var(--muted);
+}
+.cab[data-theme] .ub-lead>span {color:var(--signal);}
+.cab[data-theme] .ub-lead h2 {
+  font-size:clamp(1.375rem,2.6cqw,1.75rem);
+  font-weight:610;
+  letter-spacing:-.025em;
+  max-width:52ch;
+  margin:0;
+}
+.cab[data-theme] .ub-lead p {max-width:76ch;color:var(--ink);font-size:1rem;line-height:1.7;margin:0;}
+.cab[data-theme] .ub-brief :is(h2,h3,p) {
+  display:-webkit-box;
+  -webkit-box-orient:vertical;
+  -webkit-line-clamp:3;
+  overflow:hidden;
+}
+.cab[data-theme] .ub-links {display:flex;align-items:center;gap:2px 24px;flex-wrap:wrap;}
+.cab[data-theme] :is(.ub-brief,.ub-status,.ub-blocked) a {
+  display:inline-flex;
+  align-items:center;
+  min-height:42px;
+  font-size:.9375rem;
+  font-weight:550;
+  color:var(--ink);
+  text-decoration:none;
+}
+.cab[data-theme] :is(.ub-brief,.ub-status,.ub-blocked) a:is(:hover,:focus-visible) {
+  text-decoration:underline;
+  text-underline-offset:4px;
+  color:var(--signal);
+}
+.cab[data-theme] .ub-lead .ub-links a:first-child {color:var(--signal);}
+.cab[data-theme] .ub-pair {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr));
+  gap:1px;
+  margin-top:calc(var(--ub-space) - 6px);
+  border-block:1px solid var(--line);
+  background:var(--line);
+}
+.cab[data-theme] .ub-pair section {
+  display:flex;
+  flex-direction:column;
+  align-items:flex-start;
+  gap:8px;
+  min-width:0;
+  background:var(--quiet);
+  padding:calc(var(--ub-space) * .8) var(--ub-space) 10px;
+}
+.cab[data-theme] .ub-pair h3 {font-size:1.0625rem;line-height:1.55;font-weight:580;letter-spacing:-.015em;margin:0;}
+.cab[data-theme] .ub-pair p {margin:0;color:var(--muted);font-size:.875rem;}
+.cab[data-theme] .ub-pair section>:last-child {margin-top:auto;}
+.cab[data-theme] .ub-status section {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:4px 24px;
+  flex-wrap:wrap;
+}
+.cab[data-theme] .ub-status section+section {margin-top:16px;padding-top:16px;border-top:1px solid var(--line);}
+.cab[data-theme] .ub-status h2 {font-size:.9375rem;font-weight:560;margin:0;}
+.cab[data-theme] :is(.ub-status,.ub-blocked) p,
+.cab[data-theme] .ub-notice {margin:5px 0 0;line-height:1.6;font-size:.9375rem;color:var(--muted);}
+.cab[data-theme] .ub-status strong {font-size:1.125rem;font-weight:610;color:var(--ink);}
+.cab[data-theme] .ub-status :is(span,button) {display:inline-block;margin-inline-start:16px;}
+.cab[data-theme] .ub-blocked {border-inline-start:3px solid var(--signal);background:var(--tint);padding:14px 20px 6px;}
+.cab[data-theme] .ov:has(.ub-blocked,.ub-problem) .ub-connect {display:none;}
+@container briefing (max-width:40rem) {
+  .cab[data-theme] .ub-brief :is(h2,h3,p) {-webkit-line-clamp:4;}
+  .cab[data-theme] .ub-brief .ub-lead {gap:9px;}
+  .cab[data-theme] .ub-brief a {min-height:44px;}
+}

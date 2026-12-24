@@ -166,7 +166,7 @@ async function imagePreview(home:URL,raw:string|undefined,icon:boolean):Promise<
   }finally{clearTimeout(timer)}
 }
 
-export type HomepageCard={site:Snapshot;title:string;icon:string|null;image:string|null}
+export type HomepageCard={site:Snapshot;title:string;icon:string|null;image:string|null;context?:string}
 export async function homepageCard(input:string):Promise<HomepageCard>{
   const {html,url}=await readHomepage(input),home=new URL(url)
   const $=loadBuffer(html,{encoding:{defaultEncoding:"utf-8"}})
@@ -177,5 +177,11 @@ export async function homepageCard(input:string):Promise<HomepageCard>{
   const photo=$('meta[property="og:image"],meta[name="twitter:image"]').first().attr("content")||
     $("main img[src],article img[src]").first().attr("src")
   const [icon,image]=await Promise.all([imagePreview(home,logo,true).catch(()=>null),imagePreview(home,photo,false).catch(()=>null)])
-  return {site,title,icon,image}
+  // A few public paragraphs from the same pinned response can explain an
+  // ambiguous title. These are not saved in Snapshot or returned as page HTML.
+  const context=$("main p, article p, main h3").slice(0,24).toArray()
+    .map(node=>$(node).text().replace(/\s+/g," ").trim())
+    .filter(line=>line.length>=16&&!/@|https?:|\d{7}/i.test(line))
+    .join("\n").slice(0,2000)
+  return {site,title,icon,image,context}
 }

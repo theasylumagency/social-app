@@ -1,9 +1,9 @@
 import { myOffer } from "../../lib/billing/offers"
-import { notFound } from "next/navigation"
+import { notFound, redirect } from "next/navigation"
 import { canStartStudy, getFreeStudy } from "../../lib/brand/free-study"
 import { studyAdmin } from "../../lib/brand/study-metrics"
 import { StudyStats } from "./study-stats"
-import { FreeOverview } from "../research/study-view"
+import { FreeOverview, StudyView } from "../research/study-view"
 import { PrintReport } from "../research/controls"
 import "./plan-choice.css"
 import "../research/study.css"
@@ -47,6 +47,7 @@ import { Overview } from "./overview"
 import { CurrentActions } from "./actions"
 import { shift,utcDate,validPeriod } from "../../application/analytics/brand-overview"
 import "./overview.css"
+import "./briefing.css"
 import "./portrait.css"
 import "./site-benefit.css"
 import "./site-requests.css"
@@ -83,8 +84,14 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
   }
   const [{readAt,current:m,pending,last},all,jar]=await Promise.all([store.account(user.id),profiles(pool,user.id),cookies()])
   const personalOffer=tab==="subscription"||tab==="overview"?await myOffer(pool,user.id):null
-  const study=(!m||tab==="brand")?await getFreeStudy(pool,user.id):null
-  const eligible=!m&&!study&&(tab==="subscription"||tab==="overview")&&await canStartStudy(pool,user.id)
+  const study=(!m||tab==="brand"||tab==="overview")?await getFreeStudy(pool,user.id):null
+  const freeSection=!m&&(tab==="brand"||tab==="strategy"||tab==="week")?tab:null
+  const eligible=!m&&!study&&!!(tab==="subscription"||tab==="overview"||freeSection)&&await canStartStudy(pool,user.id)
+  // A new account continues the original action. Keep explicit checkout and payment recovery intact.
+  if(eligible&&(freeSection||tab==="overview"&&!pending&&!pick&&!personalOffer&&query.issue!=="bog"))redirect("/research")
+  const saved=study?.previous&&!study.result?{...study,result:study.previous,status:"ready" as const}:study
+  const sectionView=freeSection&&saved?<>{saved!==study&&<p className="cab-notice">წინა შეფასება · <Link href="/cabinet?tab=overview">მიმდინარე კვლევა →</Link></p>}
+    <StudyView study={saved} section={freeSection}/></>:null
   const former=!m&&!!all.length&&(!study||!!await store.first(user.id))
   const list=all.filter(b=>!b.archived), archived=all.filter(b=>b.archived)
   const brand=list.find(b=>b.id===jar.get(ACTIVE_BRAND_COOKIE)?.value)??list[0]
@@ -94,11 +101,12 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
   const range=typeof query.from==="string"&&typeof query.to==="string"&&validPeriod(query.from,query.to,lastDay)
     ?{from:query.from,to:query.to}:{from:shift(lastDay,-6),to:lastDay}
   const choosingPage=tab==="connections"&&!!m&&!!brand&&typeof query.intent==="string"&&!!query.intent
-  const heading=<div><span className="cab-tag">UNDA Social{brand?" · "+brand.name:""}</span><h1>{choosingPage?"ანგარიშის არჩევა":titles[tab]}</h1></div>
-  const select=list.length>1&&<div className="cab-actions" aria-label="აქტიური ბრენდი">{list.map(b=>b.id===brand?.id?<b key={b.id}>{b.name}</b>:
+  const headingName=!m&&study?study.name:brand?.name
+  const heading=<div><span className="cab-tag">UNDA Social{headingName?" · "+headingName:""}</span><h1>{choosingPage?"ანგარიშის არჩევა":titles[tab]}</h1></div>
+  const select=(!freeSection||!study)&&list.length>1&&<div className="cab-actions" aria-label="აქტიური ბრენდი">{list.map(b=>b.id===brand?.id?<b key={b.id}>{b.name}</b>:
     <Command key={b.id} id={b.id} action="select" label={b.name} next={tab}/>)}</div>
   const subscribe=<section className="cab-panel"><h2>{pending?"გადახდა არ დასრულებულა":pick?pick.name+" · "+pick.price+" ₾ "+(pick.period==="month"?"თვეში":"წელიწადში"):"აირჩიე ტარიფი"}</h2>
-    <p>ბრენდთან მუშაობისა და სოციალური ანგარიშების დასაკავშირებლად დაადასტურე სატესტო გადახდა. თანხა არ ჩამოგეჭრება.</p>
+    <p>ფასიანი ტარიფით შეძლებ პოსტების მომზადებას, სოციალური ანგარიშების დაკავშირებას და შედეგების ნახვას.</p>
     <div className="cab-actions">{(pending||pick)&&<Link href={pending?"/sandbox?result=1":checkout(pick!)} prefetch={false} className="cab-button">{pending?"შეკვეთის ნახვა":"გადახდაზე გადასვლა"} →</Link>}
     <Link className={pending||pick?"":"cab-button"} href={manage+choice}>ტარიფების ნახვა →</Link></div></section>
   const create=<section className="cab-focus"><span>პირველი ნაბიჯი</span><h2>{tab==="connections"?"რომელი ბრენდის ანგარიშები დავაკავშიროთ?":"დაამატე შენი ბრენდი"}</h2>
@@ -124,34 +132,33 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
     await gaView(pool,{owner:user.id,session:(await currentSession())?.session.id??""},brand.id,brand.website,
       tab==="connections"&&!!m&&jar.has("unda-ga-pick")):{link:null,pending:null}
   return <Frame name={user.name||"ანგარიში"} tab={tab} choice={choice} paid={!!m}>
-    <CabinetDock name={user.name||"ანგარიში"} links={cabinetLinks(tab,!!m,choice)}/>
+    <CabinetDock name={user.name||"ანგარიში"} links={cabinetLinks(tab,!!m,choice,!!saved?.result)}/>
     {tab!=="subscription"&&!dashboard&&!report&&!((tab==="strategy"||tab==="week")&&m&&brand)&&heading}
     {tab!=="subscription"&&!dashboard&&tab!=="overview"&&!choosingPage&&select}
     {tab!=="subscription"&&query.saved==="1"&&<p role="status" className="cab-notice">ცვლილება შენახულია.</p>}
     {query.issue==="bog"&&<p className="cab-alert" role="alert">გადახდის სტატუსი ვერ გადავამოწმეთ. სანამ ხელახლა გადაიხდი, შეამოწმე შეთავაზება ან მოგვწერე hello@unda.pro-ზე.</p>}
-    {personalOffer&&(!m||personalOffer.status!=="active"||tab==="subscription")&&
-      <section className="cab-focus"><span>პერსონალური შეთავაზება</span>
-        <h2>{selection(personalOffer.plan,"month")?.name} · {personalOffer.amount?(personalOffer.amount/100).toLocaleString("ka-GE")+" ₾":"უფასო"}</h2>
-        <p>{personalOffer.duration} {personalOffer.unit==="months"?"თვე":"დღე"} · ავტომატური განახლების გარეშე</p>
-        {personalOffer.endsAt&&<p>წვდომა მოქმედებს {personalOffer.endsAt.toLocaleString("ka-GE",{timeZone:"Asia/Tbilisi"})}-მდე</p>}
-        <div className="cab-actions"><a className="cab-button" href={"/offer/"+personalOffer.code}>{personalOffer.status==="approved"?"გადახდაზე გადასვლა":"შეთავაზების ნახვა"} →</a>
-        {personalOffer.amount>0&&personalOffer.startsAt&&<a href="/refunds">თანხის დაბრუნების წესები</a>}</div>
-        {personalOffer.amount>0&&personalOffer.startsAt&&<p>დაბრუნების მოთხოვნა გამოგვიგზავნე შენი ანგარიშის ელფოსტიდან <a href="mailto:hello@unda.pro">hello@unda.pro</a>-ზე.</p>}
-      </section>}
     {query.issue==="website"&&<p role="alert" className="cab-alert">შეამოწმე ვებსაიტის მისამართი. შეგიძლია მიუთითო მხოლოდ დომენი, მაგალითად example.com.</p>}
     {query.issue==="brand"&&<p className="cab-alert" role="alert">ცვლილება ვერ შეინახა. შეამოწმე მონაცემები და ტარიფის ლიმიტი. არქივში გადატანამდე გათიშე აქტიური კავშირები და დაასრულე დაწყებული დაკავშირება.</p>}
     {tab==="subscription"?personalOffer?null:<Subscription hasStudy={!!study} canStartStudy={eligible} readAt={readAt} current={m} last={last} pending={pending} first={await store.first(user.id)} count={list.length} query={query} pick={pick}/>:
      dashboard?<Overview gaHost={ga.link?.host??""} key={[brand?.id,tab,range.from,range.to].join("/")} brandId={brand?.id??""} brandName={brand?.name??""}
        accounts={connected.map(a=>a.channel)} last={lastDay} initial={range} details={tab==="results"}>
        {select}
-       {tab==="overview"&&brand&&<CurrentActions owner={user.id} brand={brand.id} week={week}/>}
+       {tab==="overview"&&brand&&<CurrentActions owner={user.id} brand={brand.id} week={week}
+         study={study?.brandId===brand.id?study:null} brandName={brand.name} notes={brand.notes??""} website={brand.website??""}/>}
      </Overview>:
      tab==="overview"?<>
       {guest&&<Link className="cab-notice" href={research}>კვლევა გელოდება. გადახედე და შეინახე →</Link>}
       <FreeOverview study={study} eligible={eligible}/>
       {(pending||pick)&&subscribe}
-      {eligible&&!pending&&!pick&&<Link href={manage}>ყველა ტარიფის ნახვა →</Link>}
-    </>:tab==="brand"?<>
+      {eligible&&<Link href="/research">ბრენდის უფასო კვლევა →</Link>}
+      {study?.status==="running"&&!study.website&&query.from==="no-site"&&
+        <details className="fs-detail">
+          <summary>თუ ვებსაიტის შექმნას გეგმავ</summary>
+          <p>Single-ის წლიური საფასურის წინასწარ გადახდისას ერთ საინფორმაციო ვებსაიტს შეგიქმნით და ანალიტიკას გაგიმართავთ. საიტზე წარვადგენთ შენს საქმიანობას და დავამატებთ საკონტაქტო ფორმას. საიტი შენ გეკუთვნის. წლიური გამოწერის ვადით ჰოსტინგს ჩვენ ვფარავთ. დომენის საფასურს ცალკე იხდი. ონლაინმაღაზია და ჯავშნების სისტემა ცალკე ფასდება.</p>
+          <Link href="/cabinet?tab=subscription&period=year#plans">წლიური ტარიფის პირობები →</Link>
+        </details>}
+    </>:freeSection&&freeSection!=="brand"&&sectionView?sectionView:tab==="brand"?<>
+      {sectionView}
       {m&&study?.result&&study.brandId===editing?.id&&<Link href="/research?view=initial" prefetch={false}>ბრენდის პირველი კვლევა და გეგმა →</Link>}
       {report&&editing&&<Portrait key={editing.id+report.evidence.observed} brandId={editing.id} siteState={editing.site_state} name={editing.name} notes={editing.notes}
         evidence={report.evidence} refresh={report.due||report.evidence.status==="checking"}/>}
@@ -176,7 +183,7 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
         {!!state?.list.length&&<Link href={brandLink+"&library=1"+(!editing?"&add=1":"")+"#research"}>შენახული კვლევიდან შევსება →</Link>}
       </section></details>}
       {m&&state&&<ResearchArchive list={state.list} guest={guest??undefined} open={query.library==="1"} add={!editing} error={query.issue==="claim"}/>}
-      {!m&&subscribe}
+      {!m&&!sectionView&&subscribe}
       {!!all.length&&(m||former)&&<details className="portrait-fold" open={!m}><summary>ჩემი ბრენდები · {list.length}{m?" / "+limit:""}</summary><section className="cab-panel">
         {m&&list.length<limit&&<Link href={brandLink+"&add=1"}>+ ბრენდის დამატება</Link>}
         {list.map(b=><div className="cab-row" key={b.id}><strong>{b.name}</strong><details><summary>არქივში გადატანა</summary><p>მონაცემები შენარჩუნდება. აღდგენას თავისუფალი ადგილის შემთხვევაში შეძლებ.</p><Command id={b.id} action="archive" label="დადასტურება"/></details></div>)}
@@ -203,6 +210,15 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
       <ResearchStudio key={"studio-"+brand.id} brandId={brand.id} tab={tab} enabled={studioEnabled()}/>}
     {m&&brand&&(tab==="strategy"||tab==="week"&&start>=week)&&
       <CabinetInsights key={brand.id+tab} brandId={brand.id} owner={user.id} pool={pool} week={tab==="week"?start:week} strategy={tab==="strategy"}/>}
+    {personalOffer&&(!m||personalOffer.status!=="active"||tab==="subscription")&&
+      <section className="cab-focus"><span>პერსონალური შეთავაზება</span>
+        <h2>{selection(personalOffer.plan,"month")?.name} · {personalOffer.amount?(personalOffer.amount/100).toLocaleString("ka-GE")+" ₾":"უფასო"}</h2>
+        <p>{personalOffer.duration} {personalOffer.unit==="months"?"თვე":"დღე"} · ავტომატური განახლების გარეშე</p>
+        {personalOffer.endsAt&&<p>წვდომა მოქმედებს {personalOffer.endsAt.toLocaleString("ka-GE",{timeZone:"Asia/Tbilisi"})}-მდე</p>}
+        <div className="cab-actions"><a className="cab-button" href={"/offer/"+personalOffer.code}>{personalOffer.status==="approved"?"გადახდაზე გადასვლა":"შეთავაზების ნახვა"} →</a>
+        {personalOffer.amount>0&&personalOffer.startsAt&&<a href="/refunds">თანხის დაბრუნების წესები</a>}</div>
+        {personalOffer.amount>0&&personalOffer.startsAt&&<p>დაბრუნების მოთხოვნა გამოგვიგზავნე შენი ანგარიშის ელფოსტიდან <a href="mailto:hello@unda.pro">hello@unda.pro</a>-ზე.</p>}
+      </section>}
     {m&&brand&&["strategy","week"].includes(tab)&&<PrintReport/>}
   </Frame>
 }

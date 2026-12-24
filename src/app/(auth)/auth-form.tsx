@@ -23,7 +23,7 @@ type Props = {
 
 const copy: Record<Mode, { title: string; intro: string; action: string }> = {
   login: { title: "კეთილი დაბრუნება", intro: "შედი პირად კაბინეტში. კვლევების სანახავად გამოწერა არ გჭირდება.", action: "შესვლა" },
-  register: { title: "დაიწყე UNDA-სთან ერთად", intro: "შექმენი ანგარიში და აირჩიე უფასო ან ფასიანი ტარიფი. რეგისტრაციისთვის ბარათი არ გჭირდება.", action: "ანგარიშის შექმნა" },
+  register: { title: "დაიწყე UNDA-სთან ერთად", intro: "შექმენი ანგარიში. რეგისტრაციისთვის ბარათი არ გჭირდება.", action: "ანგარიშის შექმნა" },
   forgot: { title: "პაროლის აღდგენა", intro: "მოგწერთ ბმულს, რომლითაც ახალ პაროლს დააყენებ.", action: "ბმულის გამოგზავნა" },
   reset: { title: "დააყენე ახალი პაროლი", intro: "ეს პაროლი იმავე UNDA ანგარიშში შესასვლელად გამოგადგება.", action: "პაროლის შენახვა" },
 }
@@ -122,8 +122,8 @@ export function AuthForm({ mode, next = "/", newUserNext = next, google = false,
     <div className="auth-card">
       <span className="eyebrow">UNDA ანგარიში</span>
       <h2>{details.title}</h2>
-      <p className="auth-intro">{research
-        ? "შესვლის შემდეგ გადაამოწმე ბრენდის მონაცემები და დაადასტურე უფასო კვლევის დაწყება. ბარათი არ გჭირდება."
+      <p className="auth-intro">{research || (mode==="register"&&newUserNext==="/research")
+        ? "შესვლის შემდეგ ბრენდის უფასო კვლევას გააგრძელებ. მიიღებ შეფასებას, სტრატეგიას და პირველი კვირის გეგმას. ბარათი არ გჭირდება."
         : picked && isEntry ? "შესვლის შემდეგ გადაამოწმებ არჩეულ ტარიფს და გადახდის პირობებს." : details.intro}</p>
       {picked && isEntry ? <p className="auth-selection">UNDA Social · {picked.name} · {yearly ? picked.annualPriceGel : picked.monthlyPriceGel} ₾ {yearly ? "წელიწადში" : "თვეში"}</p> : null}
       {research && destination.searchParams.get("website") && <p className="auth-selection">{destination.searchParams.get("website")}</p>}

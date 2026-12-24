@@ -1,5 +1,7 @@
 # UNDA Social
 
+[კაბინეტის UX-ის პრინციპები, მენიუ, მიმოხილვა და კვლევის დაწყება](docs/UNDA-Social-UX.md)
+
 The executive UI first pass is documented in
 [Executive experience — first implementation](docs/executive-experience-first-pass.md).
 The workspace now opens a concise management briefing; weekly planning is at

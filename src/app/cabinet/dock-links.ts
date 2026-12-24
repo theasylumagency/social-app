@@ -6,14 +6,15 @@ const icons = {
   results:"results", connections:"connections", subscription:"wallet", account:"settings",
 } as const
 // The bottom bar holds four everyday sections. The rest move to its last button.
+const freeDaily = new Set(["overview","brand","strategy","week"])
 const daily = new Set(["overview","week","content","results"])
 
-export function cabinetLinks(tab:string,paid:boolean,choice=""):DockLink[]{
-  return navigation(paid).map(([key,text])=>({
+export function cabinetLinks(tab:string,paid:boolean,choice="",hasStudy=true):DockLink[]{
+  return navigation(paid,hasStudy).map(([key,text])=>({
     key,text,icon:icons[key],
-    href:key==="account"?"/account":key==="research"?(choice?"/research?"+choice.slice(1):"/research"):"/cabinet?tab="+key+choice,
-    current:key===tab,
-    more:key==="account"||(paid&&!daily.has(key)),
-    ...(key==="week"?{short:"კვირა"}:key==="research"?{short:"კვლევა"}:{}),
+    href:key==="account"?"/account":"/cabinet?tab="+key+choice,
+    current:key===(tab==="research"?"brand":tab),
+    more:key==="account"||(paid?!daily.has(key):hasStudy&&!freeDaily.has(key)),
+    ...(key==="week"?{short:"კვირა"}:key==="overview"?{short:"მთავარი"}:{}),
   }))
 }

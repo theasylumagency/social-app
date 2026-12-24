@@ -246,3 +246,8 @@
 @media print {
   body:has(.report-dock) > #unda-choices, .report-dock, .report-dock .dock-panel { display: none !important; }
 }
+@media (max-width: 640px) {
+  .report-dock[data-main="2"] nav { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .report-dock[data-main="4"] nav a { min-width:0; font-size:clamp(10px,2.75vw,12px); }
+  .report-dock[data-main="4"] nav:has(a[href*="tab=strategy"]) { grid-template-columns:1fr .88fr 1.29fr .83fr; }
+}

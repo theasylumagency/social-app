@@ -1,12 +1,18 @@
 import test from "node:test"
 import assert from "node:assert/strict"
+import {cabinetLinks} from "../src/app/cabinet/dock-links"
 import {navigation} from "../src/lib/brand/access"
 import {findings,validAnswer,type Evidence} from "../src/lib/brand/portrait"
 
 const empty:Evidence={host:"",site:null,observed:"",status:"absent",saved:false,accounts:[],answers:{topic:null,voice:null},history:[]}
 
-test("free and subscribed cabinets have four and nine different destinations",()=>{
-  assert.deepEqual(navigation(false).map(t=>t[0]),["overview","research","subscription","account"])
+test("paid and free cabinets keep shared sections in order, without locks or empty study sections",()=>{
+  assert.deepEqual(navigation(false).map(t=>t[0]),["overview","brand","strategy","week","subscription","account"])
+  assert.deepEqual(navigation(false,false).map(t=>t[0]),["overview","subscription","account"])
+  const links=cabinetLinks("research",false)
+  assert.deepEqual(links.filter(t=>!t.more).map(t=>t.key),["overview","brand","strategy","week"])
+  assert.deepEqual(links.filter(t=>t.current).map(t=>t.href),["/cabinet?tab=brand"])
+  assert.equal(cabinetLinks("week",false,"&plan=solo&period=year").find(t=>t.current)?.href,"/cabinet?tab=week&plan=solo&period=year")
   assert.deepEqual(navigation(true).map(t=>t[0]),["overview","brand","strategy","week","content","results","connections","subscription","account"])
 })
 test("unknown sources do not imply research, topics, a form of address, or brand approval",()=>{

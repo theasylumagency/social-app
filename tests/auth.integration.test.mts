@@ -152,7 +152,7 @@ test("authentication and workspace isolation against PostgreSQL", { skip: !proce
       assert.equal(state, "success")
       assert.equal(client.cookies.has("unda.session_token"), false)
       assert.equal(login.pathname, "/login")
-      assert.equal(entryPaths(login.searchParams.get("next"), true).next, dest === "/" ? "/cabinet?tab=subscription" : dest)
+      assert.equal(entryPaths(login.searchParams.get("next"), true).next, dest === "/" ? "/research" : dest)
     }
   })
 
@@ -191,7 +191,7 @@ test("authentication and workspace isolation against PostgreSQL", { skip: !proce
     for (const [n, dest] of ["/", "/research?website=example.org&via=friend", "/sandbox?plan=agency&period=year"].entries()) {
       googleEmail = "new-google-"+n+"@example.test"
       const first = await googleLogin(browser(), false, dest)
-      assert.equal(first.headers.get("location"), dest === "/" ? "/cabinet?tab=subscription" : dest)
+      assert.equal(first.headers.get("location"), dest === "/" ? "/research" : dest)
       const returning = await googleLogin(browser(), false, "/")
       assert.equal(returning.headers.get("location"), "/")
       const welcome = messages.filter(item => item.to === googleEmail)

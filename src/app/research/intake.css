@@ -1,0 +1,42 @@
+/* One first-run path on the same surfaces as the rest of the cabinet. */
+.cab[data-theme] .cab-public:has(.fs-intake) {max-width:680px;margin-block:clamp(24px,5vh,60px)}
+.cab[data-theme] .cab-main:has(.fs-intake) > .cab-help {justify-self:start;color:var(--muted)}
+.cab[data-theme] .cab-main .fs-form.fs-intake {
+  width:100%;max-width:680px;margin-inline:auto;min-width:0;
+  border:0;padding:clamp(2px,2.8vh,28px) 0 20px;gap:20px;
+}
+.cab[data-theme] .fs-intake > * {min-width:0;max-width:100%}
+.cab[data-theme] .fs-intro h1 {
+  margin:6px 0;font-size:clamp(1.45rem,3.2vw,2rem);line-height:1.4;
+  font-weight:630;letter-spacing:-.025em;outline:none;
+}
+.cab[data-theme] .fs-intro p {max-width:65ch;line-height:1.65}
+.cab[data-theme] .fs-intake .cab-help {font-weight:400;font-size:.9rem;color:var(--muted)}
+.cab[data-theme] .fs-intake :is(.cab-tool,summary) {min-height:44px}
+.cab[data-theme] .fs-intake .fs-review {
+  display:grid;grid-template-columns:minmax(0,1fr);gap:6px;
+  padding:14px 20px 6px;justify-items:start;
+}
+.cab[data-theme] .fs-intake .fs-review p {color:var(--ink);white-space:pre-line;margin:0}
+.cab[data-theme] .fs-intake .fs-review :is(bdi,span) {font-size:.9rem;color:var(--muted)}
+.cab[data-theme] .fs-intake .fs-source {width:100%;margin-top:-12px}
+.cab[data-theme] .fs-intake .fs-source summary {color:var(--muted);font-size:.9rem;padding-block:9px;}
+.cab[data-theme] .fs-intake .fs-source .fs-check-main p {margin:0}
+.cab[data-theme] .fs-intake .fs-question {font-size:1rem;line-height:1.6}
+.cab[data-theme] .fs-intake .fs-question textarea {min-height:80px}
+.cab[data-theme] .fs-intake .cab-actions {gap:8px 20px}
+@media(max-width:640px){
+  .cab[data-theme] .cab-main .fs-form.fs-intake {padding:0 0 8px;gap:16px}
+  .cab[data-theme] .fs-intake .cab-actions {width:100%;gap:6px;justify-content:center}
+  .cab[data-theme] .fs-intake .cab-button {width:100%}
+  .cab[data-theme] .fs-intake .fs-review {padding:12px 14px 4px}
+  .cab[data-theme] .fs-intake .fs-question textarea {min-height:98px}
+}
+
+.cab[data-theme] .cab-public:has(.fs-intake) {
+  max-width:680px;
+  margin-block:clamp(24px,5vh,72px);
+}
+.cab[data-theme] .cab-public .fs-intake + .cab-help {
+  justify-self:start;font-size:.875rem;
+}

@@ -14,15 +14,15 @@ function mailReturn(next: string) {
   assert.equal(link.searchParams.get("verified"), "1")
   return entryPaths(link.searchParams.get("next"), true).next
 }
-test("only direct first-time registration chooses a plan, existing logins keep their destination", () => {
+test("direct first-time registration opens research, existing logins keep their destination", () => {
   for (const value of [undefined, "/", "/cabinet", "/cabinet?tab=overview"]) {
     const { next, newUserNext } = entryPaths(value, true)
     assert.equal(next, value ?? "/")
-    assert.equal(newUserNext, plans)
-    assert.equal(mailReturn(newUserNext), plans)
+    assert.equal(newUserNext, "/research")
+    assert.equal(mailReturn(newUserNext), "/research")
   }
   for (const bad of ["//example.org", "/.//example.org", "/api/auth/sign-out", ["/account"]]) {
-    assert.deepEqual(entryPaths(bad, true), { next: "/", newUserNext: plans })
+    assert.deepEqual(entryPaths(bad, true), { next: "/", newUserNext: "/research" })
   }
   for (const next of ["/account", "/cabinet?tab=connections#website", "/accounting", "/sandbox?result=1"]) {
     assert.deepEqual(entryPaths(next, true), { next, newUserNext: next })
