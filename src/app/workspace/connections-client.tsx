@@ -5,6 +5,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import type { ConnectionAccountView } from "../../application/social-connections/view"
 import type { PageChoice } from "../../application/social-connections/connection-flow"
+import { connectionNotice } from "../../application/social-connections/connection-notice"
 import { Icon } from "./icons"
 
 type Channel = ConnectionAccountView["channel"]
@@ -37,7 +38,7 @@ function StartCard({ channel, busy, disabled, onStart }: {
       <li>თუ რამდენიმე არჩევანი გაქვს, UNDA-ში მონიშნე კომპანიის გვერდი ან პირადი პროფილი, სადაც პოსტები უნდა გამოქვეყნდეს.</li>
     </ol> : facebook ? <ol>
       <li>გადახვალ Facebook-ის ავტორიზაციის გვერდზე. შედი იმ პროფილით, რომლითაც გვერდს მართავ.</li>
-      <li>მონიშნე შენი ბრენდის გვერდი, გაეცანი მოთხოვნილ ნებართვებს და დაადასტურე წვდომა.</li>
+      <li>მონიშნე ბრენდის გვერდი. თუ გვერდი Meta-ს ბიზნესპორტფელშია, აირჩიე შესაბამისი ბიზნესიც. გაეცანი ნებართვებს და დაადასტურე წვდომა.</li>
       <li>UNDA-ში დაბრუნებისას დაადასტურე, რომელი გვერდი დავაკავშიროთ.</li>
     </ol> : <ol>
       <li>გადახვალ Instagram-ის ავტორიზაციის გვერდზე. შედი ბრენდის პროფესიული ანგარიშით.</li>
@@ -94,7 +95,7 @@ export function ConnectionsClient({ brandId, brandName, accounts, available, can
   const router = useRouter()
   const [starting, setStarting] = useState<Channel|null>(null)
   const [disconnecting, setDisconnecting] = useState<string|null>(null)
-  const [message, setMessage] = useState(outcome==="failed"?"კავშირი ვერ დადასტურდა. სცადე თავიდან და გადაამოწმე, რომელ ანგარიშს აძლევ წვდომას.":"")
+  const [message, setMessage] = useState(connectionNotice(outcome) ?? (outcome==="failed"?"კავშირი ვერ დადასტურდა. სცადე თავიდან და გადაამოწმე, რომელ ანგარიშს აძლევ წვდომას.":""))
   const active = accounts.filter(a=>a.connected)
   const choices = networks.filter(c=>!active.some(a=>a.channel===c))
   const disabled = !available || !!starting || !!disconnecting
@@ -118,9 +119,9 @@ export function ConnectionsClient({ brandId, brandName, accounts, available, can
       }
       if(!response.ok || !result.authUrl) {
         setStarting(null)
-        setMessage(response.status===429?"ბევრი მცდელობა იყო. სცადე ცოტა მოგვიანებით.":
+        setMessage(connectionNotice(result?.code) ?? (response.status===429?"ბევრი მცდელობა იყო. სცადე ცოტა მოგვიანებით.":
           response.status===401?"სესია დასრულდა. ხელახლა შედი UNDA-ში.":
-          response.status===403?"შეამოწმე, აქტიურია თუ არა შენი გამოწერა.":"ავტორიზაციის გვერდი ვერ გაიხსნა. სცადე თავიდან.")
+          response.status===403?"შეამოწმე, აქტიურია თუ არა შენი გამოწერა.":"ავტორიზაციის გვერდი ვერ გაიხსნა. სცადე თავიდან."))
         return
       }
       window.location.assign(result.authUrl)
@@ -168,6 +169,7 @@ export function ConnectionsClient({ brandId, brandName, accounts, available, can
 }
 
 type PickerState = {kind:"loading"|"expired"|"error"|"session"|"mismatch"}
+  | {kind:"notice"; message:string}
   | {kind:"missing"; channel:"facebook"|"linkedin"}
   | {kind:"ready"; channel:"facebook"|"linkedin"; pages:PageChoice[]}
 
@@ -218,7 +220,8 @@ function AccountPicker({ intentId, brandId, brandName, home }: {
       const res=await fetch("/api/social/connections/select-page",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({intentId,pageId:page.id})})
       if(!res.ok){
         const data=await res.json()
-        setState({kind:res.status===401?"session":data.code==="expired"||data.code==="invalidFlow"?"expired":"error"})
+        const notice=connectionNotice(data?.code)
+        setState(notice?{kind:"notice",message:notice}:{kind:res.status===401?"session":data.code==="invalidFlow"?"expired":"error"})
         setBusy(false)
         return
       }
@@ -252,7 +255,8 @@ function AccountPicker({ intentId, brandId, brandName, home }: {
       </details>
     </>:<>
       {state.kind!=="loading"&&<p className="social-alert" role="alert">
-        {state.kind==="session"?"სესია დასრულდა. ხელახლა შედი UNDA-ში და დაიწყე დაკავშირება.":
+        {state.kind==="notice"?state.message:
+          state.kind==="session"?"სესია დასრულდა. ხელახლა შედი UNDA-ში და დაიწყე დაკავშირება.":
           state.kind==="expired"?"არჩევის დრო ამოიწურა ან ეს ნაბიჯი უკვე დასრულდა. დაუბრუნდი კავშირებს და გადაამოწმე სტატუსი.":
           state.kind==="missing"&&linkedin?"LinkedIn-იდან ანგარიშები არ მიგვიღია. გადაამოწმე პროფილი და კომპანიის გვერდის მართვის უფლება.":
           state.kind==="missing"?"Facebook-იდან გვერდები არ მიგვიღია. გადაამოწმე, რომ გვერდის მართვის უფლება გაქვს და ავტორიზაციისას მონიშნე სასურველი გვერდი.":

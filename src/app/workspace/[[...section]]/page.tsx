@@ -19,6 +19,7 @@ import { ACTIVE_BRAND_COOKIE } from "../../_server/active-brand"
 import { socialConnectionsAvailable } from "../../_server/social-connections"
 import { PostgresSocialConnectionsStore } from "../../../infrastructure/postgres/social-connections-store"
 import { readConnectionAccounts } from "../../../application/social-connections/view"
+import { connectionNotice } from "../../../application/social-connections/connection-notice"
 import { sectionLabels, WorkspaceShell } from "../shell"
 import { PostgresSocialAnalyticsStore } from "../../../infrastructure/postgres/social-analytics-store"
 import { ResultsClient } from "../results-client"
@@ -46,7 +47,7 @@ export default async function WorkspacePage({ params, searchParams }: Props) {
       const q=await searchParams
       const to=new URLSearchParams({tab:"connections"})
       if(typeof q.intent==="string"&&/^[0-9a-f-]{36}$/i.test(q.intent))to.set("intent",q.intent)
-      if(q.connection==="connected"||q.connection==="failed")to.set("connection",q.connection)
+      if(typeof q.connection==="string"&&(q.connection==="connected"||q.connection==="failed"||connectionNotice(q.connection)))to.set("connection",q.connection)
       redirect("/cabinet?"+to)
     }
     redirect(tab==="settings"?"/account":tab && DASHBOARD_SECTIONS.some(s=>s===tab)?"/cabinet?tab="+tab:"/cabinet")

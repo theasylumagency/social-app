@@ -15,9 +15,9 @@ export interface SocialConnectionProvider {
     { readonly type: "redirect"; readonly authUrl: string; readonly context: string }
     | { readonly type: "connected"; readonly account: VerifiedConnection }>
   callback(channel: SocialConnectionChannel, profileRef: string, context: string, query: URLSearchParams): Promise<
-    { readonly type: "selection"; readonly pages: readonly PageChoice[] }
+    { readonly type: "selection"; readonly pages: readonly PageChoice[]; readonly completionToken: string }
     | { readonly type: "connected"; readonly account: VerifiedConnection }>
-  selectPage(channel: SocialConnectionChannel, profileRef: string, context: string, choice: PageChoice, expectedNativeRef: string | null): Promise<VerifiedConnection>
+  selectPage(channel: SocialConnectionChannel, profileRef: string, context: string, choice: PageChoice, expectedNativeRef: string | null, completionToken: string): Promise<VerifiedConnection>
   /** Removes the external account; a confirmed provider absence is safe to treat as disconnected. */
   disconnect(profileRef: string, providerAccountRef: string): Promise<{ readonly outcome: "disconnected" | "alreadyDisconnected" }>
 }
@@ -52,7 +52,7 @@ export interface SocialConnectionFlowStore {
   transaction<T>(ownerId: string, target: { brandId: string } | { intentId: string }, work: (session: ConnectionFlowSession) => Promise<T>): Promise<T>
 }
 export class ConnectionFlowError extends Error {
-  constructor(readonly code: "invalidFlow" | "expired" | "providerRejected" | "accountMismatch" | "rateLimited" | "unavailable") {
+  constructor(readonly code: "invalidFlow" | "expired" | "providerRejected" | "accountMismatch" | "rateLimited" | "unavailable" | "providerLimit" | "facebookPages") {
     super(`Social connection failed: ${code}`)
     this.name = "ConnectionFlowError"
   }

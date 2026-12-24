@@ -10,13 +10,23 @@ function text(value: unknown, max = 8000): string {
   return value
 }
 
+function providerFailure(channel: SocialConnectionChannel, code: unknown, reason?: unknown): never {
+  if (code === "payment_required") throw new ConnectionFlowError("providerLimit")
+  if (channel === "facebook" && (code === "no_facebook_pages" || reason === "no_pages_granted"
+    || reason === "pages_permission_declined" || reason === "granted_pages_not_listed")) {
+    throw new ConnectionFlowError("facebookPages")
+  }
+  throw new ConnectionFlowError("providerRejected")
+}
+
 function checkedConnection(data: Record<string, unknown>, channel: SocialConnectionChannel, profileRef: string, id?: string) {
   if (data.platform !== channel || data.profileId !== profileRef || (id !== undefined && data.id !== id)) {
     throw new ConnectionFlowError("accountMismatch")
   }
   if (data.status === "expired") throw new ConnectionFlowError("expired")
   if (data.error != null && !(data.status === "awaiting_selection" && record(data.error).code === "options_truncated")) {
-    throw new ConnectionFlowError("providerRejected")
+    const error = record(data.error)
+    providerFailure(channel, error.code, error.reason)
   }
   return ref(data.id)
 }
@@ -50,7 +60,15 @@ function loginUrl(channel: SocialConnectionChannel, value: unknown) {
 }
 
 export function createZernioConnectionProvider(client: ReturnType<typeof createZernioClient>, applicationOrigin: string): SocialConnectionProvider {
-  const request = async (input: Parameters<typeof client.request>[0]) => record((await client.request(input)).data)
+  const request = async (input: Parameters<typeof client.request>[0]) => {
+    try { return record((await client.request(input)).data) }
+    catch (error) {
+      // The provider bills UNDA. Never send payment requests or provider details to the customer.
+      if (error instanceof ZernioClientError && error.status === 402) throw new ConnectionFlowError("providerLimit")
+      if (error instanceof ZernioClientError && error.status === 429) throw new ConnectionFlowError("rateLimited")
+      throw error
+    }
+  }
   const verify = async (channel: SocialConnectionChannel, profileRef: string, connection: Record<string, unknown>,
     choice?: PageChoice): Promise<VerifiedConnection> => {
     if (connection.status !== "connected" || !Array.isArray(connection.accountIds) || connection.accountIds.length !== 1) {
@@ -104,7 +122,9 @@ export function createZernioConnectionProvider(client: ReturnType<typeof createZ
       if (new URL(callbackUrl).origin !== new URL(applicationOrigin).origin) throw new ConnectionFlowError("invalidFlow")
       const connection = await request({ method: "POST", path: "connections", body: {
         platform: channel, profileId: ref(profileRef), redirectUrl: callbackUrl, hostedSelection: false, welcome: false,
-        scopes: ["posting", "analytics"], ...(reconnectAccountRef ? { reconnectAccountId: ref(reconnectAccountRef) } : {}),
+        // Business Portfolio Pages need business_management. No ads access.
+        scopes: channel === "facebook" ? ["posting", "analytics", "portfolio"] : ["posting", "analytics"],
+        ...(reconnectAccountRef ? { reconnectAccountId: ref(reconnectAccountRef) } : {}),
         ...(channel === "instagram" ? { loginMethod: "instagram_login" } : {}),
       } })
       const context = checkedConnection(connection, channel, profileRef)
@@ -113,23 +133,32 @@ export function createZernioConnectionProvider(client: ReturnType<typeof createZ
       return { type: "redirect", authUrl: loginUrl(channel, connection.authUrl), context }
     },
     async callback(channel, profileRef, context, query) {
-      if (query.has("error")) throw new ConnectionFlowError("providerRejected")
+      if (query.has("error")) providerFailure(channel, query.get("error"), query.get("error_reason"))
       if (query.get("connectionId") !== context || (query.has("profileId") && query.get("profileId") !== profileRef)
         || (query.has("platform") && query.get("platform") !== channel)) throw new ConnectionFlowError("accountMismatch")
       // The redirect is only a signal to refetch. Use the id saved before OAuth, never a browser-supplied account.
       const connection = await request({ method: "GET", path: `connections/${ref(context)}` })
       checkedConnection(connection, channel, profileRef, context)
+      if (query.get("connection_status") === "awaiting_selection" && connection.status !== "awaiting_selection") {
+        throw new ConnectionFlowError("invalidFlow")
+      }
       if (connection.status === "awaiting_selection" && channel !== "instagram") {
-        return { type: "selection", pages: choices(channel, connection.options) }
+        // Only /complete verifies this value. An absent or ambiguous proof must never open the picker.
+        if (query.get("connection_status") !== "awaiting_selection" || query.getAll("completionToken").length !== 1) {
+          throw new ConnectionFlowError("invalidFlow")
+        }
+        const completionToken = text(query.get("completionToken"), 128)
+        return { type: "selection", pages: choices(channel, connection.options), completionToken }
       }
       const account = await verify(channel, profileRef, connection)
       if (query.has("accountId") && query.get("accountId") !== account.providerAccountRef) throw new ConnectionFlowError("accountMismatch")
       return { type: "connected", account }
     },
-    async selectPage(channel, profileRef, context, choice, expectedNativeRef) {
+    async selectPage(channel, profileRef, context, choice, expectedNativeRef, completionToken) {
       if (channel === "instagram" || (channel === "linkedin") !== !!choice.kind
         || (expectedNativeRef && !matchesChoice(choice, expectedNativeRef))) throw new ConnectionFlowError("accountMismatch")
-      const connection = await request({ method: "POST", path: `connections/${ref(context)}/complete`, body: { optionIds: [choice.id] } })
+      const connection = await request({ method: "POST", path: `connections/${ref(context)}/complete`,
+        body: { optionIds: [choice.id], completionToken: text(completionToken, 128) } })
       checkedConnection(connection, channel, profileRef, context)
       return verify(channel, profileRef, connection, choice)
     },

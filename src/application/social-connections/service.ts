@@ -9,12 +9,20 @@ import type { SocialProviderRegistry } from "./provider-registry"
 
 export const isConnectionIntentId = (value: string) => /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/iu.test(value)
 const digest = (value: string) => createHash("sha256").update(value).digest()
-type ContextEnvelope = { targetAccountId: string | null; providerContext: string }
+type ContextEnvelope = {
+  targetAccountId: string | null
+  providerContext: string
+  sessionId: string
+  completionToken?: string
+}
 
 export class SocialConnectionService {
   constructor(private readonly store: SocialConnectionFlowStore,
     private readonly providers: SocialProviderRegistry<SocialConnectionProvider>,
-    private readonly cipher: ConnectionContextCipher, private readonly origin: string) { }
+    private readonly cipher: ConnectionContextCipher, private readonly origin: string,
+    private readonly sessionId: string) {
+    if (!sessionId) throw new ConnectionFlowError("invalidFlow")
+  }
 
   async begin(ownerId: string, brandId: string, channel: SocialConnectionChannel, targetAccountId: string | null = null) {
     if (!["facebook", "instagram", "linkedin"].includes(channel) || !brandId || brandId.length > 160
@@ -54,7 +62,8 @@ export class SocialConnectionService {
           return { connected: true as const }
         }
         // Bind the provider's connection to this intent before sending the browser to OAuth.
-        await session.setContext(this.cipher.seal(JSON.stringify({ targetAccountId, providerContext: result.context }), prepared.id))
+        const context: ContextEnvelope = { targetAccountId, providerContext: result.context, sessionId: this.sessionId }
+        await session.setContext(this.cipher.seal(JSON.stringify(context), prepared.id))
         return { authUrl: result.authUrl }
       })
     } catch (error) { await this.fail(ownerId, prepared.id); throw error }
@@ -104,14 +113,22 @@ export class SocialConnectionService {
     }
   }
 
+  // In addition to checking workspace ownership, require the same authenticated browser session
+  // for the callback, option list and confirmation. A different session must not consume the flow.
   private envelope(intent: ConnectionIntent): ContextEnvelope {
     if (!intent.context) throw new ConnectionFlowError("invalidFlow")
     try {
       const value = JSON.parse(this.cipher.open(intent.context, intent.id)) as ContextEnvelope
-      if (!value || !(value.targetAccountId === null || typeof value.targetAccountId === "string")
+      if (!value || value.sessionId !== this.sessionId || !(value.targetAccountId === null || typeof value.targetAccountId === "string")
         || typeof value.providerContext !== "string" || !value.providerContext) throw Error()
       return value
     } catch { throw new ConnectionFlowError("invalidFlow") }
+  }
+
+  private selection(intent: ConnectionIntent) {
+    const value = this.envelope(intent)
+    if (!value.completionToken) throw new ConnectionFlowError("invalidFlow")
+    return { ...value, completionToken: value.completionToken }
   }
 
   private async bind(session: ConnectionFlowSession, verified: VerifiedConnection, targetAccountId: string | null) {
@@ -161,14 +178,14 @@ export class SocialConnectionService {
       return await this.store.transaction(ownerId, { intentId: id }, async (session) => {
         this.live(session.intent, "initiated")
         if (!timingSafeEqual(session.intent.digest, digest(flow))) throw new ConnectionFlowError("invalidFlow")
+        const context = this.envelope(session.intent)
         verifiedState = true
         await this.activeProfile(session, session.intent)
-        const context = this.envelope(session.intent)
         const result = await this.providers.resolve(session.intent.provider).callback(session.intent.channel, session.intent.profileRef, context.providerContext, query)
         if (session.intent.expiresAt.getTime() <= Date.now()) throw new ConnectionFlowError("expired")
         if (result.type === "connected") return this.bind(session, result.account, context.targetAccountId)
         if (session.intent.channel !== "facebook" && session.intent.channel !== "linkedin") throw new ConnectionFlowError("invalidFlow")
-        await session.select(result.pages, this.cipher.seal(JSON.stringify(context), id))
+        await session.select(result.pages, this.cipher.seal(JSON.stringify({ ...context, completionToken: result.completionToken }), id))
         return { type: "selection" as const, intentId: id, brandId: session.scope.brandId }
       })
     } catch (error) {
@@ -188,6 +205,7 @@ export class SocialConnectionService {
     if (!isConnectionIntentId(intentId)) throw new ConnectionFlowError("invalidFlow")
     return this.store.transaction(ownerId, { intentId }, async (session) => {
       this.live(session.intent, "select_page")
+      this.selection(session.intent)
       await this.activeProfile(session, session.intent)
       return { intentId, brandId: session.scope.brandId, channel: session.intent.channel, pages: session.intent.pages }
     })
@@ -199,16 +217,16 @@ export class SocialConnectionService {
     try {
       return await this.store.transaction(ownerId, { intentId }, async (session) => {
         this.live(session.intent, "select_page")
+        const context = this.selection(session.intent)
         const choice = session.intent.pages.find((p) => p.id === pageId)
         if (!choice) throw new ConnectionFlowError("invalidFlow")
         accepted = true
         await this.activeProfile(session, session.intent)
-        const context = this.envelope(session.intent)
         const target = context.targetAccountId
           ? (await session.accounts.listAccounts(session.scope)).find((a) => a.id === context.targetAccountId) : null
         if (context.targetAccountId && !target) throw new ConnectionFlowError("accountMismatch")
         const account = await this.providers.resolve(session.intent.provider).selectPage(
-          session.intent.channel, session.intent.profileRef, context.providerContext, choice, target?.nativeAccountRef ?? null
+          session.intent.channel, session.intent.profileRef, context.providerContext, choice, target?.nativeAccountRef ?? null, context.completionToken
         )
         return this.bind(session, account, context.targetAccountId)
       })

@@ -1,4 +1,6 @@
 import Link from "next/link"
+import { generationPerCredit } from "../../application/admin-console/credit-cost"
+import { CreditCost } from "./credit-cost"
 import { imageAmount, type ImageAmount, type ImageBucket, type ImageSummary } from "../../application/admin-console/image-costs"
 import type { MonthCosts } from "../../infrastructure/postgres/admin-console-store"
 
@@ -30,6 +32,7 @@ export function ImageCosts({ images, people, month, pilot }: {
 }) {
   const { all, test, formats, byOwner, perOwner } = images
   const known = imageAmount(all)
+  const unit = generationPerCredit(all)
   return <section id="images" className="adm-block">
     <h2>ვიზუალები · {pilot ? "სატესტო და უფასო წვდომა, 24 დეკ. 2026 – 14 იან. 2027" : month}</h2>
     <p><Link href={`/admin/costs?month=${month}${pilot ? "" : "&images=pilot"}#images`}>
@@ -41,6 +44,8 @@ export function ImageCosts({ images, people, month, pilot }: {
         <div><dt>ერთ გამოყენებულზე</dt><dd>{all.untracked ? "—" : amount(imageAmount(all, all.used))}</dd><small>პოსტს მიემაგრა {all.used} უნიკალური გამოსახულება</small></div>
         <div><dt>ერთ აქტიურ ანგარიშზე</dt><dd>{amount(perOwner)}</dd><small>გენერაცია სცადა {byOwner.filter(o => o.summary.key).length} ანგარიშმა</small></div>
       </dl>
+      {unit !== null ? <CreditCost key={month + String(pilot)} unit={unit} debits={all.credits} confirmed={all.confirmed} calls={all.calls}/> :
+        <p className="adm-quiet">ერთ კრედიტზე ხარჯის დასათვლელად საჭიროა ყველა ცდის ხარჯი ლარში და თითო მიწოდებულ გამოსახულებაზე ერთი ჩამოჭრილი კრედიტი.</p>}
       <p className="adm-test">სატესტო და უფასო წვდომით OpenAI-ის ხარჯი · {amount(imageAmount(test))} ({test.calls} ცდა). სატესტო გადახდების შემოსავალი · 0 ₾.</p>
       {all.unknown > 0 && <p className="adm-quiet">{all.unknown} ცდის ღირებულება უცნობია. ≥ აღნიშნავს ცნობილ მინიმუმს. არასრული მონაცემებით საშუალო არ ითვლება.</p>}
       {all.untracked > 0 && <p className="adm-quiet">{all.untracked} ძველი გამოსახულების პოსტში გამოყენების ისტორია უცნობია.</p>}

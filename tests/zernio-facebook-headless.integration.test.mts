@@ -27,7 +27,7 @@ test("profile creation uses a deterministic name and idempotency key, and recove
   await assert.rejects(f.provider.ensureProfile("brand-owner"), { code: "accountMismatch" })
 })
 
-test("v2 connection creation requests only posting and analytics, with headless selection and direct Instagram login", async () => {
+test("v2 requests portfolio only for Facebook, headless selection, direct Instagram login and no ads", async () => {
   const f = fakeZernio()
   for (const channel of ["facebook", "instagram", "linkedin"] as const) {
     await start(f, channel)
@@ -35,14 +35,15 @@ test("v2 connection creation requests only posting and analytics, with headless 
     assert.equal(call.method, "POST")
     assert.equal(call.url.href, "https://api.zernio.com/v2/connections")
     assert.deepEqual(call.body, { platform: channel, profileId: "profile-1", redirectUrl: callback, hostedSelection: false,
-      welcome: false, scopes: ["posting", "analytics"], ...(channel === "instagram" ? { loginMethod: "instagram_login" } : {}) })
+      welcome: false, scopes: channel === "facebook" ? ["posting", "analytics", "portfolio"] : ["posting", "analytics"],
+      ...(channel === "instagram" ? { loginMethod: "instagram_login" } : {}) })
   }
   f.state.transform = (_url, data) => ({ ...data, authUrl: "https://attacker.example/oauth" })
   await assert.rejects(start(f, "facebook"))
   await assert.rejects(f.provider.connectUrl("facebook", "profile-1", "https://other.example/callback"))
 })
 
-test("headless options are display-only. The choice sends only its id and verifies the default destination", async () => {
+test("headless options are display-only. The choice sends its id and proof and verifies the default destination", async () => {
   const f = fakeZernio()
   const context = await start(f, "facebook")
   const result = await f.provider.callback("facebook", "profile-1", context, f.query())
@@ -50,14 +51,23 @@ test("headless options are display-only. The choice sends only its id and verifi
   assert.deepEqual(result.pages, [{ id: "page-1", name: "First Page" }, { id: "page-2", name: "Chosen Page" }])
   for (const secret of secrets) assert.ok(!JSON.stringify(result.pages).includes(secret))
   assert.equal(f.calls.filter((c) => c.method === "POST").length, 1, "listing must never select the first Page")
-  const account = await f.provider.selectPage("facebook", "profile-1", context, result.pages[1]!, null)
+  const account = await f.provider.selectPage("facebook", "profile-1", context, result.pages[1]!, null, result.completionToken)
   const selected = f.calls.find((c) => c.method === "POST" && c.url.pathname.endsWith("/complete"))!
-  assert.deepEqual(selected.body, { optionIds: ["page-2"] })
+  assert.deepEqual(selected.body, { optionIds: ["page-2"], completionToken: f.query().get("completionToken") })
   assert.equal(account.nativeAccountRef, "page-2")
   assert.equal(account.providerAccountRef, "account-facebook")
   assert.ok(f.calls.some((c) => c.url.pathname.endsWith("/destinations")))
   assert.ok(f.calls.every((c) => !c.headers.has("x-connect-token")))
   for (const secret of secrets) assert.ok(!JSON.stringify(account).includes(secret))
+})
+
+test("a stale selection redirect cannot be promoted to an immediate connection", async () => {
+  const f = fakeZernio()
+  const context = await start(f, "facebook")
+  f.state.transform = (url, data) => url.pathname.endsWith(context) ?
+    { ...data, status: "connected", accountIds: ["account-facebook"] } : data
+  await assert.rejects(f.provider.callback("facebook", "profile-1", context, f.query()), { code: "invalidFlow" })
+  assert.equal(f.calls.length, 2)
 })
 
 test("empty and single-Page lists still require a separate explicit selection", async () => {
@@ -135,7 +145,7 @@ test("Facebook verification refuses a different native Page and follows cursors 
       if (!url.searchParams.get("cursor")) return { data: [], pagination: { hasMore: true, nextCursor: "opaque + /" } }
       return { data: [{ kind: "page", id: wrongPage ? "wrong-page" : "page-2", isDefault: true }], pagination: { hasMore: false, nextCursor: null } }
     }
-    const choice = f.provider.selectPage("facebook", "profile-1", context, result.pages[1]!, null)
+    const choice = f.provider.selectPage("facebook", "profile-1", context, result.pages[1]!, null, result.completionToken)
     if (wrongPage) await assert.rejects(choice, { code: "accountMismatch" })
     else assert.equal((await choice).nativeAccountRef, "page-2")
     assert.equal(f.calls.at(-1)!.url.searchParams.get("cursor"), "opaque + /")

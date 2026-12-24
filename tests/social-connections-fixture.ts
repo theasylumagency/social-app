@@ -28,7 +28,7 @@ export function fakeZernio() {
       { id: "page-2", kind: "page", name: "Chosen Page", metadata: { private: secrets[2] } }],
     linkedin: [{ id: "personal", kind: "member", name: "Team Member" },
       { id: "urn:li:organization:123", kind: "organization", name: "UNDA" }],
-    failPath: "", disconnectStatus: 202, transform: (_url: URL, data: Record<string, unknown>): Record<string, unknown> => data,
+    failPath: "", failStatus: 503, disconnectStatus: 202, transform: (_url: URL, data: Record<string, unknown>): Record<string, unknown> => data,
   }
   const pagination = { nextCursor: null, hasMore: false }
   const fetcher: typeof fetch = async (input, init) => {
@@ -36,7 +36,7 @@ export function fakeZernio() {
     const method = init?.method ?? "GET"
     const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : undefined
     calls.push({ url, method, headers: new Headers(init?.headers), body })
-    if (state.failPath === url.pathname) return Response.json({ error: { code: "platform_api_error", message: secrets[0] } }, { status: 503 })
+    if (state.failPath === url.pathname) return Response.json({ error: { code: state.failStatus === 402 ? "payment_required" : "platform_api_error", message: secrets[0] } }, { status: state.failStatus })
     let data: Record<string, unknown>
     let status = 200
     const path = url.pathname.replace(/^\/v2\//u, "")
@@ -63,6 +63,7 @@ export function fakeZernio() {
     } else if (path.startsWith("connections/") && id && connections.has(id)) {
       const info = connections.get(id)!
       if (part === "complete" && method === "POST") {
+        if (body!.completionToken !== "proof-" + id) return Response.json({ error: { code: "invalid_field_value" } }, { status: 400 })
         const selected = (body!.optionIds as string[])[0]!
         if (info.platform === "linkedin") state.linkedInId = selected.replace("urn:li:organization:", "")
         else state.pageId = selected
@@ -105,6 +106,7 @@ export function fakeZernio() {
     const params = new URL(state.callback).searchParams
     params.set("connectionId", state.connectionId)
     params.set("connection_status", connections.get(state.connectionId)!.platform === "instagram" ? "connected" : "awaiting_selection")
+    if (params.get("connection_status") === "awaiting_selection") params.set("completionToken", "proof-" + state.connectionId)
     return params
   }
   return { calls, profiles, state, client, fetcher, query, provider: createZernioConnectionProvider(client, origin) }
@@ -129,7 +131,8 @@ export async function connectionFixture(t: TestContext) {
   const fake = fakeZernio()
   const cipher = createConnectionContextCipher(randomBytes(32).toString("base64"))
   const accounts = new PostgresSocialConnectionsStore(pool)
-  const service = new SocialConnectionService(new PostgresSocialConnectionFlowStore(pool), new SocialProviderRegistry([["zernio", fake.provider]]), cipher, origin)
+  const forSession = (sessionId: string) => new SocialConnectionService(new PostgresSocialConnectionFlowStore(pool), new SocialProviderRegistry([["zernio", fake.provider]]), cipher, origin, sessionId)
+  const service = forSession("browser-1")
   const scope = { ownerId: "owner", brandId: "brand-owner" }
   const begin = async (channel: Channel = "facebook", accountId?: string) => {
     await service.begin(scope.ownerId, scope.brandId, channel, accountId)
@@ -137,5 +140,5 @@ export async function connectionFixture(t: TestContext) {
     return { query, id: query.get("flow")!.split(".")[0]! }
   }
   const row = async (id: string) => (await pool.query("SELECT * FROM social_connection_intents WHERE id=$1", [id])).rows[0]!
-  return { pool, fake, cipher, accounts, service, scope, begin, row }
+  return { pool, fake, cipher, accounts, service, forSession, scope, begin, row }
 }

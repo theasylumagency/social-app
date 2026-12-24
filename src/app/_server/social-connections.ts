@@ -17,12 +17,12 @@ import { rememberBrand } from "./active-brand"
 export function socialConnectionsAvailable() {
   try { const env = readZernioEnvironment(); return Boolean(env.apiKey && env.connectionContextKey) } catch { return false }
 }
-function service() {
+function service(sessionId: string) {
   const env = readZernioEnvironment()
   if (!env.apiKey || !env.connectionContextKey) throw new Error("Social connections are not configured")
   return new SocialConnectionService(new PostgresSocialConnectionFlowStore(getDatabasePool()),
     new SocialProviderRegistry([["zernio", createZernioConnectionProvider(createZernioClient(env), env.applicationOrigin)]]),
-    createConnectionContextCipher(env.connectionContextKey), env.applicationOrigin)
+    createConnectionContextCipher(env.connectionContextKey), env.applicationOrigin, sessionId)
 }
 async function allowed(owner:string,disconnect=false) {
   const pool=getDatabasePool()

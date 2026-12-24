@@ -26,6 +26,10 @@ test("Facebook selection is encrypted, explicit, single-use and reconnect preser
   assert.ok(Buffer.isBuffer(selection.provider_context_ciphertext))
   const context = f.cipher.open({ ciphertext: selection.provider_context_ciphertext, iv: selection.provider_context_iv, tag: selection.provider_context_tag }, flow.id)
   assert.equal(JSON.parse(context).providerContext, flow.query.get("connectionId"))
+  const proof = flow.query.get("completionToken")!
+  assert.equal(JSON.parse(context).completionToken, proof)
+  assert.ok(!JSON.stringify(selection).includes(proof))
+  assert.ok(!JSON.stringify(selection).includes("browser-1"))
   for (const secret of secrets) assert.ok(!context.includes(secret))
   for (const secret of secrets) assert.ok(!JSON.stringify(selection).includes(secret!))
   const pages = await f.service.pages("owner", flow.id)
@@ -212,10 +216,11 @@ test("failed connect-URL requests remain durable and count toward the initiation
 test("HTTP routes enforce the shared auth/origin policy, owner scope and clean private redirects", async (t) => {
   const f = await connectionFixture(t)
   let current: { user: { id: string; emailVerified: boolean } } | null = { user: { id: "owner", emailVerified: true } }
+  let browserId = "browser-1"
   const remembered: string[] = []
-  const session = async () => current
+  const session = async () => current && { ...current, session: { id: browserId } }
   const authenticate = createWorkRequestAuthenticator({ origin: () => origin, isDevelopment: () => false, session })
-  const http = createSocialConnectionHttp({ authenticate, session, origin: () => origin, service: () => f.service,
+  const http = createSocialConnectionHttp({ authenticate, session, origin: () => origin, service: f.forSession,
     rememberBrand: async (id) => { remembered.push(id) } })
   const post = (body: unknown, requestOrigin: string | null = origin) => new Request(`${origin}/api/social/connections/facebook`, {
     method: "POST", headers: { "content-type": "application/json", ...(requestOrigin === null ? {} : { origin: requestOrigin }) }, body: JSON.stringify(body),
@@ -248,6 +253,11 @@ test("HTTP routes enforce the shared auth/origin policy, owner scope and clean p
   const duplicate = new URLSearchParams(flow.query); duplicate.append("flow", flow.query.get("flow")!)
   const failed = await http.callback(new Request(`${origin}/callback?${duplicate}`))
   assert.equal(failed.headers.get("location"), `${origin}/workspace/connections?connection=failed`)
+  browserId = "browser-2"
+  const wrongSession = await http.callback(new Request(`${origin}/callback?${flow.query}`))
+  assert.equal(wrongSession.headers.get("location"), `${origin}/workspace/connections?connection=failed`)
+  assert.equal((await f.row(flow.id)).flow_step, "initiated")
+  browserId = "browser-1"
   const response = await http.callback(new Request(`${origin}/callback?${flow.query}`))
   assert.equal(response.status, 303)
   assert.equal(response.headers.get("referrer-policy"), "no-referrer")
@@ -256,11 +266,16 @@ test("HTTP routes enforce the shared auth/origin policy, owner scope and clean p
   assert.deepEqual(remembered, ["brand-owner"])
   const pages = await http.pages(new Request(`${origin}/pages?intent=${flow.id}`))
   const publicPayload = await pages.text()
-  for (const secret of [...secrets, flow.query.get("flow")!]) {
+  for (const secret of [...secrets, flow.query.get("flow")!, flow.query.get("completionToken")!, browserId]) {
     assert.ok(!publicPayload.includes(secret!))
     assert.ok(!response.headers.get("location")!.includes(secret!))
   }
   assert.deepEqual(Object.keys(JSON.parse(publicPayload)).sort(), ["brandId", "channel", "intentId", "pages"])
+  browserId = "browser-2"
+  assert.equal((await http.pages(new Request(`${origin}/pages?intent=${flow.id}`))).status, 422)
+  assert.equal((await http.select(post({ intentId: flow.id, pageId: "page-2" }))).status, 422)
+  assert.equal((await f.row(flow.id)).flow_step, "select_page")
+  browserId = "browser-1"
   assert.equal((await http.select(post({ intentId: flow.id, pageId: "not-offered" }))).status, 422)
   current = { user: { id: "other", emailVerified: true } }
   assert.equal((await http.pages(new Request(`${origin}/pages?intent=${flow.id}`))).status, 422)
@@ -422,4 +437,65 @@ test("account events refetch scoped v2 health and never overwrite a concurrent d
   race = true
   assert.equal(await send(), "retryScheduled")
   assert.equal((await f.accounts.listBindings(f.scope, account.id))[0]!.connectionStatus, "disconnected")
+})
+
+test("Facebook and LinkedIn never reveal choices without a token or complete with a different login's proof", async t => {
+  const f = await connectionFixture(t)
+  for (const platform of ["facebook", "linkedin"] as const) {
+    for (const proof of [null, "", "x".repeat(129)]) {
+      const flow = await f.begin(platform)
+      if (proof === null) flow.query.delete("completionToken")
+      else flow.query.set("completionToken", proof)
+      await assert.rejects(f.service.callback("owner", flow.query))
+      assert.equal((await f.row(flow.id)).provider_context_ciphertext, null)
+      await assert.rejects(f.service.pages("owner", flow.id))
+    }
+    const swapped = await f.begin(platform)
+    swapped.query.set("completionToken", "different-login")
+    await f.service.callback("owner", swapped.query)
+    const choice = platform === "facebook" ? "page-2" : "personal"
+    await assert.rejects(f.service.selectPage("owner", swapped.id, choice))
+    assert.equal((await f.row(swapped.id)).provider_context_ciphertext, null)
+  }
+  assert.deepEqual(await f.accounts.listAccounts(f.scope), [])
+})
+
+test("a Facebook grant without Pages and an upstream limit are separate, safe, actionable failures", async t => {
+  const f = await connectionFixture(t)
+  const session = async () => ({ user: { id: "owner", emailVerified: true }, session: { id: "browser-1" } })
+  const authenticate = createWorkRequestAuthenticator({ origin: () => origin, isDevelopment: () => false, session })
+  const http = createSocialConnectionHttp({ authenticate, session, origin: () => origin, service: f.forSession,
+    rememberBrand: async () => { assert.fail("A failed attempt cannot switch brands") } })
+  const messages: unknown[] = []
+  t.mock.method(console, "error", (...values: unknown[]) => messages.push(values))
+  const render = (outcome: string) => renderToStaticMarkup(createElement(AppRouterContext.Provider,
+    { value: { refresh() {} } as never }, createElement(ConnectionsClient,
+      { brandId: "brand-owner", available: true, intentId: "", outcome, accounts: [] })))
+  const flow = await f.begin()
+  flow.query.set("error", "no_facebook_pages")
+  flow.query.set("error_reason", "no_pages_granted")
+  flow.query.set("error_message", secrets[0]!)
+  const result = await http.callback(new Request(`${origin}/callback?${flow.query}`))
+  assert.equal(result.headers.get("location"), origin + "/workspace/connections?connection=facebookPages")
+  assert.equal((await f.row(flow.id)).provider_context_ciphertext, null)
+  assert.match(render("facebookPages"), /მონიშნე ბრენდის გვერდი/)
+  f.fake.state.failPath = "/v2/connections"
+  f.fake.state.failStatus = 402
+  for (const platform of ["facebook", "instagram"] as const) {
+    const request = new Request(origin + "/api/social/connections/" + platform, {
+      method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify({ brandId: "brand-owner" })
+    })
+    const denial = await http.begin(request, platform)
+    assert.equal(denial.status, 503)
+    const content = await denial.json()
+    assert.equal(content.code, "providerLimit")
+    assert.match(content.message, /დამატებითი გადახდა საჭირო არ არის/)
+    assert.ok(!JSON.stringify(content).includes(secrets[0]!))
+    assert.ok(!JSON.stringify(content).includes("payment_required"))
+  }
+  const logs = JSON.stringify(messages)
+  for (const value of [...secrets, flow.query.get("completionToken")!, flow.query.get("flow")!, "browser-1"]) {
+    assert.ok(!logs.includes(value))
+  }
+  assert.deepEqual(await f.accounts.listAccounts(f.scope), [])
 })
