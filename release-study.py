@@ -204,7 +204,7 @@ def secret():
 
 def dates(commit):
     text = r.blob(commit, 'scripts/public/policies.mjs').decode()
-    shown = sorted(set(re.findall(r'განახლებულია (2026 წლის \d{1,2} [ა-ჰ]+)ს\.', text)))
+    shown = sorted(set(re.findall(r'განახლებულია (2026 წლის \d{1,2} [ა-ჰ]+)\.', text)))
     say('STUDY_POLICY_DATE', ', '.join(shown), '| today', time.strftime('%Y-%m-%d', time.gmtime(time.time() + 4 * 3600)))
 
 
