@@ -122,7 +122,7 @@ export function siteConditions(texts: readonly string[]): string[] {
   return [...new Set([...pick(promise, 4), ...pick(service, 4)])].map(line => line.length > 360 ? line.slice(0, 360).replace(/\s+\S*$/u, "") + "…" : line)
 }
 // Remarks about our own reading of the site. The owner needs the finding, not the method.
-const caveat = /ამონაწერ|არ იკითხება|არ არის მითითებულ|არ მიუთითებ|იმ დღის ფას|მიმდინარე შეთავაზებ|მოცემული (?:გვერდ|წყარო|მასალ)/u
+const caveat = /ამონაწერ|არ იკითხება|არ არის მითითებულ|არ მიუთითებ|იმ დღის ფას|მიმდინარე შეთავაზებ|მოცემული (?:გვერდ|წყარო|მასალ)|\d{4} წლის \d{1,2} \p{L}+ს[^.!?]*(?:იყო|მითითებ|ღირ|ფას)/u
 export function withoutCaveats(text: string): string {
   const kept = text.split(/(?<=[.!?…])\s+/u).map(sentence => !caveat.test(sentence) && !hedged(sentence) ? sentence :
     sentence.replace(/,?\s+(?:თუმცა|მაგრამ)\s[^.!?…]*/u, "")).filter(sentence => !caveat.test(sentence) && !hedged(sentence))

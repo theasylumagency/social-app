@@ -7,7 +7,7 @@ import { compileBrandVoice } from "../../blueprints/social/brand-voice"
 import { culturalContext } from "../../blueprints/social/calendar"
 import { operatingChannels, type SocialStrategyProposal } from "../../blueprints/social/strategy/model"
 import {
-  BUYERS_SCHEMA, EDITOR_SCHEMA, MARKET_SCHEMA, SAMPLE_SCHEMA, adviseBuyers, adviseMarket, adviseSample, applyEdit, groundMarket, hedged, siteConditions, validateBuyers, validateSample,
+  BUYERS_SCHEMA, EDITOR_SCHEMA, MARKET_SCHEMA, SAMPLE_SCHEMA, adviseBuyers, adviseMarket, adviseSample, applyEdit, groundMarket, hedged, siteConditions, validateBuyers, validateSample, withoutCaveats,
   type ShortReport, type StudyBuyers, type StudyChannel, type StudyEdit, type StudyMarket, type StudySample,
 } from "../../blueprints/social/study/model"
 import { BUYERS_PROMPT, EDITOR_PROMPT, MARKET_PROMPT, SAMPLE_PROMPT } from "../../blueprints/social/study/prompts"
@@ -15,7 +15,7 @@ import type { BrandReasoner } from "../../infrastructure/models/brand-reasoning"
 
 export type StudyVoice = "formal" | "informal" | ""
 const known = (p: DiscoveryPayload) => { if (!p.understanding) throw Error("Business understanding required"); return p.understanding }
-const offers = (p: DiscoveryPayload) => known(p).offers.map(({ name, description }, i) => ({ offerKey: "o" + (i + 1), name, description }))
+const offers = (p: DiscoveryPayload) => known(p).offers.map(({ name, description }, i) => ({ offerKey: "o" + (i + 1), name, description: withoutCaveats(description) }))
 
 // Prices only. The study has its own two buyers and never fills buyerResearch,
 // which the paid discovery still prepares in full.
@@ -60,7 +60,7 @@ export async function researchMarket(p: DiscoveryPayload, reason: BrandReasoner,
 export async function describeBuyers(p: DiscoveryPayload, market: StudyMarket | null, reason: BrandReasoner): Promise<StudyBuyers> {
   const u = known(p), lines = offers(p), prices = priceList(p).prices, conditions = conditionsOf(p)
   return reason<StudyBuyers>({
-    step: "study_buyers", version: "study-buyers-v4", prompt: BUYERS_PROMPT, schema: BUYERS_SCHEMA,
+    step: "study_buyers", version: "study-buyers-v5", prompt: BUYERS_PROMPT, schema: BUYERS_SCHEMA,
     input: { business: { name: u.name, summary: u.summary, positioning: u.positioning }, offers: lines, prices: prices ?? null,
       audienceSignals: u.audienceSignals.map(s => s.statement), market: market && { competitors: market.competitors },
       ...(conditions.length ? { conditions } : {}), sources: sources(p) },
@@ -128,9 +128,9 @@ const publicPrice = ({ name, kind, amount, currency }: PriceRecord) => ({ name, 
 export function shortReport(p: DiscoveryPayload, market: StudyMarket | null, buyers: StudyBuyers, sample: StudySample, strategy: SocialStrategyProposal): ShortReport {
   const names = new Map(offers(p).map(o => [o.offerKey, o.name])), prices = new Map(p.prices?.map(x => [x.id, x]))
   return {
-    buyers: buyers.buyers.map(({ offerKeys, priceIds, ...buyer }) => ({ ...buyer,
+    buyers: buyers.buyers.map(({ offerKeys, priceIds, ...buyer }) => ({ ...buyer, answer: withoutCaveats(buyer.answer),
       offers: offerKeys.flatMap(k => names.get(k) ?? []), prices: priceIds.flatMap(k => { const price = prices.get(k); return price ? [publicPrice(price)] : [] }) })),
-    difference: buyers.difference, competitors: market?.competitors ?? [], searchedAt: market?.competitors.length ? market.searchedAt : "",
+    difference: withoutCaveats(buyers.difference), competitors: market?.competitors.map(c => ({ ...c, contrast: withoutCaveats(c.contrast) })) ?? [], searchedAt: market?.competitors.length ? market.searchedAt : "",
     post: sample.post,
     ideas: sample.ideas.filter((_, i) => i !== sample.chosen).slice(0, 2).map(({ title, idea }) => ({ title, idea })),
     channels: strategy.channels.map(({ channel, action, role, reason }) => ({ channel, action, role, reason })).filter(c => !hedged(c.reason) || c.action !== "doNotUse"),

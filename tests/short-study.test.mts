@@ -218,7 +218,7 @@ test("delivery, warranty and returns pages are read next to the offers, and neve
     return new Response("<title>" + path + "</title><main><h1>გვერდი " + path + "</h1>" + (path === "/" ? links.map(l => '<li><a href="' + l.split("|")[0] + '">' + l.split("|")[1] + "</a></li>").join("") :
       path === "/info/delivery" ? "<p>უფასო მიწოდება 300 ₾-დან საქართველოს ყველა დასახლებულ პუნქტში.</p><p>ხელმისაწვდომია ბარათით გადახდა და განვადება.</p>" : path === "/info/warranty" ? "<p>ნაკლიან ნივთზე გარანტია ორი წელი მოქმედებს.</p>" : "") + "</main>", { headers: { "content-type": "text/html" } })
   } })
-  assert.deepEqual(asked.slice(0, 7).sort(), ["/", "/about", "/info/delivery", "/info/warranty", "/products/a", "/products/b", "/services"])
+  assert.deepEqual(asked.slice(0, 8).sort(), ["/", "/about", "/info/delivery", "/info/returns", "/info/warranty", "/products/a", "/products/b", "/services"])
   const conditions = siteConditions(pages.map(p => p.text))
   assert.match(conditions.join("\n"), /გარანტია ორი წელი[^]*300 ₾-დან[^]*განვადება/)
 })
@@ -226,6 +226,8 @@ test("remarks about our own reading stay out of the report", () => {
   assert.equal(withoutCaveats("კატალოგში ცალკე ჩანს საბურავები, თუმცა ამ მიმართულებების სიღრმე მოცემული გვერდებიდან არ იკითხება. მაღაზია ონლაინ მუშაობს."), "კატალოგში ცალკე ჩანს საბურავები. მაღაზია ონლაინ მუშაობს.")
   assert.equal(adviseMarket({ competitors: [{ contrast: "შენ მიერ მოწოდებულ AMUR 170GS-ის ამონაწერში დახვნის ზომები არ ჩანს." }] }).length, 1)
   assert.equal(adviseMarket({ competitors: [{ contrast: "შენ მიწოდებას 300 ₾-დან უფასოდ სთავაზობ, ის კი მხოლოდ თბილისში." }] }).length, 0)
+  assert.equal(withoutCaveats("თუ გუთანიც სჭირდება, ცალკე ამოწმებს. 2026 წლის 24 დეკემბერს AMUR 170GS კატალოგში 975 ₾-ად იყო მითითებული."), "თუ გუთანიც სჭირდება, ცალკე ამოწმებს.")
+  assert.equal(withoutCaveats("ერთი გავლით 1.5 მეტრს ამუშავებს. აქცია 2027 წლის 7 იანვრამდე მოქმედებს."), "ერთი გავლით 1.5 მეტრს ამუშავებს. აქცია 2027 წლის 7 იანვრამდე მოქმედებს.")
   const dated = { ...buyers, buyers: buyers.buyers.map(b => ({ ...b, answer: "ეს იმ დღის ფასია და არა მიმდინარე შეთავაზება." })) }
   assert.match(adviseBuyers(dated, []).join(), /dates of prices/)
 })

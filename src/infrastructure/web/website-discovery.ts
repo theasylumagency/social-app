@@ -85,7 +85,7 @@ const REQUEST_TIMEOUT_MS = 8_000
 const MAX_CRAWLED_PAGES = 5
 const MAX_CORPUS_PAGE_CHARS = 18_000
 // Delivery, warranty and returns decide a purchase, but never outrank an offer page.
-const MAX_CONDITION_PAGES = 2
+const MAX_CONDITION_PAGES = 3
 const MAX_CONDITION_PAGE_CHARS = 5_000
 const DISCOVERY_CACHE_TTL_MS = 10 * 60 * 1_000
 const MAX_DISCOVERY_CACHE_ENTRIES = 50
