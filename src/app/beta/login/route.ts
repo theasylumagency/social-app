@@ -22,7 +22,7 @@ a{color:#a3d7c9;text-underline-offset:4px;font-size:14px}
 </style></head><body><main>
 <header><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><path d="M4 11Q10 3 16 9T28 7M4 17Q10 9 16 15T28 13M4 23Q10 15 16 21T28 19" fill="none" stroke="#151618" stroke-width="2.6" stroke-linecap="round"/></svg> UNDA <small>Social</small></header>
 <h1>Meta reviewer sign in</h1>
-<p>Use the review account supplied by UNDA to verify Facebook Page access. You’ll sign in to Facebook separately.</p>
+<p>Use the review account supplied by UNDA to connect your own Facebook test Page, review and publish a post, and check its results. You’ll sign in to Facebook separately.</p>
 <form method="post" action="/beta/login">
 <label for="user">Username</label><input id="user" name="username" autocomplete="username" required maxlength="64">
 <label for="pass">Password</label><input id="pass" name="password" type="password" autocomplete="current-password" required maxlength="128">

@@ -1,4 +1,5 @@
-import { handleMetaTrial } from "../../../_server/meta-trial"
+import { handleFacebook } from "../../../_server/facebook"
 export const runtime="nodejs"
 export const dynamic="force-dynamic"
-export { handleMetaTrial as GET, handleMetaTrial as POST }
+export async function GET(request:Request){return handleFacebook(request,false)}
+export { GET as POST }

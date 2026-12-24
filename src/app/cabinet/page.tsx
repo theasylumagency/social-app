@@ -106,7 +106,8 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
   const lastDay=shift(utcDate(readAt),-1)
   const range=typeof query.from==="string"&&typeof query.to==="string"&&validPeriod(query.from,query.to,lastDay)
     ?{from:query.from,to:query.to}:{from:shift(lastDay,-6),to:lastDay}
-  const pilot=tab==="connections"&&m?metaPilot():null
+  const pilot=process.env.UNDA_ACCESS_MODE==="closed-beta"&&m?metaPilot():null
+  const direct=!!pilot&&pilot.ownerId===user.id&&pilot.brandId===brand?.id
   const choosingPage=tab==="connections"&&!!m&&!!brand&&typeof query.intent==="string"&&!!query.intent
   const headingName=!m&&study?study.name:brand?.name
   const sample=!m&&!!saved?.result?.short
@@ -152,6 +153,7 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
      dashboard?<Overview gaHost={ga.link?.host??""} key={[brand?.id,tab,range.from,range.to].join("/")} brandId={brand?.id??""} brandName={brand?.name??""}
        accounts={connected.map(a=>a.channel)} last={lastDay} initial={range} details={tab==="results"}>
        {select}
+       {direct&&tab==="results"&&<div className="cab-actions"><a className="cab-button" href="/api/meta/trial?tab=results">Facebook-ზე გამოქვეყნებული პოსტების შედეგები →</a></div>}
        {tab==="overview"&&brand&&<CurrentActions owner={user.id} brand={brand.id} week={week}
          study={study?.brandId===brand.id?study:null} brandName={brand.name} notes={brand.notes??""} website={brand.website??""}/>}
      </Overview>:
@@ -199,15 +201,15 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
         {archived.map(b=><div className="cab-row" key={b.id}><span>{b.name} · არქივი</span>{list.length<limit&&<Command id={b.id} action="restore" label="აღდგენა"/>}</div>)}
         <Link href={manage}>ტარიფის მართვა →</Link></section></details>}
     </>:tab==="connections"&&brand&&(m||connected.length>0||ga.link)?<>
+      {direct&&!choosingPage&&<div className="cab-actions"><a className="cab-button" href="/api/meta/trial">Facebook-თან პირდაპირი კავშირი →</a></div>}
       <ConnectionsClient key={brand.id+query.intent+query.connection} brandId={brand.id} brandName={brand.name} home={connectLink} accounts={connected} available={ready} canStart={!!m} intentId={m&&typeof query.intent==="string"?query.intent:""} outcome={typeof query.connection==="string"?query.connection:""}/>
-      {!choosingPage&&pilot&&pilot.ownerId===user.id&&pilot.brandId===brand.id&&connected.some(a=>a.channel==="facebook"&&a.connected)&&
-        <p className="cab-help"><a href="/api/meta/trial">Facebook-თან პირდაპირი კავშირის შემოწმება →</a></p>}
       {!choosingPage&&(m||ga.link)&&<Website pool={pool} owner={user.id} brand={brand} m={m} access={ga}
         result={typeof query.ga==="string"?query.ga:""} siteError={query.issue==="site"} last={lastDay}/>}
       {!m&&subscribe}
     </>:!m?subscribe:!brand?create:tab==="strategy"?<Strategy key={brand.id} brandId={brand.id} name={brand.name}/>:
      tab==="week"?<WeekBoard key={brand.id+start} brandId={brand.id} name={brand.name} start={start} note={notes.find(n=>n.period===week)?.body??""}/>:
      tab==="content"?<section className="cab-panel">
+      {direct&&<div className="cab-actions"><a className="cab-button" href="/api/meta/trial?tab=posts">Facebook-ის პოსტის მომზადება →</a></div>}
       {query.week===week&&typeof query.item==="string"&&/^[0-9]$/.test(query.item)&&<WeekBoard key={brand.id+week+query.item} revision={typeof query.revision==="string"?query.revision:""} brandId={brand.id} name={brand.name} start={week} item={Number(query.item)}/>}
       <h2>კვირის დასაწყისი · {week}</h2>
       <form key={brand.id+tab} className="cab-editor" method="post" action="/cabinet/brand">

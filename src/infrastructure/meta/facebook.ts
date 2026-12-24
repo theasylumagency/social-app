@@ -1,0 +1,311 @@
+import { createHmac } from "node:crypto"
+import { createMetaClient, type MetaConfig } from "./graph"
+
+export type FacebookPage = { id: string; name: string; businessId: string; businessName: string }
+export type FacebookScope = { businessId: string; pageId: string; review: boolean }
+export type FacebookResult = {
+  permalink: string | null
+  reactions: number | null
+  comments: number | null
+  shares: number | null
+  views: number | null
+  /** Unique post viewers, not unique people across all posts. */
+  reach: number | null
+}
+export type FacebookPhoto = { bytes: Uint8Array; mime: string }
+type Failure = "configuration" | "input" | "mismatch" | "empty" | "expired" | "permissions" | "unavailable" | "denied" | "unknown"
+
+/** Safe to classify in the caller. Do not attach upstream messages, tokens or the response URL. */
+export class FacebookError extends Error {
+  constructor(readonly kind: Failure) {
+    super("Facebook: " + kind)
+    this.name = "FacebookError"
+  }
+}
+
+type Row = Record<string, unknown>
+type Query = Record<string, string>
+const fail = (kind: Failure): never => { throw new FacebookError(kind) }
+const numeric = (value: unknown): value is string => typeof value === "string" && /^[1-9]\d{0,31}$/.test(value)
+const opaque = (value: unknown): value is string => typeof value === "string" && /^[!-~]{1,8192}$/.test(value)
+const record = (value: unknown): value is Row => !!value && typeof value === "object" && !Array.isArray(value)
+const count = (value: unknown): number | null => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null
+const validName = (value: unknown): value is string => typeof value === "string" && !!value.trim() && value.length <= 300 && !/[\r\n\t]/.test(value)
+const validPage = (p: FacebookPage) => numeric(p.id) && numeric(p.businessId) && validName(p.businessName) && validName(p.name)
+const belongs = (id: unknown, page: FacebookPage): id is string =>
+  typeof id === "string" && /^[1-9]\d{0,31}_[1-9]\d{0,31}$/.test(id) && id.startsWith(page.id + "_")
+
+async function bounded(response: Response): Promise<Row> {
+  const reader = response.body?.getReader()
+  if (!reader) return fail("unavailable")
+  const cap = 256 * 1024
+  try {
+    if (Number(response.headers.get("content-length")) > cap) return fail("unavailable")
+    const chunks: Uint8Array[] = []
+    let size = 0
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if ((size += value.byteLength) > cap) return fail("unavailable")
+      chunks.push(value)
+    }
+    const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"))
+    return record(parsed) ? parsed : fail("unavailable")
+  } finally {
+    void reader.cancel().catch(() => undefined)
+    reader.releaseLock()
+  }
+}
+
+// The transport is never retried. Only an explicit Graph rejection can establish
+// a failed write. A timeout, partial reply or malformed receipt must be reconciled.
+async function send(transport: typeof fetch, url: URL, init: RequestInit, write = false): Promise<Row> {
+  let response: Response, data: Row
+  try {
+    response = await transport(url, { ...init, cache: "no-store", credentials: "omit", redirect: "error" })
+    if (response.redirected) {
+      void response.body?.cancel().catch(() => undefined)
+      return fail(write ? "unknown" : "unavailable")
+    }
+    data = await bounded(response)
+  } catch {
+    return fail(write ? "unknown" : "unavailable")
+  }
+  if (response.status === 200 && !("error" in data)) return data
+  const err = record(data.error) ? data.error : {}
+  const rejected = [400, 401, 403].includes(response.status) && typeof err.code === "number" &&
+    Number.isSafeInteger(err.code) && err.code > 0 && err.is_transient !== true && !("id" in data || "post_id" in data)
+  if (write) return fail(rejected ? "denied" : "unknown")
+  if (rejected && (err.code === 190 || err.code === 102)) return fail("expired")
+  if (rejected && (err.code === 10 || err.code === 200 || response.status === 403)) return fail("permissions")
+  return fail("unavailable")
+}
+
+function parseList(data: unknown): Row[] {
+  if (!Array.isArray(data) || data.length > 100 || !data.every(record)) return fail("unavailable")
+  return data
+}
+
+function assets(rows: Row[]) {
+  const result = new Map<string, string>()
+  for (const { id, name } of rows) {
+    if (!numeric(id) || !validName(name) || result.has(id)) return fail("mismatch")
+    result.set(id, name)
+  }
+  return result
+}
+
+function photoForm(photo: FacebookPhoto, message: string) {
+  // Callers must decode, orient and re-encode the exact preview before approval.
+  const { bytes, mime } = photo
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength < 8 || bytes.byteLength > 4_000_000) return fail("input")
+  const png = mime === "image/png" && [137,80,78,71,13,10,26,10].every((x, i) => bytes[i] === x)
+  const jpeg = mime === "image/jpeg" && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255
+  if (!jpeg && !png) return fail("input")
+  const form = new FormData()
+  form.set("caption", message)
+  form.set("source", new Blob([new Uint8Array(bytes)], { type: mime }), png ? "post.png" : "post.jpg")
+  return form
+}
+
+function permalink(value: unknown, id: string) {
+  if (typeof value !== "string" || value.length > 4096) return null
+  try {
+    const url = new URL(value)
+    if (url.protocol !== "https:" || !["facebook.com", "www.facebook.com", "m.facebook.com"].includes(url.hostname) ||
+        url.port || url.username || url.password || url.pathname === "/") return null
+    // Do not return provider tracking parameters or redirect links to the browser.
+    const [page, post] = id.split("_")
+    return "https://www.facebook.com/" + page + "/posts/" + post
+  } catch { return null }
+}
+
+function summary(value: unknown) {
+  return record(value) && record(value.summary) ? count(value.summary.total_count) : null
+}
+
+/** A fixed Facebook Login for Business configuration. No background posting. */
+export function createFacebook(config: MetaConfig, transport: typeof fetch = fetch) {
+  const { version, appSecret, appId, businessId, redirectUri } = config
+  if (version !== "v27.0") return fail("configuration")
+  const login = (() => {
+    try { return createMetaClient(config, transport) } catch { return fail("configuration") }
+  })()
+  const graph = "https://graph.facebook.com/" + version + "/"
+  function loginUrl(state: string): string {
+    try { return login.loginUrl(state) } catch { return fail("input") }
+  }
+  async function exchange(code: string): Promise<string> {
+    if (!opaque(code)) return fail("input")
+    const signal = AbortSignal.timeout(16_000)
+    async function grant(fields: Query) {
+      const result = await send(transport, new URL(graph + "oauth/access_token"), {
+        method: "POST", signal, body: new URLSearchParams({ client_id: appId, client_secret: appSecret, ...fields }),
+        headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" },
+      })
+      if (!opaque(result.access_token) || (result.token_type !== undefined &&
+        (typeof result.token_type !== "string" || result.token_type.toLowerCase() !== "bearer"))) return fail("unavailable")
+      return { token: result.access_token, lifetime: count(result.expires_in) }
+    }
+    const first = await grant({ grant_type: "authorization_code", redirect_uri: redirectUri, code })
+    if (first.lifetime !== null && first.lifetime > 86400) return first.token
+    const longer = await grant({ grant_type: "fb_exchange_token", fb_exchange_token: first.token })
+    if (longer.lifetime !== null && longer.lifetime <= 86400) return fail("expired")
+    return longer.token
+  }
+
+  function endpoint(path: string, token: string, query: Query) {
+    if (!opaque(token)) return fail("input")
+    const url = new URL(graph + path)
+    url.search = new URLSearchParams({ ...query, appsecret_proof: createHmac("sha256", appSecret).update(token).digest("hex") }).toString()
+    return url
+  }
+  function headers(token: string) { return { Accept: "application/json", Authorization: "Bearer " + token } }
+  function read(path: string, token: string, query: Query, signal: AbortSignal) {
+    return send(transport, endpoint(path, token, query), { method: "GET", signal, headers: headers(token) })
+  }
+  async function list(path: string, fields: string, token: string, signal: AbortSignal) {
+    const query: Query = { fields, limit: "100" }
+    const seen = new Set<string>()
+    const result: Row[] = []
+    for (let i = 0; i < 10; i++) {
+      const page = await read(path, token, query, signal)
+      result.push(...parseList(page.data))
+      if (page.paging == null) return result
+      if (!record(page.paging)) return fail("unavailable")
+      if (page.paging.next == null) return result
+      // Never follow paging.next. It can carry credentials or point elsewhere.
+      const cursor = record(page.paging.cursors) && page.paging.cursors.after
+      if (!opaque(cursor) || cursor.length > 2048 || seen.has(cursor)) return fail("unavailable")
+      seen.add(cursor)
+      query.after = cursor
+    }
+    return fail("unavailable")
+  }
+
+  async function discoverWithPermissions(token: string, scope: FacebookScope, signal = AbortSignal.timeout(18_000)) {
+    if (!numeric(scope.businessId) || !numeric(scope.pageId) || typeof scope.review !== "boolean" ||
+      (businessId && scope.businessId !== businessId)) return fail("configuration")
+    const grants = await list("me/permissions", "permission,status", token, signal)
+    function granted(permission: string) {
+      const found = grants.filter(g => g.permission === permission)
+      return found.length === 1 && found[0]?.status === "granted"
+    }
+    if (!["business_management", "pages_show_list", "pages_read_engagement", "pages_manage_posts"].every(granted))
+      return fail("permissions")
+    const allowed = (id: string, pinned: string) => scope.review ? id !== pinned : id === pinned
+    const portfolios = [...assets(await list("me/businesses", "id,name", token, signal))]
+      .filter(([id]) => allowed(id, scope.businessId))
+    if (!portfolios.length) return fail("empty")
+    if (portfolios.length > 20) return fail("mismatch")
+    const personal = await list("me/accounts", "id,name,tasks", token, signal)
+    // Some business-scoped logins return no personal Pages. In that case only,
+    // check this user's assignments. Portfolio ownership or permitted_tasks
+    // alone do not imply that the signed-in person can create content.
+    const memberships = personal.length ? [] : await list("me/business_users", "id,business{id}", token, signal)
+    const pages: FacebookPage[] = []
+    const found = new Set<string>()
+    let missingTask = false
+    for (const [portfolio, businessName] of portfolios) {
+      let assigned = personal
+      if (!personal.length) {
+        const membership = memberships.filter(m => record(m.business) && m.business.id === portfolio)
+        if (!membership.length) continue
+        const userId = membership[0]?.id
+        if (membership.length !== 1 || !numeric(userId)) return fail("mismatch")
+        assigned = await list(userId + "/assigned_pages", "id,name,tasks", token, signal)
+      }
+      const names = assets(assigned)
+      const eligible = new Set(assigned.filter(p => Array.isArray(p.tasks) && p.tasks.includes("CREATE_CONTENT")).map(p => p.id))
+      if (!eligible.size) {
+        if (assigned.length) missingTask = true
+        continue
+      }
+      const owned = assets(await list(portfolio + "/owned_pages", "id,name", token, signal))
+      for (const [id, name] of owned) {
+        if (!allowed(id, scope.pageId) || !eligible.has(id)) continue
+        if (found.has(id) || names.get(id) !== name) return fail("mismatch")
+        found.add(id)
+        pages.push({ id, name, businessId: portfolio, businessName })
+      }
+    }
+    if (!pages.length) return fail(missingTask ? "permissions" : "empty")
+    return { pages, readInsights: granted("read_insights") }
+  }
+
+  async function discover(token: string, scope: FacebookScope) {
+    return (await discoverWithPermissions(token, scope)).pages
+  }
+  async function identity(token: string, page: FacebookPage, signal = AbortSignal.timeout(7_000)) {
+    if (!validPage(page)) return fail("input")
+    const who = await read("me", token, { fields: "id,name" }, signal)
+    if (who.id !== page.id || who.name !== page.name) return fail("mismatch")
+  }
+  async function connect(token: string, page: FacebookPage, scope: FacebookScope) {
+    if (!validPage(page)) return fail("input")
+    const signal = AbortSignal.timeout(24_000)
+    const { pages, readInsights } = await discoverWithPermissions(token, scope, signal)
+    const match = pages.find(p => p.id === page.id && p.name === page.name &&
+      p.businessId === page.businessId && p.businessName === page.businessName)
+    if (!match) return fail("mismatch")
+    const grant = await read(match.id, token, { fields: "id,access_token" }, signal)
+    if (grant.id !== match.id || !opaque(grant.access_token) || grant.access_token === token) return fail("mismatch")
+    await identity(grant.access_token, match, signal)
+    return { page: match, token: grant.access_token, readInsights }
+  }
+
+  async function publish(token: string, page: FacebookPage, message: string, photo?: FacebookPhoto): Promise<string> {
+    if (!validPage(page) || typeof message !== "string" || !message.trim() || message.length > 63_206 ||
+        message.includes("\0") || message !== Buffer.from(message).toString("utf8")) return fail("input")
+    const body = photo ? photoForm(photo, message) : new URLSearchParams({ message })
+    body.set("published", "true")
+    const url = endpoint(page.id + (photo ? "/photos" : "/feed"), token, {})
+    await identity(token, page)
+    const receipt = await send(transport, url, { method: "POST", headers: headers(token), body, signal: AbortSignal.timeout(22_000) }, true)
+    // A photo node ID alone is not a feed post receipt.
+    const id = photo ? receipt.post_id : receipt.id
+    if (!belongs(id, page)) return fail("unknown")
+    return id
+  }
+
+  async function results(token: string, page: FacebookPage, postId: string, readInsights = true): Promise<FacebookResult> {
+    if (!validPage(page) || !belongs(postId, page)) return fail("input")
+    const signal = AbortSignal.timeout(15_000)
+    await identity(token, page, signal)
+    const post = await read(postId, token, { fields: "id,permalink_url,is_published" }, signal)
+    if (post.id !== postId || post.is_published === false) return fail("mismatch")
+    async function optional<T>(lookup: () => Promise<T>) {
+      try { return await lookup() } catch (e) {
+        if (e instanceof FacebookError && (e.kind === "expired" || e.kind === "mismatch")) throw e
+        return null
+      }
+    }
+    async function engagement(field: string) {
+      const data = await read(postId, token, { fields: "id," + field }, signal)
+      if (data.id !== postId) return fail("mismatch")
+      return data
+    }
+    async function metric(name: string) {
+      const payload = await read(postId + "/insights", token, { metric: name, period: "lifetime" }, signal)
+      const rows = parseList(payload.data).filter(row => row.name === name && row.period === "lifetime")
+      if (rows.length !== 1) return null
+      const row = rows[0]!
+      if (row.id != null && row.id !== postId + "/insights/" + name + "/lifetime") return null
+      if (!Array.isArray(row.values) || row.values.length !== 1 || !record(row.values[0])) return null
+      return count(row.values[0].value)
+    }
+    const [reactions, comments, shares, views, reach] = await Promise.all([
+      optional(async () => summary((await engagement("reactions.limit(0).summary(true)")).reactions)),
+      optional(async () => summary((await engagement("comments.limit(0).summary(true)")).comments)),
+      optional(async () => {
+        const shares = (await engagement("shares")).shares
+        return record(shares) ? count(shares.count) : null
+      }),
+      readInsights ? optional(() => metric("post_media_view")) : null,
+      readInsights ? optional(() => metric("post_total_media_view_unique")) : null,
+    ])
+    return { permalink: permalink(post.permalink_url, postId), reactions, comments, shares, views, reach }
+  }
+
+  return { loginUrl, exchange, discover, discoverWithPermissions, connect, identity, publish, results }
+}
