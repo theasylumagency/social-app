@@ -28,9 +28,10 @@ async function transaction<T>(pool: Pool, access: WorkspaceAccess, work: (c: Poo
 
 export async function visualCreditPeriod(db: Db, access: WorkspaceAccess): Promise<(VisualCreditPeriod & { sandboxOrder: boolean }) | null> {
   const sandbox = process.env.BILLING_MODE === "flitt-sandbox"
-  const { rows: [r] } = await db.query<{ plan: string; start: Date; finish: Date; today: Date; sandbox_order:boolean }>(
-    sandbox ? `SELECT c.access_plan AS plan,c.cycle_start AS start,c.cycle_end AS finish,now() AS today,c.merchant_id<>'bog' AS sandbox_order
+  const { rows: [r] } = await db.query<{ plan: string; start: Date; finish: Date; today: Date; sandbox_order:boolean; old_start?:Date|null }>(
+    sandbox ? `SELECT c.access_plan AS plan,c.cycle_start AS start,c.cycle_end AS finish,now() AS today,c.merchant_id<>'bog' AS sandbox_order,a.old_start
       FROM workspaces w JOIN billing_access c ON c.workspace_id=w.id
+      LEFT JOIN sandbox_pilot_annual a ON c.merchant_id='pilot' AND a.checkout_id=c.id AND a.starts_at=c.cycle_start
       WHERE w.id=$1 AND w.owner_user_id=$2 AND c.state='approved' AND c.demo_expired_at IS NULL
       AND c.demo_refund_at IS NULL AND c.cycle_start<=now() AND c.cycle_end>now()
       ORDER BY c.cycle_start DESC LIMIT 1`
@@ -40,6 +41,9 @@ export async function visualCreditPeriod(db: Db, access: WorkspaceAccess): Promi
     [access.workspaceId, access.userId])
   if (!r) return null
   const period = creditMonth(r.plan, r.start, r.finish, r.today)
+  // Keep the existing grant, reservations and refill cap in the first
+  // annual month. Later months follow the new start date.
+  if(period && r.old_start && +period.start===+r.start)period.start=r.old_start
   return period && { ...period, sandboxOrder: r.sandbox_order }
 }
 

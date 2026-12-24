@@ -36,7 +36,7 @@ export async function Usage({pool,userId,credit}:{pool:Pool;userId:string;credit
   return <div className="vc-stack vc-page">
     <header><span className="cab-tag">გამოყენება · ყველა ბრენდი</span><h1>გრაფიკული კრედიტები</h1></header>
     {message&&<p role="status" className={["saved","disabled"].includes(message)?"cab-notice":"cab-alert"}>{messages[message]}</p>}
-    {!message&&credit==="result"&&latest&&<p role="status" className="cab-notice">სატესტო გადახდა · {status[latest.state]??"მოწმდება"} · {latest.quantity} კრედიტი</p>}
+    {!message&&credit==="result"&&latest&&<p role="status" className="cab-notice">{p.local?"პილოტი · ბარათის გარეშე":"სატესტო გადახდა"} · {status[latest.state]??"მოწმდება"} · {latest.quantity} კრედიტი</p>}
     <div className="vc-grid">
       <section className="vc-stack cab-panel">
         <div className="vc-row"><strong className="vc-balance">{w.availableCredits}</strong><span>{period?"ხელმისაწვდომია":"შენარჩუნებულია"}</span></div>
@@ -51,7 +51,7 @@ export async function Usage({pool,userId,credit}:{pool:Pool;userId:string;credit
       <section className="vc-stack cab-panel" id="purchase">
         <h2>კრედიტების შეძენა</h2>
         <p>ერთი კრედიტი · {gel(CREDIT_UNIT_TETRI)}. ერთი ახალი გამოსახულების წარმატებით შექმნა ერთ კრედიტს მოითხოვს.</p>
-        {p.local&&<p className="cab-help">პილოტი · გადახდებს ბარათის გარეშე ვამოწმებთ. სატესტო ნაშთი მომდევნო თვეში გადადის და რეალური შენაძენებისგან ცალკე ინახება.</p>}
+        {p.local&&<p className="cab-help">შიდა პილოტი · კრედიტები პირდაპირ დაგემატება. Flitt არ გაიხსნება და თანხა არ ჩამოგეჭრება. სატესტო ნაშთი მომდევნო თვეში გადადის და რეალურ შენაძენებად არ ჩაითვლება.</p>}
         {p.ready&&period&&!p.local&&<details><summary>სატესტო ბარათის მონაცემები</summary><div className="vc-row"><b>4444 5555 1111 6666</b><CopyTestCard/></div><small>ვადა 12/30 · CVV 123</small>
           <small>სატესტო ნაშთი თვიდან თვეში გადადის. რეალურ გადახდებზე გადასვლისას ის ცალკე დარჩება.</small></details>}
         {open?<><p role="status">{open.quantity} კრედიტი · {gel(open.amount)} · {status[open.state]}</p>

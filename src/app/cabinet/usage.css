@@ -30,3 +30,13 @@
 .cab .vc-gallery button[aria-pressed=true]{border-color:var(--green);color:var(--green)}
 .cab .vc-stack .cab-button{white-space:normal;max-width:100%}
 @media(max-width:600px){.cab .vc-page{gap:20px}.cab .vc-page .cab-panel{padding:16px}.cab .vc-gallery{grid-template-columns:1fr 1fr}}
+.cab .vc-annual{margin-block:18px;max-width:630px;border:1px solid var(--line);border-radius:14px;background:var(--paper);font-variant-numeric:tabular-nums}
+.cab .vc-annual>summary{cursor:pointer;padding:15px 18px;color:var(--green);font-size:16px;font-weight:600}
+.cab .vc-annual form{padding:4px 18px 18px}
+.cab .vc-annual form strong{white-space:nowrap}
+.cab .vc-annual .vc-row:last-child{padding-top:12px;border-top:1px solid var(--line)}
+.cab .vc-annual form p,.cab .vc-annual .vc-check,.cab .vc-annual small{margin:0;font-size:14px;line-height:1.65}
+.cab .vc-annual .vc-check{display:flex;align-items:flex-start;gap:9px}
+.cab .vc-annual small{color:var(--muted)}
+.cab .vc-annual button{max-width:100%;white-space:normal}
+.cab #pilot a[aria-current=true]{font-weight:650;text-decoration:underline;text-underline-offset:5px}

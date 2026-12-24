@@ -7,7 +7,7 @@ s=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(s)
 r,g=s.r,s.g
 need=r.require
-s.BASE='8575fdfb373292ae81c69adc265ed181240bb49c'
+s.BASE='935d3d1c51ca9cc30609a729a64cf5d5d57ca788'
 worker=r.WEB.with_name('unda-test-payments.service')
 timer='unda-test-payments.timer'
 def out(*args): print(*args,flush=True)
@@ -45,7 +45,7 @@ def preflight():
                 'proxy header config',bool(re.search(r'(?m)^\s*(?:set_real_ip_from|real_ip_header)\s',r.run('nginx','-T').decode())))
         except Exception: out('Inspect DNS separately')
     need(image,'check image settings')
-MIGRATIONS=['0040_credit_wallet.sql','0041_credit_payments.sql','0042_draft_visuals.sql','0043_pilot.sql']
+MIGRATIONS=['0044_paid_continuation.sql','0045_pilot_annual.sql']
 SUITE=['tests/'+n+'.test.mts' for n in ('registration-plans','admin-console','study-screen','briefing','visuals','visuals-ui','credit-controls','pilot-controls','image-costs','visual-wallet','research-report')]
 def manifest(commit):
     need(not r.git('diff','--no-renames','--diff-filter=DT','--name-only',s.BASE,commit),'unexpected deletions')
@@ -57,7 +57,7 @@ def manifest(commit):
         need(r.git('--literal-pathspecs','ls-tree',commit,'--',name).startswith(b'100644 blob '),'type '+name)
         files.append(name)
     need([n for n in files if n.startswith('db/')] == ['db/migrations/'+m for m in MIGRATIONS],'unexpected migrations')
-    need('scripts/flitt/maintenance.mts' in files and 'scripts/check-credits.mts' in files,'missing scripts')
+    need('src/lib/billing/orders.ts' in files and 'src/app/cabinet/subscription.tsx' in files,'missing annual option')
     return sorted(set(files+SUITE+s.FIXTURES+['tests/short-study-fixture.ts']))
 def check_sources(current,files):
     s.no_drift(current,files)
@@ -81,7 +81,7 @@ def data_probe(folder):
     need(p.returncode==0 and b'CREDITS_CHECK_OK' in p.stdout,'credit probe')
 def schema():
     names=r.sql('SELECT name FROM schema_migrations').splitlines()
-    need(s.migrated(),'short study migration')
+    need(s.migrated() and '0043_pilot.sql' in names,'pilot missing')
     need(not [x for x in names if x[:4] in [n[:4] for n in MIGRATIONS] and x not in MIGRATIONS],'migration conflict')
     done=[m for m in MIGRATIONS if m in names]
     need(len(done) in (0,len(MIGRATIONS)),'partial migration')
@@ -96,6 +96,7 @@ def migrate(release,backup):
     need(schema(),'ledger missing')
     out('CREDITS_SCHEMA OK')
 def routes(folder):
+    need('# BEGIN UNDA PRIVATE RULE' in r.SITE.read_text(),'private launch required')
     need(r.working(worker)==folder and r.show(timer,'ActiveState')=='active','test worker')
     need(r.environment().get('BILLING_MODE')=='flitt-sandbox','sandbox')
     need(r.probe('/cabinet?tab=usage','redirect_url').startswith(r.ORIGIN+'/login?next='),'usage sign in')
@@ -134,7 +135,10 @@ def execute(mode,commit,current):
     release=r.ROOT/commit[:12]
     backup=r.BACKUPS/('unda-credits-'+release.name)
     files=manifest(commit)
+    need(current.name in ('0dc063634e6d',commit[:12]),'live version changed')
     preflight()
+    need('# BEGIN UNDA PRIVATE RULE' in r.SITE.read_text() and '$unda_launch_block' in r.SITE.read_text(),'private launch gate')
+    need(r.environment().get('UNDA_VISUAL_PILOT_EMAILS'),'expected cardless pilot')
     g.inspect_site(current,True)
     if mode=='verify' or mode=='ship' and current==release:
         need(current==release and schema(),'version')
@@ -174,12 +178,7 @@ def execute(mode,commit,current):
     # Optional verified internal pilot mailbox. No changes to administrator privileges.
     target=(backup/'web').read_text().replace(str(current),str(release))
     if len(sys.argv)>2:
-        alias=sys.argv[2]
-        need(bool(re.fullmatch('[a-z0-9]{3,24}',alias)),'invalid pilot alias')
-        email=alias+'@unda.pro'
-        need(r.sql("SELECT count(*) FROM auth_user WHERE lower(email)='"+email+"' AND \"emailVerified\";")=='1','pilot account must be verified')
-        need(target.count('[Service]')==1 and 'UNDA_VISUAL_PILOT_EMAILS=' not in target,'pilot setting exists')
-        target=target.replace('[Service]','[Service]\nEnvironment=UNDA_VISUAL_PILOT_EMAILS='+email)
+        raise RuntimeError('pilot must be unchanged')
     (backup/'next-web').write_text(target)
     if mode=='prepare':return
     g.ready()

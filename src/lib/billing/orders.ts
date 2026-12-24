@@ -69,6 +69,59 @@ async function pilotAllowed(c:PoolClient,workspace:string,owner:string){
     WHERE w.id=$1 AND u.id=$2 AND u."emailVerified" FOR SHARE OF u`,[workspace,owner])
   return isPilotUser(user?.email)
 }
+// An unused fraction of a day counts for the customer, as in upgradeAmount.
+// Calendar years use Tbilisi time and clamp February 29 to February 28.
+export function pilotAnnualQuote(m:Membership,now:number){
+  if(m.merchant_id!=="pilot" || m.access_period!=="month" || m.state!=="approved" ||
+    m.demo_expired_at || m.demo_refund_at || m.refund_requested_at || m.next_plan || m.next_period ||
+    !Number.isFinite(now) || now<+m.cycle_start || now>=+m.cycle_end)return null
+  const annual=selection(m.access_plan,"year")?.amount
+  const monthly=selection(m.access_plan,"month")?.amount
+  if(!annual||!monthly)return null
+  const days=Math.ceil((+m.cycle_end- +m.cycle_start)/86400000)
+  const remaining=Math.ceil((+m.cycle_end-now)/86400000)
+  if(days<28||days>31||remaining<1||remaining>days)return null
+  const credit=Math.round(monthly*remaining/days)
+  const shift=4*3600000, local=new Date(now+shift), month=local.getUTCMonth()
+  local.setUTCFullYear(local.getUTCFullYear()+1)
+  if(month!==local.getUTCMonth())local.setUTCDate(0)
+  return {monthly,annual,remaining,days,credit,amount:annual-credit,finish:new Date(+local-shift)}
+}
+
+type AnnualConfirmation={id:string;plan:string;start:string;end:string;amount:number;renew:boolean;through?:string}
+export const tbilisiDayKey=(d:Date)=>new Date(+d+4*3600000).toISOString().slice(0,10)
+export async function convertPilotAnnual(pool:Pool,owner:string,expected:AnnualConfirmation){
+  if(process.env.BILLING_MODE!=="flitt-sandbox"||typeof expected.renew!=="boolean"||
+    !Number.isSafeInteger(expected.amount)||!expected.id.startsWith("pilot-"))return false
+  const {workspaceId}=await ensurePersonalWorkspace(pool,owner)
+  return serialized(pool,workspaceId,async c=>{
+    if(!await pilotAllowed(c,workspaceId,owner))return false
+    // Check an exact period under the workspace lock, never process a renewal
+    // or a pending provider payment as a side effect of an old confirmation.
+    const m=(await c.query<Membership>(`SELECT * FROM sandbox_checkouts WHERE id=$1 AND workspace_id=$2
+      AND merchant_id='pilot' AND state='approved' AND demo_expired_at IS NULL AND demo_refund_at IS NULL
+      AND cycle_start<=now() AND cycle_end>now() FOR UPDATE`,[expected.id,workspaceId])).rows[0]
+    if(!m||m.access_plan!==expected.plan||m.cycle_start.toISOString()!==expected.start||
+      m.cycle_end.toISOString()!==expected.end||capacity(m.access_plan)<await brandCount(c,workspaceId))return false
+    const conflict=await c.query(`SELECT 1 FROM sandbox_checkouts WHERE workspace_id=$1 AND state IN ('created','processing')
+      UNION ALL SELECT 1 FROM personal_offers WHERE workspace_id=$1 AND
+      (status IN ('processing','refund_pending','review') OR (status='active' AND ends_at>now()))
+      UNION ALL SELECT 1 FROM workspace_subscriptions WHERE workspace_id=$1 AND expires_at>now()`,[workspaceId])
+    if(conflict.rowCount)return false
+    const start=(await c.query<{at:Date}>("SELECT clock_timestamp() AS at")).rows[0]!.at
+    const q=pilotAnnualQuote(m,+start)
+    if(!q||q.amount!==expected.amount||(expected.through!==undefined&&expected.through!==tbilisiDayKey(q.finish)))return false
+    const receipt=await c.query(`INSERT INTO sandbox_pilot_annual
+      (checkout_id,old_start,old_end,starts_at,ends_at,plan,monthly,annual,days,remaining,credit,amount,renew)
+      SELECT id,cycle_start,cycle_end,$2,$3,access_plan,$4,$5,$6,$7,$8,$9,$10 FROM sandbox_checkouts WHERE id=$1
+      ON CONFLICT DO NOTHING`,[m.id,start,q.finish,q.monthly,q.annual,q.days,q.remaining,q.credit,q.amount,expected.renew])
+    if(receipt.rowCount!==1)return false
+    await c.query(`UPDATE sandbox_checkouts SET access_period='year',cycle_start=$2,cycle_end=$3,
+      demo_renew=$4,previous_renew=NULL WHERE id=$1`,[m.id,start,q.finish,expected.renew])
+    return true
+  })
+}
+
 // Explicit local opt-in only. Do not inspect a pending gateway order, even
 // when the merchant is unreachable. The user must resolve that order first.
 export async function startPilot(pool:Pool,userId:string,plan:string,period:string,renew=false):Promise<boolean>{

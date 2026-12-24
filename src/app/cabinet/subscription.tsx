@@ -1,7 +1,7 @@
 import Link from "next/link"
 import { PlanLink } from "../measurement"
 import { SUBSCRIPTION_PLANS } from "../../application/subscriptions/policy"
-import { selection, upgradeAmount, type Membership, type Order, type Choice } from "../../lib/billing/orders"
+import { selection, pilotAnnualQuote, tbilisiDayKey, upgradeAmount, type Membership, type Order, type Choice } from "../../lib/billing/orders"
 import { SiteBenefit } from "./site-benefit"
 
 const when=(d:Date)=>d.toLocaleDateString("ka-GE",{day:"numeric",month:"long",year:"numeric",timeZone:"Asia/Tbilisi"})
@@ -15,6 +15,32 @@ function Change({order,action,label,choice}:{order:Order;action:string;label:str
     <button className="cab-button">{label}</button>
   </form>
 }
+const money=(value:number)=>(value/100).toFixed(2)+" ₾"
+function AnnualPilot({m,actor,quote,open}:{m:Membership;actor:string;quote:NonNullable<ReturnType<typeof pilotAnnualQuote>>;open:boolean}){
+  return <details className="vc-annual" id="annual" open={open}>
+    <summary>წლიურზე გადასვლა დღესვე</summary>
+    <form method="post" action="/sandbox/manage" className="vc-stack">
+      <input type="hidden" name="action" value="pilot-year"/>
+      <input type="hidden" name="id" value={m.id}/>
+      <input type="hidden" name="actor" value={actor}/>
+      <input type="hidden" name="plan" value={m.access_plan}/>
+      <input type="hidden" name="start" value={m.cycle_start.toISOString()}/>
+      <input type="hidden" name="end" value={m.cycle_end.toISOString()}/>
+      <input type="hidden" name="through" value={tbilisiDayKey(quote.finish)}/>
+      <input type="hidden" name="amount" value={quote.amount}/>
+      <div className="vc-stack">
+        <div className="vc-row"><span>12 თვე 10 თვის ფასად</span><strong>{money(quote.annual)}</strong></div>
+        <div className="vc-row"><span>გამოუყენებელი {quote.remaining} დღე {quote.days} დღიდან</span><strong className="vc-plus">−{money(quote.credit)}</strong></div>
+        <div className="vc-row"><b>სატესტო ჯამი</b><strong>{money(quote.amount)}</strong></div>
+      </div>
+      <small>დარჩენილ არასრულ დღეს სრულად გითვლით. პილოტში თანხა არ ჩამოგეჭრება.</small>
+      <p>წლიური გამოწერა დაიწყება დადასტურებისთანავე და იმოქმედებს {when(quote.finish)}-მდე. კრედიტების ნაშთი შენარჩუნდება. შემდეგ კვოტას ერთი თვის შემდეგ მიიღებ.</p>
+      {m.demo_renew&&<small>თვიური განახლება შეწყდება. წლიური განახლება სურვილისამებრ შეგიძლია ჩართო.</small>}
+      <label className="vc-check"><input type="checkbox" name="renew" value="yes"/> მსურს ავტომატური წლიური განახლება · {money(quote.annual)} · სატესტო</label>
+      <div><button className="cab-button" name="confirm" value="year">წლიურზე გადასვლის დადასტურება</button></div>
+    </form>
+  </details>
+}
 type Props={pilotActor?:string;readAt:number;current:Membership|null;pending:Order|null;last:Order|null;first:Order|null;count:number;hasStudy?:boolean;canStartStudy?:boolean;
   pick:ReturnType<typeof selection>;query:{period?:string;issue?:string;saved?:string}}
 export function Subscription({pilotActor="",readAt,current:m,pending,last,first,count,pick,query,hasStudy=false,canStartStudy=false}:Props){
@@ -25,6 +51,7 @@ export function Subscription({pilotActor="",readAt,current:m,pending,last,first,
   const refundPending=!!m?.refund_requested_at&&!m?.demo_refund_at
   const active=m&&selection(m.access_plan,m.access_period)
   const next=m&&selection(m.next_plan,m.next_period)
+  const annual=pilotActor&&m&&!pending?pilotAnnualQuote(m,readAt):null
   const deadline=first?.checked_at?new Date(first.checked_at.getTime()+30*86400000):null
   // Free never creates a checkout or replaces a paid contract. Expired subscribers
   // retain their original management flow and access to any previously saved work.
@@ -36,6 +63,7 @@ export function Subscription({pilotActor="",readAt,current:m,pending,last,first,
           :"უფასოდ მიიღებ ერთი ბრენდის კვლევას, სტრატეგიას და ერთი პოსტის ტექსტს ვიზუალის იდეით. კვირის გეგმა და დანარჩენი პოსტები ფასიან ტარიფებში შედის."
         :"გადახდა სატესტოა. თანხა არ ჩამოგეჭრება. ტარიფის ცვლილება შენს სამუშაო სივრცეზე აისახება."}</p></div>
     {query.issue==="stale"&&<p role="alert" className="cab-alert">ცვლილება ვერ შესრულდა. შეამოწმე მიმდინარე ტარიფი და შეკვეთის სტატუსი.</p>}
+    {query.saved==="year"&&pilot&&active?.period==="year"&&<p role="status" className="cab-notice">წლიური გამოწერა ჩაირთო. დარჩენილი დღეების ღირებულება ჩაგეთვალა. ბარათიდან თანხა არ ჩამოგჭრია.</p>}
     {query.saved==="1"&&<p role="status" className="cab-notice">გამოწერა განახლდა. შენახული მონაცემები შენთან რჩება.</p>}
     {refundPending&&<p role="status" className="cab-notice">დაბრუნების მოთხოვნა მიღებულია. განახლება შეჩერდა. ველოდებით Flitt-ის დასტურს.</p>}
     {!m&&first?.demo_refund_at&&<p className="cab-notice">{first.merchant_id==="pilot"?"პილოტის სატესტო გამოწერა გაუქმდა.":first.merchant_id==="1549901"?"ძველი სატესტო გამოწერის გაუქმება დასრულდა.":"Flitt-მა პირველი სატესტო გადახდის დაბრუნება დაადასტურა."} შენახული მონაცემები შენთან რჩება.</p>}
@@ -44,6 +72,10 @@ export function Subscription({pilotActor="",readAt,current:m,pending,last,first,
       <span className="cab-tag">შიდა პილოტი · ბარათის გარეშე</span>
       <h2>სატესტო გამოწერა</h2>
       <p>ბარათიდან თანხა არ ჩამოგეჭრება. ვიზუალის შექმნისას UNDA რეალურად იხდის OpenAI-ის საფასურს.</p>
+      <nav aria-label="სატესტო გამოწერის პერიოდი" className="cab-actions">
+        <Link aria-current={period==="month"?"true":undefined} href={manage+"&period=month#pilot"}>თვიური</Link>
+        <Link aria-current={period==="year"?"true":undefined} href={manage+"&period=year#pilot"}>წლიური · 12 თვე 10 თვის ფასად</Link>
+      </nav>
       <form className="vc-stack" method="post" action="/sandbox/manage">
         <input type="hidden" name="action" value="pilot"/><input type="hidden" name="actor" value={pilotActor}/>
         <input type="hidden" name="period" value={period}/>
@@ -61,6 +93,8 @@ export function Subscription({pilotActor="",readAt,current:m,pending,last,first,
       <p>{SUBSCRIPTION_PLANS[active.plan as keyof typeof SUBSCRIPTION_PLANS].visualCredits} გრაფიკული კრედიტი თვეში · <Link href="/cabinet?tab=usage" prefetch={false}>გამოყენება და შეძენა →</Link></p>
       <p>{m.demo_renew?"შემდეგი განახლება":"წვდომის ბოლო დღე"} · {when(m.cycle_end)}</p>
       {next&&<p>შემდეგი პერიოდიდან იმოქმედებს <b>{next.name} · {next.price} ₾ {fee(next.period)}</b></p>}
+      {annual&&<AnnualPilot m={m} actor={pilotActor} quote={annual} open={period==="year"}/>}
+      {pilot&&active.period==="month"&&next&&<p className="cab-help">წლიურზე დღესვე გადასასვლელად ჯერ გააუქმე დაგეგმილი ცვლილება.</p>}
       <div className="cab-actions"><a className="cab-button" href="#plans">ტარიფის შეცვლა ↓</a>
         {active.plan==="solo"&&active.period==="year"&&!refundPending&&<Link prefetch={false} href={count?"/cabinet?tab=connections#website":"/cabinet?tab=brand#profile"}>
           {count?"ვებსაიტი და ანალიტიკა →":"ვებსაიტის მოსათხოვად დაამატე ბრენდი →"}
@@ -99,6 +133,8 @@ export function Subscription({pilotActor="",readAt,current:m,pending,last,first,
           {period==="year"&&<p className="cab-help">{plan==="solo"?"საინფორმაციო საიტი და ჰოსტინგი შედის ფასში.":"ვებსაიტის შექმნა ცალკე შეთანხმებით."}</p>}
           {refundPending?<span>დაბრუნება მიმდინარეობს</span>:same?<b className="cab-tag">მიმდინარე ტარიფი</b>:scheduled?<b className="cab-tag">დაგეგმილია</b>:pending?<span>გადახდა მიმდინარეობს</span>:
             count>details.brandLimit?<p className="cab-help">აქტიურია {count} ბრენდი. ჯერ გადაიტანე ზედმეტი ბრენდები <Link href="/cabinet?tab=brand">არქივში</Link>.</p>:
+            annual&&active?.plan===plan&&period==="year"?<Link className="cab-button" href={manage+"&period=year#annual"}>დღესვე გადასვლა · {money(annual.amount)} →</Link>:
+            !m&&pilotActor?<Link className="cab-button" href={manage+"&plan="+q.plan+"&period="+period+"#pilot"}>პილოტში არჩევა →</Link>:
             !m?<PlanLink href={checkout(q)} plan={plan} label={q.name+" · "+q.price+" ₾ "+fee(period)+" · არჩევა"}>არჩევა →</PlanLink>:higher&&!pilot?
               diff?<><p className="cab-help">დარჩენილი პერიოდის სხვაობა <b>{(diff/100).toFixed(2)} ₾</b></p><PlanLink href={checkout(q)} plan={plan}>გაზრდა →</PlanLink></>:
               <p className="cab-help">{m.access_period!==period?"ჯერ გაზარდე ტარიფი მიმდინარე პერიოდით, შემდეგ შეცვალე პერიოდი.":"გაზრდა შესაძლებელი იქნება განახლების შემდეგ."}</p>:
@@ -110,7 +146,8 @@ export function Subscription({pilotActor="",readAt,current:m,pending,last,first,
       })}</div>
       {compareFree&&<><p className="cab-help">ფასიანი ტარიფების გადახდა ამჟამად სატესტოა. თანხა არ ჩამოგეჭრება.</p>
         <SiteBenefit period={period}/></>}
-      {m&&<p className="cab-help plan-foot">გაზარდე ტარიფი გადახდის დადასტურებისთანავე. შემცირება და პერიოდის შეცვლა შემდეგი განახლებიდან იმოქმედებს. ბრენდები და მათი მონაცემები შენარჩუნდება.</p>}
+      {m&&pilot&&<p className="cab-help plan-foot">თვიურიდან იმავე ტარიფის წლიურ გამოწერაზე გადასვლა შეგიძლია დღესვე. ტარიფის სხვა ცვლილებები მომდევნო პერიოდიდან იმოქმედებს.</p>}
+      {m&&!pilot&&<p className="cab-help plan-foot">გაზარდე ტარიფი გადახდის დადასტურებისთანავე. შემცირება და პერიოდის შეცვლა შემდეგი განახლებიდან იმოქმედებს. ბრენდები და მათი მონაცემები შენარჩუნდება.</p>}
     </section>
     {m&&!pending&&!refundPending&&<section className="cab-panel"><h2>ავტომატური განახლება</h2>
       {pilot&&<p>პილოტში განახლება ბარათის გარეშე მოწმდება. კრედიტების შევსება ცალკე ირთვება.</p>}
