@@ -7,7 +7,7 @@ import { compileBrandVoice } from "../../blueprints/social/brand-voice"
 import { culturalContext } from "../../blueprints/social/calendar"
 import { operatingChannels, type SocialStrategyProposal } from "../../blueprints/social/strategy/model"
 import {
-  BUYERS_SCHEMA, EDITOR_SCHEMA, MARKET_SCHEMA, SAMPLE_SCHEMA, adviseBuyers, adviseSample, applyEdit, groundMarket, hedged, siteConditions, validateBuyers, validateSample,
+  BUYERS_SCHEMA, EDITOR_SCHEMA, MARKET_SCHEMA, SAMPLE_SCHEMA, adviseBuyers, adviseMarket, adviseSample, applyEdit, groundMarket, hedged, siteConditions, validateBuyers, validateSample,
   type ShortReport, type StudyBuyers, type StudyChannel, type StudyEdit, type StudyMarket, type StudySample,
 } from "../../blueprints/social/study/model"
 import { BUYERS_PROMPT, EDITOR_PROMPT, MARKET_PROMPT, SAMPLE_PROMPT } from "../../blueprints/social/study/prompts"
@@ -19,7 +19,13 @@ const offers = (p: DiscoveryPayload) => known(p).offers.map(({ name, description
 
 // Prices only. The study has its own two buyers and never fills buyerResearch,
 // which the paid discovery still prepares in full.
-const priceList = (p: DiscoveryPayload) => commercialContext(p.prices ? { prices: p.prices } : {})
+// The date and status of a reading are for the paid stages. Here they turned into
+// a disclaimer next to a price that the site shows today.
+function priceList(p: DiscoveryPayload) {
+  const { prices } = commercialContext(p.prices ? { prices: p.prices } : {})
+  return prices ? { prices: { items: prices.items, omitted: prices.omitted } } : {}
+}
+const conditionsOf = (p: DiscoveryPayload) => siteConditions(p.sources.filter(s => s.url).map(s => s.text))
 
 /** Two weeks ahead of the actual day, not the rest of the calendar week. */
 export function upcomingDates(now: Date) {
@@ -39,21 +45,22 @@ function sources(p: DiscoveryPayload, budget = 14000) {
 }
 
 export async function researchMarket(p: DiscoveryPayload, reason: BrandReasoner, now: Date): Promise<StudyMarket> {
-  const u = known(p), own = p.input.website
+  const u = known(p), own = p.input.website, conditions = conditionsOf(p)
   const found = await reason<Parameters<typeof groundMarket>[0]>({
-    step: "study_market", version: "study-market-v2", prompt: MARKET_PROMPT, schema: MARKET_SCHEMA,
+    step: "study_market", version: "study-market-v3", prompt: MARKET_PROMPT, schema: MARKET_SCHEMA,
     search: { maxCalls: 4, country: "GE" },
     ground: (value, visited) => groundMarket(value as Parameters<typeof groundMarket>[0], visited, own),
     input: { today: localDate(now), business: { name: u.name, website: own, summary: u.summary, positioning: u.positioning },
-      offers: offers(p).map(({ name, description }) => ({ name, description })), ...priceList(p), notes: p.input.notes },
+      offers: offers(p).map(({ name, description }) => ({ name, description })), ...priceList(p), ...(conditions.length ? { conditions } : {}), notes: p.input.notes },
+    advise: value => adviseMarket(value as Pick<StudyMarket, "competitors">),
   })
   return { competitors: found.competitors, social: found.social, patterns: found.patterns.map(x => x.fact), searchedAt: now.toISOString() }
 }
 
 export async function describeBuyers(p: DiscoveryPayload, market: StudyMarket | null, reason: BrandReasoner): Promise<StudyBuyers> {
-  const u = known(p), lines = offers(p), prices = priceList(p).prices, conditions = siteConditions(p.sources.filter(s => s.url).map(s => s.text))
+  const u = known(p), lines = offers(p), prices = priceList(p).prices, conditions = conditionsOf(p)
   return reason<StudyBuyers>({
-    step: "study_buyers", version: "study-buyers-v3", prompt: BUYERS_PROMPT, schema: BUYERS_SCHEMA,
+    step: "study_buyers", version: "study-buyers-v4", prompt: BUYERS_PROMPT, schema: BUYERS_SCHEMA,
     input: { business: { name: u.name, summary: u.summary, positioning: u.positioning }, offers: lines, prices: prices ?? null,
       audienceSignals: u.audienceSignals.map(s => s.statement), market: market && { competitors: market.competitors },
       ...(conditions.length ? { conditions } : {}), sources: sources(p) },
@@ -67,7 +74,7 @@ export function strategyInput(p: DiscoveryPayload, market: StudyMarket | null, b
   const u = known(p)
   return {
     business: { name: u.name, summary: u.summary, positioning: u.positioning, valueProposition: u.valueProposition },
-    offers: offers(p).map(({ name, description }) => ({ name, description })), ...priceList(p),
+    offers: offers(p).map(({ name, description }) => ({ name, description })), ...priceList(p), conditions: conditionsOf(p),
     strengths: u.distinctiveSignals.map(s => s.statement), constraints: u.constraints,
     buyers: buyers.buyers.map(({ offerKeys: _offers, priceIds: _prices, ...buyer }) => { void _offers; void _prices; return buyer }),
     difference: buyers.difference, competitors: market?.competitors ?? [], categoryPatterns: market?.patterns ?? [],

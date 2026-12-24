@@ -9,7 +9,7 @@ import { studyEvidence, type StudyBuyer, type StudyInput, type StudyPlacement, t
 import type { Plan } from "./strategy"
 import { currentWeek } from "../../application/dashboard/model"
 import { shortReport } from "../../application/short-study/steps"
-import type { StudyBuyers, StudyMarket, StudySample } from "../../blueprints/social/study/model"
+import { withoutCaveats, type StudyBuyers, type StudyMarket, type StudySample } from "../../blueprints/social/study/model"
 
 // A buyer can compare several products and variants. Resolve references before
 // projecting the public fields, never join on name or treat a sale as current.
@@ -102,7 +102,7 @@ export function shortStudyReport(input:StudyInput,site:Snapshot|null,d:Discovery
     roles:active.flatMap(c=>supported(c.channel)?[{channel:c.channel,reason:c.reason}]:[]),format:"single",
   }
   return {
-    engine:"short",short,summary:u.summary,findings:[],start:currentWeek(now),plan,
+    engine:"short",short,summary:withoutCaveats(u.summary),findings:[],start:currentWeek(now),plan,
     evidence:studyEvidence(input,site,new Date(d.payload.sources.find(s=>s.url)?.capturedAt??d.updatedAt)),
     strengths:unique(u.distinctiveSignals.map(s=>s.statement)).slice(0,4),gaps:work.buyers.questions,
     week:{strategy:null,priority:plan.priority,brief,signal:plan.signal,stage:0,goal:strategy.objective,focus:"",basis:"",items:[],deferred:[],watch:""},

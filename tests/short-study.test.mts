@@ -1,9 +1,14 @@
 import assert from "node:assert/strict"
+import { once } from "node:events"
+import { PassThrough } from "node:stream"
+import { createElement, Suspense, type ReactNode } from "react"
+import { renderToPipeableStream } from "react-dom/server"
+import { assembleStreamedHtml } from "../src/infrastructure/web/streamed-html"
 import test from "node:test"
 import { load } from "cheerio"
 import { groundSwitchPrices, mergeSwitchPrices, validateSwitchPrices } from "../src/blueprints/social/brand-discovery/price-switch"
 import type { PriceRecord } from "../src/blueprints/social/brand-discovery/commercial"
-import { adviseBuyers, adviseSample, applyEdit, groundMarket, siteConditions, validateBuyers, validateSample } from "../src/blueprints/social/study/model"
+import { adviseBuyers, adviseMarket, adviseSample, applyEdit, groundMarket, siteConditions, validateBuyers, validateSample, withoutCaveats } from "../src/blueprints/social/study/model"
 import { upcomingDates } from "../src/application/short-study/steps"
 import { usageCost } from "../src/application/admin-console/prices"
 import { captureBrandWebsite } from "../src/infrastructure/web/website-discovery"
@@ -181,4 +186,46 @@ test("advice is given once and the first answer survives a worse second one", as
     validate: v => (v as { text: string }).text === "x" ? ["Finish the sentence in answer."] : [], advise: () => ["Use the guarantee."] })
   assert.match(asked[1]!, /Finish the sentence in answer/)
   assert.match(asked[1]!, /Use the guarantee/)
+})
+
+// rodo.ge sends its home page in parts, and the first study of it saw 18 characters.
+test("a page that React sends in parts is read whole, in order and without its placeholders", async () => {
+  const later = <T,>(value: T, ms: number) => new Promise<T>(done => setTimeout(done, ms, value))
+  const Part = async ({ ms, children }: { ms: number; children: ReactNode }) => createElement("section", null, await later(children, ms))
+  const wait = (label: string, child: ReactNode) => createElement(Suspense, { fallback: createElement("p", null, label) }, child)
+  const page = createElement("html", null, createElement("head", null, createElement("title", null, "Rodo")), createElement("body", null, createElement("main", null,
+    wait("იტვირთება მთავარი", createElement(Part, { ms: 15, children: [createElement("h1", { key: 1 }, "სასოფლო ტექნიკა და ნაწილები"),
+      wait("იტვირთება ფასი", createElement(Part, { ms: 30, children: createElement("p", null, "მოტობლოკი Buffalo 177FL ღირს 1599 ₾") }))] })),
+    createElement("p", { hidden: true }, "ფარული ტექსტი"), createElement("p", null, "ბოლო აბზაცი გვერდის ბოლოში"))))
+  const { pipe } = renderToPipeableStream(page, { progressiveChunkSize: 1 })
+  const chunks: Buffer[] = [], sink = new PassThrough().on("data", chunk => { chunks.push(chunk) })
+  pipe(sink); await once(sink, "end")
+  const html = Buffer.concat(chunks)
+  assert.match(html.toString(), /hidden id="S:/)
+  const text = load(assembleStreamedHtml(html))
+  assert.equal(text("main").text(), "სასოფლო ტექნიკა და ნაწილებიმოტობლოკი Buffalo 177FL ღირს 1599 ₾ფარული ტექსტიბოლო აბზაცი გვერდის ბოლოში")
+  const pages = await captureBrandWebsite("https://rodo.example.com/", { resolveAddresses: async () => ["93.184.216.34"], fetchPage: async () => new Response(html, { headers: { "content-type": "text/html" } }) })
+  assert.match(pages[0]!.text, /Buffalo 177FL ღირს 1599 ₾[^]*ბოლო აბზაცი/)
+  assert.doesNotMatch(pages[0]!.text, /იტვირთება|ფარული/)
+  const ordinary = Buffer.from('<main><p>ჩვეულებრივი</p></main>')
+  assert.equal(assembleStreamedHtml(ordinary), ordinary)
+})
+test("delivery, warranty and returns pages are read next to the offers, and never instead of them", async () => {
+  const links = ["/products/a|მოტობლოკი A 2 წლიანი გარანტიით 900 ₾", "/products/b|მოტობლოკი B", "/services|მომსახურება", "/about|ჩვენ შესახებ", "/info/warranty|გარანტია და სერვისი", "/info/returns|დაბრუნება", "/info/delivery|მიწოდება და გადახდა", "/privacy|კონფიდენციალურობა"]
+  const asked: string[] = []
+  const pages = await captureBrandWebsite("https://shop.example.com/", { resolveAddresses: async () => ["93.184.216.34"], fetchPage: async input => {
+    const path = new URL(String(input)).pathname; asked.push(path)
+    return new Response("<title>" + path + "</title><main><h1>გვერდი " + path + "</h1>" + (path === "/" ? links.map(l => '<li><a href="' + l.split("|")[0] + '">' + l.split("|")[1] + "</a></li>").join("") :
+      path === "/info/delivery" ? "<p>უფასო მიწოდება 300 ₾-დან საქართველოს ყველა დასახლებულ პუნქტში.</p><p>ხელმისაწვდომია ბარათით გადახდა და განვადება.</p>" : path === "/info/warranty" ? "<p>ნაკლიან ნივთზე გარანტია ორი წელი მოქმედებს.</p>" : "") + "</main>", { headers: { "content-type": "text/html" } })
+  } })
+  assert.deepEqual(asked.slice(0, 7).sort(), ["/", "/about", "/info/delivery", "/info/warranty", "/products/a", "/products/b", "/services"])
+  const conditions = siteConditions(pages.map(p => p.text))
+  assert.match(conditions.join("\n"), /გარანტია ორი წელი[^]*300 ₾-დან[^]*განვადება/)
+})
+test("remarks about our own reading stay out of the report", () => {
+  assert.equal(withoutCaveats("კატალოგში ცალკე ჩანს საბურავები, თუმცა ამ მიმართულებების სიღრმე მოცემული გვერდებიდან არ იკითხება. მაღაზია ონლაინ მუშაობს."), "კატალოგში ცალკე ჩანს საბურავები. მაღაზია ონლაინ მუშაობს.")
+  assert.equal(adviseMarket({ competitors: [{ contrast: "შენ მიერ მოწოდებულ AMUR 170GS-ის ამონაწერში დახვნის ზომები არ ჩანს." }] }).length, 1)
+  assert.equal(adviseMarket({ competitors: [{ contrast: "შენ მიწოდებას 300 ₾-დან უფასოდ სთავაზობ, ის კი მხოლოდ თბილისში." }] }).length, 0)
+  const dated = { ...buyers, buyers: buyers.buyers.map(b => ({ ...b, answer: "ეს იმ დღის ფასია და არა მიმდინარე შეთავაზება." })) }
+  assert.match(adviseBuyers(dated, []).join(), /dates of prices/)
 })

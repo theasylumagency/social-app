@@ -112,13 +112,33 @@ export function validateSample(value: StudySample, channels: readonly string[]):
 }
 
 const promise = /გარანტი|თანხ\S*\s+(?:სრულ\S*\s+)?დაბრუნებ|დაიბრუნ|guarantee|warranty|money[- ]back|refund/iu
-/** What the site itself promises about guarantees and refunds, in its own words. */
+const service = /უფასო\S*\s+(?:მიწოდ|მიტან|ტრანსპორტ)|(?:მიწოდ|მიტან)\S*[^\n]*₾|განვადებ|თვითგატან|free (?:delivery|shipping)|instal+ment/iu
+/** What the site itself says about guarantees, refunds, delivery and payment, in its own words. */
 export function siteConditions(texts: readonly string[]): string[] {
-  return [...new Set(texts.flatMap(t => t.split("\n")).map(line => line.trim()).filter(line => line.length >= 20 && promise.test(line)))].slice(0, 5)
+  const lines = [...new Set(texts.flatMap(t => t.split("\n")).map(line => line.trim()).filter(line => line.length >= 20))]
+  // A line with a term or an amount says more than a heading.
+  const pick = (pattern: RegExp, limit: number) => lines.filter(line => pattern.test(line))
+    .sort((a, b) => Number(/\d/u.test(b)) - Number(/\d/u.test(a))).slice(0, limit)
+  return [...new Set([...pick(promise, 4), ...pick(service, 4)])].map(line => line.length > 360 ? line.slice(0, 360).replace(/\s+\S*$/u, "") + "…" : line)
+}
+// Remarks about our own reading of the site. The owner needs the finding, not the method.
+const caveat = /ამონაწერ|არ იკითხება|არ არის მითითებულ|არ მიუთითებ|იმ დღის ფას|მიმდინარე შეთავაზებ|მოცემული (?:გვერდ|წყარო|მასალ)/u
+export function withoutCaveats(text: string): string {
+  const kept = text.split(/(?<=[.!?…])\s+/u).map(sentence => !caveat.test(sentence) && !hedged(sentence) ? sentence :
+    sentence.replace(/,?\s+(?:თუმცა|მაგრამ)\s[^.!?…]*/u, "")).filter(sentence => !caveat.test(sentence) && !hedged(sentence))
+  return kept.join(" ") || text
+}
+export function adviseMarket(value: { competitors: Pick<StudyCompetitor, "contrast">[] }): string[] {
+  return value.competitors.some(c => caveat.test(c.contrast) || hedged(c.contrast))
+    ? ["A contrast talks about missing data. Compare only what both sides state, and choose another difference when this business is silent."] : []
 }
 export function adviseBuyers(value: StudyBuyers, conditions: readonly string[]): string[] {
-  return conditions.length && ![value.difference, ...value.buyers.map(b => b.answer)].some(t => promise.test(t))
-    ? ["The site makes a promise in conditions that no answer uses. Give it, with its exact term, to the buyer whose doubt it removes."] : []
+  const told = [value.difference, ...value.buyers.map(b => b.answer)]
+  return [
+    ...(conditions.some(line => promise.test(line)) && !told.some(t => promise.test(t))
+      ? ["The site makes a promise in conditions that no answer uses. Give it, with its exact term, to the buyer whose doubt it removes."] : []),
+    ...(told.some(t => caveat.test(t)) ? ["Remove remarks about dates of prices, excerpts and what a page does not show. State the fact alone."] : []),
+  ]
 }
 /** A post that names the brand almost always explains the service instead of telling a story. */
 export function adviseSample({ post }: StudySample, brand: string, website: string): string[] {

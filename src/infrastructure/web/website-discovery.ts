@@ -3,6 +3,7 @@ import { publicLanguages } from "./social-language"
 import type { PublicLanguages } from "../../blueprints/social/strategy/language"
 import { createPriceCollector, servicePlanPrices } from "./price-capture"
 import { readSwitch } from "./price-switch"
+import { assembleStreamedHtml } from "./streamed-html"
 import type { AssortmentLabel } from "../../blueprints/social/brand-discovery/assortment"
 import { createHash } from "node:crypto"
 import { lookup } from "node:dns/promises"
@@ -83,6 +84,9 @@ const MAX_REDIRECTS = 3
 const REQUEST_TIMEOUT_MS = 8_000
 const MAX_CRAWLED_PAGES = 5
 const MAX_CORPUS_PAGE_CHARS = 18_000
+// Delivery, warranty and returns decide a purchase, but never outrank an offer page.
+const MAX_CONDITION_PAGES = 2
+const MAX_CONDITION_PAGE_CHARS = 5_000
 const DISCOVERY_CACHE_TTL_MS = 10 * 60 * 1_000
 const MAX_DISCOVERY_CACHE_ENTRIES = 50
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
@@ -587,7 +591,7 @@ async function fetchHtmlPage(
       throw new WebsiteDiscoveryError("notHtml", "Website did not return HTML")
     }
 
-    const html = await readLimitedBody(response)
+    const html = assembleStreamedHtml(await readLimitedBody(response))
     const document = corpusDocument(html, current.toString())
     return { ...document, html }
   }
@@ -661,18 +665,27 @@ const PRIORITY_LINK_PATTERNS: readonly [RegExp, number][] = [
 const LOW_VALUE_LINK_PATTERN =
   /blog|news|privacy|terms|cookie|career|vacanc|contact|login|sign[-_ ]?in|cart|checkout/iu
 
+const CONDITION_LINK_PATTERNS: readonly [RegExp, number][] = [
+  [/warrant|guarantee|гаранти|გარანტი/iu, 3],
+  [/deliver|shipping|доставк|მიწოდებ|მიტანის|განვადებ/iu, 2],
+  [/refund|\breturns?\b|возврат|დაბრუნებ/iu, 1],
+]
+const conditionScore = (searchable: string) =>
+  LOW_VALUE_LINK_PATTERN.test(searchable) ? 0 : CONDITION_LINK_PATTERNS.find(([pattern]) => pattern.test(searchable))?.[1] ?? 0
+
 function transactionalLink(url: URL) {
   return /\/(cart|checkout|logout|sign-out|purchase|add-to-cart)(?:\/|$)/iu.test(url.pathname) ||
     [...url.searchParams.keys()].some(k => /^(?:add[-_]to[-_]cart|remove_item|action|_wpnonce|checkout|token)$/iu.test(k))
 }
 
-function priorityLinks(html: Buffer, baseUrl: string): readonly URL[] {
+function priorityLinks(html: Buffer, baseUrl: string): { offers: readonly URL[]; conditions: readonly URL[] } {
   const $ = loadBuffer(html, {
     baseURI: baseUrl,
     encoding: { defaultEncoding: "utf-8" },
   })
   const base = new URL(baseUrl)
   const candidates = new Map<string, { readonly url: URL; readonly score: number }>()
+  const conditions = new Map<string, { readonly url: URL; readonly score: number }>()
 
   $("a[href]").each((_index, element) => {
     const href = $(element).attr("href")
@@ -706,6 +719,13 @@ function priorityLinks(html: Buffer, baseUrl: string): readonly URL[] {
 
     const label = cleanText($(element).text(), 180) ?? ""
     const searchable = `${url.pathname} ${label} ${/^#pricing$/iu.test(fragment) ? "pricing" : ""}`
+    // A product may be sold "with a warranty", so only a page named after the condition counts.
+    const condition = label.length <= 60 && !/\d/u.test(label) ? conditionScore(searchable) : 0
+    if (condition) {
+      const key = url.toString()
+      if ((conditions.get(key)?.score ?? 0) < condition) conditions.set(key, { url, score: condition })
+      return
+    }
     let score = 0
     for (const [pattern, weight] of PRIORITY_LINK_PATTERNS) {
       if (pattern.test(searchable)) {
@@ -731,10 +751,11 @@ function priorityLinks(html: Buffer, baseUrl: string): readonly URL[] {
     }
   })
 
-  return [...candidates.values()]
+  const best = (items: typeof candidates, limit: number) => [...items.values()]
     .sort((left, right) => right.score - left.score || left.url.pathname.length - right.url.pathname.length)
-    .slice(0, MAX_CRAWLED_PAGES - 1)
+    .slice(0, limit)
     .map((item) => item.url)
+  return { offers: best(new Map([...candidates].filter(([key]) => !conditions.has(key))), MAX_CRAWLED_PAGES - 1), conditions: best(conditions, MAX_CONDITION_PAGES) }
 }
 
 const GENERIC_OFFER_LABELS = new Set([
@@ -850,10 +871,14 @@ async function crawlWebsite(
 ): Promise<readonly CrawledWebsitePage[]> {
   const root = await fetchHtmlPage(requested, fetchPage, resolveAddresses)
   const rootHostname = new URL(root.url).hostname.toLocaleLowerCase("en-US")
-  const candidates = priorityLinks(root.html, root.url)
-  const results = await Promise.allSettled(
-    candidates.map((url) => fetchHtmlPage(url, fetchPage, resolveAddresses)),
-  )
+  const { offers, conditions } = priorityLinks(root.html, root.url)
+  const results = await Promise.allSettled([
+    ...offers.map((url) => fetchHtmlPage(url, fetchPage, resolveAddresses)),
+    ...conditions.map(async (url) => {
+      const page = await fetchHtmlPage(url, fetchPage, resolveAddresses)
+      return { ...page, text: page.text.slice(0, MAX_CONDITION_PAGE_CHARS) }
+    }),
+  ])
   const pages = [root]
   const seen = new Set([root.url])
   for (const result of results) {

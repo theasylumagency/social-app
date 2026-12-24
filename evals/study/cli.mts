@@ -6,6 +6,7 @@ import { inspectSocialPresence } from "../../src/application/social-strategy/rec
 import { describeBuyers, editStudy, researchMarket, shortReport, strategyInput, writeSample } from "../../src/application/short-study/steps"
 import { emptyDiscovery, type BrandDossier, type DiscoverySession } from "../../src/blueprints/social/brand-discovery/model"
 import { STRATEGY_SCHEMA, validateStrategyProposal, type SocialStrategyProposal } from "../../src/blueprints/social/strategy/model"
+import { siteConditions, withoutCaveats } from "../../src/blueprints/social/study/model"
 import { STUDY_STRATEGY_PROMPT } from "../../src/blueprints/social/study/prompts"
 import { createBrandReasoner, type BrandModelRun } from "../../src/infrastructure/models/brand-reasoning"
 import { studyModel, type StudyStage } from "../../src/infrastructure/models/runtime-policy"
@@ -37,6 +38,8 @@ let session: DiscoverySession = { id: randomUUID(), ownerId: "evaluation", brand
   payload: emptyDiscovery({ website, notes, language: "ka" }), error: null, updatedAt: now.toISOString(), leaseUntil: null }
 while (session.step !== "audiences") session = { ...session, ...await advanceDiscovery(session, { capture: captureBrandWebsite, reason: model("reading") }) }
 const p = session.payload
+console.log("Pages read:", p.sources.filter(s => s.url).map(s => decodeURIComponent(s.url!) + " (" + s.text.length + ")").join(", ") || "none")
+console.log("Conditions found:", siteConditions(p.sources.filter(s => s.url).map(s => s.text)).length)
 const market = await researchMarket(p, model("market"), now).catch(error => { console.warn("The market search failed:", error instanceof Error ? error.message : error); return null })
 let buyers = await describeBuyers(p, market, model("buyers"))
 const sources = await inspectSocialPresence({ sessionId: session.id, payload: p } as BrandDossier, market?.social ?? [])
@@ -51,7 +54,7 @@ const r = shortReport(p, market, buyers, sample, strategy)
 
 const usd = costs.reduce((sum, c) => sum + (c.usd ?? 0), 0)
 const text = [
-  "# " + p.understanding!.name, p.understanding!.summary,
+  "# " + p.understanding!.name, withoutCaveats(p.understanding!.summary),
   "## ვინ ყიდულობს და რა აჩერებს", ...r.buyers.map(b => ["### " + b.name, b.moment, "> " + b.question, "ადარებს: " + b.alternatives.join(" · "), "აჩერებს: " + b.hesitation, "პასუხი: " + b.answer,
     b.prices.length ? "ფასი: " + b.prices.map(x => x.name + " " + x.amount + " " + x.currency).join("; ") : ""].filter(Boolean).join("\n\n")),
   "## შენ და კონკურენტები", r.difference, ...r.competitors.map(c => "- **" + c.name + "** (" + c.url + ") " + [c.price, c.offer, c.contrast].filter(Boolean).join(" ")),
