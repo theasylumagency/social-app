@@ -27,15 +27,21 @@ with TemporaryDirectory() as tmp:
     for p in pages:
         before, after = ((d / p).read_bytes() for d in (source, output))
         assert (original / p).read_bytes() == before
-        assert after.count(expected) == 1 and after.replace(expected, old) == before
+        assert after.count(expected) == 1 and after.count(b'main.css?v=legal-footer-1') == 1
+        assert after.replace(b'main.css?v=legal-footer-1', b'main.css?v=cabinet1') == before.replace(old, expected)
         assert b'<div class="baseline">' + expected + b'<a href="#top">' in after
         print('OK', p)
+    css = 'assets/main.css'
+    new_style = (output / css).read_bytes()
+    assert new_style.startswith((original / css).read_bytes())
+    assert b'footer.foot .baseline' in new_style
+    assert b'flex-direction: column' in new_style
     stage(source, output, False)
     stage(output, root / 'double', False)
-    for i, name in enumerate(['index.html.br', 'social/index.html.gz', 'extra.html', 'refunds/index.html']):
+    for i, name in enumerate(['assets/main.css.gz', 'index.html.br', 'social/index.html.gz', 'extra.html', 'refunds/index.html']):
         file = source / name
         file.write_text('changed')
         stage(source, root / str(i), False)
         file.unlink()
     stage(source, root / 'missing', False)
-    print('OK 7 guard checks')
+    print('OK 8 guard checks')
