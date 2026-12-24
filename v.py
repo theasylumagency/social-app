@@ -29,6 +29,21 @@ def preflight():
     site=r.SITE.read_text()
     out('Route anchors',site.count('api/social/schedules|'),site.count(r.FORM),site.count('api/visuals'),site.count('sandbox/credits'))
     out('Flitt worker file',worker.is_file(), 'paths',worker.read_text().count('WorkingDirectory=') if worker.is_file() else 0)
+    if len(sys.argv)>2 and re.fullmatch('[a-z0-9]{3,24}',sys.argv[2]):
+        import ipaddress
+        address=r.sql("""SELECT a."ipAddress" FROM auth_session a JOIN auth_user u ON a."userId"=u.id
+             WHERE u."emailVerified" AND a."expiresAt">now() AND lower(u.email)='"""+sys.argv[2]+"""@unda.pro'
+             ORDER BY a."createdAt" DESC LIMIT 1""")
+        try:
+            ip=ipaddress.ip_address(address)
+            out('Verified session IPv4',str(ip) if ip.is_global and ip.version==4 else 'not exact IPv4')
+        except ValueError: out('No recorded IP')
+        try:
+            local=r.run('ip','-o','addr','show').decode()
+            resolved=socket.getaddrinfo('app.unda.pro',443,type=socket.SOCK_STREAM)
+            out('Direct origin DNS',all((' '+item[4][0]+'/') in local for item in resolved),
+                'proxy header config',bool(re.search(r'(?m)^\s*(?:set_real_ip_from|real_ip_header)\s',r.run('nginx','-T').decode())))
+        except Exception: out('Inspect DNS separately')
     need(image,'check image settings')
 MIGRATIONS=['0040_credit_wallet.sql','0041_credit_payments.sql','0042_draft_visuals.sql','0043_pilot.sql']
 SUITE=['tests/'+n+'.test.mts' for n in ('registration-plans','admin-console','study-screen','briefing','visuals','visuals-ui','credit-controls','pilot-controls','image-costs','visual-wallet','research-report')]
@@ -38,7 +53,7 @@ def manifest(commit):
     files=[]
     for name in changes:
         if name in ('v','v.py') or name.startswith('docs/'): continue
-        need(s.ALLOWED.fullmatch(name) and name not in r.HOST_OWNED and '..' not in name and '.env' not in name,'unknown path '+name)
+        need(s.ALLOWED.fullmatch(name) and name not in r.HOST_OWNED and '..' not in Path(name).parts and '.env' not in name,'unknown path '+name)
         need(r.git('--literal-pathspecs','ls-tree',commit,'--',name).startswith(b'100644 blob '),'type '+name)
         files.append(name)
     need([n for n in files if n.startswith('db/')] == ['db/migrations/'+m for m in MIGRATIONS],'unexpected migrations')
