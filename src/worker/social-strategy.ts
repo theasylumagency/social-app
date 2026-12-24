@@ -35,7 +35,7 @@ export async function runSocialStrategy(pool: Pool, ownerId: string, id: string,
     const languages = languageEvidence(p.sources, weeks, p.basis.payload.input.language)
     const socialSources = p.sources.map(({ channel,url,capturedAt,text,availability }) => ({ channel,url,capturedAt,text,availability }))
     const proposal = await reason<SocialStrategyProposal>({
-      step: "social_strategy", ...(study ? { version: "study-strategy-v1", prompt: STUDY_STRATEGY_PROMPT } : { version: "social-strategy-v5", prompt: SOCIAL_STRATEGY_PROMPT }),
+      step: "social_strategy", ...(study ? { version: "study-strategy-v2", prompt: STUDY_STRATEGY_PROMPT } : { version: "social-strategy-v5", prompt: SOCIAL_STRATEGY_PROMPT }),
       input: study ? { ...study.input, socialSources: socialSources.map(s => ({ ...s, text: s.text.slice(0, 4000) })) } : {
         ...commercialContext(p.basis.payload), brand: p.basis.payload.understanding,
         audiences: p.basis.payload.landscape, envelope: p.basis.payload.envelope,

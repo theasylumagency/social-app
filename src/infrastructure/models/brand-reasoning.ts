@@ -5,12 +5,24 @@ import { setTimeout as delay } from "node:timers/promises"
 import { MODEL_REQUEST_TIMEOUT_MS, MODEL_RETRY_BACKOFF_MS, modelFailure } from "./runtime-policy"
 
 export type BrandModelCall = { cacheSituationPrefix?: boolean; openText?: boolean; step: string; prompt: string; version: string; input: unknown; schema: JsonSchema; validate?: (value: unknown) => string[]
+  /** Weak but valid. Asked to improve once; the first answer stands when that fails. */
+  advise?: (value: unknown) => string[]
   /** Public web search for this call only. ground() keeps what the visited pages support. */
   search?: { maxCalls: number; country?: string }; ground?: (value: unknown, visited: readonly string[]) => unknown }
 export type BrandModelRun = { id: string; step: string; promptVersion: string; model: string; inputHash: string; durationMs: number; usage: unknown; validationErrors: string[] }
 type SearchAction = { type?: string; url?: string; sources?: { url?: string }[] }
 export type BrandReasoner = <T>(call: BrandModelCall) => Promise<T>
 export const BRAND_REASONING_TIMEOUT_MS = MODEL_REQUEST_TIMEOUT_MS
+
+/** With web search the model adds source links inside the text, even in strict JSON.
+ * They count against field lengths and mean nothing to the owner. */
+export function withoutCitations(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutCitations)
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, withoutCitations(item)]))
+  if (typeof value !== "string") return value
+  return value.replace(/\s*\(\[[^\]\n]*\]\(https?:\/\/[^)\s]+\)\)/gu, "").replace(/\[([^\]\n]+)\]\(https?:\/\/[^)\s]+\)/gu, "$1")
+    .replace(/([?&])utm_source=openai(&|$)/gu, (_match, before: string, after: string) => after ? before : "").trim()
+}
 
 // Cache only shared input. Untrusted catalog data stays in a user message.
 // Older models continue to receive the same fields in the same order as JSON.
@@ -52,6 +64,7 @@ export function createBrandReasoner(record: (run: BrandModelRun) => Promise<void
     let failures: string[] = []
     let transientRetries = 0
     let visited: string[] = []
+    let usable: { value: unknown } | undefined
     for (let attempt = 0; attempt < (options.singleAttempt ? 1 : 2); attempt++) {
       const started = Date.now()
       let usage: unknown = {}
@@ -103,17 +116,24 @@ export function createBrandReasoner(record: (run: BrandModelRun) => Promise<void
           attempt-- // Transport retries do not consume the existing validation repair.
           continue
         }
+        if (usable) return usable.value as T
         throw error
       }
       failures = []
       try { invalid = JSON.parse(outputText) } catch { failures = ["Invalid JSON"]; invalid = outputText.slice(0, 12000) }
+      if (!failures.length && call.search) invalid = withoutCitations(invalid)
       if (!failures.length) failures = validateSchema(invalid, call.schema, "output", !freeExploration)
       if (!failures.length && call.ground) invalid = call.ground(invalid, visited)
       if (!failures.length && call.validate) failures = call.validate(invalid)
+      if (!failures.length && call.advise && attempt === 0 && !options.singleAttempt) {
+        failures = call.advise(invalid)
+        if (failures.length) usable = { value: invalid }
+      }
       // Persistence failure must never cause a second paid provider request.
       await record({ id: randomUUID(), step: call.step, promptVersion: call.version, model, inputHash, durationMs: Date.now() - started, usage, validationErrors: failures })
       if (!failures.length) return invalid as T
     }
+    if (usable) return usable.value as T
     throw new Error(`MODEL_CONTRACT: ${failures.slice(0, 4).join("; ")}`)
   }
 }

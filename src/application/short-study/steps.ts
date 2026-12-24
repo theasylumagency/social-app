@@ -7,7 +7,7 @@ import { compileBrandVoice } from "../../blueprints/social/brand-voice"
 import { culturalContext } from "../../blueprints/social/calendar"
 import { operatingChannels, type SocialStrategyProposal } from "../../blueprints/social/strategy/model"
 import {
-  BUYERS_SCHEMA, EDITOR_SCHEMA, MARKET_SCHEMA, SAMPLE_SCHEMA, applyEdit, groundMarket, hedged, validateBuyers, validateSample,
+  BUYERS_SCHEMA, EDITOR_SCHEMA, MARKET_SCHEMA, SAMPLE_SCHEMA, adviseBuyers, adviseSample, applyEdit, groundMarket, hedged, siteConditions, validateBuyers, validateSample,
   type ShortReport, type StudyBuyers, type StudyChannel, type StudyEdit, type StudyMarket, type StudySample,
 } from "../../blueprints/social/study/model"
 import { BUYERS_PROMPT, EDITOR_PROMPT, MARKET_PROMPT, SAMPLE_PROMPT } from "../../blueprints/social/study/prompts"
@@ -41,7 +41,7 @@ function sources(p: DiscoveryPayload, budget = 14000) {
 export async function researchMarket(p: DiscoveryPayload, reason: BrandReasoner, now: Date): Promise<StudyMarket> {
   const u = known(p), own = p.input.website
   const found = await reason<Parameters<typeof groundMarket>[0]>({
-    step: "study_market", version: "study-market-v1", prompt: MARKET_PROMPT, schema: MARKET_SCHEMA,
+    step: "study_market", version: "study-market-v2", prompt: MARKET_PROMPT, schema: MARKET_SCHEMA,
     search: { maxCalls: 4, country: "GE" },
     ground: (value, visited) => groundMarket(value as Parameters<typeof groundMarket>[0], visited, own),
     input: { today: localDate(now), business: { name: u.name, website: own, summary: u.summary, positioning: u.positioning },
@@ -51,12 +51,14 @@ export async function researchMarket(p: DiscoveryPayload, reason: BrandReasoner,
 }
 
 export async function describeBuyers(p: DiscoveryPayload, market: StudyMarket | null, reason: BrandReasoner): Promise<StudyBuyers> {
-  const u = known(p), lines = offers(p), prices = priceList(p).prices
+  const u = known(p), lines = offers(p), prices = priceList(p).prices, conditions = siteConditions(p.sources.filter(s => s.url).map(s => s.text))
   return reason<StudyBuyers>({
-    step: "study_buyers", version: "study-buyers-v1", prompt: BUYERS_PROMPT, schema: BUYERS_SCHEMA,
+    step: "study_buyers", version: "study-buyers-v2", prompt: BUYERS_PROMPT, schema: BUYERS_SCHEMA,
     input: { business: { name: u.name, summary: u.summary, positioning: u.positioning }, offers: lines, prices: prices ?? null,
-      audienceSignals: u.audienceSignals.map(s => s.statement), market: market && { competitors: market.competitors }, sources: sources(p) },
+      audienceSignals: u.audienceSignals.map(s => s.statement), market: market && { competitors: market.competitors },
+      ...(conditions.length ? { conditions } : {}), sources: sources(p) },
     validate: value => validateBuyers(value as StudyBuyers, { offerKeys: lines.map(o => o.offerKey), priceIds: prices?.items.map(x => x.id) ?? [] }),
+    advise: value => adviseBuyers(value as StudyBuyers, conditions),
   })
 }
 
@@ -69,7 +71,7 @@ export function strategyInput(p: DiscoveryPayload, market: StudyMarket | null, b
     strengths: u.distinctiveSignals.map(s => s.statement), constraints: u.constraints,
     buyers: buyers.buyers.map(({ offerKeys: _offers, priceIds: _prices, ...buyer }) => { void _offers; void _prices; return buyer }),
     difference: buyers.difference, competitors: market?.competitors ?? [], categoryPatterns: market?.patterns ?? [],
-    upcomingDates: upcomingDates(now), contentLanguage: p.input.language,
+    today: localDate(now), upcomingDates: upcomingDates(now), contentLanguage: p.input.language,
   }
 }
 
@@ -80,7 +82,7 @@ export async function writeSample(p: DiscoveryPayload, market: StudyMarket | nul
   const ready = operatingChannels(strategy).filter(c => chosen.includes(c))
   const channels: StudyChannel[] = ready.length ? ready : ["facebook"]
   return reason<StudySample>({
-    step: "study_post", version: "study-post-v1", prompt: SAMPLE_PROMPT, schema: SAMPLE_SCHEMA,
+    step: "study_post", version: "study-post-v2", prompt: SAMPLE_PROMPT, schema: SAMPLE_SCHEMA,
     input: {
       today: localDate(now), upcomingDates: upcomingDates(now), contentLanguage: p.input.language,
       address: voice === "formal" ? "თქვენ" : voice === "informal" ? "შენ" : "as the brand's own site speaks",
@@ -92,6 +94,7 @@ export async function writeSample(p: DiscoveryPayload, market: StudyMarket | nul
       categoryPatterns: market?.patterns ?? [], ...(topic ? { ownerTopic: topic } : {}),
     },
     validate: value => validateSample(value as StudySample, channels),
+    advise: value => adviseSample(value as StudySample, u.name, p.input.website),
   })
 }
 

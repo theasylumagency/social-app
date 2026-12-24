@@ -19,16 +19,17 @@ const notes = rest.join(" ")
 if (!website && !notes) throw Error("Usage: npm run eval:study -- <website> [business description]")
 if (!process.env.OPENAI_API_KEY) throw Error("OPENAI_API_KEY is required")
 
-const now = new Date(), costs: { step: string; model: string; usd: number | null; seconds: number; input: number; output: number; searches: number; errors: number }[] = []
+console.log("\n=== Strategy and post:", studyModel("post").model, "· the rest:", studyModel("buyers").model, "===")
+const now = new Date(), costs: { step: string; model: string; usd: number | null; seconds: number; input: number; output: number; searches: number; errors: number; notes: string[] }[] = []
 const record = async (run: BrandModelRun) => {
   const u = (run.usage ?? {}) as { input_tokens?: number; output_tokens?: number; web_search_calls?: number; input_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number } }
   const input = u.input_tokens ?? 0, output = u.output_tokens ?? 0, searches = u.web_search_calls ?? 0
-  costs.push({ step: run.step, model: run.model, input, output, searches, seconds: Math.round(run.durationMs / 1000), errors: run.validationErrors.length,
+  costs.push({ step: run.step, model: run.model, input, output, searches, seconds: Math.round(run.durationMs / 1000), errors: run.validationErrors.length, notes: run.validationErrors,
     usd: usageCost({ model: run.model, day: now.toISOString().slice(0, 10), long: false, input, cached: u.input_tokens_details?.cached_tokens ?? 0,
       cacheWrite: u.input_tokens_details?.cache_write_tokens ?? 0, output, searches, seconds: 0 }) })
   const last = costs.at(-1)!
   console.log(run.step, "·", run.model, "·", last.seconds + "s", "·", last.usd === null ? "no listed price" : "$" + last.usd.toFixed(3))
-  if (run.validationErrors.length) console.warn(run.step, run.validationErrors)
+  if (run.validationErrors.length) console.log("  asked again:", run.validationErrors.join(" | "))
 }
 const model = (stage: StudyStage) => createBrandReasoner(record, studyModel(stage))
 
@@ -39,7 +40,7 @@ const p = session.payload
 const market = await researchMarket(p, model("market"), now).catch(error => { console.warn("The market search failed:", error instanceof Error ? error.message : error); return null })
 let buyers = await describeBuyers(p, market, model("buyers"))
 const sources = await inspectSocialPresence({ sessionId: session.id, payload: p } as BrandDossier, market?.social ?? [])
-const strategy = await model("strategy")<SocialStrategyProposal>({ step: "social_strategy", version: "study-strategy-v1", prompt: STUDY_STRATEGY_PROMPT,
+const strategy = await model("strategy")<SocialStrategyProposal>({ step: "social_strategy", version: "study-strategy-v2", prompt: STUDY_STRATEGY_PROMPT,
   input: { ...strategyInput(p, market, buyers, now), socialSources: sources.map(({ channel, url, capturedAt, text, availability }) => ({ channel, url, capturedAt, text: text.slice(0, 4000), availability })) },
   schema: STRATEGY_SCHEMA, validate: value => validateStrategyProposal(value as SocialStrategyProposal, sources) })
 let sample = await writeSample(p, market, buyers, strategy, "", "", model("post"), now)
@@ -60,10 +61,10 @@ const text = [
 ].join("\n\n")
 const prices = p.prices?.map(x => x.name + " = " + x.amount + " " + x.currency) ?? []
 await mkdir(".local", { recursive: true })
-const file = ".local/study-" + (website ? new URL(website).hostname : "notes") + "-" + now.getTime()
+const file = ".local/study-" + (website ? new URL(website).hostname : "notes") + "-" + studyModel("post").model + "-" + now.getTime()
 await writeFile(file + ".json", JSON.stringify({ report: r, strategy, draft, prices, costs, usd }, null, 2))
 await writeFile(file + ".md", text)
 console.log(text + "\n")
 console.log("Prices found:", prices.join(" | ") || "none")
-console.table(costs)
+console.table(costs.map(({ notes: _notes, usd, ...cost }) => { void _notes; return { ...cost, usd: usd === null ? "?" : usd.toFixed(3) } }))
 console.log("Characters:", text.length, "Requests:", costs.length, "Cost: $" + usd.toFixed(3) + (costs.some(c => c.usd === null) ? " + models without a listed price" : ""), "Saved:", file + ".md")

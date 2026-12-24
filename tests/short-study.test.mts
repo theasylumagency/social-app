@@ -3,12 +3,12 @@ import test from "node:test"
 import { load } from "cheerio"
 import { mergeSwitchPrices, validateSwitchPrices } from "../src/blueprints/social/brand-discovery/price-switch"
 import type { PriceRecord } from "../src/blueprints/social/brand-discovery/commercial"
-import { applyEdit, groundMarket, validateBuyers, validateSample } from "../src/blueprints/social/study/model"
+import { adviseBuyers, adviseSample, applyEdit, groundMarket, siteConditions, validateBuyers, validateSample } from "../src/blueprints/social/study/model"
 import { upcomingDates } from "../src/application/short-study/steps"
 import { usageCost } from "../src/application/admin-console/prices"
 import { captureBrandWebsite } from "../src/infrastructure/web/website-discovery"
 import { priceExcerpt, switchOptions } from "../src/infrastructure/web/price-switch"
-import { createBrandReasoner, type BrandModelRun } from "../src/infrastructure/models/brand-reasoning"
+import { createBrandReasoner, withoutCitations, type BrandModelRun } from "../src/infrastructure/models/brand-reasoning"
 import { studyModel } from "../src/infrastructure/models/runtime-policy"
 import { siteHost } from "../src/lib/brand/claims"
 import { buyers, edit, market, sample, visited } from "./short-study-fixture"
@@ -123,4 +123,45 @@ test("only a domain that belongs to one business identifies a brand", () => {
   assert.equal(siteHost("https://www.UNDA.pro/social"), "unda.pro")
   assert.equal(siteHost("https://linktr.ee/"), "")
   assert.equal(siteHost(""), "")
+})
+
+// Both faults come from the first run of the study on unda.pro with real models.
+test("source links that the search leaves in the text never reach the owner", () => {
+  assert.deepEqual(withoutCitations({ price: null, url: "https://wakeup.ge/ka/services/smm?utm_source=openai", list: [
+    "ადგენს ყოველთვიურ ანგარიშს. ([cloudnet.ge](https://cloudnet.ge/smm/))", "რილსებს. ([wakeup.ge](https://wakeup.ge/ka/services/smm?utm_source=openai)) მეორე.", "[Cloudnet](https://cloudnet.ge/) ყიდის.", "უბრალო (ტექსტი) [ასეც]."] }),
+  { price: null, url: "https://wakeup.ge/ka/services/smm", list: ["ადგენს ყოველთვიურ ანგარიშს.", "რილსებს. მეორე.", "Cloudnet ყიდის.", "უბრალო (ტექსტი) [ასეც]."] })
+  assert.equal(withoutCitations("https://a.ge/?utm_source=openai&x=1"), "https://a.ge/?x=1")
+})
+test("a promise on the site and an advertising caption are noticed", () => {
+  const conditions = siteConditions(["UNDA Social\nთანხის დაბრუნების 30-დღიანი გარანტია\nთავში დაბრუნება\nპირველი რეალური გადახდიდან 30 დღის განმავლობაში შეგიძლიათ მისი სრული საფასური დაიბრუნოთ.\nთანხის დაბრუნების 30-დღიანი გარანტია"])
+  assert.equal(conditions.length, 2)
+  assert.equal(adviseBuyers(buyers, conditions).length, 1)
+  assert.equal(adviseBuyers({ ...buyers, difference: "30 დღეში თანხას აბრუნებ. გარანტია პირველ გადახდაზე მოქმედებს." }, conditions).length, 0)
+  assert.equal(adviseBuyers(buyers, []).length, 0)
+  const said = (caption: string, brand = "UNDA Social", site = "https://unda.pro/") => adviseSample({ ...sample, post: { ...sample.post, caption } }, brand, site).length
+  assert.equal(said("UNDA Social-ის გუნდი კვირის გეგმაში წერს, ვისთვისაა პოსტი."), 1)
+  assert.equal(said("ყველაფერი უნდა-ს ბრალია."), 0)
+  assert.equal(said("წარმოიდგინეთ: პარასკევია და UNDA მუშაობს."), 2)
+  assert.equal(said("კარი B&B (ძველი) სახლის უკან იყო.", "B&B (ძველი)", ""), 1)
+  assert.equal(adviseSample(sample, "Workshop", "").length, 0)
+})
+test("advice is given once and the first answer survives a worse second one", async () => {
+  const run = async (answers: (string | number)[]) => {
+    let calls = 0
+    const reason = createBrandReasoner(async () => {}, { apiKey: "unused", model: "gpt-6.2-sol", sleep: async () => {}, fetch: async () => {
+      const answer = answers[calls++]!
+      return typeof answer === "number" ? new Response("{}", { status: answer }) :
+        Response.json({ status: "completed", usage: {}, output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({ text: answer }) }] }] })
+    } })
+    const value = await reason<{ text: string }>({ step: "study_post", version: "t", prompt: "p", input: {},
+      schema: { type: "object", additionalProperties: false, required: ["text"], properties: { text: { type: "string" } } },
+      validate: v => (v as { text: string }).text === "broken" ? ["broken"] : [], advise: v => (v as { text: string }).text.startsWith("ad") ? ["not an ad"] : [] })
+    return [value.text, calls]
+  }
+  assert.deepEqual(await run(["story"]), ["story", 1])
+  assert.deepEqual(await run(["ad", "story"]), ["story", 2])
+  assert.deepEqual(await run(["ad", "ad again"]), ["ad again", 2])
+  assert.deepEqual(await run(["ad", "broken"]), ["ad", 2])
+  assert.deepEqual(await run(["ad", 400]), ["ad", 2])
+  assert.deepEqual(await run(["broken", "ad"]), ["ad", 2])
 })

@@ -111,6 +111,26 @@ export function validateSample(value: StudySample, channels: readonly string[]):
   return errors
 }
 
+const promise = /გარანტი|თანხ\S*\s+(?:სრულ\S*\s+)?დაბრუნებ|დაიბრუნ|guarantee|warranty|money[- ]back|refund/iu
+/** What the site itself promises about guarantees and refunds, in its own words. */
+export function siteConditions(texts: readonly string[]): string[] {
+  return [...new Set(texts.flatMap(t => t.split("\n")).map(line => line.trim()).filter(line => line.length >= 20 && promise.test(line)))].slice(0, 5)
+}
+export function adviseBuyers(value: StudyBuyers, conditions: readonly string[]): string[] {
+  return conditions.length && ![value.difference, ...value.buyers.map(b => b.answer)].some(t => promise.test(t))
+    ? ["The site makes a promise in conditions that no answer uses. Give it, with its exact term, to the buyer whose doubt it removes."] : []
+}
+/** A post that names the brand almost always explains the service instead of telling a story. */
+export function adviseSample({ post }: StudySample, brand: string, website: string): string[] {
+  const label = host(website).split(".")[0] ?? "", text = [post.caption, ...post.frames].join("\n").toLowerCase()
+  const named = (name: string) => name.length > 2 &&
+    new RegExp("(?<![\\p{L}\\p{N}])" + name.toLowerCase().replace(/[.*+?^${}()|[\]\\/]/g, "\\$&") + "(?![a-z0-9])", "u").test(text)
+  return [
+    ...(named(brand.trim()) || named(label) ? ["The caption names the brand and advertises it. Write the same scene as a story: what happens to the person, without the brand's name, how the service works or what the reader gets."] : []),
+    ...(/წარმოიდგინე/u.test(text) ? ["Begin inside the event instead of asking the reader to imagine it."] : []),
+  ]
+}
+
 export function applyEdit(buyers: StudyBuyers, sample: StudySample, edit: StudyEdit): { buyers: StudyBuyers; sample: StudySample } | null {
   // An editor may not drop a buyer, an idea or a slide. In that case the draft stands.
   if (edit.buyers.length !== buyers.buyers.length || edit.ideas.length !== sample.ideas.length ||
