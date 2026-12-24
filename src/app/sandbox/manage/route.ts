@@ -1,11 +1,20 @@
 import { authenticateAccountRequest } from "../../_server/auth"
 import { orders,back,testingPayments } from "../../_server/sandbox"
+import { getDatabasePool } from "../../_server/database"
+import { startPilot } from "../../../lib/billing/orders"
+import { POST as manageCredits } from "../credits/route"
 export async function POST(request:Request){
+  if(new URL(request.url).searchParams.get("section")==="credits")return manageCredits(request)
   if(!testingPayments())return new Response(null,{status:404})
   const access=await authenticateAccountRequest(request)
   if(access.error)return access.error
   const data=await request.formData()
   const action=String(data.get("action")),id=String(data.get("id"))
+  if(action==="pilot"){
+    if(data.get("confirm")!=="pilot"||data.get("actor")!==access.session.user.id)return new Response(null,{status:400})
+    const ok=await startPilot(getDatabasePool(),access.session.user.id,String(data.get("plan")),String(data.get("period")),data.get("renew")==="yes")
+    return back(ok?"/cabinet?tab=usage&credit=pilot":"/cabinet?tab=subscription&issue=stale")
+  }
   const store=orders()
   const ok=await store.manage(access.session.user.id,id,action,{plan:String(data.get("plan")),period:String(data.get("period"))})
   if(ok&&action==="refund"){

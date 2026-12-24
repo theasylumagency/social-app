@@ -15,15 +15,15 @@ test("visual panel loads on demand, shows pending/success/failure, attaches and 
   const requestIds: string[] = []
   const globals = { window: dom.window, document: dom.window.document, navigator: dom.window.navigator, IS_REACT_ACT_ENVIRONMENT: true,
     fetch: async (url: string, options?: RequestInit) => {
-      if (url.startsWith("/api/visuals?")) { readCount++; return Response.json({ generations: rows, remainingCredits: 20, availableCredits: available, reservedCredits: 20 - available, enabled: true, mode: "demo", message: null }) }
-      if (url === "/api/visuals/generate") {
+      if (url.startsWith("/cabinet/brand?visual=list&")) { readCount++; return Response.json({ generations: rows, remainingCredits: 20, availableCredits: available, reservedCredits: 20 - available, enabled: true, mode: "demo", message: null }) }
+      if (url === "/cabinet/brand?visual=generate") {
         submissionCount++; const body = JSON.parse(String(options?.body)); requestIds.push(body.requestId)
         assert.equal(body.target.postKey, "p1"); assert.equal(body.target.slot, 0)
         if (loseResponse) { loseResponse = false; throw Error("Connection interrupted") }
         rows = [structuredClone(row)]; available = 19
         return Response.json({ generation: row }, { status: 202 })
       }
-      if (url === "/api/visuals/attach") { attachmentCount++; assert.equal(JSON.parse(String(options?.body)).generationId, generationId); return Response.json({ assets: [] }) }
+      if (url === "/cabinet/brand?visual=attach") { attachmentCount++; assert.equal(JSON.parse(String(options?.body)).generationId, generationId); return Response.json({ assets: [] }) }
       throw Error(`Unexpected request: ${url}`)
     } }
   const originals = Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const)
@@ -43,7 +43,7 @@ test("visual panel loads on demand, shows pending/success/failure, attaches and 
   assert.equal(requestIds[0], requestIds[1], "same uncertain submission reuses its idempotency key")
   assert.equal(button("სურათი იქმნება").disabled, true)
   assert.match(container.textContent!, /გვერდის დატოვების/)
-  rows = [{ ...row, status: "succeeded", imageUrl: `/api/visuals/assets?id=${generationId}`, completedAt: "2026-09-10T10:01:00Z" }]
+  rows = [{ ...row, status: "succeeded", imageUrl: `/cabinet/brand?visual=asset&id=${generationId}`, completedAt: "2026-09-10T10:01:00Z" }]
   await click("სტატუსის განახლება")
   assert.ok(container.querySelector(".fp-generated-result img"))
   await click("პოსტზე დამატება")

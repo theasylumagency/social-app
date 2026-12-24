@@ -15,7 +15,7 @@ export function VisualsProvider({ runId, children }: { runId: string; children?:
   const [active, setActive] = useState(false)
   const refresh = useCallback(async () => {
     try {
-      const response = await fetch(`/api/visuals?runId=${encodeURIComponent(runId)}`, { cache: "no-store" })
+      const response = await fetch(`/cabinet/brand?visual=list&runId=${encodeURIComponent(runId)}`, { cache: "no-store" })
       const body = await response.json()
       if (!response.ok) throw Error(body.message || "ვიზუალები ვერ ჩაიტვირთა.")
       setSnapshot(body); setError("")
@@ -60,7 +60,7 @@ export function VisualGenerationPanel({ runId, brandId, postKey, post, disabled,
     const fingerprint = JSON.stringify(input)
     if (attempt.current?.fingerprint !== fingerprint) attempt.current = { fingerprint, id: crypto.randomUUID() }
     try {
-      const response = await fetch("/api/visuals/generate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...input, requestId: attempt.current.id }) })
+      const response = await fetch("/cabinet/brand?visual=generate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...input, requestId: attempt.current.id }) })
       const body = await response.json()
       if (!response.ok) {
         if (response.status < 500) attempt.current = null
@@ -75,7 +75,7 @@ export function VisualGenerationPanel({ runId, brandId, postKey, post, disabled,
     if (!result || busy || disabled) return
     setBusy(true); setError(""); setNotice("")
     try {
-      const response = await fetch("/api/visuals/attach", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ generationId: result.id, runId, postKey, slot }) })
+      const response = await fetch("/cabinet/brand?visual=attach", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ generationId: result.id, runId, postKey, slot }) })
       const body = await response.json()
       if (!response.ok) throw Error(body.message)
       onAssets(body.assets); setNotice("გამოსახულება პოსტზე დამატებულია.")
@@ -84,6 +84,7 @@ export function VisualGenerationPanel({ runId, brandId, postKey, post, disabled,
   return <details className="fp-visual-generator wp-details" onToggle={(e) => { if (e.currentTarget.open) context.activate() }}>
     <summary>✧ გამოსახულების გენერაცია {snapshot ? <span className="fp-visual-credit-badge">{snapshot.availableCredits} კრედიტი</span> : null}</summary>
     <div className="fp-visual-generator-body">
+      <a href="/cabinet?tab=usage#purchase" target="_blank" rel="noopener noreferrer">ბალანსი და კრედიტების შეძენა ↗</a>
       <p>აღწერეთ სასურველი სურათი. ყოველი წარმატებული ვერსია მოიხმარს 1 კრედიტს.</p>
       {snapshot ? <p className="fp-file-hint">ბალანსი: {snapshot.remainingCredits} · ხელმისაწვდომი: {snapshot.availableCredits}{snapshot.reservedCredits ? ` · მუშავდება: ${snapshot.reservedCredits}` : ""}{["demo", "development", "test"].includes(snapshot.mode) ? " · დემო კრედიტები" : ""}</p> : <p role="status">კრედიტები იტვირთება…</p>}
       {post.visual.frames.length > 1 ? <label htmlFor={`${fieldId}-slot`}>გამოსახულება<select id={`${fieldId}-slot`} value={slot} disabled={busy} onChange={(e) => { const next = Number(e.target.value); setSlot(next); setPrompt(initialPrompt(next)); setSelected(null); setNotice(""); setError("") }}>{post.visual.frames.map((_, i) => <option key={i} value={i}>გამოსახულება {i + 1}</option>)}</select></label> : null}

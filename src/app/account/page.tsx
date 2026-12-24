@@ -26,7 +26,7 @@ export default async function AccountPage() {
     const previous=!active&&(await profiles(pool,session.user.id)).length>0&&
       (!study||!!await orders().first(session.user.id))
     return <Frame name={session.user.name||"ანგარიში"} paid={active} tab="account">
-    <CabinetDock name={session.user.name||"ანგარიში"} links={cabinetLinks("account",active,"",!!(study?.result||study?.previous))}/>
+    <CabinetDock name={session.user.name||"ანგარიში"} links={cabinetLinks("account",active,"",!!(study?.result||study?.previous),!!(study?.result??study?.previous)?.short)}/>
     <div><h1>პარამეტრები</h1><p className="account-identity">{session.user.name} · {session.user.email}</p></div>
     <div className="account-card">
       <PasswordControl email={session.user.email} hasPassword={accounts.some(a=>a.providerId==="credential")} hasGoogle={accounts.some(a=>a.providerId==="google")}/>

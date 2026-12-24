@@ -4,6 +4,7 @@ import { brandWebsite, siteState, type SiteState } from "../brand/website"
 import { brandCount, capacity, membership, serialized } from "./orders"
 import { ensurePersonalWorkspace } from "../../infrastructure/postgres/workspace-store"
 import { currentWeek } from "../../application/dashboard/model"
+import { visualUuid } from "../../application/visuals/input"
 
 export type Profile = {id:string;name:string;notes:string;website:string;site_state:SiteState;archived:boolean}
 export async function profiles(pool:Pool,owner:string) {
@@ -46,6 +47,31 @@ export async function editWorkspace(pool:Pool,owner:string,form:FormData){
     if(["strategy","week","content"].includes(action)&&brand){
       const body=field("body")
       if(!body||body.length>8000)return null
+      if(action==="content" && form.get("includeVisuals")==="yes"){
+        // A missing includeVisuals flag is a text-only client. An explicit
+        // empty selection removes images without forgetting their first use.
+        const selected=form.getAll("visual")
+        if(selected.length>10 || !selected.every(visualUuid))return null
+        const visuals=[...new Set(selected.map(value=>value.toLowerCase()))]
+        if(visuals.length){
+          const owned=await c.query(`SELECT g.id FROM visual_generations g
+            JOIN visual_assets a ON a.generation_id=g.id
+            WHERE g.workspace_id=$1 AND g.brand_id=$2 AND g.status='succeeded'
+              AND g.id=ANY($3::uuid[]) FOR UPDATE OF g`,[workspaceId,id,visuals])
+          if(owned.rowCount!==visuals.length)return null
+        }
+        await c.query(`INSERT INTO brand_work_notes(brand_id,section,period,body,visuals)
+          VALUES($1,'content',$2,$3,$4::text[]) ON CONFLICT(brand_id,section,period)
+          DO UPDATE SET body=excluded.body,visuals=excluded.visuals,updated_at=now()`,
+          [id,currentWeek(),body,visuals])
+        if(visuals.length){
+          await c.query(`UPDATE visual_generations g SET metadata=g.metadata ||
+              jsonb_build_object('firstAttachedAt',now(),'firstAttachedBrandId',g.brand_id)
+            WHERE g.workspace_id=$1 AND g.brand_id=$2 AND g.status='succeeded'
+              AND g.id=ANY($3::uuid[]) AND NOT (g.metadata ? 'firstAttachedAt')`,[workspaceId,id,visuals])
+        }
+        return id
+      }
       await c.query(`INSERT INTO brand_work_notes(brand_id,section,period,body) VALUES($1,$2,$3,$4)
         ON CONFLICT(brand_id,section,period) DO UPDATE SET body=excluded.body,updated_at=now()`,
         [id,action,action==="strategy"?"all":currentWeek(),body])

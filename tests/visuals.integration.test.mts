@@ -26,6 +26,9 @@ async function fixture(t: TestContext) {
   const image = { content, width: 24, height: 32, providerRequestId: "req-fixture", providerAssetId: null, providerCostUsd: null, metadata: {} }
   return { pool, access, other, image }
 }
+// These fixtures exercise the legacy standalone seed in an isolated database.
+// The active-cabinet entitlement path has its own visual-wallet tests.
+delete process.env.BILLING_MODE
 const demo = readVisualPolicy({ VISUAL_MODE: "test" })
 const production = readVisualPolicy({ VISUAL_MODE: "production" })
 const input = () => parseVisualInput({ requestId: randomUUID(), prompt: "A ceramic blue bowl" })

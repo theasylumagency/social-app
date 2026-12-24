@@ -1,3 +1,7 @@
+import {isPilotUser} from "../../lib/billing/orders"
+import { Usage } from "./usage"
+import { DraftVisuals } from "./draft-visuals"
+import "./usage.css"
 import { myOffer } from "../../lib/billing/offers"
 import { notFound, redirect } from "next/navigation"
 import { canStartStudy, getFreeStudy } from "../../lib/brand/free-study"
@@ -59,14 +63,14 @@ import { currentSession } from "../_server/auth"
 import { gaView } from "../../lib/brand/ga-link"
 
 export const metadata={title:"პირადი კაბინეტი — UNDA Social",robots:{index:false,follow:false}}
-const titles={brand:"ბრენდი",strategy:"სტრატეგია",week:"კვირის გეგმა",content:"პოსტები",results:"შედეგები",connections:"კავშირები",subscription:"გამოწერა",overview:"მიმოხილვა"}
+const titles={usage:"გამოყენება",brand:"ბრენდი",strategy:"სტრატეგია",week:"კვირის გეგმა",content:"პოსტები",results:"შედეგები",connections:"კავშირები",subscription:"გამოწერა",overview:"მიმოხილვა"}
 const prompts={week:"რას გეგმავ ამ კვირაში? ჩაინიშნე თემები, არხები და თარიღები.",content:"მოამზადე ამ კვირის პოსტების ტექსტები. ჩანაწერი მხოლოდ შენთვის ინახება."}
 const brandLink="/cabinet?tab=brand", connectLink="/cabinet?tab=connections"
 function Command({id,action,label,next="brand"}:{id:string;action:string;label:string;next?:string}){
   return <form action="/cabinet/brand" method="post"><input type="hidden" name="id" value={id}/>
     <input type="hidden" name="next" value={next}/><button name="action" value={action} className="cab-tool">{label}</button></form>
 }
-type Query={edit?:string;ga?:string;revision?:string;week?:string;item?:string;library?:string;tab?:string;from?:string;to?:string;plan?:string;period?:string;issue?:string;use?:string;intent?:string;connection?:string;add?:string;saved?:string}
+type Query={credit?:string;edit?:string;ga?:string;revision?:string;week?:string;item?:string;library?:string;tab?:string;from?:string;to?:string;plan?:string;period?:string;issue?:string;use?:string;intent?:string;connection?:string;add?:string;saved?:string}
 export default async function Cabinet({searchParams}:{searchParams:Promise<Query>}){
   const query=await searchParams
   const pick=selection(query.plan,query.period)
@@ -103,7 +107,8 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
     ?{from:query.from,to:query.to}:{from:shift(lastDay,-6),to:lastDay}
   const choosingPage=tab==="connections"&&!!m&&!!brand&&typeof query.intent==="string"&&!!query.intent
   const headingName=!m&&study?study.name:brand?.name
-  const heading=<div><span className="cab-tag">UNDA Social{headingName?" · "+headingName:""}</span><h1>{choosingPage?"ანგარიშის არჩევა":titles[tab]}</h1></div>
+  const sample=!m&&!!saved?.result?.short
+  const heading=<div><span className="cab-tag">UNDA Social{headingName?" · "+headingName:""}</span><h1>{choosingPage?"ანგარიშის არჩევა":tab==="week"&&sample?"პოსტი და იდეები":titles[tab]}</h1></div>
   const select=(!freeSection||!study)&&list.length>1&&<div className="cab-actions" aria-label="აქტიური ბრენდი">{list.map(b=>b.id===brand?.id?<b key={b.id}>{b.name}</b>:
     <Command key={b.id} id={b.id} action="select" label={b.name} next={tab}/>)}</div>
   const subscribe=<section className="cab-panel"><h2>{pending?"გადახდა არ დასრულებულა":pick?pick.name+" · "+pick.price+" ₾ "+(pick.period==="month"?"თვეში":"წელიწადში"):"აირჩიე ტარიფი"}</h2>
@@ -124,7 +129,7 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
   const accounts=brand&&["connections","overview","results"].includes(tab)?
     await readConnectionAccounts(new PostgresSocialConnectionsStore(pool),{ownerId:user.id,brandId:brand.id}):[]
   const connected=accounts.filter(a=>a.connected)
-  const notes=brand&&Object.hasOwn(prompts,tab)?(await pool.query<{period:string;body:string}>(`SELECT n.period,n.body FROM brand_work_notes n JOIN brands b ON b.id=n.brand_id JOIN workspaces w ON w.id=b.workspace_id
+  const notes=brand&&Object.hasOwn(prompts,tab)?(await pool.query<{period:string;body:string;visuals:string[]}>(`SELECT n.period,n.body,n.visuals FROM brand_work_notes n JOIN brands b ON b.id=n.brand_id JOIN workspaces w ON w.id=b.workspace_id
     WHERE w.owner_user_id=$1 AND n.brand_id=$2 AND n.section=$3 ORDER BY n.period DESC LIMIT 14`,[user.id,brand.id,tab])).rows:[]
   const now=new Date(),week=currentWeek(now),period=week
   const start=typeof query.week==="string"&&permittedWeek(query.week,now)?query.week:week
@@ -133,14 +138,15 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
     await gaView(pool,{owner:user.id,session:(await currentSession())?.session.id??""},brand.id,brand.website,
       tab==="connections"&&!!m&&jar.has("unda-ga-pick")):{link:null,pending:null}
   return <Frame name={user.name||"ანგარიში"} tab={tab} choice={choice} paid={!!m}>
-    <CabinetDock name={user.name||"ანგარიში"} links={cabinetLinks(tab,!!m,choice,!!saved?.result)}/>
-    {tab!=="subscription"&&!dashboard&&!report&&!((tab==="strategy"||tab==="week")&&m&&brand)&&heading}
-    {tab!=="subscription"&&!dashboard&&tab!=="overview"&&!choosingPage&&select}
+    <CabinetDock name={user.name||"ანგარიში"} links={cabinetLinks(tab,!!m,choice,!!saved?.result,sample)}/>
+    {tab!=="usage"&&tab!=="subscription"&&!dashboard&&!report&&!((tab==="strategy"||tab==="week")&&m&&brand)&&heading}
+    {tab!=="usage"&&tab!=="subscription"&&!dashboard&&tab!=="overview"&&!choosingPage&&select}
     {tab!=="subscription"&&query.saved==="1"&&<p role="status" className="cab-notice">ცვლილება შენახულია.</p>}
     {query.issue==="bog"&&<p className="cab-alert" role="alert">გადახდის სტატუსი ვერ გადავამოწმეთ. სანამ ხელახლა გადაიხდი, შეამოწმე შეთავაზება ან მოგვწერე hello@unda.pro-ზე.</p>}
     {query.issue==="website"&&<p role="alert" className="cab-alert">შეამოწმე ვებსაიტის მისამართი. შეგიძლია მიუთითო მხოლოდ დომენი, მაგალითად example.com.</p>}
     {query.issue==="brand"&&<p className="cab-alert" role="alert">ცვლილება ვერ შეინახა. შეამოწმე მონაცემები და ტარიფის ლიმიტი. არქივში გადატანამდე გათიშე აქტიური კავშირები და დაასრულე დაწყებული დაკავშირება.</p>}
-    {tab==="subscription"?personalOffer?null:<Subscription hasStudy={!!study} canStartStudy={eligible} readAt={readAt} current={m} last={last} pending={pending} first={await store.first(user.id)} count={list.length} query={query} pick={pick}/>:
+    {tab==="usage"?<Usage userId={user.id} pool={pool} credit={typeof query.credit==="string"?query.credit:""}/>:
+     tab==="subscription"?personalOffer?null:<Subscription pilotActor={isPilotUser(user.email)?user.id:""} hasStudy={!!study} canStartStudy={eligible} readAt={readAt} current={m} last={last} pending={pending} first={await store.first(user.id)} count={list.length} query={query} pick={pick}/>:
      dashboard?<Overview gaHost={ga.link?.host??""} key={[brand?.id,tab,range.from,range.to].join("/")} brandId={brand?.id??""} brandName={brand?.name??""}
        accounts={connected.map(a=>a.channel)} last={lastDay} initial={range} details={tab==="results"}>
        {select}
@@ -160,7 +166,7 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
         </details>}
     </>:freeSection&&freeSection!=="brand"&&sectionView?sectionView:tab==="brand"?<>
       {sectionView}
-      {m&&study?.result&&study.brandId===editing?.id&&<Link href="/research?view=initial" prefetch={false}>ბრენდის პირველი კვლევა და გეგმა →</Link>}
+      {m&&study?.result&&study.brandId===editing?.id&&<Link href="/research?view=initial" prefetch={false}>ბრენდის პირველი კვლევა →</Link>}
       {report&&editing&&<Portrait key={editing.id+report.evidence.observed} brandId={editing.id} siteState={editing.site_state} name={editing.name} notes={editing.notes}
         evidence={report.evidence} refresh={report.due||report.evidence.status==="checking"}/>}
 
@@ -203,9 +209,10 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
       <form key={brand.id+tab} className="cab-editor" method="post" action="/cabinet/brand">
         <input type="hidden" name="id" value={brand.id}/><input type="hidden" name="action" value={tab}/>
         <label>{prompts[tab]}<textarea rows={8} name="body" maxLength={8000} required defaultValue={notes.find(n=>n.period===period)?.body??""}/></label>
-        <button className="cab-button">შენახვა</button>
+        <DraftVisuals key={brand.id} brand={brand.id} name={brand.name} attached={notes.find(n=>n.period===period)?.visuals??[]}/>
+        <div><button className="cab-button">შენახვა</button></div>
       </form>
-      {notes.filter(n=>n.period!==period).map(n=><details key={n.period}><summary>{n.period}</summary><p style={{whiteSpace:"pre-wrap"}}>{n.body}</p></details>)}
+      {notes.filter(n=>n.period!==period).map(n=><details key={n.period}><summary>{n.period}</summary><p style={{whiteSpace:"pre-wrap"}}>{n.body}</p>{n.visuals.map((id,i)=><a key={id} href={"/cabinet/brand?visual=asset&id="+id} target="_blank" rel="noopener noreferrer">ვიზუალი {i+1} ↗ </a>)}</details>)}
     </section>:null}
     {m&&brand&&(tab==="strategy"||tab==="brand"&&!!editing||tab==="week"&&start===week||tab==="content")&&
       <ResearchStudio key={"studio-"+brand.id} brandId={brand.id} tab={tab} enabled={studioEnabled()}/>}

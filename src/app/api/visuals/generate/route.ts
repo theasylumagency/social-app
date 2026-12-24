@@ -1,5 +1,6 @@
 import { after } from "next/server"
-import { authenticateWorkRequest } from "../../../_server/auth"
+import { authenticateAccountRequest } from "../../../_server/auth"
+import { visualSubscriptionRequired } from "../access"
 import { getDatabasePool } from "../../../_server/database"
 import { assertVisualEnabled, readVisualPolicy, VisualError } from "../../../../application/visuals/policy"
 import { parseVisualInput, readVisualJson } from "../../../../application/visuals/input"
@@ -11,8 +12,9 @@ import { ensurePersonalWorkspace } from "../../../../infrastructure/postgres/wor
 export const runtime = "nodejs"
 export const maxDuration = 300
 export async function POST(request: Request) {
-  const auth = await authenticateWorkRequest(request)
+  const auth = await authenticateAccountRequest(request)
   if (auth.error) return auth.error
+  const billing = await visualSubscriptionRequired(auth.session.user.id); if (billing) return billing
   try {
     const input = parseVisualInput(await readVisualJson(request))
     const policy = readVisualPolicy(); assertVisualEnabled(policy, process.env.OPENAI_API_KEY)

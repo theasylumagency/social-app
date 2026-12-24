@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation"
 import { ADMIN_SECTIONS, adminSectionLabels, monthRange, orderToday, type AdminSection } from "../../../application/admin-console/model"
+import { readImageCosts } from "../../../infrastructure/postgres/image-costs"
 import { usdToGel } from "../../../infrastructure/exchange-rate"
 import { listPeople, readLastDay, readLog, readMoney, readMonthCosts, readPerson, readToday } from "../../../infrastructure/postgres/admin-console-store"
 import { studyAdmin } from "../../../lib/brand/study-metrics"
@@ -48,8 +49,11 @@ export default async function AdminPage({ params, searchParams }: Props) {
     view = <MoneyView {...await readMoney(pool)} testing={testing} />
   } else if (section === "costs") {
     const month = monthRange(text("month"))
-    const [costs, rate] = await Promise.all([readMonthCosts(pool, month, monthRange(month.previous)), usdToGel()])
-    view = <CostsView costs={costs} month={month} current={current.key} rate={rate} />
+    const pilot = text("images") === "pilot"
+    const [costs, images, rate] = await Promise.all([
+      readMonthCosts(pool, month, monthRange(month.previous)), readImageCosts(pool, month, pilot), usdToGel(),
+    ])
+    view = <CostsView costs={costs} images={images} pilot={pilot} month={month} current={current.key} rate={rate} />
   } else if (section === "log") view = <LogView entries={await readLog(pool)} />
   else view = <TodayView items={items} pendingOffers={pendingOffers} facts={await readLastDay(pool)} saved={text("saved") === "1"} changed={text("issue") === "changed"} />
 

@@ -56,7 +56,8 @@ function Entry({link}:{link:DockLink}){
 export function ReportDock({name,logo,theme,signOut,links=studyLinks(),area}:Props){
   useCookieLauncher()
   const initials=name.trim().split(/\s+/).slice(0,2).map(word=>[...word][0]).join("")
-  const main=links.filter(link=>link.key!=="account")
+  const main=links.filter(link=>link.key!=="account"&&link.key!=="usage")
+  const usage=links.find(link=>link.key==="usage")
   const extra=main.filter(link=>link.more)
   const account=links.find(link=>link.key==="account")
   return <footer className="report-dock" data-main={main.length-extra.length}>
@@ -68,7 +69,7 @@ export function ReportDock({name,logo,theme,signOut,links=studyLinks(),area}:Pro
       <div className="dock-tools">
         {theme}
         <button type="button" className="dock-account" popoverTarget="report-account" aria-label={extra.length?"სხვა გვერდები და ანგარიში":"ჩემი ანგარიში"} title="ანგარიში და გამოსვლა"
-          data-current={!!account?.current||extra.some(link=>link.current)||undefined}>
+          data-current={!!account?.current||!!usage?.current||extra.some(link=>link.current)||undefined}>
           <span className="dock-avatar" aria-hidden="true">{initials}</span>
           <span className="dock-long" dir="auto">{name}</span>
           <Icon name="down"/>
@@ -77,6 +78,7 @@ export function ReportDock({name,logo,theme,signOut,links=studyLinks(),area}:Pro
         <div className="dock-panel" id="report-account" popover="auto">
           <strong dir="auto">{name}</strong>
           {!!extra.length&&<div className="dock-panel-extra">{extra.map(link=><Entry key={link.key} link={link}/>)}</div>}
+          {usage&&<Entry link={usage}/>}
           {account&&<Entry link={account}/>}
           <div className="dock-color"><span>ფერის თემა</span>{theme}</div>
           <div className="dock-exit">

@@ -15,9 +15,23 @@ import { rememberBrand } from "../../_server/active-brand"
 import { brandWebsite } from "../../../lib/brand/website"
 import { editWorkspace } from "../../../lib/billing/workspace"
 
-export async function GET(request:Request){return callback(request)}
+// These are authenticated cabinet operations and share the existing brand route's
+// size limits, rate limits, session checks and origin policy.
+import {GET as visualList} from "../../api/visuals/route"
+import {GET as visualAsset} from "../../api/visuals/assets/route"
+import {POST as generate} from "../../api/visuals/generate/route"
+import {POST as attach} from "../../api/visuals/attach/route"
+export async function GET(request:Request){
+  const op=new URL(request.url).searchParams.get("visual")
+  if(op==="list")return visualList(request)
+  if(op==="asset")return visualAsset(request)
+  return callback(request)
+}
 
 export async function POST(request:Request){
+  const op=new URL(request.url).searchParams.get("visual")
+  if(op==="generate")return generate(request)
+  if(op==="attach")return attach(request)
   const auth=await authenticateAccountRequest(request)
   if(auth.error)return auth.error
   const data=await request.formData()

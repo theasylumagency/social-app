@@ -2,40 +2,163 @@ import { randomUUID } from "node:crypto"
 import type { Pool, PoolClient } from "pg"
 import { VisualError, type VisualPolicy } from "../../application/visuals/policy"
 import type { VisualBalance, VisualCreditReason } from "../../application/visuals/types"
+import { creditMonth, type VisualCreditPeriod } from "../../application/visuals/credit-period"
 import type { WorkspaceAccess } from "./workspace-store"
+
+type Db = Pool | PoolClient
+type Fund = "purchase" | "sandbox" | "allowance" | "demo"
+type Bucket = { fund: Fund; allowance_start: Date | null; remaining: number; reserved: number; issued: number }
+type Grant = { delta: number; grantKey: string; note?: string }
+type Item = { id: string; delta: number; reason: VisualCreditReason | "allowance_expired"; createdAt: Date; brand: string | null; note: string | null }
 
 export async function lockVisualWorkspace(c: PoolClient, access: WorkspaceAccess) {
   const row = await c.query("SELECT id FROM workspaces WHERE id=$1 AND owner_user_id=$2 FOR UPDATE", [access.workspaceId, access.userId])
   if (!row.rowCount) throw new VisualError("not_found", "სამუშაო სივრცე ვერ მოიძებნა.", 404)
 }
-export async function seedDemoCreditsIfNeeded(c: Pool | PoolClient, access: WorkspaceAccess, policy: VisualPolicy) {
-  if (!policy.seedCredits || !policy.enabled) return
-  await c.query(`INSERT INTO visual_credit_ledger(id,workspace_id,delta,reason,grant_key)
-    SELECT $1,id,$3,'demo_seed','demo_seed:v1' FROM workspaces WHERE id=$2 AND owner_user_id=$4
-    ON CONFLICT DO NOTHING`, [randomUUID(), access.workspaceId, policy.seedCredits, access.userId])
-}
-export async function getVisualCreditBalance(c: Pool | PoolClient, access: WorkspaceAccess): Promise<VisualBalance> {
-  const r = await c.query<{ remaining: number; reserved: number }>(`SELECT
-    (SELECT coalesce(sum(delta),0)::int FROM visual_credit_ledger WHERE workspace_id=w.id) remaining,
-    (SELECT count(*)::int FROM visual_generations WHERE workspace_id=w.id AND status='pending') reserved
-    FROM workspaces w WHERE w.id=$1 AND w.owner_user_id=$2`, [access.workspaceId, access.userId])
-  if (!r.rows[0]) throw new VisualError("not_found", "სამუშაო სივრცე ვერ მოიძებნა.", 404)
-  return { remainingCredits: r.rows[0].remaining, reservedCredits: r.rows[0].reserved, availableCredits: r.rows[0].remaining - r.rows[0].reserved }
-}
-
-/** Server-only billing/admin entrypoint; grantKey is the stable purchase or allowance-period ID. */
-export async function addVisualCredits(pool: Pool, access: WorkspaceAccess, input: { delta: number; reason: Exclude<VisualCreditReason, "generation_success" | "demo_seed">; grantKey: string; note?: string }) {
-  if (!Number.isSafeInteger(input.delta) || !input.delta || Math.abs(input.delta) > 1_000_000 || !input.grantKey || (input.reason !== "manual_adjustment" && input.delta < 0)) throw Error("Invalid visual credit grant")
+async function transaction<T>(pool: Pool, access: WorkspaceAccess, work: (c: PoolClient) => Promise<T>): Promise<T> {
   const c = await pool.connect()
   try {
-    await c.query("BEGIN"); await lockVisualWorkspace(c, access)
-    const prior = await c.query("SELECT delta,reason FROM visual_credit_ledger WHERE workspace_id=$1 AND grant_key=$2", [access.workspaceId, input.grantKey])
-    if (prior.rows[0]) {
-      if (prior.rows[0].delta !== input.delta || prior.rows[0].reason !== input.reason) throw Error("Credit grant key already used")
-    } else {
-      if ((await getVisualCreditBalance(c, access)).availableCredits + input.delta < 0) throw Error("Credit adjustment exceeds available balance")
-      await c.query("INSERT INTO visual_credit_ledger(id,workspace_id,delta,reason,grant_key,note) VALUES($1,$2,$3,$4,$5,$6)", [randomUUID(), access.workspaceId, input.delta, input.reason, input.grantKey, input.note ?? null])
-    }
+    await c.query("BEGIN")
+    await lockVisualWorkspace(c, access)
+    const result = await work(c)
     await c.query("COMMIT")
+    return result
   } catch (e) { await c.query("ROLLBACK"); throw e } finally { c.release() }
+}
+
+export async function visualCreditPeriod(db: Db, access: WorkspaceAccess): Promise<(VisualCreditPeriod & { sandboxOrder: boolean }) | null> {
+  const sandbox = process.env.BILLING_MODE === "flitt-sandbox"
+  const { rows: [r] } = await db.query<{ plan: string; start: Date; finish: Date; today: Date; sandbox_order:boolean }>(
+    sandbox ? `SELECT c.access_plan AS plan,c.cycle_start AS start,c.cycle_end AS finish,now() AS today,c.merchant_id<>'bog' AS sandbox_order
+      FROM workspaces w JOIN billing_access c ON c.workspace_id=w.id
+      WHERE w.id=$1 AND w.owner_user_id=$2 AND c.state='approved' AND c.demo_expired_at IS NULL
+      AND c.demo_refund_at IS NULL AND c.cycle_start<=now() AND c.cycle_end>now()
+      ORDER BY c.cycle_start DESC LIMIT 1`
+    : `SELECT s.plan,s.paid_at AS start,s.expires_at AS finish,now() AS today,false AS sandbox_order
+      FROM workspaces w JOIN workspace_subscriptions s ON s.workspace_id=w.id
+      WHERE w.id=$1 AND w.owner_user_id=$2 AND s.paid_at<=now() AND s.expires_at>now()`,
+    [access.workspaceId, access.userId])
+  if (!r) return null
+  const period = creditMonth(r.plan, r.start, r.finish, r.today)
+  return period && { ...period, sandboxOrder: r.sandbox_order }
+}
+
+// A fixture seed is only for legacy stand-alone demos. Never add it to a
+// Flitt / pilot workspace, even when the image provider is in demo mode.
+export async function seedDemoCreditsIfNeeded(db: Db, access: WorkspaceAccess, policy: VisualPolicy) {
+  if (!policy.seedCredits || !policy.enabled || process.env.BILLING_MODE === "flitt-sandbox") return
+  await db.query(`INSERT INTO visual_credit_ledger(id,workspace_id,delta,reason,grant_key,fund)
+    SELECT $1,id,$3,'demo_seed','demo_seed:v1','demo' FROM workspaces w WHERE id=$2 AND owner_user_id=$4
+    AND NOT EXISTS(SELECT 1 FROM workspace_subscriptions WHERE workspace_id=w.id)
+    ON CONFLICT DO NOTHING`, [randomUUID(), access.workspaceId, policy.seedCredits, access.userId])
+}
+
+async function buckets(c: PoolClient, workspace: string) {
+  return (await c.query<Bucket>(`SELECT fund,allowance_start,sum(delta)::int AS remaining,
+    count(*) FILTER (WHERE pending)::int AS reserved,
+    coalesce(sum(delta) FILTER (WHERE delta>0),0)::int AS issued FROM (
+      SELECT fund,allowance_start,delta,false AS pending FROM visual_credit_ledger WHERE workspace_id=$1
+      UNION ALL SELECT credit_fund,allowance_start,0,true FROM visual_generations WHERE workspace_id=$1 AND status='pending'
+    ) entries GROUP BY fund,allowance_start`, [workspace])).rows
+}
+const unused = (b: Bucket) => b.remaining - b.reserved
+const isPlan = (b: Bucket) => b.fund === "allowance" || b.fund === "demo"
+
+/** Must hold the workspace lock. Lazily synchronize on every balance read and
+ * admission. An unused intervening month cannot add to this month's balance. */
+export async function lockedVisualWallet(c: PoolClient, access: WorkspaceAccess) {
+  const period = await visualCreditPeriod(c, access)
+  const sandbox = process.env.BILLING_MODE === "flitt-sandbox"
+  const rows = await buckets(c, access.workspaceId)
+  const active = rows.find(b => b.fund === "allowance" && period && b.allowance_start?.getTime() === period.start.getTime())
+  const expired = rows.filter(b => b.fund === "allowance" ? b !== active : b.fund === "demo" && (!!period || sandbox))
+  for (const b of expired) {
+    const amount = unused(b)
+    if (amount <= 0) continue
+    await c.query(`INSERT INTO visual_credit_ledger(id,workspace_id,delta,reason,grant_key,fund,allowance_start)
+      VALUES($1,$2,$3,'manual_adjustment',$4,$5,$6)`,
+      [randomUUID(),access.workspaceId,-amount,"wallet:expiry:"+randomUUID(),b.fund,b.allowance_start])
+    b.remaining -= amount
+  }
+  if (period) {
+    // Upgrades keep the same cycle_start. Only grant the difference.
+    let granted = active?.issued ?? 0
+    if (rows.some(b => b.fund === "demo")) {
+      const prior = await c.query<{ n: number }>(`SELECT count(*)::int AS n FROM visual_generations
+        WHERE workspace_id=$1 AND credit_fund='demo' AND created_at>=$2 AND status IN ('succeeded','pending')`,
+      [access.workspaceId,period.start])
+      granted += prior.rows[0]!.n
+    }
+    const delta = period.quota - granted
+    if (delta > 0) {
+      const key = "wallet:month:" + period.start.toISOString() + ":" + granted + ":" + period.quota
+      await c.query(`INSERT INTO visual_credit_ledger(id,workspace_id,delta,reason,grant_key,fund,allowance_start)
+        VALUES($1,$2,$3,'subscription_allowance',$4,'allowance',$5)`,
+        [randomUUID(),access.workspaceId,delta,key,period.start])
+      if (active) active.remaining += delta
+      else rows.push({ fund:"allowance", allowance_start:period.start, remaining:delta, reserved:0, issued:delta })
+    }
+  }
+  const usable = rows.filter(b => !expired.includes(b) && (sandbox || b.fund !== "sandbox"))
+  const includedCredits = usable.filter(isPlan).reduce((n,b) => n + unused(b),0)
+  const purchasedCredits = usable.filter(b => !isPlan(b)).reduce((n,b) => n + unused(b),0)
+  const availableCredits = includedCredits + purchasedCredits
+  const reservedCredits = rows.reduce((n,b) => n + b.reserved,0)
+  const remainingCredits = availableCredits + reservedCredits
+  const settled = usable.reduce((n,b) => n + b.remaining,0)
+  const next = usable.find(b => isPlan(b) && unused(b)>0) ?? usable.find(b => b.fund === "sandbox" && unused(b)>0)
+    ?? usable.find(b => b.fund === "purchase" && unused(b)>0)
+  return { includedCredits, purchasedCredits, availableCredits, reservedCredits, remainingCredits, period, next, settled }
+}
+
+export async function getVisualCreditBalance(db: Db, access: WorkspaceAccess): Promise<VisualBalance> {
+  const data = "release" in db ? await lockedVisualWallet(db,access) : await transaction(db,access,c => lockedVisualWallet(c,access))
+  return { remainingCredits:data.remainingCredits, reservedCredits:data.reservedCredits, availableCredits:data.availableCredits }
+}
+
+export async function readVisualWallet(pool: Pool, access: WorkspaceAccess) {
+  return transaction(pool, access, async c => {
+    const {remainingCredits,reservedCredits,availableCredits,includedCredits,purchasedCredits,period} = await lockedVisualWallet(c,access)
+    const history = (await c.query<Item>(`SELECT l.id,l.delta,l.created_at AS "createdAt",p.name AS brand,
+       CASE WHEN l.grant_key LIKE 'wallet:expiry:%' THEN 'allowance_expired' ELSE l.reason END AS reason,
+       CASE WHEN l.reason='credit_purchase' AND l.fund='sandbox' THEN l.note END AS note
+       FROM visual_credit_ledger l LEFT JOIN visual_generations g ON g.id=l.generation_id
+       LEFT JOIN brand_profiles p ON p.brand_id=g.brand_id
+       WHERE l.workspace_id=$1 AND ($2::boolean OR l.fund<>'sandbox')
+       AND (l.grant_key IS NULL OR l.grant_key NOT LIKE 'wallet:legacy-adjust:%')
+       ORDER BY l.created_at DESC,l.id DESC LIMIT 60`,
+       [access.workspaceId,process.env.BILLING_MODE === "flitt-sandbox"])).rows
+    return {remainingCredits,reservedCredits,availableCredits,includedCredits,purchasedCredits,period,history}
+  })
+}
+
+type GrantReason = Exclude<VisualCreditReason, "generation_success" | "demo_seed">
+async function grant(c: PoolClient, access: WorkspaceAccess, input: Grant & { reason: GrantReason }) {
+  if (!Number.isSafeInteger(input.delta) || !input.delta || Math.abs(input.delta) > 1_000_000 || !input.grantKey || input.grantKey.startsWith("wallet:") || (input.reason !== "manual_adjustment" && input.delta < 0)) throw Error("Invalid visual credit grant")
+  const prior = await c.query("SELECT delta,reason FROM visual_credit_ledger WHERE workspace_id=$1 AND grant_key=$2", [access.workspaceId,input.grantKey])
+  if (prior.rows[0]) {
+    if (prior.rows[0].delta !== input.delta || prior.rows[0].reason !== input.reason) throw Error("Credit grant key already used")
+    return
+  }
+  let fund: Fund = input.grantKey.startsWith("sandbox:") ? "sandbox" : "purchase"
+  const period = input.reason === "subscription_allowance" ? await visualCreditPeriod(c,access) : null
+  if (input.reason === "subscription_allowance") {
+    if (!period) throw Error("No active subscription")
+    fund = "allowance"
+  }
+  if (input.delta < 0) {
+    const source = (await buckets(c,access.workspaceId)).find(b => b.fund===fund)
+    if (!source || unused(source)+input.delta<0) throw Error("Credit adjustment exceeds available balance")
+  }
+  await c.query(`INSERT INTO visual_credit_ledger(id,workspace_id,delta,reason,grant_key,note,fund,allowance_start)
+     VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, [randomUUID(),access.workspaceId,input.delta,input.reason,input.grantKey,input.note ?? null,fund,period?.start ?? null])
+}
+
+export async function grantVisualPurchase(c: PoolClient, access: WorkspaceAccess, input: Grant) {
+  await lockVisualWorkspace(c,access)
+  await grant(c,access,{ ...input, reason:"credit_purchase" })
+}
+
+export async function addVisualCredits(pool: Pool, access: WorkspaceAccess, input: Grant & { reason: GrantReason }) {
+  return transaction(pool,access,c => grant(c,access,input))
 }

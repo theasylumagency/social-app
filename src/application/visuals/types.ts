@@ -1,6 +1,6 @@
 export type VisualCreditReason = "demo_seed" | "subscription_allowance" | "credit_purchase" | "manual_adjustment" | "generation_success"
 export type VisualTarget = { runId: string; postKey: string; slot: number }
-export type VisualInput = { requestId: string; prompt: string; brandId: string | null; aspectRatio: "1:1" | "4:5" | "9:16"; requestKind: "generate" | "regenerate"; target: VisualTarget | null }
+export type VisualInput = { requestId: string; project?: string; prompt: string; brandId: string | null; aspectRatio: "1:1" | "4:5" | "9:16"; requestKind: "generate" | "regenerate"; target: VisualTarget | null }
 export type VisualGeneration = {
   id: string; prompt: string; model: string; status: "pending" | "succeeded" | "failed";
   brandId: string | null; target: VisualTarget | null; requestKind: VisualInput["requestKind"];

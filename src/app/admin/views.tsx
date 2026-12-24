@@ -1,4 +1,6 @@
 import Link from "next/link"
+import { ImageCosts } from "./image-costs"
+import type { ImageSummary } from "../../application/admin-console/image-costs"
 import type { ReactNode } from "react"
 import {
   CLIENT_COST_LIMIT_USD, monthlyGel, NO_OWNER, planName, requestLabels, requestStatusLabels, segmentLabels, stageLabels,
@@ -198,7 +200,10 @@ function Orders({ orders, person }: { orders: Order[]; person?: boolean }) {
       <td data-label="მდგომარეობა">{orderState(o)}</td><td data-label="თანხა" className="num">{gel(o.amountGel)}</td></tr>)}</tbody></table>
 }
 const within = (date: string, days: number) => Date.parse(date) < Date.now() + days * 86_400_000
-export function MoneyView({ current, recent, testOrders, testing }: { current: Order[]; recent: Order[]; testOrders: Order[]; testing: boolean }) {
+export function MoneyView({ current, recent, testOrders, testing, testCredits }: {
+  current: Order[]; recent: Order[]; testOrders: Order[]; testing: boolean
+  testCredits?: { orders: number; automatic: number; quantity: string; amount: string }
+}) {
   const live = current.filter(o => o.source !== "test")
   const paid = live.filter(o => o.source === "bog" && !o.refundRequestedAt)
   const ending = live.filter(o => !o.refundRequestedAt && within(o.cycleEnd!, 14))
@@ -215,9 +220,13 @@ export function MoneyView({ current, recent, testOrders, testing }: { current: O
     <section className="adm-block"><h2>მოქმედი პაკეტები</h2>{live.length ? <Orders orders={live} person />
       : <p className="adm-quiet">მოქმედი პაკეტი არ არის.</p>}</section>
     <section className="adm-block"><h2>ბოლო აქტივაციები</h2>{recent.length ? <Orders orders={recent} person /> : <p className="adm-quiet">ჩანაწერები ჯერ არ არის.</p>}</section>
-    {(testing || testOrders.length > 0) && <details className="adm-offer-create">
+    {(testing || testOrders.length > 0 || !!testCredits?.orders) && <details className="adm-offer-create">
       <summary>სატესტო შეკვეთები · მოქმედია {activeTests.length}</summary>
       <Testing />
+      {!!testCredits?.orders && <section className="adm-block"><h2>სატესტო კრედიტები · სულ</h2>
+        <p>{number(Number(testCredits.quantity))} კრედიტი · {number(testCredits.orders)} შევსება, მათგან {number(testCredits.automatic)} ავტომატური</p>
+        <p>სატესტო თანხა {gel(Number(testCredits.amount) / 100)} · მიღებული შემოსავალი 0 ₾</p>
+      </section>}
       {activeTests.length > 0 && <section className="adm-block"><h2>მოქმედი სატესტო პაკეტები</h2><Orders orders={activeTests} person /></section>}
       {testOrders.length > 0 && <section className="adm-block"><h2>ბოლო სატესტო შეკვეთები</h2><Orders orders={testOrders} person /></section>}
     </details>}
@@ -247,7 +256,9 @@ function DayChart({ month, costs }: { month: Month; costs: CostSummary }) {
     <ol>{days.map(d => <li key={d.key} tabIndex={d.usd ? 0 : undefined}><i style={{ height: top ? d.usd / top * 100 + "%" : 0 }} />
       <span className="adm-tip">{d.n} {name}: {usd(d.usd)}, {number(d.calls)} გამოძახება</span><b aria-hidden="true">{d.n === 1 || d.n % 5 === 0 ? d.n : ""}</b></li>)}</ol></figure>
 }
-export function CostsView({ costs: c, month, current, rate }: { costs: MonthCosts; month: Month; current: string; rate: Rate }) {
+export function CostsView({ costs: c, month, current, rate, images, pilot = false }: {
+  costs: MonthCosts; month: Month; current: string; rate: Rate; images?: ImageSummary; pilot?: boolean
+}) {
   const s = c.summary, people = s.byOwner.filter(o => o.usd > 0 || o.key !== NO_OWNER)
   const averageStudy = c.studies.finished ? c.studies.usd / c.studies.finished : null
   return <>
@@ -261,6 +272,7 @@ export function CostsView({ costs: c, month, current, rate }: { costs: MonthCost
       <div><dt>უარყოფილ პასუხებზე</dt><dd>{usd(s.rejectedUsd)}</dd><small>{percent(s.rejectedUsd, s.usd)} · {number(s.rejectedCalls)} პასუხმა შემოწმება ვერ გაიარა</small></div>
     </dl>
     <Gaps costs={s} />
+    {images && <ImageCosts images={images} pilot={pilot} people={c.people} month={month.key} />}
     {s.calls ? <>
       <DayChart month={month} costs={s} />
       <div className="adm-columns">

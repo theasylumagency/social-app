@@ -23,7 +23,7 @@ test("visual policy seeds only explicit non-production environments; models and 
   assert.throws(() => assertVisualEnabled(readVisualPolicy({ VISUAL_MODE: "disabled" }), "key"))
   assert.throws(() => assertVisualEnabled(readVisualPolicy({}), ""))
   assert.equal(creditCostForSuccessfulGeneration(), 1)
-  assert.deepEqual(Object.values(SUBSCRIPTION_PLANS).map((p) => p.visualCredits), [20, 60, 200])
+  assert.deepEqual(Object.values(SUBSCRIPTION_PLANS).map((p) => p.visualCredits), [20, 50, 150])
 })
 
 test("input validation rejects malformed targets, oversized prompts and unsupported edit requests", async () => {

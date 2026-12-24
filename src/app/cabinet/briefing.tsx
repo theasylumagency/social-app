@@ -42,7 +42,7 @@ export function StudyBriefing({study,paid=false}:{study:FreeStudy;paid?:boolean}
         <Link href="/cabinet?tab=strategy">სტრატეგია →</Link>
       </section>
       {short?<section>
-        <span>მზა პოსტი · {networks[short.post.channel]}</span>
+        <span>პოსტის ნიმუში · {networks[short.post.channel]}</span>
         <h3>{short.post.title}</h3>
         <Link href={paid?"/research?view=initial#post":"/research#post"} prefetch={false}>პოსტის ნახვა →</Link>
       </section>:<section>

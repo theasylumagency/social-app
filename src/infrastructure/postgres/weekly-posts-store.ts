@@ -69,7 +69,7 @@ export async function readPostAsset(pool: Pool, ownerId: string, id: string) {
   const r = await pool.query<{ content: Buffer }>(`SELECT a.content FROM weekly_post_assets a JOIN weekly_planning_runs r ON r.id=a.run_id WHERE ${access} AND a.id=$2`, [ownerId, id])
   return r.rows[0]?.content ?? null
 }
-export async function mutatePostAsset(pool: Pool, ownerId: string, runId: string, key: string, slot: number, upload: { content: Buffer; width: number; height: number; name: string; origin?: "generated" } | null) {
+export async function mutatePostAsset(pool: Pool, ownerId: string, runId: string, key: string, slot: number, upload: { content: Buffer; width: number; height: number; name: string; origin?: "generated"; generationId?: string } | null) {
   const c = await pool.connect()
   try {
     await c.query("BEGIN")
@@ -85,8 +85,18 @@ export async function mutatePostAsset(pool: Pool, ownerId: string, runId: string
       const bytes = await c.query<{ total: string }>("SELECT coalesce(sum(octet_length(a.content)),0)::text total FROM weekly_post_assets a JOIN weekly_planning_runs r ON r.id=a.run_id WHERE r.owner_user_id=$1 AND NOT(a.run_id=$2 AND a.post_key=$3 AND a.slot=$4)", [ownerId, runId, key, slot])
       if (Number(bytes.rows[0]!.total) + upload.content.length > 100 * 1024 * 1024) throw Error("გამოსახულებების საცავი შეივსო. ჯერ წაშალეთ გამოუყენებელი ფაილები.")
       await c.query("INSERT INTO weekly_post_assets(id,run_id,post_key,slot,name,width,height,content) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(run_id,post_key,slot) DO UPDATE SET id=excluded.id,name=excluded.name,width=excluded.width,height=excluded.height,content=excluded.content,created_at=now()", [randomUUID(), runId, key, slot, upload.name, upload.width, upload.height, upload.content])
+      // Track the first committed attachment, not the number of slots or shares.
+      // Trusted generationId only comes from the authenticated attachment route.
+      if (upload.origin === "generated" && upload.generationId) {
+        await c.query(`UPDATE visual_generations g SET metadata=g.metadata ||
+            jsonb_build_object('firstAttachedAt',now(),'firstAttachedBrandId',r.brand_id)
+          FROM workspaces w, weekly_planning_runs r
+          WHERE g.id=$1 AND g.workspace_id=w.id AND w.owner_user_id=$2 AND r.owner_user_id=$2 AND r.id=$3
+            AND g.status='succeeded' AND NOT (g.metadata ? 'firstAttachedAt')`,
+          [upload.generationId, ownerId, runId])
+      }
     } else await c.query("DELETE FROM weekly_post_assets WHERE run_id=$1 AND post_key=$2 AND slot=$3", [runId, key, slot])
-    await c.query("INSERT INTO weekly_planning_events(run_id,kind,payload) VALUES($1,$2,$3::jsonb)", [runId, upload ? "post-image-uploaded" : "post-image-removed", JSON.stringify({ postKey: key, slot, ownerId })])
+    await c.query("INSERT INTO weekly_planning_events(run_id,kind,payload) VALUES($1,$2,$3::jsonb)", [runId, upload ? "post-image-uploaded" : "post-image-removed", JSON.stringify({ postKey: key, slot, ownerId, generationId: upload?.generationId })])
     await c.query("COMMIT")
   } catch (e) { await c.query("ROLLBACK"); throw e } finally { c.release() }
 }

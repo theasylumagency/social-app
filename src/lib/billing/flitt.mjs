@@ -122,7 +122,7 @@ export async function details(order) {
 export async function status(order){return (await details(order)).state}
 export async function checkout(id,q,options={}) {
   const mid=merchantId();
-  if(options.returnUrl&&!/^https:\/\/app\.unda\.pro\/payment\/check\/[a-f0-9-]{36}\?done=1$/.test(options.returnUrl))throw Error('return URL');
+  if(options.returnUrl&&options.returnUrl!==origin+'/payment/result?section=credits'&&!/^https:\/\/app\.unda\.pro\/payment\/check\/[a-f0-9-]{36}\?done=1$/.test(options.returnUrl))throw Error('return URL');
   const data=await call('/api/checkout/url',{
     order_id:id,order_desc:'UNDA Social / '+q.name+' / '+q.period+' / TEST',
     currency:'GEL',amount:q.amount,lang:'ka',lifetime:1800,delayed:'N',
@@ -153,15 +153,18 @@ export async function reverse(order) {
       !['approved','reversed','created','processing'].includes(d.reverse_status))throw Error('refund unconfirmed');
   return await status(order)==='reversed';
 }
-export async function recur(order,source) {
+export async function recur(order,source,willSubmit=()=>{}) {
   const mid=merchantId();
   if(order.merchant_id!==mid||source.merchant_id!==mid||!source.token_box||!source.save_card||
     order.renewal_of!==source.id)throw Error('not authorized');
   await testModeProbe();
   if(await status(source)!=='approved')throw Error('inactive source');
+  const rectoken=unseal(source.token_source||source.id,source.token_box);
+  // A failed preflight has not sent a payment. After this boundary, poll only.
+  willSubmit();
   const result=await call('/api/recurring',{
-    order_id:order.id,order_desc:'UNDA Social / '+order.plan+' / '+order.period+' / TEST renewal',
-    amount:order.amount,currency:'GEL',rectoken:unseal(source.token_source||source.id,source.token_box),
+    order_id:order.id,order_desc:order.id.startsWith('unda-vc-')?'UNDA Social / visual credits / TEST refill':'UNDA Social / '+order.plan+' / '+order.period+' / TEST renewal',
+    amount:order.amount,currency:'GEL',rectoken,
     server_callback_url:links.subscription,version:'1.0.1'
   });
   if(result.signature&&!validSignature(result,mid))throw Error('recurring signature');

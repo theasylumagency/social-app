@@ -1,4 +1,5 @@
-import { authenticateWorkRequest } from "../../../_server/auth"
+import { authenticateAccountRequest } from "../../../_server/auth"
+import { visualSubscriptionRequired } from "../access"
 import { getDatabasePool } from "../../../_server/database"
 import { readVisualJson, visualUuid } from "../../../../application/visuals/input"
 import { VisualError } from "../../../../application/visuals/policy"
@@ -8,8 +9,9 @@ import { listPostAssets, mutatePostAsset } from "../../../../infrastructure/post
 
 export const runtime = "nodejs"
 export async function POST(request: Request) {
-  const auth = await authenticateWorkRequest(request)
+  const auth = await authenticateAccountRequest(request)
   if (auth.error) return auth.error
+  const billing = await visualSubscriptionRequired(auth.session.user.id); if (billing) return billing
   try {
     const raw = await readVisualJson(request)
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw Error()
@@ -18,7 +20,7 @@ export async function POST(request: Request) {
     const pool = getDatabasePool(); const access = await ensurePersonalWorkspace(pool, auth.session.user.id)
     const image = await readVisualAsset(pool, access, b.generationId)
     if (!image) return Response.json({ message: "გამოსახულება ვერ მოიძებნა." }, { status: 404 })
-    await mutatePostAsset(pool, auth.session.user.id, b.runId, b.postKey, b.slot, { ...image, origin: "generated", name: `AI-${b.generationId.slice(0, 8)}.webp` })
+    await mutatePostAsset(pool, auth.session.user.id, b.runId, b.postKey, b.slot, { ...image, origin: "generated", generationId: b.generationId, name: `AI-${b.generationId.slice(0, 8)}.webp` })
     return Response.json({ assets: await listPostAssets(pool, auth.session.user.id, b.runId) })
   } catch (e) { return Response.json({ message: e instanceof Error && /[ა-ჰ]/u.test(e.message) ? e.message : "გამოსახულება ვერ მიემაგრა. შედეგი ისტორიაში შენახულია." }, { status: e instanceof VisualError ? e.status : 409 }) }
 }

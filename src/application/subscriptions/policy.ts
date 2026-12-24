@@ -11,14 +11,14 @@ export const SUBSCRIPTION_PLANS = {
     brandLimit: 3,
     monthlyPriceGel: 599,
     annualPriceGel: 5990,
-    visualCredits: 60,
+    visualCredits: 50,
   },
   agency: {
     name: "Agency",
     brandLimit: 10,
     monthlyPriceGel: 1590,
     annualPriceGel: 15900,
-    visualCredits: 200,
+    visualCredits: 150,
   },
 } as const
 

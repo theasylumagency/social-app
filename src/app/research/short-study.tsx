@@ -41,7 +41,7 @@ function Post({ short }: { short: ShortReport }) {
       <h3>{post.title}</h3>
       <div className="ss-caption">{post.caption}</div>
       {post.frames.length > 0 && <ol className="ss-frames">{post.frames.map((frame, i) => <li key={i}>{frame}</li>)}</ol>}
-      <p className="ss-visual"><strong>ვიზუალი</strong> {post.visual}</p>
+      <p className="ss-visual"><strong>ვიზუალის იდეა</strong> {post.visual}</p>
     </article>
     <p>{post.why}</p>
     {ideas.length > 0 && <><h3>კიდევ {ideas.length === 1 ? "ერთი" : "ორი"} იდეა</h3>
@@ -61,7 +61,7 @@ export function ShortStudyView({ study, result: r, section, paid, invite, archiv
       <div className="fs-actions fs-no-print"><PrintReport compact /></div>
     </header>}
     {!section && <nav className="ss-jump fs-no-print" aria-label="კვლევის ნაწილები">
-      <a href="#buyers">მყიდველი</a><a href="#market">{short.competitors.length ? "კონკურენტები" : "განსხვავება"}</a><a href="#strategy">სტრატეგია</a><a href="#post">მზა პოსტი</a>
+      <a href="#buyers">მყიდველი</a><a href="#market">{short.competitors.length ? "კონკურენტები" : "განსხვავება"}</a><a href="#strategy">სტრატეგია</a><a href="#post">პოსტის ნიმუში</a>
     </nav>}
 
     {(!section || section === "brand") && <>
@@ -97,7 +97,7 @@ export function ShortStudyView({ study, result: r, section, paid, invite, archiv
     </section>}
 
     {(!section || section === "week") && <section id="post" className="fs-block">
-      <h2>ერთი მზა პოსტი</h2>
+      <h2>პოსტის ნიმუში შენი ბრენდისთვის</h2>
       <Post short={short} />
     </section>}
 
@@ -108,8 +108,9 @@ export function ShortStudyView({ study, result: r, section, paid, invite, archiv
 
     {archived || section === "brand" || section === "strategy" ? null : paid ? <Link className="fs-no-print" href="/cabinet?tab=week">მიმდინარე კვირის ნახვა →</Link> :
       <section className="cab-panel fs-no-print fs-proposal"><h2>პირველი კვირა აქედან იწყება</h2>
-        <p>გამოწერის შემდეგ ამ სტრატეგიით შევადგენთ კვირის გეგმას, დავწერთ პოსტებს და შენი თანხმობით გამოვაქვეყნებთ.</p>
+        <p>გამოწერის შემდეგ ამ სტრატეგიით შევადგენთ კვირის გეგმას და პოსტებს მას მოვარგებთ. გამოქვეყნებამდე შენთან შევათანხმებთ.</p>
         <Link className="cab-button" href={plans}>ტარიფების ნახვა →</Link>
+        <small>პირველ რეალურ გამოწერაზე მოქმედებს <Link href="/refunds">თანხის დაბრუნების 30-დღიანი გარანტია</Link>.</small>
       </section>}
     {(!section || section === "brand") && <details className="cab-panel fs-sources"><summary>რას ეყრდნობა კვლევა</summary>
       {evidence.site && <p>ვებსაიტი · <a href={evidence.site.url} target="_blank" rel="noreferrer">{evidence.host} ↗</a> · {evidence.observed}</p>}

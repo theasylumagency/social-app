@@ -1,4 +1,5 @@
-import { currentSession, subscriptionRequired } from "../../../_server/auth"
+import { visualSubscriptionRequired } from "../access"
+import { currentSession } from "../../../_server/auth"
 import { getDatabasePool } from "../../../_server/database"
 import { visualUuid } from "../../../../application/visuals/input"
 import { readVisualAsset } from "../../../../infrastructure/postgres/visual-generation-store"
@@ -8,7 +9,7 @@ export const runtime = "nodejs"
 export async function GET(request: Request) {
   const session = await currentSession()
   if (!session?.user.emailVerified) return new Response(null, { status: 401 })
-  const billing = await subscriptionRequired(session.user.id); if (billing) return billing
+  const billing = await visualSubscriptionRequired(session.user.id); if (billing) return billing
   const id = new URL(request.url).searchParams.get("id")
   if (!visualUuid(id)) return new Response(null, { status: 404 })
   const pool = getDatabasePool(); const access = await ensurePersonalWorkspace(pool, session.user.id)

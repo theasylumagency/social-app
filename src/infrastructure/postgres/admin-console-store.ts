@@ -290,12 +290,17 @@ export async function readLastDay(pool: Pool, now = new Date()): Promise<DayFact
 // ---- Money -----------------------------------------------------------------------
 
 export async function readMoney(pool: Pool) {
-  const [current, recent, testOrders] = await Promise.all([
+  const [current, recent, testOrders, credits] = await Promise.all([
     listOrders(pool, `WHERE ${CURRENT} ORDER BY c.cycle_end,c.id`, []),
     listOrders(pool, "WHERE c.merchant_id IN ('bog','grant') ORDER BY c.created_at DESC,c.id LIMIT 60", []),
     listOrders(pool, "WHERE c.merchant_id NOT IN ('bog','grant') ORDER BY c.created_at DESC,c.id LIMIT 60", []),
+    // Test top-ups are not receipts and never join billing_access.
+    pool.query<{ orders: number; automatic: number; quantity: string; amount: string }>(`
+      SELECT count(*)::int AS orders, (count(*) FILTER (WHERE automatic))::int AS automatic,
+        coalesce(sum(quantity),0) AS quantity, coalesce(sum(amount),0) AS amount
+      FROM sandbox_credit_orders WHERE state='approved' AND checked_at IS NOT NULL`),
   ])
-  return { current, recent, testOrders }
+  return { current, recent, testOrders, testCredits: credits.rows[0]! }
 }
 
 // ---- Log -------------------------------------------------------------------------

@@ -118,6 +118,9 @@ export async function claimOffer(pool:Pool,code:string,userId:string){
 }
 async function available(db:PoolClient,r:Row) {
   requireState(r.workspace&&r.verified)
+  const pilot=await db.query(`SELECT 1 FROM sandbox_checkouts WHERE workspace_id=$1 AND merchant_id='pilot'
+    AND state='approved' AND demo_refund_at IS NULL AND demo_expired_at IS NULL AND (cycle_end>now() OR demo_renew)`,[r.workspace])
+  requireState(!pilot.rowCount)
   const other=await db.query(`SELECT 1 FROM personal_offers WHERE workspace_id=$1 AND id<>$2 AND
     (status IN ('processing','review','refund_pending') OR (status='active' AND ends_at>now()))`,[r.workspace,r.id])
   requireState(!other.rowCount && await brandCount(db,r.workspace)<=capacity(r.plan))
