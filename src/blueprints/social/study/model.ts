@@ -50,7 +50,7 @@ export const MARKET_SCHEMA = object({
 export const BUYERS_SCHEMA = object({
   buyers: list(object({
     name: text(110), moment: text(260), question: text(200), alternatives: list(text(110), 1, 3),
-    hesitation: text(230), answer: text(280),
+    hesitation: text(230), answer: text(420),
     offerKeys: { ...list(text(24), 1, 8) }, priceIds: { ...list(text(24), 0, 6) },
   }), 1, 2),
   difference: text(520),
@@ -67,7 +67,7 @@ export const SAMPLE_SCHEMA = object({
 })
 export const EDITOR_SCHEMA = object({
   buyers: list(object({
-    name: text(110), moment: text(260), question: text(200), alternatives: list(text(110), 1, 3), hesitation: text(230), answer: text(280),
+    name: text(110), moment: text(260), question: text(200), alternatives: list(text(110), 1, 3), hesitation: text(230), answer: text(420),
   }), 1, 2),
   difference: text(520),
   ideas: list(object({ title: text(90), idea: text(280) }), 3, 4),
@@ -127,17 +127,21 @@ export function adviseSample({ post }: StudySample, brand: string, website: stri
     new RegExp("(?<![\\p{L}\\p{N}])" + name.toLowerCase().replace(/[.*+?^${}()|[\]\\/]/g, "\\$&") + "(?![a-z0-9])", "u").test(text)
   return [
     ...(named(brand.trim()) || named(label) ? ["The caption names the brand and advertises it. Write the same scene as a story: what happens to the person, without the brand's name, how the service works or what the reader gets."] : []),
+    ...(/გამოგონილ/u.test(text) ? ["Do not announce inside the caption that the scene is invented. Leave that remark out and keep the scene obviously everyday."] : []),
     ...(/წარმოიდგინე/u.test(text) ? ["Begin inside the event instead of asking the reader to imagine it."] : []),
   ]
 }
 
+const labelled = (edited: string, draft: string) => /გამოგონილ/u.test(edited) && !/გამოგონილ/u.test(draft)
 export function applyEdit(buyers: StudyBuyers, sample: StudySample, edit: StudyEdit): { buyers: StudyBuyers; sample: StudySample } | null {
   // An editor may not drop a buyer, an idea or a slide. In that case the draft stands.
   if (edit.buyers.length !== buyers.buyers.length || edit.ideas.length !== sample.ideas.length ||
       edit.post.frames.length !== sample.post.frames.length || !finished(edit.post.caption)) return null
   return {
     buyers: { ...buyers, difference: edit.difference, buyers: buyers.buyers.map((b, i) => ({ ...b, ...edit.buyers[i]! })) },
-    sample: { ...sample, ideas: sample.ideas.map((idea, i) => ({ ...idea, ...edit.ideas[i]! })), post: { ...sample.post, ...edit.post } },
+    // A fact checker tends to label the scene as invented. That remark kills the story, so the writer's version stays.
+    sample: { ...sample, ideas: sample.ideas.map((idea, i) => labelled(edit.ideas[i]!.idea, idea.idea) ? idea : { ...idea, ...edit.ideas[i]! }),
+      post: labelled(edit.post.caption, sample.post.caption) ? sample.post : { ...sample.post, ...edit.post } },
   }
 }
 

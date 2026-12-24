@@ -65,6 +65,7 @@ const file = ".local/study-" + (website ? new URL(website).hostname : "notes") +
 await writeFile(file + ".json", JSON.stringify({ report: r, strategy, draft, prices, costs, usd }, null, 2))
 await writeFile(file + ".md", text)
 console.log(text + "\n")
+if (draft !== r.post.caption) console.log("Post before the editor:\n" + draft + "\n")
 console.log("Prices found:", prices.join(" | ") || "none")
 console.table(costs.map(({ notes: _notes, usd, ...cost }) => { void _notes; return { ...cost, usd: usd === null ? "?" : usd.toFixed(3) } }))
 console.log("Characters:", text.length, "Requests:", costs.length, "Cost: $" + usd.toFixed(3) + (costs.some(c => c.usd === null) ? " + models without a listed price" : ""), "Saved:", file + ".md")

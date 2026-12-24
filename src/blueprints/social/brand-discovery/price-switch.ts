@@ -22,6 +22,24 @@ const yearly = /(?:\/\s*|per\s+)(?:year|yr|წელი)|annually|yearly|წე�
 const monthly = /(?:\/\s*|per\s+)(?:month|mo|თვე)|monthly|თვეში|ყოველთვიურად/iu
 const literal = (text: string, amount: string) => new RegExp("(?<![\\d.])" + amount.replace(".", "\\.") + "(?![\\d.])").test(text)
 
+const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "")
+/** The displayed name carries a period that the page's code does not, so models return either form. */
+function writtenName(name: string, excerpt: string): string | null {
+  const parts = name.split(" · ")
+  if (parts.length > 1 && (yearly.test(parts.at(-1)!) || monthly.test(parts.at(-1)!))) parts.pop()
+  const short = parts.join(" · ").trim()
+  if (excerpt.includes(short)) return short
+  const quoted = [...excerpt.matchAll(/(["'`])((?:(?!\1).){1,120})\1/gu)].map(m => m[2]!)
+  return quoted.find(text => plain(text) === plain(short)) ?? null
+}
+/** Keep only the rows that the code really contains. One bad row must not cost the other plans. */
+export function groundSwitchPrices(value: SwitchPrices, source: PriceSwitch): SwitchPrices {
+  return { prices: value.prices.flatMap(row => {
+    const name = writtenName(row.name, source.excerpt)
+    return name && /^\d{1,9}(?:\.\d{1,2})?$/.test(row.amount) && literal(source.excerpt, row.amount) ? [{ ...row, name }] : []
+  }) }
+}
+
 export function validateSwitchPrices(value: SwitchPrices, source: PriceSwitch, displayed: readonly PriceRecord[]): string[] {
   if (!value.prices.length) return []
   const errors: string[] = []

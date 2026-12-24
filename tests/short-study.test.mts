@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { load } from "cheerio"
-import { mergeSwitchPrices, validateSwitchPrices } from "../src/blueprints/social/brand-discovery/price-switch"
+import { groundSwitchPrices, mergeSwitchPrices, validateSwitchPrices } from "../src/blueprints/social/brand-discovery/price-switch"
 import type { PriceRecord } from "../src/blueprints/social/brand-discovery/commercial"
 import { adviseBuyers, adviseSample, applyEdit, groundMarket, siteConditions, validateBuyers, validateSample } from "../src/blueprints/social/study/model"
 import { upcomingDates } from "../src/application/short-study/steps"
@@ -76,6 +76,9 @@ test("the post fits its channel and the editor cannot drop a part of the study",
   assert.equal(edited!.sample.post.channel, "facebook")
   assert.deepEqual(edited!.buyers.buyers[0]!.offerKeys, ["o1"])
   assert.equal(applyEdit(buyers, sample, { ...edit, buyers: edit.buyers.slice(1) }), null)
+  const labelled = applyEdit(buyers, sample, { ...edit, post: { ...edit.post, caption: "ამ გამოგონილ ამბავში ნაკეცი დარჩა." }, ideas: edit.ideas.map((idea, i) => i ? idea : { ...idea, idea: "გამოგონილ სახელოსნოში ნაკეცს ტოვებენ." }) })
+  assert.equal(labelled!.sample.post.caption, sample.post.caption)
+  assert.equal(labelled!.sample.ideas[0]!.idea, sample.ideas[0]!.idea)
 })
 
 test("the next two weeks are counted from the actual day", () => {
@@ -111,6 +114,10 @@ test("prices behind a plan switch are read from the site's own script without ru
   const all = mergeSwitchPrices(displayed, read, found)
   assert.deepEqual(all.map(p => [p.id, p.name, p.amount, p.currency]), [["p1", "Single · 1 ბრენდი · თვეში", "249", "GEL"], ["p2", "Single · 1 ბრენდი · წელიწადში", "2490", "GEL"],
     ["p3", "Manager · 3 ბრენდამდე · თვეში", "599", "GEL"], ["p4", "Manager · 3 ბრენდამდე · წელიწადში", "5990", "GEL"]])
+  // The second real run lost four plans because the model copied the displayed name with its period.
+  const renamed = { prices: read.prices.map((row, i) => ({ ...row, name: i % 2 ? row.name.replace(" · ", " - ") : row.name + (row.period === "month" ? " · თვეში" : " · წელიწადში") })) }
+  assert.deepEqual(groundSwitchPrices(renamed, found), read)
+  assert.deepEqual(groundSwitchPrices({ prices: [...read.prices, { name: "Agency", amount: "1", period: "month" }, { name: "Manager · 3 ბრენდამდე", amount: "600", period: "month" }] }, found), read)
   assert.match(validateSwitchPrices({ prices: [{ name: "Manager · 3 ბრენდამდე", amount: "600", period: "month" }] }, found, displayed).join(), /amounts written/)
   assert.match(validateSwitchPrices({ prices: [{ name: "Single · 1 ბრენდი", amount: "249", period: "year" }] }, found, displayed).join(), /displayed price/)
 })
@@ -164,4 +171,14 @@ test("advice is given once and the first answer survives a worse second one", as
   assert.deepEqual(await run(["ad", "broken"]), ["ad", 2])
   assert.deepEqual(await run(["ad", 400]), ["ad", 2])
   assert.deepEqual(await run(["broken", "ad"]), ["ad", 2])
+  // A repair that is needed anyway carries the advice too.
+  const asked: string[] = []
+  const reason = createBrandReasoner(async () => {}, { apiKey: "unused", model: "gpt-6.2-sol", fetch: async (_url, init) => {
+    asked.push(JSON.parse(String(init?.body)).input)
+    return Response.json({ status: "completed", usage: {}, output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({ text: asked.length === 1 ? "x" : "y" }) }] }] })
+  } })
+  await reason({ step: "study_buyers", version: "t", prompt: "p", input: {}, schema: { type: "object", additionalProperties: false, required: ["text"], properties: { text: { type: "string" } } },
+    validate: v => (v as { text: string }).text === "x" ? ["Finish the sentence in answer."] : [], advise: () => ["Use the guarantee."] })
+  assert.match(asked[1]!, /Finish the sentence in answer/)
+  assert.match(asked[1]!, /Use the guarantee/)
 })

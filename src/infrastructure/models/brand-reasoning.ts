@@ -123,11 +123,14 @@ export function createBrandReasoner(record: (run: BrandModelRun) => Promise<void
       try { invalid = JSON.parse(outputText) } catch { failures = ["Invalid JSON"]; invalid = outputText.slice(0, 12000) }
       if (!failures.length && call.search) invalid = withoutCitations(invalid)
       if (!failures.length) failures = validateSchema(invalid, call.schema, "output", !freeExploration)
-      if (!failures.length && call.ground) invalid = call.ground(invalid, visited)
-      if (!failures.length && call.validate) failures = call.validate(invalid)
-      if (!failures.length && call.advise && attempt === 0 && !options.singleAttempt) {
-        failures = call.advise(invalid)
-        if (failures.length) usable = { value: invalid }
+      const matches = !failures.length
+      if (matches && call.ground) invalid = call.ground(invalid, visited)
+      if (matches && call.validate) failures = call.validate(invalid)
+      if (matches && call.advise && attempt === 0 && !options.singleAttempt) {
+        // A repair is paid for anyway, so it carries the advice as well.
+        const advice = call.advise(invalid)
+        if (advice.length && !failures.length) usable = { value: invalid }
+        failures = [...failures, ...advice]
       }
       // Persistence failure must never cause a second paid provider request.
       await record({ id: randomUUID(), step: call.step, promptVersion: call.version, model, inputHash, durationMs: Date.now() - started, usage, validationErrors: failures })

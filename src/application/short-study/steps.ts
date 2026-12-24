@@ -53,7 +53,7 @@ export async function researchMarket(p: DiscoveryPayload, reason: BrandReasoner,
 export async function describeBuyers(p: DiscoveryPayload, market: StudyMarket | null, reason: BrandReasoner): Promise<StudyBuyers> {
   const u = known(p), lines = offers(p), prices = priceList(p).prices, conditions = siteConditions(p.sources.filter(s => s.url).map(s => s.text))
   return reason<StudyBuyers>({
-    step: "study_buyers", version: "study-buyers-v2", prompt: BUYERS_PROMPT, schema: BUYERS_SCHEMA,
+    step: "study_buyers", version: "study-buyers-v3", prompt: BUYERS_PROMPT, schema: BUYERS_SCHEMA,
     input: { business: { name: u.name, summary: u.summary, positioning: u.positioning }, offers: lines, prices: prices ?? null,
       audienceSignals: u.audienceSignals.map(s => s.statement), market: market && { competitors: market.competitors },
       ...(conditions.length ? { conditions } : {}), sources: sources(p) },
@@ -82,7 +82,7 @@ export async function writeSample(p: DiscoveryPayload, market: StudyMarket | nul
   const ready = operatingChannels(strategy).filter(c => chosen.includes(c))
   const channels: StudyChannel[] = ready.length ? ready : ["facebook"]
   return reason<StudySample>({
-    step: "study_post", version: "study-post-v2", prompt: SAMPLE_PROMPT, schema: SAMPLE_SCHEMA,
+    step: "study_post", version: "study-post-v3", prompt: SAMPLE_PROMPT, schema: SAMPLE_SCHEMA,
     input: {
       today: localDate(now), upcomingDates: upcomingDates(now), contentLanguage: p.input.language,
       address: voice === "formal" ? "თქვენ" : voice === "informal" ? "შენ" : "as the brand's own site speaks",
@@ -101,7 +101,7 @@ export async function writeSample(p: DiscoveryPayload, market: StudyMarket | nul
 export async function editStudy(p: DiscoveryPayload, market: StudyMarket | null, buyers: StudyBuyers, sample: StudySample, reason: BrandReasoner) {
   const u = known(p)
   const edit = await reason<StudyEdit>({
-    step: "study_editor", version: "study-editor-v1", prompt: EDITOR_PROMPT, schema: EDITOR_SCHEMA,
+    step: "study_editor", version: "study-editor-v2", prompt: EDITOR_PROMPT, schema: EDITOR_SCHEMA,
     input: {
       facts: { business: u.summary, offers: offers(p).map(({ name, description }) => ({ name, description })), ...priceList(p),
         constraints: u.constraints, competitors: market?.competitors ?? [], sources: sources(p, 9000) },

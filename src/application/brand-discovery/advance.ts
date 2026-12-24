@@ -1,6 +1,6 @@
 import { canContinueWithoutSite } from "./source-notes"
 import { BUYER_PROMPT, BUYER_SCHEMA, capturePrices, commercialContext, makeBuyerInput, validateBuyerResearch, type BuyerResearch } from "../../blueprints/social/brand-discovery/commercial"
-import { mergeSwitchPrices, PRICE_SWITCH_PROMPT, PRICE_SWITCH_SCHEMA, validateSwitchPrices, type SwitchPrices } from "../../blueprints/social/brand-discovery/price-switch"
+import { groundSwitchPrices, mergeSwitchPrices, PRICE_SWITCH_PROMPT, PRICE_SWITCH_SCHEMA, validateSwitchPrices, type SwitchPrices } from "../../blueprints/social/brand-discovery/price-switch"
 import { buildAssortment, projectAssortment } from "../../blueprints/social/brand-discovery/assortment"
 import type { AudienceHypothesis, AudienceCommunicationProfile, CommunicationEnvelope } from "../../blueprints/social/audience"
 import { resolveAudienceLandscape } from "../../blueprints/social/audience-resolution"
@@ -72,6 +72,7 @@ export async function advanceDiscovery(session: DiscoverySession, deps: Discover
         if (source && prices.length) p.prices = await deps.reason<SwitchPrices>({
           step: "price_switch", version: "price-switch-v1", prompt: PRICE_SWITCH_PROMPT, schema: PRICE_SWITCH_SCHEMA,
           input: { options: source.options, displayed: prices.map(({ name, amount, currency }) => ({ name, amount, currency })), excerpt: source.excerpt },
+          ground: value => groundSwitchPrices(value as SwitchPrices, source),
           validate: value => validateSwitchPrices(value as SwitchPrices, source, prices),
         }).then(found => mergeSwitchPrices(prices, found, source), () => prices)
         const assortment = buildAssortment(pages)
