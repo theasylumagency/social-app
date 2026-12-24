@@ -1,0 +1,395 @@
+/* Brand, strategy, publishing and review. Preserve the data and layout
+   components, including their container queries and print behavior. */
+@media screen {
+  .cab[data-theme] :is(#unda-portrait,#unda-week,#unda-strategy) {
+    min-width:0;
+    font-variant-numeric:tabular-nums;
+    overflow-wrap:anywhere;
+  }
+  .cab[data-theme] :is(#unda-portrait,#unda-week,#unda-strategy) h1 {
+    font-size:clamp(1.875rem,3.4cqi,2.375rem);
+    font-weight:650;
+    letter-spacing:-.038em;
+    line-height:1.25;
+    margin:0 0 10px;
+  }
+  .cab[data-theme] #unda-portrait .up-heading p,
+  .cab[data-theme] #unda-strategy .st-title p,
+  .cab[data-theme] #unda-week header .wk-label {
+    margin:0;
+    color:var(--ink);
+    font-size:.875rem;
+    font-weight:510;
+  }
+  .cab[data-theme] :is(#unda-portrait,#unda-week,#unda-strategy) :is(button,summary,select,input,textarea,a):focus-visible {
+    outline:2px solid var(--signal);
+    outline-offset:3px;
+  }
+  .cab[data-theme] :is(#unda-portrait .up-board,#unda-week .wk-panel,#unda-strategy .st-block,
+                        .portrait-fold,.dc-history,.cab-insights article,.cab-insights .ws-card) {
+    background:transparent;
+    border:0;
+    border-top:1px solid var(--line);
+    border-radius:0;
+    box-shadow:none;
+    padding:clamp(18px,2.2vw,28px) 0 0;
+  }
+  .cab[data-theme] :is(.portrait-fold,.dc-history,.cab-insights .ws-card)>summary {
+    font-size:1rem;
+    font-weight:560;
+    color:var(--ink);
+    line-height:1.55;
+  }
+  .cab[data-theme] :is(.portrait-fold,.dc-history,.cab-insights .ws-card)>summary:hover,
+  .cab[data-theme] :is(#unda-week,#unda-strategy) summary:hover {color:var(--signal)}
+  .cab[data-theme] :is(#unda-portrait .up-detail p,#unda-strategy .st-block p,#unda-week .wk-panel p,
+                       .cab-insights article p,.dc .dc-reply p,.dc-history .dc-reply p) {
+    font-size:1rem;
+    line-height:1.7;
+    max-inline-size:84ch;
+  }
+  .cab[data-theme] :is(#unda-week .wk-intro h2,#unda-strategy .st-summary h2) {
+    font-size:clamp(1.25rem,2.45cqi,1.625rem);
+    line-height:1.48;
+    font-weight:610;
+    max-inline-size:54ch;
+    margin:12px 0;
+  }
+  .cab[data-theme] :is(#unda-portrait .up-history-btn,#unda-portrait .up-action:not(.up-text,.strong),
+                       #unda-strategy .st-button,#unda-week .wk-btn,.dc button:is(.dc-open,.dc-option),
+                       .cab-insights button:not([type=submit])) {
+    border-radius:4px;
+    min-height:42px;
+    background:transparent;
+    border:1px solid var(--frame);
+    color:var(--ink);
+    font-weight:530;
+    font-size:.875rem;
+    padding:8px 15px;
+  }
+  .cab[data-theme] :is(#unda-portrait .up-history-btn,#unda-portrait .up-action:not(.up-text,.strong),
+                       #unda-strategy .st-button,#unda-week .wk-btn,.dc button:is(.dc-open,.dc-option),
+                       .cab-insights button:not([type=submit])):enabled:hover {
+    background:var(--tint);
+    border-color:var(--muted);
+  }
+  .cab[data-theme] :is(#unda-portrait .up-history-btn[aria-expanded=true],
+                       #unda-portrait .up-action[aria-pressed=true],
+                       #unda-portrait .up-action.strong,
+                       #unda-week .cab-button,#unda-strategy .cab-button,
+                       .cab-insights button[type=submit]) {
+    background:var(--accent);
+    border-color:var(--accent);
+    color:var(--on-accent);
+    border-radius:4px;
+    min-height:42px;
+    font-size:.875rem;
+    font-weight:550;
+  }
+  .cab[data-theme] :is(#unda-portrait .up-action.strong,#unda-week .cab-button,
+                       #unda-strategy .cab-button,.cab-insights button[type=submit]):enabled:hover {
+    background:var(--accent-strong);
+  }
+  .cab[data-theme] :is(#unda-portrait .up-detail,#unda-strategy,#unda-week,.cab-insights,.dc-panel)
+  :is(input:not([type=checkbox],[type=hidden]),select,textarea) {
+    background:var(--quiet);
+    color:var(--ink);
+    border:1px solid var(--frame);
+    border-radius:4px;
+    font-size:1rem;
+    line-height:1.6;
+    min-height:42px;
+  }
+
+  /* Brand. Keep the six source connections and selected path, removing
+     only the decorative copy paths and animated travelling markers. */
+  .cab[data-theme] #unda-portrait {
+    --up-wire:color-mix(in srgb,var(--muted) 55%,var(--line));
+    --up-paper:var(--canvas);
+    --up-faint:var(--quiet);
+    --blue:var(--signal);
+  }
+  .cab[data-theme] #unda-portrait .up-heading {padding-bottom:24px}
+  .cab[data-theme] #unda-portrait .up-board {--up-space:0px;padding:0}
+  .cab[data-theme] #unda-portrait .up-diagram {padding:22px 0 26px}
+  .cab[data-theme] #unda-portrait .up-labels {font-size:.875rem;font-weight:510}
+  .cab[data-theme] #unda-portrait .up-node {
+    border-color:var(--frame);
+    border-radius:3px;
+    background:transparent;
+    box-shadow:none;
+  }
+  .cab[data-theme] #unda-portrait .up-node .up-icon {background:transparent;border-radius:0}
+  .cab[data-theme] #unda-portrait .up-node:hover {background:var(--tint)}
+  .cab[data-theme] #unda-portrait .up-node[aria-pressed=true] {
+    border-color:var(--up-tone);
+    background:var(--quiet);
+    box-shadow:inset 0 -1px var(--up-tone);
+  }
+  .cab[data-theme] #unda-portrait .up-lines :is(path[opacity],.up-pulse) {display:none}
+  .cab[data-theme] #unda-portrait .up-hub {
+    border-radius:4px;
+    border:1px solid var(--frame);
+    box-shadow:none;
+    background:var(--canvas);
+  }
+  .cab[data-theme] #unda-portrait .up-hub:is(:hover,[aria-pressed=true]) {border-color:var(--signal)}
+  .cab[data-theme] #unda-portrait .up-hub .up-symbol {border-radius:4px}
+  .cab[data-theme] #unda-portrait .up-hub .up-byline {font-size:.8125rem;top:calc(100% + 8px)}
+  .cab[data-theme] #unda-portrait .up-history {
+    background:transparent;
+    border:none;
+    border-radius:0;
+    border-top:1px solid var(--line);
+    padding:14px 0 0;
+  }
+  .cab[data-theme] #unda-portrait .up-entry {font-size:.9375rem;grid-template-columns:minmax(110px,auto) 1fr}
+  .cab[data-theme] #unda-portrait .up-entry time {font-size:.8125rem}
+  .cab[data-theme] #unda-portrait .up-detail {padding:22px 0 0}
+  .cab[data-theme] #unda-portrait .up-detail h3 {font-size:.875rem;font-weight:560}
+  .cab[data-theme] #unda-portrait .up-kicker {font-size:.875rem}
+  .cab[data-theme] #unda-portrait .up-detail p.up-hint {font-size:.875rem}
+  .cab[data-theme] #unda-portrait .up-detail .up-action.up-text {font-size:.875rem}
+  .cab[data-theme] .portrait-fold .cab-panel {border:0;padding:0}
+  .cab[data-theme] .portrait-fold .cab-row {min-width:0}
+  .cab[data-theme] .portrait-fold .cab-row>details {margin-top:6px;color:var(--muted)}
+  .cab[data-theme] .portrait-fold .cab-row>details .cab-tool {color:var(--ink)}
+  @container unda (max-width:655px) {
+    .cab[data-theme] #unda-portrait .up-diagram {padding:18px 0}
+    .cab[data-theme] #unda-portrait .up-entry {grid-template-columns:1fr}
+    .cab[data-theme] #unda-portrait .up-heading .up-history-btn {min-height:44px}
+    .cab[data-theme] #unda-portrait .up-detail .up-action {min-height:44px}
+  }
+
+  /* Strategy and review history. */
+  .cab[data-theme] #unda-strategy {--st-bar:light-dark(#858e91,#81888e);gap:24px}
+  .cab[data-theme] #unda-strategy .st-label {font-size:1.1875rem;color:var(--ink)}
+  .cab[data-theme] #unda-strategy .st-state {font-size:.875rem}
+  .cab[data-theme] #unda-strategy :is(.st-meta,.st-key,.st-captions,.st-ledger time) {font-size:.8125rem}
+  .cab[data-theme] #unda-strategy .st-block :is(.st-brief,.st-info,.st-error,.st-success),
+  .cab[data-theme] #unda-strategy :is(.st-success,.st-error,.st-info,.st-brief) {
+    padding:10px 15px;
+    border-radius:0;
+    border-inline-start:2px solid var(--frame);
+    background:var(--quiet);
+    font-size:.9375rem;
+  }
+  .cab[data-theme] #unda-strategy :is(.st-error,.st-success) {border-inline-start-color:currentColor}
+  .cab[data-theme] #unda-strategy .st-method .st-steps {padding:20px 0}
+  .cab[data-theme] #unda-strategy .st-steps div:not(:last-child):after {display:none}
+  .cab[data-theme] #unda-strategy .st-steps span {
+    width:auto;height:auto;display:inline;
+    font-size:1rem;color:var(--muted);font-weight:480;
+    background:none;border-radius:0;margin:0 10px 0 0;
+  }
+  .cab[data-theme] #unda-strategy .st-steps h3 {display:inline;font-size:1rem}
+  .cab[data-theme] #unda-strategy .st-steps>div {padding-inline-start:0}
+  .cab[data-theme] #unda-strategy :is(.st-steps,.st-roles,.st-pair) p {font-size:.9375rem}
+  .cab[data-theme] #unda-strategy .st-roles {gap:0}
+  .cab[data-theme] #unda-strategy .st-roles>div {
+    border-radius:0;
+    border-top:1px solid var(--line);
+    padding:12px 0;
+    background:none;
+    grid-template-columns:minmax(132px,18%) minmax(0,1fr);
+  }
+  .cab[data-theme] #unda-strategy .st-roles :is(span,svg) {font-size:.875rem;color:var(--ink)}
+  .cab[data-theme] #unda-strategy :is(.st-source,.st-measure,.st-reading,.st-more,form label) {font-size:.875rem}
+  .cab[data-theme] #unda-strategy .st-measure svg {color:var(--signal)}
+  .cab[data-theme] #unda-strategy .st-block p.st-reading {font-size:.875rem}
+  .cab[data-theme] #unda-strategy .st-block p.st-meta {font-size:.8125rem}
+  .cab[data-theme] #unda-strategy .st-report .st-tabs {
+    background:none;
+    border:1px solid var(--frame);
+    padding:0;
+    gap:0;
+    border-radius:4px;
+  }
+  .cab[data-theme] #unda-strategy .st-tabs button {
+    border-radius:3px;
+    font-size:.875rem;
+    min-height:38px;
+    font-weight:530;
+    flex-shrink:1;
+  }
+  .cab[data-theme] #unda-strategy .st-tabs button[aria-pressed=true] {
+    color:var(--on-accent);
+    background:var(--accent);
+    box-shadow:0 0 0 1px var(--accent);
+  }
+  .cab[data-theme] #unda-strategy .st-tabs button[aria-pressed=false]:hover {background:var(--tint);color:var(--ink)}
+  .cab[data-theme] #unda-strategy .st-bars {height:clamp(160px,22vh,255px);border-color:var(--frame)}
+  .cab[data-theme] #unda-strategy .st-bars :is(button,.st-bar) {border-radius:0}
+  .cab[data-theme] #unda-strategy .st-bars [aria-pressed=true] .st-bar {background:var(--signal)}
+  .cab[data-theme] #unda-strategy .st-bars [aria-pressed=true] .st-bar[data-state=zero] {box-shadow:0 -2px var(--signal)}
+  .cab[data-theme] #unda-strategy .st-number {color:var(--ink);background:var(--canvas);padding:0 2px}
+  .cab[data-theme] #unda-strategy .st-timeline:before,.cab[data-theme] #unda-strategy .st-timeline button:before {display:none}
+  .cab[data-theme] #unda-strategy .st-timeline button {
+    border-radius:0;
+    border:0;
+    padding:11px 13px;
+    box-shadow:inset 2px 0 var(--line);
+  }
+  .cab[data-theme] #unda-strategy .st-timeline button[aria-pressed=true] {
+    box-shadow:inset 2px 0 var(--signal);
+    background:var(--quiet);
+  }
+  .cab[data-theme] #unda-strategy .st-timeline button[aria-pressed=true] time {color:var(--ink)}
+  .cab[data-theme] #unda-strategy .st-ledger {border-top:1px solid var(--line);padding-top:18px}
+  .cab[data-theme] #unda-strategy .st-ledger .st-block {border:0;padding-top:0}
+  @container strategy (max-width:585px) {
+    .cab[data-theme] #unda-strategy .st-roles>div {grid-template-columns:minmax(0,1fr)}
+    .cab[data-theme] #unda-strategy .st-steps span {position:static}
+    .cab[data-theme] #unda-strategy .st-steps {gap:18px}
+  }
+  @container distribution (max-width:430px) {
+    .cab[data-theme] #unda-strategy .st-tabs button {font-size:.8125rem;padding:6px 2px;min-height:42px}
+    .cab[data-theme] #unda-strategy .st-bar .st-number {font-size:.75rem}
+  }
+}
+
+@media screen {
+  /* One ruled strip for all seven days, a secondary marker for today and
+     a filled selection for a date that filters the publishing schedule. */
+  .cab[data-theme] #unda-week {gap:24px}
+  .cab[data-theme] #unda-week .wk-panel :is(.wk-link,.wk-why,.wk-count,.wk-label) {font-size:.875rem}
+  .cab[data-theme] #unda-week .wk-panel .wk-label svg {color:var(--signal)}
+  .cab[data-theme] #unda-week .wk-dates {font-size:.875rem;min-width:0;max-width:100%}
+  .cab[data-theme] #unda-week .wk-dates nav {border-radius:4px;background:transparent;border-color:var(--frame)}
+  .cab[data-theme] #unda-week .wk-dates nav a {padding:11px;color:var(--muted)}
+  .cab[data-theme] #unda-week .wk-dates nav a:hover {background:var(--tint);color:var(--ink)}
+  .cab[data-theme] #unda-week nav strong {font-weight:550;min-width:0}
+  .cab[data-theme] #unda-week .wk-road {text-align:left;gap:14px;font-size:.875rem;margin:18px 0;padding:0}
+  .cab[data-theme] #unda-week .wk-road div {
+    border-top:2px solid var(--line);padding:9px 0 0;
+  }
+  .cab[data-theme] #unda-week .wk-road div[aria-current] {border-color:var(--signal);color:var(--ink);font-weight:580}
+  .cab[data-theme] #unda-week .wk-road i,
+  .cab[data-theme] #unda-week .wk-road div:not(:last-child):before {display:none}
+  .cab[data-theme] #unda-week .wk-days {gap:0;border-block:1px solid var(--frame)}
+  .cab[data-theme] #unda-week .wk-days button {
+    background:none;border:0;border-radius:0;padding:10px 0 8px;gap:2px;
+  }
+  .cab[data-theme] #unda-week .wk-days button+button {border-left:1px solid var(--line)}
+  .cab[data-theme] #unda-week .wk-days button[aria-current] {
+    box-shadow:inset 0 -2px var(--signal);
+  }
+  .cab[data-theme] #unda-week .wk-days button[aria-current] b {color:var(--signal)}
+  .cab[data-theme] #unda-week .wk-days button:hover {background:var(--tint)}
+  .cab[data-theme] #unda-week .wk-days button[aria-pressed=true] {background:var(--accent);color:var(--on-accent)}
+  .cab[data-theme] #unda-week .wk-days button[aria-pressed=true] :is(small,b) {color:inherit}
+  .cab[data-theme] #unda-week .wk-days small {font-size:.8125rem}
+  .cab[data-theme] #unda-week .wk-days b {font-size:1.25rem;font-weight:590}
+  .cab[data-theme] #unda-week .wk-net {border-radius:3px;background:var(--quiet);color:var(--ink);border:1px solid var(--line)}
+  .cab[data-theme] #unda-week [data-net=facebook] {--net:var(--signal)}
+  .cab[data-theme] #unda-week [data-net=instagram] {--net:var(--gold)}
+  .cab[data-theme] #unda-week [data-net=linkedin] {--net:var(--muted)}
+  .cab[data-theme] #unda-week .wk-event summary strong {font-size:1rem;font-weight:570}
+  .cab[data-theme] #unda-week .wk-event summary .wk-why {color:var(--muted)}
+  .cab[data-theme] #unda-week .wk-event[open] .wk-why {color:var(--signal)}
+  .cab[data-theme] #unda-week .dc-placement .dc button.dc-open {
+    font-size:.875rem;min-height:36px;padding:6px 0;
+    border:0;background:transparent;color:var(--ink);
+  }
+  .cab[data-theme] #unda-week .dc-placement .dc button.dc-open:is(:hover,[aria-expanded=true]) {
+    color:var(--signal);
+    background:transparent;
+  }
+  .cab[data-theme] #unda-week details.wk-panel:not([open]) {padding-block:18px 0}
+  .cab[data-theme] #unda-week .wk-sub {
+    border-left:2px solid var(--frame);
+    border-radius:0;
+    background:var(--quiet);
+  }
+  .cab[data-theme] #unda-week fieldset .wk-sub {
+    background:none;
+    border-left:0;
+    border-top:1px solid var(--line);
+    padding:16px 0;
+  }
+  .cab[data-theme] #unda-week .wk-cols:has(>.wk-sub) {gap:0;border-block:1px solid var(--line)}
+  .cab[data-theme] #unda-week .wk-cols>.wk-sub {border-left:0;background:none;min-width:0;}
+  .cab[data-theme] #unda-week .wk-cols>.wk-sub+.wk-sub {border-left:1px solid var(--line)}
+  .cab[data-theme] #unda-week .wk-cols strong {font-weight:580;letter-spacing:-.025em}
+  .cab[data-theme] #unda-week fieldset :is(.wk-cols,.wk-line) {min-width:0}
+  .cab[data-theme] #unda-week .wk-stack :is(label,fieldset,.wk-sub) {min-width:0}
+  @container wk (max-width:560px) {
+    .cab[data-theme] #unda-week .wk-road {gap:4px}
+    .cab[data-theme] #unda-week .wk-road div {padding:5px 10px;border-top:0;border-left:2px solid var(--line)}
+    .cab[data-theme] #unda-week .wk-days small {font-size:.75rem}
+    .cab[data-theme] #unda-week .wk-days b {font-size:1.0625rem}
+    .cab[data-theme] #unda-week .wk-cols>.wk-sub small {font-size:.75rem}
+    .cab[data-theme] #unda-week .wk-dates nav strong {padding-inline:4px}
+    .cab[data-theme] #unda-week .wk-dates nav a {padding:10px}
+  }
+
+  /* Keep the selected post and editor in the same reading column. */
+  .cab[data-theme] .cab-panel:has(>.cab-editor input[name=action][value=content]) {
+    border:0;
+    border-top:1px solid var(--line);
+    background:none;
+    padding:22px 0 0;
+    border-radius:0;
+    gap:18px;
+  }
+  .cab[data-theme] .cab-panel:has(>.cab-editor input[name=action][value=content])>h2 {
+    font-size:1.1875rem;
+    letter-spacing:-.02em;
+  }
+  .cab[data-theme] .cab-panel:has(>.cab-editor input[name=action][value=content])>details {
+    width:100%;border-top:1px solid var(--line);padding-top:15px;
+  }
+  .cab[data-theme] .cab-editor:has(input[name=action][value=content]) textarea {
+    border-radius:4px;
+    line-height:1.75;
+    background:var(--quiet);
+    padding:clamp(12px,2vw,22px);
+    border-color:var(--frame);
+  }
+  .cab[data-theme] #unda-week>.wk-sub:only-child {border-color:var(--signal)}
+  .cab[data-theme] #unda-week>.wk-sub:only-child h3 {margin:10px 0 3px;font-size:1.1875rem}
+  .cab[data-theme] #unda-week>.wk-sub:only-child p {margin-top:10px;font-size:1rem}
+
+  /* Discussions retain controls and streaming status, without speech bubbles. */
+  .cab[data-theme] .dc .dc-panel {
+    border:0;border-radius:0;border-block:1px solid var(--frame);
+    padding:18px clamp(12px,2cqi,24px);
+    background:var(--quiet);
+  }
+  .cab[data-theme] .dc-panel>.dc-head {font-size:.875rem;color:var(--ink)}
+  .cab[data-theme] .dc-panel .dc-head:before {display:none}
+  .cab[data-theme] :is(.dc,.dc-history) .dc-entry .dc-said {
+    background:none;
+    border:none;
+    border-inline-start:2px solid var(--frame);
+    border-radius:0;
+    justify-self:start;
+    padding:3px 15px;
+    font-size:.9375rem;
+    white-space:pre-wrap;
+    overflow-wrap:anywhere;
+    min-width:0;
+    max-width:100%;
+  }
+  .cab[data-theme] :is(.dc,.dc-history) .dc-reply strong {color:var(--signal);font-size:.8125rem}
+  .cab[data-theme] :is(#unda-week,#unda-strategy) .dc .dc-panel form textarea {background:var(--canvas)}
+  .cab[data-theme] .dc .dc-actions button.dc-voice {border-radius:4px;font-size:.875rem}
+  .cab[data-theme] :is(#unda-week,#unda-strategy) .dc .dc-actions button.dc-open[aria-expanded=true] {color:var(--signal);border-color:var(--signal)}
+  .cab[data-theme] .dc-panel .dc-actions button {overflow-wrap:anywhere}
+  .cab[data-theme] .dc .dc-panel .dc-actions button[aria-pressed=true] {color:var(--danger)}
+  .cab[data-theme] .dc-history[open] {padding:18px 5px 0;scrollbar-gutter:stable}
+  .cab[data-theme] .cab-insights .ws-card {box-shadow:none}
+  .cab[data-theme] .cab-insights :is(label,summary) {font-size:.9375rem}
+  .cab[data-theme] .cab-insights .strategy-form input[type=checkbox] {accent-color:var(--signal)}
+  .cab[data-theme] .cab-insights :is(select,input,textarea):disabled {opacity:.7}
+  .cab[data-theme] .cab-insights :is(.ws-card button,summary) {max-width:100%;overflow-wrap:anywhere}
+  @media (max-width:640px) {
+    .cab[data-theme] :is(#unda-portrait,#unda-week,#unda-strategy) h1 {font-size:1.75rem}
+    .cab[data-theme] :is(#unda-week,#unda-strategy) {gap:18px}
+    .cab[data-theme] :is(#unda-week,#unda-strategy) button:not(.st-bars button,.wk-days button,.st-tabs button) {
+      min-height:44px;
+    }
+    .cab[data-theme] :is(#unda-week,#unda-strategy) .dc-panel .dc-actions button {padding-inline:10px}
+    .cab[data-theme] :is(#unda-week,#unda-strategy) .dc-panel .dc-actions .dc-voice {padding-inline:0}
+  }
+}

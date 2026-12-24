@@ -1,0 +1,272 @@
+/* Connections. The available providers share one ruled surface. Active connections
+   keep their account actions, expanded help and native confirmation dialog. */
+.cab[data-theme] .social-flow {
+  --social-border:var(--line); --social-ink:var(--ink); --social-muted:var(--muted);
+  container:providers / inline-size; line-height:1.65; font-size:1rem; gap:20px;
+}
+.cab[data-theme] .social-flow .social-card {
+  border:0; border-radius:0; border-block:1px solid var(--line);
+  background:transparent; box-shadow:none; color:var(--ink); padding:22px 0; gap:16px;
+}
+.cab[data-theme] .social-flow .social-active + .social-active {border-top:0; margin-top:-20px;}
+.cab[data-theme] .social-flow .social-grid {
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr)); gap:0;
+  border-block:1px solid var(--frame);
+}
+.cab[data-theme] .social-grid .social-card {
+  padding:22px clamp(14px,2cqw,24px); gap:20px; border:0; align-items:stretch;
+}
+.cab[data-theme] .social-grid .social-card + .social-card {border-inline-start:1px solid var(--line);}
+.cab[data-theme] .social-grid .social-card:only-child {padding-inline:0; align-items:flex-start;}
+.cab[data-theme] .social-flow .social-card header {gap:12px;}
+.cab[data-theme] .social-flow :is(.social-card h2,.social-identity h2) {
+  font-size:1.2rem; letter-spacing:-.02em; font-weight:610;
+}
+.cab[data-theme] .social-flow .social-icon,
+.cab[data-theme] .web-panel .web-logo {
+  flex:none; width:25px; height:28px; border-radius:0; background:none; color:var(--ink);
+}
+.cab[data-theme] .social-flow .social-icon svg {width:23px; height:23px; stroke-width:1.65;}
+.cab[data-theme] .social-flow .social-start ol {gap:12px; font-size:.9375rem;}
+.cab[data-theme] .social-flow .social-start li {grid-template-columns:1.15rem minmax(0,1fr); gap:8px;}
+.cab[data-theme] .social-flow .social-start li:before {
+  display:block; content:counter(connection-step) "."; width:auto; height:auto;
+  font-size:inherit; line-height:inherit; color:var(--ink); border-radius:0; background:none;
+}
+.cab[data-theme] .social-flow :is(.social-primary,.social-danger) {
+  min-height:44px; padding:10px 14px; border-radius:4px; font-weight:550; gap:6px; overflow-wrap:anywhere;
+}
+.cab[data-theme] .social-flow .social-primary {background:var(--accent); color:var(--on-accent);}
+.cab[data-theme] .social-flow .social-primary:not(:disabled):hover {background:var(--accent-strong);}
+.cab[data-theme] .social-flow .social-danger {background:var(--danger-soft); color:var(--danger);}
+.cab[data-theme] .social-flow .social-danger:not(:disabled):hover {background:color-mix(in srgb,var(--danger) 13%,var(--paper));}
+.cab[data-theme] .social-flow .social-success {color:var(--green); padding:0; background:none; font-size:.875rem;}
+.cab[data-theme] .social-flow .social-alert {padding:10px 14px; border-radius:0; border-inline-start:2px solid var(--danger);}
+.cab[data-theme] .social-flow .social-alert[role=status] {background:var(--quiet); border-color:var(--gold); color:var(--ink);}
+.cab[data-theme] .social-flow :is(.social-foot,.social-kicker,.social-identity span,.social-settings p) {font-size:.875rem;}
+.cab[data-theme] .social-flow :is(summary,.social-foot a,.social-actions a,.social-foot>svg) {color:var(--ink);}
+.cab[data-theme] .social-flow .social-dialog {background:var(--canvas); color:var(--ink); border:1px solid var(--frame); border-radius:4px;}
+.cab[data-theme] .social-flow .social-dialog::backdrop {background:rgb(0 0 0 / 58%);}
+.cab[data-theme] .social-flow .social-pages {gap:6px; padding:3px;}
+.cab[data-theme] .social-flow .social-page {border-radius:4px; padding:13px 15px; min-width:0;}
+.cab[data-theme] .social-flow .social-page input {accent-color:var(--signal);}
+.cab[data-theme] .social-flow .social-page:has(input:checked) {
+  box-shadow:none; background:var(--quiet); border-color:var(--signal); color:var(--ink);
+}
+.cab[data-theme] .social-flow .social-page:has(input:focus-visible) {outline:2px solid var(--signal); outline-offset:0;}
+.cab[data-theme] .social-flow .social-only {border:0; padding-inline:0; background:none; flex-wrap:wrap; color:var(--ink);}
+@container providers (max-width:809px) {
+  .cab[data-theme] .social-flow .social-grid:has(> :nth-child(3)) {grid-template-columns:minmax(0,1fr);}
+  .cab[data-theme] .social-flow .social-grid:has(> :nth-child(3)) .social-start {padding-inline:0;}
+  .cab[data-theme] .social-flow .social-grid:has(> :nth-child(3)) .social-start + .social-start {border-inline-start:0; border-top:1px solid var(--line);}
+}
+@container providers (max-width:539px) {
+  .cab[data-theme] .social-flow .social-grid .social-start {padding:18px 0;}
+  .cab[data-theme] .social-flow .social-grid .social-start + .social-start {border-inline-start:0; border-top:1px solid var(--line);}
+  .cab[data-theme] .social-flow .social-start ol {font-size:.875rem;}
+  .cab[data-theme] .social-flow :is(.social-primary,.social-danger) {width:100%;}
+  .cab[data-theme] .social-flow .social-dialog {padding:20px;}
+}
+
+/* Website services and Google Analytics choices. */
+.cab[data-theme] .web-panel > header {gap:12px;}
+.cab[data-theme] .web-panel :is(.web-match, .ga-check p), .cab[data-theme] .web-choices label {
+  border-radius:4px; background:transparent; border-color:var(--frame);
+}
+.cab[data-theme] .web-choices label:has(:checked),
+.cab[data-theme] .web-panel .web-picker .web-match[data-match=true],
+.cab[data-theme] .web-panel .web-match:hover {color:var(--ink); border-color:var(--signal); background:var(--quiet);}
+.cab[data-theme] .web-panel .web-match b {color:var(--signal);}
+.cab[data-theme] .web-choices input[type=radio] {accent-color:var(--signal);}
+.cab[data-theme] .web-panel :is(summary,.cab-tool,.web-match,.ga-check .cab-tool) {font-size:.875rem;}
+.cab[data-theme] .web-panel .ga-check p {border-inline-start:2px solid var(--frame); background:var(--quiet); border-radius:0;}
+.cab[data-theme] .web-panel .ga-check p[data-match=exact] {border-color:var(--green);}
+.cab[data-theme] .web-panel button[value="ga.disconnect"],
+.cab[data-theme] .sr-receipt .cab-tool {color:var(--danger);}
+.cab[data-theme] .site-requests {gap:0; border-bottom:1px solid var(--line);}
+.cab[data-theme] .site-requests :is(.sr-option,.sr-receipt) {
+  border:0; border-top:1px solid var(--line); border-radius:0; background:transparent;
+}
+.cab[data-theme] .site-requests .sr-option>summary {border-radius:0; color:var(--ink);}
+.cab[data-theme] .site-requests .sr-option>summary:hover,
+.cab[data-theme] .site-requests .sr-option[open]>summary {border-radius:0; background:var(--tint);}
+.cab[data-theme] .site-requests .sr-option[data-included=true]>summary {border-radius:0; background:var(--quiet); box-shadow:inset 2px 0 var(--signal);}
+.cab[data-theme] .site-requests .sr-receipt:is([data-status=pending],[data-status=working]) .sr-line span {color:var(--gold);}
+.cab[data-theme] .web-panel .ga-report {border:0; border-block:1px solid var(--line); border-radius:0; padding:18px 0; background:none;}
+.cab[data-theme] .web-panel .ga-report .ga-values {gap:1px; background:var(--line);}
+.cab[data-theme] .web-panel .ga-report .ga-values>div {border-radius:0; background:var(--canvas);}
+.cab[data-theme] .web-panel .ga-report .ga-values>div:first-child {background:var(--quiet);}
+.cab[data-theme] .web-panel .ga-report .ga-values>div:first-child dd {color:var(--signal);}
+
+/* Plans share a single comparison grid. Choice, timing and payment remain native controls. */
+.cab[data-theme] #plans {container:plans / inline-size; scroll-margin-block-start:22px; font-variant-numeric:tabular-nums;}
+.cab[data-theme] .plan-heading nav {background:transparent; border:1px solid var(--frame); border-radius:4px; padding:0; gap:0;}
+.cab[data-theme] .plan-heading nav a[href] {display:flex; align-items:center; justify-content:center; min-height:40px; border-radius:3px; color:var(--muted); font-weight:530;}
+.cab[data-theme] .plan-heading nav a[href]:hover {background:var(--tint); color:var(--ink);}
+.cab[data-theme] .plan-heading nav a[href][aria-current] {box-shadow:0 0 0 1px var(--accent); background:var(--accent); color:var(--on-accent);}
+.cab[data-theme] .plan-options {
+  gap:1px; background:var(--line); border-block:1px solid var(--frame); margin-block:20px;
+}
+.cab[data-theme] .plan-options .cab-panel {
+  display:flex; flex-direction:column; align-items:flex-start; gap:10px; min-width:0;
+  padding:clamp(16px,2.2cqw,26px); border:0; border-radius:0; box-shadow:none; background:var(--canvas);
+}
+.cab[data-theme] .plan-options .cab-panel.is-selected {background:var(--quiet); box-shadow:inset 0 -2px var(--signal);}
+.cab[data-theme] .plan-options .cab-panel h3 {font-size:1.1875rem; letter-spacing:-.02em;}
+.cab[data-theme] .plan-options .cab-panel>div {display:flex; align-items:baseline; flex-wrap:wrap; gap:5px 9px;}
+.cab[data-theme] .plan-options .cab-panel strong {font-size:clamp(1.625rem,3cqw,2.125rem); font-weight:585; letter-spacing:-.035em;}
+.cab[data-theme] .plan-options .cab-panel>:is(.cab-tag,.cab-button,details):last-child {margin-block-start:auto;}
+.cab[data-theme] .plan-options .cab-panel>.cab-tag {color:var(--signal);}
+.cab[data-theme] .plan-options .cab-button {max-width:100%; padding:10px 18px; font-size:.875rem;}
+.cab[data-theme] .cab-panel form:has(input[value=refund]) .cab-button {background:var(--danger-soft); color:var(--danger); border:1px solid var(--danger);}
+@container plans (max-width:759px) {
+  .cab[data-theme] .plan-options:not(.plan-choice) {grid-template-columns:minmax(0,1fr);}
+}
+@container plans (max-width:590px) {
+  .cab[data-theme] .plan-options.plan-choice {grid-template-columns:minmax(0,1fr);}
+  .cab[data-theme] .plan-options .cab-button {width:100%;}
+}
+@container plans (max-width:759px) {
+  .cab[data-theme] .plan-options:not(.plan-choice) .cab-panel.is-selected {box-shadow:inset 2px 0 var(--signal);}
+}
+:is(.cab[data-theme],.checkout) .site-benefit {
+  background:none; border:0; border-block:1px solid var(--line); border-radius:0;
+}
+:is(.cab[data-theme],.checkout) .site-benefit summary {padding-inline:0;}
+:is(.cab[data-theme],.checkout) .site-benefit summary:focus-visible {outline:2px solid var(--signal); border-radius:0;}
+:is(.cab[data-theme],.checkout) .site-benefit summary>svg,
+:is(.cab[data-theme],.checkout) .site-benefit summary>span:last-child {color:var(--ink);}
+:is(.cab[data-theme],.checkout) .site-benefit>div {padding-inline:0;}
+.cab[data-theme] .cab-main.unda-offer {width:min(100%,640px); max-width:640px; margin:clamp(22px,5vh,58px) auto 0;}
+.cab[data-theme] .unda-offer .cab-panel {padding:0; border:0; border-radius:0; background:none;}
+.cab[data-theme] .unda-offer .offer-tag {color:var(--muted);}
+.cab[data-theme] .unda-offer .offer-terms {
+  background:none; border-block:1px solid var(--line); border-radius:0; padding:12px 0 18px;
+}
+.cab[data-theme] .unda-offer .offer-terms>div:last-child {padding-top:14px;}
+.cab[data-theme] .unda-offer :is(.offer-account,.offer-terms)>* {overflow-wrap:anywhere; min-width:0;}
+.cab[data-theme] .unda-offer [role=alert] {color:var(--danger);}
+
+/* These standalone screens are outside CabinetShell. Follow the system on
+   those pages without changing the saved cabinet preference or cookies. */
+body :is(.auth-shell,.account-shell,.checkout,.subscription-shell) {
+  color-scheme:light dark;
+  --canvas:light-dark(#fdfdfc,#171819); --paper:light-dark(#f5f6f5,#111213);
+  --ink:light-dark(#191b1e,#f2f3f2); --muted:light-dark(#575e63,#a7abae);
+  --line:light-dark(#dcdedc,#353739); --frame:light-dark(#cdd0ce,#424447);
+  --quiet:light-dark(#f8f9f8,#1c1e1f); --tint:light-dark(#eeefed,#232527);
+  --accent:light-dark(#232527,#ebedec); --on-accent:var(--canvas);
+  --accent-strong:light-dark(#383a3d,#d4d8d6); --accent-soft:var(--tint);
+  --signal:light-dark(#076459,#89d6c2); --blue:var(--ink);
+  --danger:light-dark(#9c352d,#ffa799); --danger-soft:light-dark(#fff1ec,#472923);
+  color:var(--ink); background:var(--canvas);
+  font-family:Unda,"Noto Sans Georgian","Segoe UI",sans-serif;
+  overflow-wrap:anywhere; -webkit-font-smoothing:antialiased;
+}
+body:has(.account-shell) {color-scheme:light dark; background:light-dark(#fdfdfc,#171819);}
+body :is(.auth-shell,.account-shell,.checkout,.subscription-shell) :focus-visible {outline:2px solid var(--signal); outline-offset:3px;}
+body :is(.auth-shell,.account-shell,.checkout) .policy-links {color:var(--muted);}
+body :is(.auth-shell,.account-shell,.subscription-shell) .eyebrow {font-size:.8125rem; letter-spacing:.02em; color:var(--muted); font-weight:540;}
+body :is(.auth-shell,.account-shell,.checkout,.cab[data-theme] .account-card) :is(.auth-provider,.auth-primary) {
+  border-radius:4px; min-height:46px; font-size:.9375rem; font-weight:550; text-align:center;
+}
+body :is(.auth-shell,.account-shell,.checkout,.cab[data-theme] .account-card) .auth-primary {
+  border:1px solid var(--accent); background:var(--accent); color:var(--on-accent);
+}
+body :is(.auth-shell,.account-shell,.checkout,.cab[data-theme] .account-card) .auth-primary:not(:disabled):hover {background:var(--accent-strong);}
+body :is(.auth-shell,.account-shell,.checkout,.cab[data-theme] .account-card) .auth-provider {
+  color:var(--ink); border-color:var(--frame); background:none;
+}
+body :is(.auth-shell,.account-shell,.checkout,.cab[data-theme] .account-card) .auth-provider:not(:disabled):hover {background:var(--tint);}
+body :is(.auth-shell,.account-shell,.checkout,.cab[data-theme]) .auth-message {
+  border-inline-start:2px solid currentColor; border-radius:0; font-size:.875rem; line-height:1.65;
+}
+body :is(.auth-shell,.account-shell,.checkout,.cab[data-theme]) .auth-message.success {color:var(--signal); background:var(--quiet);}
+body :is(.auth-shell,.account-shell,.checkout,.cab[data-theme]) .auth-message.error {color:var(--danger); background:var(--danger-soft);}
+.auth-shell .auth-story {background:var(--paper);}
+.auth-shell .auth-content {background:var(--canvas);}
+.auth-shell .auth-story-copy h1 {font-size:clamp(2.25rem,3.55vw,3.625rem); text-wrap:balance;}
+.auth-shell .auth-card h2 {font-size:clamp(1.625rem,2.35vw,2rem);}
+.auth-shell .auth-form :is(input:not([type=checkbox]),textarea),
+.checkout .checkout-card textarea {border-radius:4px; border:1px solid var(--frame); background:var(--quiet); color:var(--ink); font-size:1rem;}
+.auth-shell .auth-remember input, .checkout .test-renew input[type=checkbox] {accent-color:var(--signal);}
+.auth-shell .auth-form [aria-invalid=true] {border-color:var(--danger);}
+.auth-shell .auth-password input {padding-right:100px;}
+.auth-shell .auth-password button {font-size:.8125rem; border-radius:3px; right:3px;}
+.auth-shell :is(.auth-remember,.auth-forgot,.auth-text-button,.auth-trial-note p,.auth-selection),
+.checkout :is(.auth-helper,.auth-text-button,.test-badge) {font-size:.875rem;}
+.auth-shell :is(.auth-remember small,.auth-form small,.auth-divider,.auth-story-footer) {font-size:.8125rem;}
+.auth-shell .auth-selection, .checkout .test-badge {background:var(--quiet); color:var(--ink); border-inline-start:2px solid var(--signal); border-radius:0;}
+.auth-shell .auth-story .brand-symbol {border-radius:0;}
+.checkout .unda-logo {position:relative; background:none;}
+.checkout .unda-logo:before {content:""; position:absolute; left:0; top:50%; transform:translateY(-50%); width:36px; height:36px; background:url('/account-mark.svg') center/contain no-repeat;}
+@media (prefers-color-scheme:dark) {
+  .auth-shell .auth-story .brand-symbol, .auth-shell .auth-trial-note>span, .checkout .unda-logo:before {filter:invert(1);}
+}
+:is(.cab[data-theme],.account-shell) .account-card {
+  container:account / inline-size; background:none; border:0; border-block:1px solid var(--frame);
+  border-radius:0; overflow:visible;
+}
+:is(.cab[data-theme],.account-shell) .account-section {padding:26px 0; gap:16px; grid-template-columns:minmax(0,1fr);}
+:is(.cab[data-theme],.account-shell) .account-section h2 {font-size:1.1875rem; font-weight:610; margin-bottom:8px;}
+:is(.cab[data-theme],.account-shell) .account-section p {max-width:68ch; font-size:.9375rem;}
+:is(.cab[data-theme],.account-shell) .account-section p.auth-helper {font-size:.875rem; margin-top:5px;}
+:is(.cab[data-theme],.account-shell) .account-section>button {width:fit-content; max-width:100%;}
+:is(.cab[data-theme],.account-shell) .account-section>[role] {grid-column:1/-1; margin:0;}
+@container account (min-width:820px) {
+  :is(.cab[data-theme],.account-shell) .account-section {grid-template-columns:minmax(0,1fr) minmax(260px,35%); align-items:center; column-gap:36px;}
+  :is(.cab[data-theme],.account-shell) .account-section>button {width:100%;}
+}
+@container account (max-width:540px) {
+  :is(.cab[data-theme],.account-shell) .account-section>button {width:100%;}
+}
+.account-shell :is(.account-topline,.account-menu) {font-size:.875rem; flex-wrap:wrap; gap:12px;}
+.account-shell .account-card>a {display:inline-block; padding-block:14px; text-decoration:underline; text-underline-offset:4px;}
+
+/* Hosted checkout is a narrow reading column, with explicit terms and status. */
+.checkout header {border-bottom:1px solid var(--line); flex-wrap:wrap;}
+.checkout .checkout-card {
+  width:100%; max-width:610px; padding:0; border:0; border-radius:0;
+  background:none; font-size:1rem; font-variant-numeric:tabular-nums; grid-template-columns:minmax(0,1fr);
+}
+.checkout .checkout-card [role=alert] {color:var(--danger);}
+.checkout .order-plan {border-block-color:var(--frame);}
+.checkout .order-plan strong {font-weight:600; font-size:clamp(1.25rem,2.1vw,1.625rem);}
+.checkout .test-card {background:var(--quiet); color:var(--ink); border:1px solid var(--frame); border-radius:4px;}
+.checkout .test-card>div {flex-wrap:wrap; gap:6px 12px;}
+.checkout .checkout-card .test-renew {padding:14px 0; border-block:1px solid var(--line); border-radius:0; background:none;}
+.checkout .checkout-card form>.auth-primary {margin-top:16px;}
+@media (max-width:480px) {
+  .checkout .unda-logo:before {width:28px; height:28px;}
+  .checkout header {padding-block:14px; gap:10px; font-size:.8125rem;}
+  .checkout .checkout-card {margin-top:26px;}
+  .checkout .test-card>b {font-size:clamp(.9375rem,4.6vw,1.25rem);}
+}
+
+/* The independent subscription route remains available outside cabinet billing. */
+.subscription-shell :is(header,.plan-details) {border-color:var(--line);}
+.subscription-shell :is(.brand-mark,.subscription-hero h1,.subscription-status strong,.plan-name,.price-line strong,.money-back-guarantee strong,.auth-text-button) {color:var(--ink);}
+.subscription-shell :is(.subscription-hero,.subscription-hero h1) {text-align:left;}
+.subscription-shell .subscription-hero {width:min(1160px,100%); padding-top:38px;}
+.subscription-shell .subscription-hero h1 {font-size:clamp(1.875rem,3.4vw,2.375rem);}
+.subscription-shell :is(.subscription-hero p:last-child,.subscription-status p,nav a,.subscription-status a,.brand-limit,.price-line span,.effective-price,.plan-details,.visual-credit-note,.money-back-guarantee p,.money-back-guarantee details,.money-back-guarantee summary,.simulation-note,.subscription-history) {
+  color:var(--muted); font-size:.875rem;
+}
+.subscription-shell :is(.subscription-status strong,.money-back-guarantee strong,.auth-text-button) {font-size:.875rem;}
+.subscription-shell :is(.subscription-status,.money-back-guarantee,.billing-toggle,.subscription-card) {background:none; border-color:var(--line); border-radius:4px; box-shadow:none; backdrop-filter:none;}
+.subscription-shell .subscription-card {outline:0; border-radius:0; color:var(--ink); min-width:0; transition:none;}
+.subscription-shell .subscription-card:hover:not(:disabled),.subscription-shell .subscription-card.selected {background:var(--quiet); box-shadow:none; transform:none;}
+.subscription-shell .subscription-card.selected {border-color:var(--signal);}
+.subscription-shell :is(.billing-toggle button,.subscription-card,.subscription-continue):focus-visible {outline:2px solid var(--signal); outline-offset:3px;}
+.subscription-shell .billing-toggle:before {background:var(--ink); border-radius:3px; transition:none;}
+.subscription-shell .billing-toggle button {color:var(--muted); font-size:.875rem; font-weight:540;}
+.subscription-shell .billing-toggle button.active {color:var(--on-accent);}
+.subscription-shell :is(.annual-saving,.selected-mark,.guarantee-icon) {background:none; border:none; color:var(--signal); font-size:.875rem;}
+.subscription-shell .annual-saving {width:auto;}
+.subscription-shell .plan-details>span:before {border-radius:0; height:1px; margin-top:.75em; background:var(--signal);}
+.subscription-shell .money-back-guarantee summary {width:fit-content; max-width:100%;}
+.subscription-shell .subscription-continue {border:0; border-radius:4px; box-shadow:none; color:var(--on-accent); background:var(--accent); font-size:.9375rem; font-weight:570;}
+.subscription-shell .subscription-continue:hover:not(:disabled) {background:var(--accent-strong); transform:none;}
+.subscription-shell .subscription-error {color:var(--danger); font-size:.875rem;}
+.subscription-shell :is(header,nav) {flex-wrap:wrap; gap:12px;}
+.subscription-shell :is(nav,.subscription-status) a:hover {color:var(--ink); text-decoration:underline;}

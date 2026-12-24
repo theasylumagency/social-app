@@ -1,0 +1,136 @@
+/* Research intake, the free summary, report reader and paid studio.
+   Leave the document's print layout and fragment navigation in charge. */
+@media screen {
+  .cab[data-theme] .cab-focus:has(> a[href="/research"]) {
+    gap:14px; padding:clamp(20px,3vw,38px) 0 0; color:var(--ink);
+    border:0; border-top:1px solid var(--frame); background:none; border-radius:0;
+  }
+  .cab[data-theme] .cab-focus:has(> a[href="/research"]) > span {color:var(--muted)}
+  .cab[data-theme] .cab-focus:has(> a[href="/research"]) p {max-width:76ch; color:var(--ink); line-height:1.75}
+  .cab[data-theme] :is(.cab-focus:has(> a[href="/research"]),.fs-direction) .cab-button {
+    border-radius:4px; padding:10px 18px; min-height:44px; font-weight:560;
+    background:var(--accent); color:var(--on-accent); max-width:100%;
+  }
+  .cab[data-theme] :is(.cab-focus:has(> a[href="/research"]),.fs-direction) .cab-button:hover {background:var(--accent-strong)}
+  .cab[data-theme] .fs-links {margin:0; gap:0; border-block:1px solid var(--frame)}
+  .cab[data-theme] .fs-links a {border:0; border-radius:0; padding:20px; background:none}
+  .cab[data-theme] .fs-links a+a {border-inline-start:1px solid var(--line)}
+  .cab[data-theme] .fs-links a:hover {background:var(--quiet)}
+  .cab[data-theme] .fs-links strong {font-size:1.125rem; font-weight:600}
+  .cab[data-theme] :is(.fs-form,.fs-review,.fs-check,.fs-check-main img,.fs-invite input,.fs-form select) {border-radius:4px}
+  .cab[data-theme] .fs-form {max-width:800px}
+  .cab[data-theme] :is(.fs-review,.fs-check-head) {background:var(--quiet)}
+  .cab[data-theme] .fs-review {border-inline-start:2px solid var(--signal); border-radius:0}
+  .cab[data-theme] .fs-check-head {border-bottom:1px solid var(--line)}
+  .cab[data-theme] :is(.fs-options,.fs-old) {border-top:1px solid var(--line); padding-top:14px}
+  .cab[data-theme] .fs-voice button[aria-pressed=true] {color:var(--danger)}
+  .cab[data-theme] .fs-check-alert input[type=checkbox] {flex:0 0 18px; accent-color:var(--signal)}
+  .cab[data-theme] :is(.fs-form,.cab-rs) :is(select,textarea):focus-visible {outline:2px solid var(--signal); outline-offset:3px}
+
+  /* A single spread separates the main decision from the publishing schedule. */
+  .cab[data-theme] .fs-title h1 {font-size:clamp(1.75rem,3vw,2.375rem); font-weight:650; letter-spacing:-.038em; margin:6px 0 0}
+  .cab[data-theme] .fs-actions > * {border-radius:4px}
+  .cab[data-theme] .fs-actions button {background:transparent; border-color:var(--frame)}
+  .cab[data-theme] .fs-actions button:hover {background:var(--tint)}
+  .cab[data-theme] .fs-spread {gap:0; border-top:1px solid var(--frame)}
+  .cab[data-theme] .fs-spread > section {
+    min-width:0; background:none; color:var(--ink); border:0;
+    border-radius:0; padding:clamp(20px,2.3vw,32px) 0 8px;
+  }
+  .cab[data-theme] .fs-direction .fs-wave {display:none}
+  .cab[data-theme] .fs-direction {overflow:visible}
+  .cab[data-theme] .fs-direction > span {font-size:.9375rem; color:var(--ink)}
+  .cab[data-theme] .fs-direction > span svg {color:var(--signal)}
+  .cab[data-theme] .fs-direction h2 {font-weight:610; font-size:clamp(1.25rem,1.95vw,1.65rem); line-height:1.5; text-wrap:pretty}
+  .cab[data-theme] .fs-direction h3 {color:var(--muted); font-size:.875rem}
+  .cab[data-theme] .fs-direction p {font-size:1rem; color:var(--ink); margin-bottom:22px}
+  .cab[data-theme] .fs-agenda li a {margin:0; padding-inline:0; border-radius:0}
+  .cab[data-theme] .fs-agenda time {background:none; border-radius:0; font-size:.8125rem; font-variant-numeric:tabular-nums}
+  .cab[data-theme] .fs-agenda :is(small svg,.fs-instagram) {color:var(--muted)}
+  .cab[data-theme] .fs-agenda li a:hover {background:var(--quiet)}
+  .cab[data-theme] .fs-index {border-block:1px solid var(--frame); gap:0}
+  .cab[data-theme] .fs-index a {background:none; border:0; border-radius:0; padding:17px clamp(10px,1.4vw,20px); gap:12px}
+  .cab[data-theme] .fs-index a:hover {background:var(--quiet)}
+  .cab[data-theme] .fs-index a > svg:first-child {width:20px; height:20px; color:var(--muted)}
+  .cab[data-theme] :is(.fs-index,.fs-agenda) a:is(:focus-visible,:hover) > svg {color:var(--signal)}
+  .cab[data-theme] .fs-chapter-nav a {border-radius:0; min-width:0}
+  .cab[data-theme] .fs-reader:has(#brand:target) .fs-chapter-nav a[href="#brand"],
+  .cab[data-theme] .fs-reader:has(#buyers:target) .fs-chapter-nav a[href="#buyers"],
+  .cab[data-theme] .fs-reader:has(#strategy:target) .fs-chapter-nav a[href="#strategy"],
+  .cab[data-theme] .fs-reader:has(#week:target,.fs-item:target) .fs-chapter-nav a[href="#week"] {
+    color:var(--ink); background:none; box-shadow:inset 0 -2px var(--signal);
+  }
+  .cab[data-theme] .fs-reader .fs-block > details,
+  .cab[data-theme] .fs-report :is(.fs-buyer,.fs-item,.fs-sources) {
+    border-radius:0; background:none; border:0; border-top:1px solid var(--line); padding:0;
+  }
+  .cab[data-theme] .fs-report :is(.fs-buyer,.fs-item) {padding-block:18px 4px}
+  .cab[data-theme] .fs-report .fs-sources {display:block}
+  .cab[data-theme] .fs-report:not(.fs-reader) .fs-sources summary {padding-top:16px}
+  .cab[data-theme] .fs-reader .fs-block > details > summary {padding:16px 0 6px}
+  .cab[data-theme] .fs-reader .fs-block > details[open] > summary {padding-bottom:14px}
+  .cab[data-theme] .fs-report :is(.fs-block,.fs-sources) summary:hover {color:var(--signal)}
+  .cab[data-theme] .fs-report .fs-item:target {
+    background:var(--quiet); border-color:transparent;
+    box-shadow:inset 2px 0 var(--signal); padding:18px;
+  }
+  .cab[data-theme] .fs-report .fs-evidence {gap:0; border-top:1px solid var(--line)}
+  .cab[data-theme] .fs-report .fs-evidence > div {padding:18px 0 6px; border-radius:0; border:0; background:none}
+  .cab[data-theme] .fs-report .fs-evidence > div:only-child h3 {color:var(--ink)}
+  .cab[data-theme] .fs-report :is(.fs-head p,.fs-lead,.fs-block p,.fs-block li) {max-width:78ch}
+  .cab[data-theme] .fs-report :is(.fs-block li,.fs-item p,.fs-sources p) {font-size:1rem}
+  .cab[data-theme] .fs-report :is(.fs-item,.fs-block,.fs-mast,.fs-evidence) > * {min-width:0}
+
+  /* Keep native disclosure, status, checkbox, and disabled states intact. */
+  .cab[data-theme] .cab-rs.cab-panel {
+    padding:22px 0 0; background:none; border:0; border-top:1px solid var(--frame);
+    border-radius:0; font-size:1rem;
+  }
+  .cab[data-theme] .cab-rs .rs-header h2 {font-size:1.25rem}
+  .cab[data-theme] .cab-rs .rs-header .cab-button[aria-expanded=true] {
+    background:transparent; color:var(--ink); border:1px solid var(--frame);
+  }
+  .cab[data-theme] .cab-rs .rs-header .cab-button[aria-expanded=true]:hover {background:var(--tint)}
+  .cab[data-theme] .cab-rs :is([role=status],[role=alert],.rs-check,.rs-visual) {
+    border-radius:0; background:var(--quiet); padding:12px 16px; border-inline-start:2px solid var(--line);
+  }
+  .cab[data-theme] .cab-rs [role=status] {border-inline-start-color:var(--signal)}
+  .cab[data-theme] .cab-rs [role=alert] {border-inline-start-color:var(--danger); color:var(--danger)}
+  .cab[data-theme] .cab-rs .rs-check {border-inline-start-color:var(--gold)}
+  .cab[data-theme] .cab-rs .rs-number {font-size:.8125rem; letter-spacing:0; font-weight:450}
+  .cab[data-theme] .cab-rs .rs-row small {font-size:.875rem}
+  .cab[data-theme] .cab-rs summary.rs-row {color:var(--ink)}
+  .cab[data-theme] .cab-rs summary.rs-row:hover {background:var(--quiet)}
+  .cab[data-theme] .cab-rs details[open] > summary.rs-row .rs-number {color:var(--signal)}
+  .cab[data-theme] .cab-rs .rs-material :is(p,ul,.rs-copy) {max-width:78ch}
+  .cab[data-theme] .cab-rs form :is(select,textarea) {font-size:1rem; border-radius:4px; background-color:var(--quiet); border-color:var(--frame)}
+  .cab[data-theme] .cab-rs label.rs-goal {padding:9px 0; background:none; border-radius:0; min-height:44px; gap:10px}
+  .cab[data-theme] .cab-rs .rs-goal input[type=checkbox] {accent-color:var(--signal); width:18px; height:18px; flex-basis:18px; margin-top:5px}
+}
+@media screen and (min-width:841px) {
+  .cab[data-theme] .fs-spread .fs-direction {padding-inline-end:clamp(20px,2.5vw,36px)}
+  .cab[data-theme] .fs-spread .fs-agenda {border-inline-start:1px solid var(--line); padding-inline-start:clamp(20px,2.5vw,36px)}
+  .cab[data-theme] .fs-index {grid-template-columns:none; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr)}
+  .cab[data-theme] .fs-index a+a {border-inline-start:1px solid var(--line)}
+}
+@media screen and (max-width:840px) {
+  .cab[data-theme] .fs-spread .fs-direction {padding-bottom:22px}
+  .cab[data-theme] .fs-spread .fs-agenda,.cab[data-theme] .fs-index a+a {border-top:1px solid var(--line)}
+}
+@media screen and (min-width:641px) {
+  .cab[data-theme] .fs-report .fs-evidence > div:first-child:not(:only-child) {padding-right:22px}
+  .cab[data-theme] .fs-report .fs-evidence > div+div {padding-left:22px; border-left:1px solid var(--line)}
+}
+@media screen and (max-width:640px) {
+  .cab[data-theme] .fs-report .fs-evidence > div+div {border-top:1px solid var(--line)}
+  .cab[data-theme] .fs-form .cab-actions {width:100%}
+  .cab[data-theme] .fs-form .cab-actions .cab-button {width:100%}
+  .cab[data-theme] .fs-mast {row-gap:8px}
+  .cab[data-theme] .fs-agenda li a {gap:8px}
+  .cab[data-theme] .fs-reader .fs-item:target {padding:14px}
+  .cab[data-theme] .cab-rs .rs-row small {font-size:.8125rem}
+}
+@media screen and (max-width:540px) {
+  .cab[data-theme] .fs-links a {padding:16px 0}
+  .cab[data-theme] .fs-links a+a {border:0; border-top:1px solid var(--line)}
+}

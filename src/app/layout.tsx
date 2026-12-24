@@ -6,6 +6,11 @@ import { MeasurementRoute } from "./measurement"
 
 import "./globals.css"
 import "./cabinet/cabinet.css"
+import "./graphite/shell.css"
+import "./graphite/brand.css"
+import "./graphite/research.css"
+import "./graphite/settings.css"
+import "./graphite/admin.css"
 
 export const metadata: Metadata = {
   title: "UNDA Social",

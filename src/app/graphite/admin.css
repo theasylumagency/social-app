@@ -1,0 +1,21 @@
+/* The admin dashboard shares the cabinet rail, with denser tables and filters. */
+@media screen {
+  .cab[data-theme] .adm {font-variant-numeric:tabular-nums;max-width:1180px;}
+  .cab[data-theme] .adm h1 {font-size:clamp(1.875rem,3vw,2.375rem);letter-spacing:-.038em;font-weight:650;}
+  .cab[data-theme] .adm h2 {font-size:1.25rem;letter-spacing:-.02em;}
+  .cab[data-theme] .adm :is(.adm-button,.adm-confirm summary,.adm-chips a,.adm-month a,.adm-month span,.adm-tools input[type=search],.adm-offer-create input,.adm-offer-create select,.adm-tip) {border-radius:4px;box-shadow:none;}
+  .cab[data-theme] .adm .adm-chips {gap:6px;}
+  .cab[data-theme] .adm .adm-chips a[aria-current] {background:var(--tint);box-shadow:inset 0 -2px var(--signal);color:var(--ink);}
+  .cab[data-theme] .adm :is(blockquote,.adm-confirm>div,.adm-gaps,p.adm-test) {border:0;border-radius:0;border-left:2px solid var(--frame);background:var(--quiet);}
+  .cab[data-theme] .adm p.adm-test {border-left-color:var(--gold);}
+  .cab[data-theme] .adm :is(.adm-bars,.adm-chart) i {background:var(--signal);border-radius:0;}
+  .cab[data-theme] .adm .adm-offer-create {border:0;border-block:1px solid var(--frame);border-radius:0;background:transparent;padding-inline:0;}
+  .cab[data-theme] .adm .adm-offer-create :is(input,textarea,select) {color:var(--ink);background:var(--quiet);border:1px solid var(--frame);border-radius:4px;}
+  .cab[data-theme] .adm .adm-tag:before {border-radius:2px;}
+  .cab[data-theme] .adm :is(input,button,summary,select,a):focus-visible {outline:2px solid var(--signal);outline-offset:3px;}
+}
+
+@media screen {
+  .cab[data-theme] .adm .adm-tools form { min-width:0; max-width:100%; }
+  .cab[data-theme] .adm .adm-tools input[type="search"] { width:0; flex:1 1 0; }
+}

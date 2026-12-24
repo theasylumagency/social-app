@@ -1,3 +1,4 @@
+@import "./overview-graphite.css";
 .cab-main:has(.ov){grid-template-columns:minmax(0,1fr);max-width:960px}
 .ov{--ov-blue:#304f76;--ov-old:#cbd6e5;--ov-rule:#e8ecf1;display:grid;grid-template-columns:minmax(0,1fr);gap:21px;container:overview / inline-size;font-variant-numeric:tabular-nums}
 .ov *{min-width:0}

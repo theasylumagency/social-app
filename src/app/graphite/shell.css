@@ -1,0 +1,154 @@
+/* Shared by the cabinet, study reader and admin. Only docked pages reserve a rail. */
+:root .cab[data-theme] {
+  --canvas: light-dark(#fdfdfc,#171819);
+  --paper: light-dark(#f5f6f5,#111213);
+  --ink: light-dark(#191b1e,#f2f3f2);
+  --muted: light-dark(#575e63,#a7abae);
+  --line: light-dark(#dcdedc,#353739);
+  --tint: light-dark(#eeefed,#232527);
+  --accent: light-dark(#232527,#ebedec);
+  --on-accent: var(--canvas);
+  --accent-strong: light-dark(#383a3d,#d4d8d6);
+  --accent-soft: var(--tint);
+  --blue: var(--signal);
+  --signal: light-dark(#076459,#89d6c2);
+  --green: light-dark(#116749,#8bccaa);
+  --gold: light-dark(#8c531c,#e5b67d);
+  --frame: light-dark(#cdd0ce,#424447);
+  --danger: light-dark(#a03026,#ffada1);
+  --danger-soft:light-dark(#fff2ef,#3a2423);
+  --quiet: light-dark(#f8f9f8,#1c1e1f);
+  -webkit-font-smoothing: antialiased;
+}
+@media screen {
+  .cab[data-theme]:has(.cab-main > .report-dock) .cab-main,
+  .cab[data-theme]:has(.cab-main > .report-dock) :is(.cab-top,.cab-body) { max-width:1180px; width:100%; margin-inline:auto; }
+  .cab[data-theme]:has(.cab-main > .report-dock) .cab-body { padding-block:clamp(26px,4vh,52px) 0; }
+  .cab[data-theme]:has(.report-dock) :is(.cab-theme,.cab-theme button,.dock-panel,.dock-account,.report-dock nav a,.dock-panel a,.cab-button,.unda-switch,.unda-switch a) {
+    border-radius:4px;box-shadow:none;
+  }
+  .cab[data-theme]:has(.report-dock) .report-dock { box-shadow:none; }
+  .cab[data-theme]:has(.report-dock) .report-dock nav a {font-weight:500;}
+  .cab[data-theme]:has(.report-dock) .report-dock nav a[aria-current] { color:var(--ink); font-weight:625; background:var(--tint); }
+  .cab[data-theme]:has(.report-dock) .report-dock nav a[aria-current] svg { color:var(--signal); }
+  .cab[data-theme]:has(.report-dock) .report-dock .unda-logo {letter-spacing:.018em; font-weight:740;}
+  .cab[data-theme]:has(.report-dock) .cab-theme {padding:2px;gap:2px;}
+  .cab[data-theme]:has(.report-dock) .cab-theme button[aria-pressed=true] {background:var(--line); color:var(--ink);}
+  .cab[data-theme]:has(.report-dock) .dock-avatar {background:var(--tint); border-radius:4px; border:0;}
+  .cab[data-theme]:has(.report-dock) :is(button,a,input,summary):focus-visible { outline:2px solid var(--signal); outline-offset:3px; }
+}
+@media screen and (min-width:1024px) {
+  .cab[data-theme]:has(.report-dock) {
+    --gutter:clamp(32px,4.4vw,86px);
+    padding-inline:calc(var(--rail-width) + var(--gutter)) var(--gutter);
+  }
+  .cab[data-theme]:has(.report-dock) .report-dock-inner {gap:clamp(26px,5vh,64px); padding:26px 14px 18px;}
+  .cab[data-theme]:has(.report-dock) .report-dock .unda-logo {padding-left:41px;}
+  .cab[data-theme]:has(.report-dock) .report-dock .unda-logo:before {width:31px;height:31px;}
+  .cab[data-theme]:has(.report-dock) .report-dock nav {gap:4px;}
+  .cab[data-theme]:has(.report-dock) .report-dock nav a {gap:13px; min-height:45px; font-size:.9375rem;}
+  .cab[data-theme]:has(.report-dock) .report-dock nav svg {width:19px;height:19px;}
+  .cab[data-theme]:has(.report-dock) .report-dock nav a[aria-current] { box-shadow:inset 2px 0 var(--signal); border-radius:0 3px 3px 0; }
+  .cab[data-theme]:has(.report-dock) .report-dock .dock-tools > .cab-theme button {min-height:34px;}
+  .cab[data-theme]:has(.report-dock) .dock-panel {background:var(--quiet);border-color:var(--frame);}
+}
+@media (min-width:861px) {
+  .cab[data-theme]:has(.report-dock) .cab-top .unda-switch {border:0;background:none;padding:0;gap:24px;}
+  .cab[data-theme]:has(.report-dock) .cab-top .unda-switch a {background:none;box-shadow:none;border-radius:0;border-bottom:2px solid transparent;padding:6px 0;}
+  .cab[data-theme]:has(.report-dock) .cab-top .unda-switch a[aria-current] {border-color:var(--ink);}
+}
+
+/* One content column. Use structure and type to separate work, reserving the
+   highlighted surface for selections and notices that merit attention. */
+@media screen {
+  :root .cab[data-theme] {
+    --unda-graphite: 1;
+    font-variant-numeric:tabular-nums;
+    font-kerning:normal;
+    line-height:1.65;
+    color:var(--ink);
+    accent-color:var(--signal);
+  }
+  .cab[data-theme] .cab-main {min-width:0;gap:clamp(22px,2.2vw,32px);}
+  .cab[data-theme] .cab-main :where(h1,h2,h3) {text-wrap:balance;line-height:1.35;}
+  .cab[data-theme] .cab-main > :is(div,section):not(.ov,.fs-reader,.cab-focus) > h1,
+  .cab[data-theme] .cab-main > h1 {
+    margin:6px 0 12px;font-size:clamp(1.875rem,3vw,2.375rem);
+    letter-spacing:-.038em;font-weight:650;line-height:1.25;
+  }
+  .cab[data-theme] :where(.cab-panel,.cab-focus) > h2 {font-weight:610;letter-spacing:-.025em;font-size:clamp(1.2rem,2vw,1.5rem);}
+  :root .cab[data-theme] .cab-tag {font-weight:520;font-size:.875rem;color:var(--muted);}
+  :root .cab[data-theme] :is(.cab-panel,.cab-focus) {
+    border:0;border-top:1px solid var(--frame);border-radius:0;
+    padding:clamp(18px,2.3vw,28px) 0 0;
+    gap:16px;box-shadow:none;background:none;color:var(--ink);
+  }
+  .cab[data-theme] .cab-focus>span {font-size:.875rem;color:var(--muted);font-weight:530;}
+  .cab[data-theme] .cab-focus :is(p,p b) {color:var(--ink);}
+  .cab[data-theme] :is(.cab-panel,.cab-focus)>p {max-width:78ch;text-wrap:pretty;}
+  .cab[data-theme] .cab-focus .cab-actions {gap:14px 22px;}
+  .cab[data-theme] .cab-focus>h2 {font-size:clamp(1.5rem,2.4vw,2rem);font-weight:600;}
+  .cab[data-theme] :is(.cab-button,.cab-focus .cab-button) {
+    color:var(--on-accent);background:var(--accent);border-radius:4px;
+    font-size:.9375rem;font-weight:560;line-height:1.45;padding:10px 19px;
+    min-height:44px;max-width:100%;white-space:normal;text-align:center;box-shadow:none;
+  }
+  .cab[data-theme] .cab-button:hover:not(:disabled) {color:var(--on-accent);background:var(--accent-strong);}
+  .cab[data-theme] button:disabled {cursor:not-allowed;}
+  .cab[data-theme] .cab-button:disabled {opacity:.56;}
+  .cab[data-theme] :where(.cab-main,.cab-top,.cab-menu,.report-dock) :focus-visible {
+    outline-offset:3px;outline:2px solid var(--signal);
+  }
+  .cab[data-theme] .cab-grid {background:var(--line);gap:1px;border-block:1px solid var(--line);}
+  .cab[data-theme] .cab-grid a {padding:20px;border-radius:0;background:var(--canvas);border:none;}
+  .cab[data-theme] .cab-grid a:hover {background:var(--quiet);}
+  .cab[data-theme] .cab-grid a strong {font-size:1rem;}
+  .cab[data-theme] :is(.cab-notice,.cab-alert,.cab-main .cab-alert) {
+    display:block;padding:13px 16px;background:var(--quiet);border:0;border-left:2px solid var(--signal);
+    line-height:1.65;border-radius:0;box-shadow:none;color:var(--ink);font-size:.9375rem;
+  }
+  .cab[data-theme] :is(.cab-main .cab-alert,.cab-alert[role=alert]) {border-left-color:var(--danger);color:var(--danger);background:var(--danger-soft);}
+  .cab[data-theme] .cab-editor {gap:20px;}
+  .cab[data-theme] .cab-editor label {font-weight:525;line-height:1.5;}
+  .cab[data-theme] :is(.cab-editor,.cab-url) :is(input:not([type=checkbox],[type=radio],[type=hidden]),textarea,select),
+  .cab[data-theme] .cab-main .cab-editor textarea {
+    color:var(--ink);background:var(--quiet);border:1px solid var(--frame);
+    font-size:1rem;line-height:1.6;border-radius:4px;padding:10px 13px;min-height:44px;
+  }
+  .cab[data-theme] .cab-editor :is(input,textarea)[aria-invalid=true] {border-color:var(--danger);}
+  .cab[data-theme] .cab-editor :is(input,textarea)::placeholder {opacity:1;color:var(--muted);}
+  .cab[data-theme] .cab-main .cab-tool {color:var(--signal);font-size:.9375rem;}
+  .cab[data-theme] .cab-actions[aria-label="აქტიური ბრენდი"] {gap:8px 20px;border-bottom:1px solid var(--line);}
+  .cab[data-theme] .cab-actions[aria-label="აქტიური ბრენდი"] :is(b,button) {
+    display:inline-flex;align-items:center;padding:9px 0;font-weight:530;
+    min-height:42px;font-size:.9375rem;text-decoration:none;color:var(--muted);border-bottom:2px solid transparent;
+  }
+  .cab[data-theme] .cab-actions[aria-label="აქტიური ბრენდი"] :is(b,button:hover) {border-color:var(--signal);color:var(--ink);}
+  .cab[data-theme] .policy-links {font-size:.875rem;padding-block:22px;}
+  .cab[data-theme] .cab-menu a {border-radius:4px;}
+  .cab[data-theme] .dock-area {background:none;border-radius:0;padding-inline:0;}
+  .cab[data-theme] .dock-badge {border-radius:3px; font-size:.8125rem;}
+  .cab[data-theme] .dock-panel .auth-text-button {border-radius:4px;}
+  .cab[data-theme] .cab-body:has(.report-dock a[href="/account"][aria-current]) + .policy-links {
+    margin-top:32px;max-width:1180px;border-top:1px solid var(--line);justify-content:flex-start;
+  }
+  /* Keep legal links in settings and all subscription and checkout contexts. */
+  .cab[data-theme] .cab-body:has(.cab-main>.report-dock a[aria-current][href*="tab="]):not(:has(a[aria-current][href*="tab=subscription"])) + .policy-links {display:none;}
+}
+@media screen and (max-width:640px) {
+  .cab[data-theme]:has(.cab-main>.report-dock) .cab-body {padding-block:18px 0;}
+  .cab[data-theme] .cab-main {gap:19px;}
+  .cab[data-theme] .cab-panel .cab-actions {gap:12px 18px;}
+  .cab[data-theme] .cab-main .cab-focus>h2 {font-size:1.4rem;}
+  .cab[data-theme] .cab-main>.cab-focus {gap:13px;}
+  .cab[data-theme] .cab-body .cab-main>div:not(.ov,.fs-reader)>h1 {font-size:1.75rem;}
+  .cab[data-theme] .cab-main .cab-row {gap:10px;}
+}
+@media screen and (min-width:1024px) and (max-height:820px) {
+  .cab[data-theme]:has(.cab-main>.report-dock) .cab-body {padding-block:24px 0;}
+}
+@media screen and (max-height:730px) and (min-width:1024px) {
+  .cab[data-theme]:has(.report-dock) .report-dock-inner {padding-block:14px;gap:16px;}
+  .cab[data-theme]:has(.report-dock) .report-dock nav a {min-height:40px;}
+  .cab[data-theme] .dock-tools {gap:6px;padding-top:10px;}
+}
