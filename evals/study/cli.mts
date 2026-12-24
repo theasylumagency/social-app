@@ -26,6 +26,8 @@ const record = async (run: BrandModelRun) => {
   costs.push({ step: run.step, model: run.model, input, output, searches, seconds: Math.round(run.durationMs / 1000), errors: run.validationErrors.length,
     usd: usageCost({ model: run.model, day: now.toISOString().slice(0, 10), long: false, input, cached: u.input_tokens_details?.cached_tokens ?? 0,
       cacheWrite: u.input_tokens_details?.cache_write_tokens ?? 0, output, searches, seconds: 0 }) })
+  const last = costs.at(-1)!
+  console.log(run.step, "·", run.model, "·", last.seconds + "s", "·", last.usd === null ? "no listed price" : "$" + last.usd.toFixed(3))
   if (run.validationErrors.length) console.warn(run.step, run.validationErrors)
 }
 const model = (stage: StudyStage) => createBrandReasoner(record, studyModel(stage))

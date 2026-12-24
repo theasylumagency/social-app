@@ -26,7 +26,16 @@ npm run eval:study -- https://unda.pro/
 OPENAI_STUDY_HARD_MODEL=gpt-6.2-sol npm run eval:study -- https://unda.pro/
 ```
 
-საჭიროა `OPENAI_API_KEY` ფაილში `.env.local`. ბაზა არ სჭირდება. ბრძანება ტექსტს და თითო ეტაპის ფასს აჩვენებს და `.local/` საქაღალდეში ინახავს.
+სერვერზე ცალკე საქაღალდიდან, იმ გასაღებით, რომელსაც აპი იყენებს. ცოცხალ აპსა და ბაზას არ ეხება:
+
+```bash
+sudo -Hu ubuntu bash -c 'cd && git clone --depth 1 -b short-study https://github.com/theasylumagency/social-app.git unda-study && cd unda-study && npm ci'
+sudo systemd-run --quiet --wait --pipe --collect --uid=ubuntu --gid=ubuntu --working-directory=/home/ubuntu/unda-study \
+  -p EnvironmentFile=/etc/unda-social/openai.env -p NoNewPrivileges=true -p RuntimeMaxSec=1800 \
+  /usr/local/bin/node --import tsx evals/study/cli.mts https://unda.pro/
+```
+
+`npm run` ვარიანტს პროექტის საქაღალდე და `OPENAI_API_KEY` ფაილში `.env.local` სჭირდება. ბაზა არ სჭირდება. ბრძანება ტექსტს და თითო ეტაპის ფასს აჩვენებს და `.local/` საქაღალდეში ინახავს.
 
 ## ერთ ბრენდზე ერთხელ
 
