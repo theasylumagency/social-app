@@ -167,12 +167,16 @@ async function trial(t: TestContext) {
   const account={user:{id:user.ownerId,emailVerified:true},session:{id:user.sessionId}}
   const calls:string[]=[]
   let grant=true
+  let scopes=true
   const graph=createMetaClient(pilot.graph,async(input,init)=>{
     const req=new Request(input,init)
     const path=new URL(req.url).pathname.replace(/^\/v27\.0\//,"")
     calls.push(path)
     if(req.method==="POST"&&path==="oauth/access_token")return Response.json({access_token:token})
     assert.equal(req.method,"GET")
+    if(path==="me/permissions")return Response.json({data:["pages_show_list","pages_read_engagement",
+      ...(scopes?["business_management"]:[])].map(permission=>({permission,status:"granted"}))})
+    if(path===pilot.graph.businessId+"/owned_pages")return Response.json({data:grant?[{id:"123456",name:"UNDA"}]:[]})
     if(path==="me/accounts")return Response.json({data:[{id:"99",name:"FOREIGN_PAGE",tasks:[]},
       ...(grant?[{id:"123456",name:"UNDA",tasks:["ANALYZE"]}]:[])]})
     if(path==="123456")return Response.json({id:"123456",access_token:"only-temporary-page"})
@@ -187,6 +191,7 @@ async function trial(t: TestContext) {
     const html=await res.text()
     assert.equal(res.status,200)
     assert.match(html,/www.facebook.com\/v27\.0\/dialog\/oauth/)
+    assert.match(html,/config_id=1133523323058693/)
     const state=html.match(/state=([A-Za-z0-9_-]{43})/)?.[1]
     assert.ok(state)
     return callbackPath+"?state="+state
@@ -203,9 +208,10 @@ async function trial(t: TestContext) {
     assert.doesNotMatch(cookie,/single-use-code|fake-user|only-temporary/)
     return {cookie,id:cookie.split("=")[1]!,path}
   }
-  return {pool,calls,run,start,login,account,revoke:()=>{grant=false}}
+  return {pool,calls,run,start,login,account,revoke:()=>{grant=false},decline:()=>{scopes=false}}
 }
 
+const discoverySteps=["me/permissions","me/accounts","4568349533377368/owned_pages"]
 test("Full direct HTTP/Graph trial confirms exactly the active Page once without changing Zernio",database,async t=>{
   const {pool,run,calls,login}=await trial(t)
   const initial=await pool.query("select * from social_provider_account_bindings")
@@ -223,7 +229,7 @@ test("Full direct HTTP/Graph trial confirms exactly the active Page once without
   assert.doesNotMatch(done,/FOREIGN_PAGE|single-use-code|fake-user|only-temporary/)
   assert.match(result.headers.get("set-cookie")!,/Max-Age=0/)
   assert.equal((await run(trialPath,"action=confirm&trial="+id,cookie)).status,400)
-  assert.deepEqual(calls,["oauth/access_token","me/accounts","me/accounts","123456","me"])
+  assert.deepEqual(calls,["oauth/access_token",...discoverySteps,...discoverySteps,"123456","me"])
   assert.deepEqual((await pool.query("select * from social_provider_account_bindings")).rows,initial.rows)
   assert.equal((await pool.query("select * from meta_trial_selections")).rowCount,0)
 })
@@ -258,5 +264,17 @@ test("Cancel and missing Page remove tokens and never request a Page grant",data
   assert.equal(failure.status,400)
   assert.doesNotMatch(await failure.text(),/FOREIGN_PAGE/)
   assert.equal((await pool.query("select * from meta_trial_selections")).rowCount,0)
-  assert.deepEqual(calls,["oauth/access_token","oauth/access_token","me/accounts"])
+  assert.deepEqual(calls,["oauth/access_token","oauth/access_token",...discoverySteps])
+})
+
+test("Business grant removed after preview cannot be reused or bypassed with the pinned ID",database,async t=>{
+  const {pool,run,calls,login,decline}=await trial(t)
+  const {cookie,id}=await login()
+  assert.equal((await run(trialPath,undefined,cookie)).status,200)
+  decline()
+  const failure=await run(trialPath,"action=confirm&trial="+id,cookie)
+  assert.equal(failure.status,400)
+  assert.match(await failure.text(),/საჭირო ნებართვები არასრულია/)
+  assert.deepEqual(calls,["oauth/access_token",...discoverySteps,"me/permissions"])
+  assert.equal((await pool.query("select * from meta_trial_selections")).rowCount,0)
 })

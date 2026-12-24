@@ -4,6 +4,7 @@ export type MetaConfig = {
   appId: string
   appSecret: string
   configId: string
+  businessId?: string
   version: string
   redirectUri: string
 }
@@ -12,7 +13,7 @@ export type MetaPage = { id: string; name: string; tasks: string[] }
 
 /** Never include OAuth material, URLs, upstream errors, or raw Graph objects. */
 export class MetaGraphError extends Error {
-  constructor(readonly code: "configuration" | "input" | "response" | "unavailable" | "denied" | "mismatch" | "limit") {
+  constructor(readonly code: "configuration" | "input" | "response" | "unavailable" | "denied" | "mismatch" | "limit" | "permissions" | "empty") {
     super("Facebook request failed: " + code)
     this.name = "MetaGraphError"
   }
@@ -62,8 +63,9 @@ async function readBody(response: Response) {
  * The trusted caller chooses a fixed registered callback and a User token configuration.
  * It must validate the single-use state and session before calling exchange. */
 export function createMetaClient(config: MetaConfig, fetchImpl: typeof fetch = fetch) {
-  const { appId, appSecret, configId, version, redirectUri } = config
+  const { appId, appSecret, configId, businessId, version, redirectUri } = config
   if (!numericId(appId) || !numericId(configId) || !opaque(appSecret)
+    || (businessId !== undefined && !numericId(businessId))
     || !/^v[1-9]\d\.0$/.test(version) || redirectUri !== "https://app.unda.pro/api/meta/callback") {
     throw new MetaGraphError("configuration")
   }
@@ -87,21 +89,24 @@ export function createMetaClient(config: MetaConfig, fetchImpl: typeof fetch = f
     if (!opaque(token)) throw new MetaGraphError("input")
     const url = new URL(graph + path)
     url.searchParams.set("fields", fields)
-    if (path === "me/accounts") url.searchParams.set("limit", String(pageSize))
+    if (path === "me/accounts" || path.endsWith("/owned_pages")) url.searchParams.set("limit", String(pageSize))
     if (after) url.searchParams.set("after", after)
     url.searchParams.set("appsecret_proof", createHmac("sha256", appSecret).update(token).digest("hex"))
     return request(url, { method: "GET", signal, headers: { Accept: "application/json", Authorization: "Bearer " + token } })
   }
 
-  async function list(token: string, signal: AbortSignal) {
+  async function list(token: string, signal: AbortSignal, portfolio = false) {
+    if (portfolio && !businessId) throw new MetaGraphError("configuration")
+    const path = portfolio ? businessId + "/owned_pages" : "me/accounts"
     const pages = new Map<string, MetaPage>()
     const cursors = new Set<string>()
     let after: string | undefined
     for (let i = 0; i < 10; i++) {
-      const result = await get("me/accounts", "id,name,tasks", token, signal, after)
+      const result = await get(path, portfolio ? "id,name" : "id,name,tasks", token, signal, after)
       if (!Array.isArray(result.data) || result.data.length > pageSize) throw new MetaGraphError("response")
       for (const entry of result.data) {
-        const { id, name, tasks } = object(entry)
+        const { id, name, tasks: supplied } = object(entry)
+        const tasks = portfolio ? [] : supplied
         if (!numericId(id) || pages.has(id) || !Array.isArray(tasks) || tasks.length > 64 ||
           !tasks.every(task => typeof task === "string" && /^[A-Z0-9_]{1,80}$/.test(task))) {
           throw new MetaGraphError("response")
@@ -119,6 +124,32 @@ export function createMetaClient(config: MetaConfig, fetchImpl: typeof fetch = f
       after = cursor
     }
     throw new MetaGraphError("limit")
+  }
+
+  // Business discovery never asks Graph for a known Page to compensate for
+  // a missing list. The allowlist is applied only to provider-discovered IDs.
+  async function discover(token: string, signal: AbortSignal) {
+    const grants = await get("me/permissions", "permission,status", token, signal)
+    if (!Array.isArray(grants.data)) throw new MetaGraphError("response")
+    const rows = grants.data.map(object)
+    for (const scope of ["pages_show_list", "pages_read_engagement", "business_management"]) {
+      const entries = rows.filter(row => row.permission === scope)
+      if (entries.length !== 1 || entries[0]?.status !== "granted") throw new MetaGraphError("permissions")
+    }
+    const personal = await list(token, signal)
+    const owned = await list(token, signal, true)
+    if (!owned.length) throw new MetaGraphError("empty")
+    // Business ownership alone is not proof of access. verifyPage also
+    // requires a newly issued Page credential and its independent identity.
+    if (!personal.length) {
+      console.info("UNDA_META_TRIAL discovered via business")
+      return owned
+    }
+    const names = new Map(owned.map(p => [p.id,p.name]))
+    const common = personal.filter(p => names.get(p.id) === p.name)
+    if (!common.length) throw new MetaGraphError("mismatch")
+    console.info("UNDA_META_TRIAL discovered via both lists")
+    return common
   }
 
   // Only for an already verified active native ID, supplied by the private server configuration.
@@ -174,6 +205,7 @@ export function createMetaClient(config: MetaConfig, fetchImpl: typeof fetch = f
     async trialPage(userToken: string, pageId: string): Promise<MetaPage | null> {
       if (!numericId(pageId)) throw new MetaGraphError("input")
       const signal = AbortSignal.timeout(15_000)
+      if (businessId) return (await discover(userToken,signal)).find(p => p.id === pageId) ?? null
       const pages = await list(userToken, signal)
       if (pages.length) return pages.find(p => p.id === pageId) ?? null
       console.info("UNDA_META_TRIAL selection empty")
@@ -182,12 +214,12 @@ export function createMetaClient(config: MetaConfig, fetchImpl: typeof fetch = f
     async verifyPage(userToken: string, pageId: string, checkPinned = false): Promise<MetaPage> {
       if (!numericId(pageId)) throw new MetaGraphError("input")
       const signal = AbortSignal.timeout(15_000)
-      const pages = await list(userToken, signal)
-      if (checkPinned && !pages.length) return pinned(userToken, pageId, signal)
+      const pages = businessId ? await discover(userToken,signal) : await list(userToken, signal)
+      if (!businessId && checkPinned && !pages.length) return pinned(userToken, pageId, signal)
       const page = pages.find(p => p.id === pageId)
       if (!page) throw new MetaGraphError("mismatch")
       // Ask for the selected Page's token only, then verify who that token actually represents.
-      const grant = await get(pageId, "id,access_token", userToken, signal)
+      const grant = await get(page.id, "id,access_token", userToken, signal)
       if (grant.id !== page.id || !opaque(grant.access_token) || grant.access_token === userToken) {
         throw new MetaGraphError("mismatch")
       }

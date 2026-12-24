@@ -112,8 +112,9 @@ export async function metaTrialRequest(r:Request,d:MetaTrialDeps) {
     const token=await d.store.take(scope,trial)
     if(!token)return fail("expired")
     if(action==="cancel")return fail("cancelled",200)
-    const page=await d.graph.verifyPage(token,d.pilot.pageId,true)
+    const page=await d.graph.verifyPage(token,d.pilot.pageId)
     if(page.id!==d.pilot.pageId || !await d.active())return fail("missing")
+    console.info("UNDA_META_TRIAL business page verified")
     return render({step:"success",name:page.name},200,true)
   } catch(error) {
     // Only fixed labels can reach service logs. Callback URLs, provider text and IDs stay private.
@@ -121,6 +122,7 @@ export async function metaTrialRequest(r:Request,d:MetaTrialDeps) {
     const kind=error instanceof MetaGraphError?error.code:"request"
     console.warn("UNDA_META_TRIAL",stage,kind)
     if(isCallback)return back("unavailable")
+    if(error instanceof MetaGraphError && (error.code==="permissions"||error.code==="empty"))return fail(error.code)
     if(error instanceof MetaGraphError && error.code==="mismatch")return fail("missing")
     if(error instanceof Error && error.message==="Meta trial rate limited")return fail("limited",429)
     return fail("unavailable",503)

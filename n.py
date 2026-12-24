@@ -18,10 +18,10 @@ spec = importlib.util.spec_from_file_location('pilot_release', HERE.with_name('m
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 r, g, v, z, s, need, out = m.r, m.g, m.v, m.z, m.s, m.need, m.out
-s.BASE = '9432ce33ad3d0f462f97840bc8b861bc70102f5a'
+s.BASE = '085529e5f946625c571d55418e4755db64e570c5'
 PREVIOUS = m.PREVIOUS = r.ROOT / s.BASE[:12]
 GRAPH = 'src/infrastructure/meta/graph.ts'
-APP = {GRAPH, 'src/infrastructure/web/meta-trial.ts', 'src/infrastructure/web/meta-trial-view.ts'}
+APP = {GRAPH, 'src/infrastructure/meta/pilot.ts', 'src/infrastructure/web/meta-trial.ts', 'src/infrastructure/web/meta-trial-view.ts'}
 TEST = re.compile(r'tests/meta-[a-z0-9.-]+\.mts')
 UNITS = {'web': r.WEB, 'job': r.JOB, **m.WORKERS}
 
@@ -35,12 +35,14 @@ def manifest(head):
     need(not r.git('diff', '--name-only', '--no-renames', '--diff-filter=DT', s.BASE, head), 'unexpected removal')
     files = []
     for name in r.git('diff', '--name-only', '--no-renames', '-z', s.BASE, head).decode().split('\0'):
-        if name in ('', 'n', 'n.py', 'docs/meta-review.md'):
+        # Documentation and offline ad-consent examples do not ship with the read-only trial.
+        if name in ('', 'n', 'n.py', 'docs/meta-review.md', 'docs/meta-ads.md',
+                    'src/blueprints/social/advertising/promotion-consent.ts', 'tests/promotion-consent.test.mts'):
             continue
         need(name in APP or TEST.fullmatch(name), 'unexpected patch file')
         need(r.git('--literal-pathspecs', 'ls-tree', head, '--', name).startswith(b'100644 blob '), 'file type')
         files.append(name)
-    need(GRAPH in files, 'missing Graph update')
+    need(APP.issubset(files), 'incomplete discovery patch')
     return files
 
 

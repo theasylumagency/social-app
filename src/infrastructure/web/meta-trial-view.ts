@@ -3,7 +3,7 @@ export type TrialView =
   | { step: "login"; url: string }
   | { step: "confirm"; name: string; trial: string }
   | { step: "success"; name: string }
-  | { step: "error"; reason: "expired" | "cancelled" | "missing" | "unavailable" | "limited" }
+  | { step: "error"; reason: "expired" | "cancelled" | "missing" | "unavailable" | "limited" | "permissions" | "empty" }
 
 const escapeHtml = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;")
   .replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;")
@@ -22,8 +22,10 @@ function facebookLogin(input: string) {
 
 const errors = {
   expired: ["შემოწმების დრო ამოიწურა", "თავიდან დაიწყე და შემოწმება იმავე ბრაუზერში დაასრულე."],
-  cancelled: ["შემოწმება შეწყდა", "არსებული კავშირები უცვლელია. შემოწმებას მოგვიანებითაც შეძლებ."],
-  missing: ["გვერდზე წვდომა ვერ დადასტურდა", "შეამოწმე, რომ Facebook-ში მონიშნული გვერდი ემთხვევა UNDA-ში დაკავშირებულს. თუ გვერდი სწორია, საჭიროა ბიზნესპორტფელის უფლებების გადამოწმება. არსებული კავშირი უცვლელია."],
+  cancelled: ["შემოწმება შეწყდა", "არსებული კავშირები უცვლელია. თუ Meta-ში თანხმობა უკვე გაეცი, მისი გაუქმება იქვე შეგიძლია."],
+  missing: ["UNDA-ს გვერდზე წვდომა ვერ დადასტურდა", "გადაამოწმე, რომ Facebook-ზე მხოლოდ ბიზნესპორტფელი „The asylum Agency“ და გვერდი „UNDA“ მონიშნე. შემდეგ თავიდან სცადე."],
+  permissions: ["საჭირო ნებართვები არასრულია", "საჭიროა სამივე უფლება — გვერდების სიის ნახვა, გვერდის მონაცემების წაკითხვა და ბიზნესის მართვა. თუ თანახმა ხარ, გადაამოწმე ნებართვები Facebook-ზე და თავიდან სცადე."],
+  empty: ["Meta-მ გვერდების ცარიელი სია დააბრუნა", "გადაამოწმე, გაძლევს თუ არა შენი როლი „The asylum Agency“-ის ბიზნესპორტფელში „UNDA“-ს გვერდზე წვდომას. შემდეგ თავიდან სცადე იმავე პროფილით."],
   unavailable: ["გვერდი ვერ შევამოწმეთ", "Meta-დან პასუხი ვერ დავადასტურეთ. მოგვიანებით სცადე."],
   limited: ["ცდების ლიმიტი ამოიწურა", "ცოტა ხანს მოიცადე და შემოწმება თავიდან დაიწყე."],
 } as const
@@ -31,30 +33,37 @@ const back = '<a href="/cabinet?tab=connections">კავშირებზე 
 const retry = '<a class="primary" href="/api/meta/trial">თავიდან დაწყება</a>'
 const form = '<form method="post" action="/api/meta/trial">'
 const page = (name: string) => `<div class="page"><span>Facebook გვერდი</span><bdi>${escapeHtml(name)}</bdi></div>`
+const consent = '<p class="note">UNDA-ში დროებითი წვდომა მაქსიმუმ 5 წუთს გაგრძელდება. Meta-ში გაცემული თანხმობა ძალაში რჩება. მისი გაუქმება იქვე შეგიძლია.</p>'
 
 function content(view: TrialView): { title: string; body: string } {
   switch (view.step) {
     case "intro":
       return {
-        title: "შევამოწმოთ Facebook-ის გვერდი",
-        body: `<p>დროებითი წვდომით შევამოწმებთ, შეუძლია თუ არა UNDA-ს შენი გვერდის მონაცემების პირდაპირ Meta-დან წაკითხვა.</p>
-          <p class="note">არაფერი გამოქვეყნდება. არსებული კავშირები უცვლელი დარჩება.</p>
+        title: "ვიპოვოთ UNDA-ს გვერდი Facebook-ზე",
+        body: `<p>დროებითი წვდომით შევამოწმებთ, ჩანს თუ არა UNDA-ს გვერდი Meta-სგან მიღებულ სიაში.</p>
+          <p>ბიზნესის მართვის ნებართვა (<code>business_management</code>) ცვლილებებსაც უშვებს. ამ ტესტში UNDA მხოლოდ მონაცემებს წაიკითხავს.</p>
+          <p class="note">არაფერი გამოქვეყნდება. მუდმივი კავშირი არ შეიქმნება.</p>
+          ${consent}
           ${form}<button class="primary" name="action" value="start">შემოწმების დაწყება</button>${back}</form>`,
       }
     case "login": {
       const url = facebookLogin(view.url)
       if (!url) return content({ step: "error", reason: "unavailable" })
       return {
-        title: "აირჩიე გვერდი Facebook-ზე",
-        body: `<p>შედი იმ პროფილით, რომლითაც ბრენდის გვერდს მართავ. მონიშნე ის გვერდი, რომელიც UNDA-ს უკვე დაუკავშირე.</p>
-          <p class="note">თანხმობის შემდეგ აქ დაბრუნდები და გვერდის სახელს გადაამოწმებ.</p>
+        title: "აირჩიე ბიზნესი და გვერდი",
+        body: `<p>Facebook-ზე მონიშნე მხოლოდ ეს ბიზნესპორტფელი და გვერდი.</p>
+          <div class="page"><span>ბიზნესპორტფელი</span><bdi>The asylum Agency</bdi></div>
+          ${page("UNDA")}
+          <p>ბიზნესის მართვის უფლება ცვლილებებსაც უშვებს. ამ ტესტში UNDA მხოლოდ მონაცემებს წაიკითხავს.</p>
+          ${consent}
           <div class="actions"><a class="primary" href="${url}" rel="noreferrer">Facebook-ზე გადასვლა <span aria-hidden="true">↗</span></a>${back}</div>`,
       }
     }
     case "confirm":
       return {
         title: "ეს შენი ბრენდის გვერდია?",
-        body: `${page(view.name)}<p>დადასტურების შემდეგ მხოლოდ ამ გვერდზე წვდომას შევამოწმებთ. არაფერი გამოქვეყნდება.</p>
+        body: `${page(view.name)}<p>ეს გვერდი Meta-ს სიაში ვიპოვეთ. დადასტურების შემდეგ მხოლოდ ამ გვერდზე წვდომას შევამოწმებთ. არაფერი გამოქვეყნდება.</p>
+          <p class="note">თუ შემოწმებას გააუქმებ, Meta-ში გაცემული თანხმობა ძალაში დარჩება.</p>
           ${form}<input type="hidden" name="trial" value="${escapeHtml(view.trial)}">
             <button class="primary" name="action" value="confirm">დიახ, შეამოწმე</button>
             <button name="action" value="cancel">გაუქმება</button></form>`,
@@ -62,7 +71,9 @@ function content(view: TrialView): { title: string; body: string } {
     case "success":
       return {
         title: "პირდაპირი წვდომა დადასტურდა",
-        body: `${page(view.name)}<p>UNDA-მ ამ გვერდის მონაცემები პირდაპირ Meta-დან წაიკითხა. არსებული კავშირები უცვლელია.</p>
+        body: `${page(view.name)}<p>UNDA-მ გვერდი Meta-სგან მიღებულ სიაში იპოვა, წინასწარ ცნობილი ID-ით ძიების გარეშე. გვერდის მონაცემები პირდაპირ Meta-დან წავიკითხეთ.</p>
+          <p>არსებული კავშირები უცვლელია. მუდმივი კავშირი არ შექმნილა და არაფერი გამოქვეყნებულა.</p>
+          <p class="note">დროებითი წვდომა დასრულდა. Meta-ში გაცემული თანხმობა ძალაში რჩება. მისი გაუქმება იქვე შეგიძლია.</p>
           <div class="actions">${back}</div>`,
       }
     case "error": {

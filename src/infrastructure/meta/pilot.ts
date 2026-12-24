@@ -6,7 +6,8 @@ export const trialPath = "/api/meta/trial"
 export const callbackPath = "/api/meta/callback"
 export type Pilot = { ownerId: string; brandId: string; pageId: string; key: string; graph: MetaConfig }
 
-// These two identifiers are public parameters of the UNDA Pages Read Pilot login dialog.
+// Public IDs for the separate UNDA Business Page Discovery configuration.
+// No user-supplied business or Page ID can change these bounds.
 // The app secret and trial encryption key are provisioned only on the application host.
 export function metaPilot(env: NodeJS.ProcessEnv = process.env): Pilot | null {
   const { META_TRIAL_OWNER_ID: ownerId, META_TRIAL_BRAND_ID: brandId, META_TRIAL_PAGE_ID: pageId,
@@ -20,7 +21,7 @@ export function metaPilot(env: NodeJS.ProcessEnv = process.env): Pilot | null {
     || !/^[A-Za-z0-9+/]{43}=$/.test(key) || Buffer.from(key,"base64").toString("base64") !== key
     || key === env.SOCIAL_CONNECTION_CONTEXT_KEY) return null
   return { ownerId, brandId, pageId, key, graph: {
-    appId:"1717116366864383", configId:"1157543387094052", version:"v27.0",
+    appId:"1717116366864383", configId:"1133523323058693", businessId:"4568349533377368", version:"v27.0",
     redirectUri: metaOrigin + callbackPath, appSecret,
   } }
 }

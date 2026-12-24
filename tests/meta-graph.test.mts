@@ -165,3 +165,49 @@ test("The pinned Page cannot be proven by a public name, a different Page, revok
   await assert.rejects(client.verifyPage(user,"789",true),MetaGraphError)
   assert.equal(requests.length,2)
 })
+
+const businessRights = {data:[...rights.data,{permission:"business_management",status:"granted"}]}
+const portfolio = {data:[{id:selected.id,name:selected.name}]}
+
+function discovery(...responses: unknown[]) {
+  const requests: Request[]=[]
+  const client=createMetaClient({...config,businessId:"654321"}, async (url,init)=>{
+    requests.push(new Request(url,init))
+    return Response.json(responses.shift()??{})
+  })
+  return {client,requests}
+}
+test("Business discovery checks both lists twice; only the selected Page gets a credential",async()=>{
+  const first={data:[{id:"98",name:"different"}],paging:{next:"ignore",cursors:{after:"next"}}}
+  const {client,requests}=discovery(businessRights,listing,first,portfolio,businessRights,listing,portfolio,grant,identity)
+  assert.deepEqual(await client.trialPage(user,selected.id),selected)
+  assert.deepEqual(await client.verifyPage(user,selected.id),selected)
+  assert.deepEqual(requests.map(r=>new URL(r.url).pathname.slice(7)),[
+    "me/permissions","me/accounts","654321/owned_pages","654321/owned_pages",
+    "me/permissions","me/accounts","654321/owned_pages",selected.id,"me",
+  ])
+  assert.ok(requests.every(r=>r.method==="GET"&&new URL(r.url).hostname==="graph.facebook.com"))
+  assert.equal(new URL(requests[3]!.url).searchParams.get("after"),"next")
+})
+test("Business list can prove discovery when the user list is empty, but never proves Page identity alone",async()=>{
+  const {client}=discovery(businessRights,empty,portfolio,businessRights,empty,portfolio,grant,identity)
+  assert.deepEqual(await client.trialPage(user,selected.id),{...selected,tasks:[]})
+  assert.deepEqual(await client.verifyPage(user,selected.id),{...selected,tasks:[]})
+  const noCredential=discovery(businessRights,empty,portfolio,{id:selected.id})
+  await assert.rejects(noCredential.client.verifyPage(user,selected.id),MetaGraphError)
+})
+test("No direct known-ID fallback for missing, conflicting or unowned business assets",async()=>{
+  for(const responses of [
+    [rights], [{data:[...businessRights.data,...rights.data]}],
+    [businessRights,empty,empty], [businessRights,listing,empty],
+    [businessRights,listing,{data:[{id:"777",name:selected.name}]}],
+    [businessRights,listing,{data:[{id:selected.id,name:"different"}]}],
+    [businessRights,empty,{data:[{id:"777",name:selected.name}]}],
+    [businessRights,empty,{data:[...portfolio.data,...portfolio.data]}],
+  ]){
+    const {client,requests}=discovery(...responses)
+    await assert.rejects(client.verifyPage(user,selected.id,true),MetaGraphError)
+    assert.ok(requests.every(r=>!new URL(r.url).pathname.endsWith("/"+selected.id)))
+  }
+  assert.throws(()=>createMetaClient({...config,businessId:"../me"}),MetaGraphError)
+})

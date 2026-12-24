@@ -24,6 +24,11 @@ test("the trial starts with a local, explicit POST and is read-only", () => {
   assert.equal(doc.querySelector("form button[name=action]")?.getAttribute("value"), "start")
   assert.match(doc.body.textContent, /დროებითი წვდომით/)
   assert.match(doc.body.textContent, /არაფერი გამოქვეყნდება/)
+  assert.match(doc.body.textContent, /business_management.*ცვლილებებსაც უშვებს/)
+  assert.match(doc.body.textContent, /მხოლოდ მონაცემებს წაიკითხავს/)
+  assert.match(doc.body.textContent, /მუდმივი კავშირი არ შეიქმნება/)
+  assert.match(doc.body.textContent, /5 წუთ/)
+  assert.match(doc.body.textContent, /Meta-ში გაცემული თანხმობა ძალაში რჩება/)
   assert.equal(doc.links.length, 1)
   assert.equal(doc.links[0]?.getAttribute("href"), "/cabinet?tab=connections")
 })
@@ -35,6 +40,10 @@ test("the only outbound link is a Facebook authorization URL with referrer suppr
   assert.equal(doc.links[0]?.getAttribute("href"), url)
   assert.equal(doc.links[0]?.getAttribute("rel"), "noreferrer")
   assert.match(doc.body.innerHTML, /&amp;config_id=/)
+  assert.match(doc.body.textContent, /მონიშნე მხოლოდ/)
+  assert.deepEqual(Array.from(doc.querySelectorAll("bdi"), b => b.textContent), ["The asylum Agency", "UNDA"])
+  assert.match(doc.body.textContent, /5 წუთ/)
+  assert.match(doc.body.textContent, /Meta-ში გაცემული თანხმობა ძალაში რჩება/)
   for (const invalid of ["javascript:alert(1)", "garbage", url.replace("https:", "http:"),
     url.replace(".com/", ".com.bad.example/"), url.replace("www.", "test@www."),
     url.replace(".com/", ".com:9000/"), url.replace("/dialog/oauth", "/l.php"),
@@ -60,13 +69,27 @@ test("only the trial reference and the requested action are submitted for the ma
   assert.equal(final.forms.length, 0)
   assert.equal(final.links[0]?.getAttribute("href"), "/cabinet?tab=connections")
   assert.match(final.body.textContent, /არსებული კავშირები უცვლელია/)
+  assert.equal(final.querySelector("h1")?.textContent, "პირდაპირი წვდომა დადასტურდა")
+  assert.match(final.body.textContent, /Meta-სგან მიღებულ სიაში იპოვა, წინასწარ ცნობილი ID-ით ძიების გარეშე/)
+  assert.match(final.body.textContent, /დროებითი წვდომა დასრულდა/)
+  assert.match(final.body.textContent, /Meta-ში გაცემული თანხმობა ძალაში რჩება/)
 })
 
 test("failure and cancellation views provide local recovery with no resubmission", () => {
-  for (const reason of ["cancelled", "expired", "unavailable", "limited", "missing"] as const) {
+  for (const reason of ["cancelled", "expired", "unavailable", "limited", "missing", "permissions", "empty"] as const) {
     const doc = render({ step: "error", reason })
     assert.equal(doc.forms.length, 0)
     assert.deepEqual(Array.from(doc.links, a => a.getAttribute("href")),
       [...(reason === "cancelled" ? [] : ["/api/meta/trial"]), "/cabinet?tab=connections"])
   }
+})
+
+test("missing grants and an empty discovery list explain different recovery steps", () => {
+  const rights = render({ step: "error", reason: "permissions" })
+  assert.match(rights.body.textContent, /სამივე უფლება/)
+  assert.match(rights.body.textContent, /გვერდების სიის ნახვა, გვერდის მონაცემების წაკითხვა და ბიზნესის მართვა/)
+  const empty = render({ step: "error", reason: "empty" })
+  assert.match(empty.body.textContent, /ცარიელი სია/)
+  assert.match(empty.body.textContent, /როლი.*The asylum Agency.*UNDA/)
+  assert.doesNotMatch(empty.body.textContent, /პირდაპირი წვდომა დადასტურდა/)
 })
