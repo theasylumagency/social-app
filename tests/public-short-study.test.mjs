@@ -32,3 +32,17 @@ test("no public text promises the first-week plan for free", () => {
   assert.doesNotMatch(JSON.stringify(pages), /ერთ ბრენდზე ერთხელ/)
   assert.match(pages.privacy.sections[6].join(" "), /OpenAI-ს, რომელიც მონაცემებს საქართველოს გარეთ/)
 })
+
+test("the prior Zernio disclosure upgrades once and preserves ordinary connections and user choices",()=>{
+  const [title,...lines]=pages.privacy.sections[3]
+  const block=parts=>'<section id="part-4"><h2>'+title+'</h2>'+parts.map(x=>'<p>'+x+'</p>').join("")+'</section>'
+  const old=page("privacy",24,html=>html.replace(block(lines),block(lines.slice(0,2))))
+  assert.match(old,/Zernio/)
+  assert.doesNotMatch(old,/business_management/)
+  const draft=refreshPolicy(old,"privacy")
+  assert.ok(draft.includes(block(lines)))
+  assert.match(draft,/Business integrations/)
+  assert.match(draft,/ხუთი წუთი/)
+  assert.equal(refreshPolicy(draft,"privacy"),draft)
+  assert.throws(()=>refreshPolicy(old.replace("Zernio","Another provider"),"privacy"),/Unexpected section privacy\/4/)
+})
