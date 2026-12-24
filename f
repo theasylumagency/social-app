@@ -42,4 +42,18 @@ LEFT JOIN social_provider_account_bindings x ON x.publishing_account_id=a.id AND
 WHERE a.channel='facebook' GROUP BY 1,2,3,4,5;
 SELECT 'GLOBAL_NATIVE_INDEX',indisunique,indisvalid FROM pg_index
  WHERE indexrelid=to_regclass('social_publishing_accounts_native_idx'); COMMIT;"""))
+print('Verified incoming account events UTC | status | attempts | local account status')
+print(r.sql("""BEGIN READ ONLY;
+SELECT to_char(e.received_at AT TIME ZONE 'UTC','HH24:MI:SS'),e.event_type,e.status,e.processing_attempts,
+coalesce(a.channel,'no_match'),coalesce(a.connection_status,'unknown')
+FROM social_provider_webhook_events e LEFT JOIN social_provider_account_bindings a
+ ON a.provider=e.provider AND a.provider_account_ref=e.payload#>>'{data,object,id}'
+WHERE e.provider='zernio' AND e.event_type IN ('account.connected','account.disconnected')
+AND e.received_at>now()-interval '4 hours' ORDER BY e.received_at DESC LIMIT 10; COMMIT;"""))
+print('Active social jobs', len([ln for ln in r.run('systemctl','list-units','--no-pager','--plain','--no-legend','--state=active').decode().splitlines() if re.match('unda-[^ ]*(social|zernio|webhook|publish)',ln)]))
+print('Publishing enabled', r.environment().get('SOCIAL_PUBLISHING_ENABLED')=='true')
+print('Annual pilot verification: count, exact full credit and total, renewal on')
+print(r.sql("""BEGIN READ ONLY;
+SELECT count(*),count(*) FILTER(WHERE credit=59900 AND amount=539100),count(*) FILTER(WHERE renew)
+ FROM sandbox_pilot_annual WHERE plan='studio' AND starts_at>now()-interval '2 hours'; COMMIT;"""))
 PY
