@@ -32,7 +32,9 @@ def probes(run, need, out, credential, direct=False):
             need(headers.get('location') in (host+'/','/'),'redirect destination')
         request('/api/auth/sign-up/email',[403],{})
         request('/api/auth/get-session',[200])
-        request('/api/visuals/generate',[401,403],{})
+        request('/api/visuals/generate',[404],{})
+        request('/cabinet/brand?visual=generate',[401,403],{})
+        request('/sandbox/manage?section=credits',[401,403],{})
         request('/api/meta/trial',[401,403])
         request('/api/beta/member',[404])
         for path in ('/api/webhooks/zernio','/api/billing/bog/callback'):
@@ -57,7 +59,8 @@ def probes(run, need, out, credential, direct=False):
     else:
         for path in ('/cabinet','/admin'):
             request(path,[302],cookie=cookie)
-        request('/api/visuals/generate',[401,403],{},cookie)
+        request('/cabinet/brand?visual=generate',[401,403],{},cookie)
+        request('/sandbox/manage?section=credits',[401,403],{},cookie)
         request('/api/meta/trial',[401,403],cookie=cookie)
     doc=request('/api/meta/review',[200],{'action':'start'},cookie)[1]
     href=re.search(r'href="(https://www.facebook.com/[^"]+)"',doc)
