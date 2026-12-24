@@ -6,12 +6,13 @@ import {createConnectionContextCipher} from "./src/infrastructure/zernio/connect
 import {metaPilot} from "./src/infrastructure/meta/pilot.ts"
 import {createFacebook} from "./src/infrastructure/meta/facebook.ts"
 
-const pool=new pg.Pool({connectionString:process.env.DATABASE_URL,options:"-c default_transaction_read_only=on"})
+const pool=new pg.Pool({host:"/var/run/postgresql",database:"unda",user:"unda",connectionTimeoutMillis:6000,options:"-c default_transaction_read_only=on"})
 let stage=1
 const n=x=>Number.isSafeInteger(x)&&x>=0?String(x):"-"
 async function check(){
   const pilot=metaPilot()
   if (!pilot)throw Error()
+  stage=11
   const {rows}=await pool.query("SELECT s.space,s.page,s.iv,s.tag,s.ciphertext,p.post_id FROM facebook_spaces s JOIN facebook_posts p ON p.space=s.space AND p.page=s.page WHERE s.owner_id=$1 AND s.brand_id=$2 AND s.page->>'id'=$3 AND p.status='published' AND s.expires_at IS NULL ORDER BY p.published_at DESC LIMIT 1",[pilot.ownerId,pilot.brandId,pilot.pageId])
   stage=2
   const row=rows[0]
@@ -57,4 +58,4 @@ async function check(){
   if(r.comments==null)await probe("EDGE_C","/comments",{limit:"0",summary:"true",filter:"stream"})
   console.log("FB_CHECK OK")
 }
-try{await check()}catch{console.log("FB_CHECK STAGE",stage);process.exitCode=1}finally{await pool.end()}
+try{await check()}catch(e){console.log("FB_CHECK STAGE",stage,/^[0-9A-Z]{5,12}$/.test(e.code??"")?e.code:"NA");process.exitCode=1}finally{await pool.end()}

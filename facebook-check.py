@@ -20,7 +20,7 @@ def main():
     for name in ['q','facebook-check.py','facebook-check.mjs']:
         assert here.with_name(name).read_bytes()==r.blob(head,name)
     env=r.environment()
-    keys=('DATABASE_URL','META_APP_SECRET','META_TRIAL_ENABLED','META_TRIAL_PAGE_ID','META_TRIAL_BRAND_ID','META_TRIAL_OWNER_ID',
+    keys=('META_APP_SECRET','META_TRIAL_ENABLED','META_TRIAL_PAGE_ID','META_TRIAL_BRAND_ID','META_TRIAL_OWNER_ID',
           'META_TRIAL_KEY','BETTER_AUTH_URL','SOCIAL_PUBLISHING_ENABLED','BILLING_MODE','UNDA_ACCESS_MODE')
     child={k:env[k] for k in keys if k in env}
     assert child['UNDA_ACCESS_MODE']=='closed-beta'
