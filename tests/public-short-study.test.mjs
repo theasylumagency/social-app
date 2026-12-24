@@ -7,18 +7,20 @@ const page = (slug, date, change = html => html) => change('<div class="policy-n
   "</div></aside>" + pages[slug].sections.map(([title, ...lines], i) => '<section id="part-' + (i + 1) + '"><h2>' + title + "</h2>" + lines.map(line => "<p>" + line + "</p>").join("") + "</section>").join("") +
   '<p class="policy-date">' + identity + "<br>განახლებულია 2026 წლის " + date + " დეკემბერს.</p>")
 
-test("policy pages take the one-per-brand rule once and accept only a known published section", () => {
-  for (const [slug, date] of [["terms", 20], ["privacy", 22], ["refunds", 12]]) {
+test("policy pages describe the short study and accept only a known published section", () => {
+  for (const [slug, date] of [["terms", 20], ["privacy", 22]]) {
     const html = refreshPolicy(page(slug, date), slug)
     assert.ok(html.includes("<br>" + pages[slug].updated + "</p>"))
     assert.equal(refreshPolicy(html, slug), html)
   }
-  assert.throws(() => refreshPolicy(page("refunds", 12, html => html.replace("30-დღიან ვადას", "60-დღიან ვადას")), "refunds"), /Unexpected section/)
+  assert.throws(() => refreshPolicy(page("terms", 20, html => html.replace("ერთ მზა პოსტს", "ორ მზა პოსტს")), "terms"), /Unexpected section/)
   assert.throws(() => refreshPolicy(page("terms", 20, html => html + "<br>განახლებულია 2026 წლის 12 დეკემბერს.</p>"), "terms"), /policy date/)
 })
 test("no public text promises the first-week plan for free", () => {
   const free = [...pages.terms.sections[1], ...pages.privacy.sections[1]].join(" ")
   assert.doesNotMatch(free, /პირველი კვირის გეგმ/)
   assert.match(free, /ერთ მზა პოსტს/)
-  assert.match(pages.refunds.sections[1].join(" "), /გარანტია ერთ ბრენდზე ერთხელ მოქმედებს/)
+  // The money-back terms are the ones already published.
+  assert.doesNotMatch(JSON.stringify(pages), /ერთ ბრენდზე ერთხელ/)
+  assert.match(pages.privacy.sections[6].join(" "), /OpenAI-ს, რომელიც მონაცემებს საქართველოს გარეთ/)
 })

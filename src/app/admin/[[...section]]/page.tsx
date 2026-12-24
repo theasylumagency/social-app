@@ -43,7 +43,7 @@ export default async function AdminPage({ params, searchParams }: Props) {
     if (!detail) notFound()
     view = <PersonView detail={detail} items={items.filter(i => i.ownerId === detail.person.id)} rate={rate} testing={testing} />
   } else if (section === "people") {
-    view = <PeopleView people={await listPeople(pool, current)} search={text("q")} filter={text("show")} stats={studyAdmin(user)} claim={text("saved") === "1" ? "saved" : text("issue") === "claim" ? "none" : ""} />
+    view = <PeopleView people={await listPeople(pool, current)} search={text("q")} filter={text("show")} stats={studyAdmin(user)} />
   } else if (section === "money") {
     view = <MoneyView {...await readMoney(pool)} testing={testing} />
   } else if (section === "costs") {

@@ -1,4 +1,3 @@
-import { recordRefund } from "../brand/claims"
 import { randomUUID } from "node:crypto"
 import type { Pool, PoolClient } from "pg"
 import { ensurePersonalWorkspace } from "../../infrastructure/postgres/workspace-store"
@@ -298,7 +297,6 @@ export async function actOnOffer(pool:Pool,adminId:string,id:string,action:Actio
       requireState(row.amount>0 && row.orderId && ["active","ended"].includes(row.status) && bog.configured())
       await db.query("UPDATE personal_offers SET status='refund_pending',refund_requested_at=now() WHERE id=$1",[id])
       await event(db,id,adminId,"refund_requested")
-      if(row.workspace)await recordRefund(db,row.workspace,false)
     }else{
       requireState(action==="revoke"&&["open","claimed","approved"].includes(row.status)||action==="reject"&&row.status==="claimed")
       const status=action==="reject"?"rejected":"revoked"

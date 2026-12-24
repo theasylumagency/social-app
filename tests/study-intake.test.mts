@@ -181,9 +181,6 @@ test("research POST gates both starts, reserves only on confirmation and keeps e
   replace("../src/lib/brand/access.ts",{subscribed:()=>paid})
   replace("../src/lib/auth/environment.ts",{authOrigin:()=>origin})
   replace("../src/infrastructure/postgres/studio-access.ts",{studioEnabled:()=>true})
-  let taken=false
-  replace("../src/lib/brand/claims.ts",{studyTaken:()=>taken})
-  replace("../src/infrastructure/postgres/workspace-store.ts",{ensurePersonalWorkspace:()=>({workspaceId:"w"})})
   replace("../src/app/_server/auth.ts",{currentSession:()=>({user:{id:"owner",emailVerified:verified}})})
   replace("../src/app/_server/database.ts",{getDatabasePool:()=>({})})
   replace("../src/app/_server/active-brand.ts",{rememberBrand:()=>{}})
@@ -214,15 +211,6 @@ test("research POST gates both starts, reserves only on confirmation and keeps e
   }
   assert.equal((await submit({...start,confirm:""})).status,409)
   assert.equal((await submit({...start,website:input.website,preview:"forged",noSite:"yes"})).status,409)
-  // A site with a study in another account is refused before the review and at the start.
-  taken=true
-  for(const action of ["intake","start"]){
-    const refused=await submit({...start,action,website:input.website})
-    assert.equal(refused.status,409)
-    assert.equal((await refused.json()).issue,"taken")
-  }
-  taken=false
-  assert.equal(admitted,0)
   const draft=await submit({...manual,action:"intake"})
   assert.equal((await draft.json()).name,manual.name)
   assert.equal(admitted,0)

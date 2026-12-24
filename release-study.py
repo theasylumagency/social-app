@@ -37,7 +37,9 @@ PUBLIC_CONF = Path('/etc/nginx/sites-enabled/unda-public')
 PUBLIC_ROOT = re.compile(r'(?m)^[ \t]*root (/var/www/unda-public/cabinet-[a-f0-9]{12});[ \t]*$')
 PAGES = {'index.html': '', 'social/index.html': 'social', 'terms/index.html': 'terms',
          'privacy/index.html': 'privacy', 'refunds/index.html': 'refunds'}
-RULE = 'გარანტია ერთ ბრენდზე ერთხელ მოქმედებს'
+# Only these four change. The refund terms stay as they are.
+EDITED = set(PAGES) - {'refunds/index.html'}
+PROMISE = 'სტრატეგიასა და ერთ მზა პოსტს'
 # Not needed on the server. package.json there belongs to the server.
 LOCAL = {'.env.example', 'package.json', SCRIPT.name}
 ALLOWED = re.compile(r'(?:src|tests|scripts|db/migrations)/[a-zA-Z0-9./_()\[\]-]+')
@@ -72,10 +74,10 @@ def migrated():
     names = r.sql('SELECT name FROM schema_migrations;').splitlines()
     require('0037_personal_offers.sql' in names, 'an earlier migration is missing')
     require(not [x for x in names if x.startswith('0038') and x != MIGRATION], 'another migration 0038')
-    count = int(r.sql("""SELECT (SELECT count(*) FROM pg_class WHERE relnamespace='public'::regnamespace AND relname='brand_claims' AND relkind='r')
-        + (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='model_usage' AND column_name='search_calls');"""))
-    require(count == (2 if MIGRATION in names else 0), 'migration 0038 is incomplete')
-    return count == 2
+    count = int(r.sql("""SELECT count(*) FROM information_schema.columns
+        WHERE table_schema='public' AND table_name='model_usage' AND column_name='search_calls';"""))
+    require(count == (1 if MIGRATION in names else 0), 'migration 0038 is incomplete')
+    return count == 1
 
 
 r.migrated = migrated
@@ -160,11 +162,11 @@ def stage_public(commit):
         r.run('chmod', '-R', 'a+rX,go-w', stage)
         shutil.rmtree(tools)
         after = files_of(stage)
-        require(set(before) == set(after) and {x for x in after if before[x] != after[x]} == set(PAGES), 'unexpected change of the public pages')
+        require(set(before) == set(after) and {x for x in after if before[x] != after[x]} == EDITED, 'unexpected change of the public pages')
         for page in PAGES:
             text = (stage / page).read_text()
             require('მიიღებთ პირველად დიაგნოსტიკას' not in text and 'პირველი კვირის გეგმაში ნახავ' not in text, 'an old promise remains in ' + page)
-        require(RULE in (stage / 'refunds/index.html').read_text(), 'the guarantee rule is missing')
+        require(PROMISE in (stage / 'terms/index.html').read_text(), 'the new terms are missing')
         require(files_of(live) == before, 'the public pages changed meanwhile')
         return {'live': str(live), 'stage': str(stage), 'before': before, 'after': after}
     except BaseException:
@@ -183,7 +185,7 @@ def data_check(release, backup):
     r.data_check(release, backup)
     u.smoke(release)
     p = r.node(release, '--import', 'tsx', 'scripts/check-study.mts', timeout=90, log=-1)
-    line = re.search(rb'^STUDY_DATA_OK \d+ reports, \d+ sites already studied$', p.stdout, re.MULTILINE)
+    line = re.search(rb'^STUDY_DATA_OK \d+ reports$', p.stdout, re.MULTILINE)
     if p.returncode or not line:
         m = re.search(rb'^STUDY_DATA_FAILED ([a-z]+)$', p.stderr or b'', re.MULTILINE)
         raise RuntimeError('free study data check ' + (m[1].decode() if m else 'failed'))
@@ -191,15 +193,9 @@ def data_check(release, backup):
 
 
 def new_app():
-    for page in ('/refunds', '/terms'):
-        require(RULE in g.asset(page).decode(), 'the app shows the old text at ' + page)
+    require(PROMISE in g.asset('/terms').decode(), 'the app shows the old terms')
     require(r.probe('/research/action', 'redirect_url', '-d', 'action=intake', '-H', 'Origin: ' + r.ORIGIN).startswith(r.ORIGIN + '/login?next='),
             'the study form')
-
-
-def secret():
-    # The claims are digests keyed with the account secret. Only its length is looked at.
-    require(len(r.environment().get('BETTER_AUTH_SECRET', '')) >= 32, 'the account secret is missing or short')
 
 
 def dates(commit):
@@ -239,7 +235,7 @@ def change(backup, current, target, record, undo):
             g.restart(backup, current, undo)
         say('STUDY_RESTORED', current.name)
         raise
-    say('STUDY_PUBLIC_OK', len(PAGES), 'pages')
+    say('STUDY_PUBLIC_OK', len(EDITED), 'pages changed')
     say('STUDY_LIVE', target.name)
 
 
@@ -257,14 +253,13 @@ def execute(mode, prefix):
     if mode in ('check', 'prepare'):
         require(not os.path.lexists(release) and not os.path.lexists(backup), 'this commit is already prepared')
         no_drift(current, files)
-        secret()
         r.connection(current)
         say('STUDY_MIGRATION', 'already applied' if migrated() else 'pending')
         probe_public(public_root())
         shutil.rmtree(Path(stage_public(commit)['stage']).parent)
         dates(commit)
         say('STUDY_WORK_IN_PROGRESS', r.busy())
-        say('STUDY_CHECK_OK', len(files), 'files,', len(PAGES), 'public pages')
+        say('STUDY_CHECK_OK', len(files), 'files,', len(EDITED), 'public pages')
         if mode == 'prepare':
             r.stage(current, release, backup, commit, files, app_only=True)
         return
@@ -282,7 +277,6 @@ def execute(mode, prefix):
         for name in files:
             require((release / name).read_bytes() == r.blob(commit, name), 'prepared file changed ' + name)
         host_unchanged(backup, '')
-        secret()
         # A restart would cut off a study or a plan that is being written right now.
         g.ready()
         probe_public(public_root())

@@ -1,7 +1,6 @@
 import { myOffer } from "../../lib/billing/offers"
 import { notFound, redirect } from "next/navigation"
 import { canStartStudy, getFreeStudy } from "../../lib/brand/free-study"
-import { ownerGuaranteeUsed } from "../../lib/brand/claims"
 import { studyAdmin } from "../../lib/brand/study-metrics"
 import { StudyStats } from "./study-stats"
 import { FreeOverview, StudyView } from "../research/study-view"
@@ -141,7 +140,7 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
     {query.issue==="bog"&&<p className="cab-alert" role="alert">გადახდის სტატუსი ვერ გადავამოწმეთ. სანამ ხელახლა გადაიხდი, შეამოწმე შეთავაზება ან მოგვწერე hello@unda.pro-ზე.</p>}
     {query.issue==="website"&&<p role="alert" className="cab-alert">შეამოწმე ვებსაიტის მისამართი. შეგიძლია მიუთითო მხოლოდ დომენი, მაგალითად example.com.</p>}
     {query.issue==="brand"&&<p className="cab-alert" role="alert">ცვლილება ვერ შეინახა. შეამოწმე მონაცემები და ტარიფის ლიმიტი. არქივში გადატანამდე გათიშე აქტიური კავშირები და დაასრულე დაწყებული დაკავშირება.</p>}
-    {tab==="subscription"?personalOffer?null:<Subscription guaranteeUsed={await ownerGuaranteeUsed(pool,user.id,true)} hasStudy={!!study} canStartStudy={eligible} readAt={readAt} current={m} last={last} pending={pending} first={await store.first(user.id)} count={list.length} query={query} pick={pick}/>:
+    {tab==="subscription"?personalOffer?null:<Subscription hasStudy={!!study} canStartStudy={eligible} readAt={readAt} current={m} last={last} pending={pending} first={await store.first(user.id)} count={list.length} query={query} pick={pick}/>:
      dashboard?<Overview gaHost={ga.link?.host??""} key={[brand?.id,tab,range.from,range.to].join("/")} brandId={brand?.id??""} brandName={brand?.name??""}
        accounts={connected.map(a=>a.channel)} last={lastDay} initial={range} details={tab==="results"}>
        {select}

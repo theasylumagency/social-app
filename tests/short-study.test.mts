@@ -15,7 +15,6 @@ import { captureBrandWebsite } from "../src/infrastructure/web/website-discovery
 import { priceExcerpt, switchOptions } from "../src/infrastructure/web/price-switch"
 import { createBrandReasoner, withoutCitations, type BrandModelRun } from "../src/infrastructure/models/brand-reasoning"
 import { studyModel } from "../src/infrastructure/models/runtime-policy"
-import { siteHost } from "../src/lib/brand/claims"
 import { buyers, edit, market, sample, visited } from "./short-study-fixture"
 
 test("the strongest model works only on the strategy and the post", () => {
@@ -129,12 +128,6 @@ test("prices behind a plan switch are read from the site's own script without ru
 test("an ordinary page has no plan switch and an unrelated number is not a price list", () => {
   assert.deepEqual(switchOptions(load("<main><input type=radio><p>249 ₾</p></main>")), [])
   assert.equal(priceExcerpt("var timeout=249;", [{ name: "x", amount: "249", currency: "GEL", kind: "listed", evidence: "" }]), null)
-})
-
-test("only a domain that belongs to one business identifies a brand", () => {
-  assert.equal(siteHost("https://www.UNDA.pro/social"), "unda.pro")
-  assert.equal(siteHost("https://linktr.ee/"), "")
-  assert.equal(siteHost(""), "")
 })
 
 // Both faults come from the first run of the study on unda.pro with real models.

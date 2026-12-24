@@ -17,24 +17,3 @@ LANGUAGE sql AS $$
     least(model_token_count(tokens->'web_search_calls'),1000)::integer)
   ON CONFLICT (id) DO NOTHING
 $$;
-
--- One free study and one money-back guarantee per brand. A key is a keyed digest
--- of the site's domain or of a connected page. It outlives a deleted account,
--- otherwise deleting the account would restore both. An administrator can release
--- a claim, for example when the business has a new owner.
-CREATE TABLE brand_claims (
-  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  kind text NOT NULL CHECK (kind IN ('study','refund')),
-  brand_key text NOT NULL CHECK (brand_key ~ '^[a-f0-9]{64}$'),
-  workspace_id text REFERENCES workspaces(id) ON DELETE SET NULL,
-  -- A refund of a test payment never uses up the guarantee of a real one.
-  test boolean NOT NULL DEFAULT false,
-  created_at timestamptz NOT NULL DEFAULT now(),
-  released_at timestamptz
-);
-CREATE UNIQUE INDEX brand_claim_active ON brand_claims(kind,brand_key,test) WHERE released_at IS NULL;
-CREATE INDEX brand_claim_key ON brand_claims(brand_key,kind);
-
-ALTER TABLE admin_actions DROP CONSTRAINT admin_actions_action_check;
-ALTER TABLE admin_actions ADD CONSTRAINT admin_actions_action_check
-  CHECK (action IN ('request.start','request.complete','request.close','payment.reviewed','claim.study','claim.refund'));

@@ -1,4 +1,3 @@
-import { guaranteeUsed, recordRefund } from "../brand/claims"
 import { randomUUID } from "node:crypto"
 import type { Pool, PoolClient } from "pg"
 import { ensurePersonalWorkspace } from "../../infrastructure/postgres/workspace-store"
@@ -163,8 +162,6 @@ export function sandboxStore(pool: Pool, api: Gateway = flitt) {
         if(current.merchant_id!==flitt.legacyId&&["renew","schedule"].includes(action)
           &&(!current.token_box||!await renewalReady(c)))return false
         if(action==="refund"){
-          // Flitt orders are test payments. A test refund never affects a real guarantee.
-          if(await guaranteeUsed(c,workspaceId,true))return false
           // Record the request before a network call. The worker can safely resume it.
           const result=await c.query(`WITH RECURSIVE chain AS (
             SELECT id,replaces FROM sandbox_checkouts WHERE id=$2 AND workspace_id=$3
@@ -176,7 +173,6 @@ export function sandboxStore(pool: Pool, api: Gateway = flitt) {
               AND replaces IS NULL AND renewal_of IS NULL ORDER BY checked_at,id LIMIT 1)
             AND EXISTS(SELECT 1 FROM sandbox_checkouts WHERE id=$1 AND demo_refund_at IS NULL AND state='approved'
               AND checked_at+interval '720 hours'>=now())`,[id,current.id,workspaceId])
-          if(result.rowCount)await recordRefund(c,workspaceId,true)
           return !!result.rowCount
         }
         if(current.id!==id || (current.next_plan&&action==="renew"))return false

@@ -38,7 +38,7 @@ const prices = `<div class="section-heading"><h2>აირჩიე ტარი
    <div>
      <h3 id="free-title">ერთი ბრენდის კვლევა</h3>
      <p>ბრენდის შეფასება, კონკურენტებთან შედარება, სტრატეგია და ერთი მზა პოსტი. შედეგები შენს კაბინეტში რჩება.</p>
-     <p>ერთ ბრენდზე ერთ უფასო კვლევას ვატარებთ. დადასტურების შემდეგ ბრენდის ან ვებსაიტის შეცვლა უფასო ტარიფით აღარ შეგიძლია.</p>
+     <p>კვლევას ერთხელ ვატარებთ. დადასტურების შემდეგ ბრენდის ან ვებსაიტის შეცვლა უფასო ტარიფით აღარ შეგიძლია.</p>
    </div>
    <div class="quote">
      <p>უფასო · 1 ბრენდი</p>
@@ -60,8 +60,6 @@ const wording = [
 const socialWording = [...wording,
   ["ბრენდის პირველადი დიაგნოსტიკა, სტრატეგია და პირველი კვირის გეგმა. შედეგები შენს კაბინეტში რჩება.",
     "ბრენდის შეფასება, კონკურენტებთან შედარება, სტრატეგია და ერთი მზა პოსტი. შედეგები შენს კაბინეტში რჩება."],
-  ["კვლევას ერთხელ ვატარებთ. დადასტურების შემდეგ ბრენდის ან ვებსაიტის შეცვლა უფასო ტარიფით აღარ შეგიძლია.",
-    "ერთ ბრენდზე ერთ უფასო კვლევას ვატარებთ. დადასტურების შემდეგ ბრენდის ან ვებსაიტის შეცვლა უფასო ტარიფით აღარ შეგიძლია."],
   ["რეგისტრაციის შემდეგ ერთ ბრენდს უფასოდ შევისწავლით. მიიღებთ პირველად დიაგნოსტიკას, სტრატეგიასა და პირველი კვირის გეგმას. პოსტების ტექსტებსა და ვიზუალურ მასალებს ფასიანი პაკეტით მოვამზადებთ. კვლევისთვის ბარათი საჭირო არ არის.",
     "რეგისტრაციის შემდეგ ერთ ბრენდს უფასოდ შევისწავლით. მიიღებთ შეფასებას, კონკურენტებთან შედარებას, სტრატეგიასა და ერთ მზა პოსტს. კვირის გეგმას, დანარჩენ პოსტებსა და ვიზუალურ მასალებს ფასიანი პაკეტით მოვამზადებთ. კვლევისთვის ბარათი საჭირო არ არის."],
 ]
@@ -106,12 +104,11 @@ const prior = {
   // Each section lists the published versions it may replace.
   terms: {
     2:["982d758a41a2407d83f17896b9a3e6fcdb35fc2f493968bedfbd516f0613ae1b","a234956dda93c9c8be03c7efe118a2b376d103dd987d35f3a84d941a18563dbd"],
-    7:["571061816254ee37935973ac1c6ecaee4ebde6833cb446067405f947c478802b"],
   },
-  refunds: {2:["78f79c1760cfb19842666186fe5de1dece3f03056f36eea3a6f7f64c2eeee721"]},
   privacy: {
     2:["8ffe60422adab2c6abbc1f84ca782b24de3c5c2cbfb4a4285f05dceb3a4f3dd2","33664a58ee65c4f5a9b6d8bfc5e67510a87830386e070a36d1f26bf52f29cd4d"],
     3:["208e10c0ca7e1c1a8353370ee97418469bf20d2ad27455a8539daa72df000711"],
+    7:["ed8276b4f67abf7842b93a8e19c1b2dbec43433d69c7418cb57864123f9b005d"],
     9:["cae751ad606762b287ec43552f2ca61e04df5d7a8d91d2ebfe00f766470bc700"],
   }
 }
@@ -136,7 +133,7 @@ export function refreshPolicy(html, slug) {
 
 export function stagePublic(root) {
   const file = name => join(root, name)
-  for (const dir of [".","social","privacy","terms","refunds","assets"]) {
+  for (const dir of [".","social","privacy","terms","assets"]) {
     if (!lstatSync(file(dir)).isDirectory()) throw Error("Invalid staging directory " + dir)
   }
   function checked(name, optional = false) {
@@ -151,7 +148,6 @@ export function stagePublic(root) {
     "social/index.html":refreshPage(checked("social/index.html"),true),
     "terms/index.html":refreshPolicy(checked("terms/index.html"),"terms"),
     "privacy/index.html":refreshPolicy(checked("privacy/index.html"),"privacy"),
-    "refunds/index.html":refreshPolicy(checked("refunds/index.html"),"refunds"),
     "assets/launch.css":styles,
     "assets/launch.js":client
   }

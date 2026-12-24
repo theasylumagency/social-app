@@ -4,7 +4,6 @@ import { SUBSCRIPTION_PLANS } from "../../application/subscriptions/policy"
 import { selection, upgradeAmount, type Membership, type Order, type Choice } from "../../lib/billing/orders"
 import { SiteBenefit } from "./site-benefit"
 
-export const GUARANTEE_USED="ამ ბრენდზე 30-დღიანი გარანტია უკვე გამოყენებულია, ამიტომ ახალ გამოწერაზე აღარ ვრცელდება. თუ ბიზნესს ახალი მფლობელი ჰყავს, მოგვწერე hello@unda.pro."
 const when=(d:Date)=>d.toLocaleDateString("ka-GE",{day:"numeric",month:"long",year:"numeric",timeZone:"Asia/Tbilisi"})
 const fee=(period:string)=>period==="month"?"თვეში":"წელიწადში"
 export const manage="/cabinet?tab=subscription"
@@ -16,9 +15,9 @@ function Change({order,action,label,choice}:{order:Order;action:string;label:str
     <button className="cab-button">{label}</button>
   </form>
 }
-type Props={readAt:number;current:Membership|null;pending:Order|null;last:Order|null;first:Order|null;count:number;hasStudy?:boolean;canStartStudy?:boolean;guaranteeUsed?:boolean;
+type Props={readAt:number;current:Membership|null;pending:Order|null;last:Order|null;first:Order|null;count:number;hasStudy?:boolean;canStartStudy?:boolean;
   pick:ReturnType<typeof selection>;query:{period?:string;issue?:string;saved?:string}}
-export function Subscription({readAt,current:m,pending,last,first,count,pick,query,hasStudy=false,canStartStudy=false,guaranteeUsed=false}:Props){
+export function Subscription({readAt,current:m,pending,last,first,count,pick,query,hasStudy=false,canStartStudy=false}:Props){
   const period=["month","year"].includes(query.period??"")?query.period!:m?.access_period??"month"
   const legacy=m?.merchant_id==="1549901"
   const canRenew=legacy||!!m?.token_box
@@ -58,7 +57,6 @@ export function Subscription({readAt,current:m,pending,last,first,count,pick,que
       <div className="plan-heading"><h2>{compareFree?"გამოწერის პერიოდი":"ტარიფები"}</h2><nav aria-label="გადახდის პერიოდი">
         {(["month","year"] as const).map(t=><Link key={t} aria-current={t===period?"true":undefined} href={manage+"&period="+t+"#plans"}>{t==="month"?"თვიური":"წლიური"}</Link>)}
       </nav></div>
-      {guaranteeUsed&&!first&&<p className="cab-notice" role="note">{GUARANTEE_USED}</p>}
       <p className="cab-help">{period==="year"?"წლიური ტარიფით 12 თვეს 10 თვის ფასად იღებ.":"ფასი მითითებულია ერთი თვისთვის."}{compareFree&&" უფასო ტარიფს ვადა არ აქვს."}</p>
       {!compareFree&&<SiteBenefit period={period}/>}
       <div className={compareFree?"plan-options plan-choice":"plan-options"}>
@@ -100,8 +98,8 @@ export function Subscription({readAt,current:m,pending,last,first,count,pick,que
       <p>{m.demo_renew?"ჩართულია. გამორთვისას დაგეგმილი ცვლილებაც გაუქმდება.":"გამორთულია. ვადის გასვლისას ფასიანი ფუნქციები შეჩერდება."} სატესტო ბარათიდან თანხა არ ჩამოიჭრება.</p>
       <Change order={m} action={m.demo_renew?"stop":"renew"} label={m.demo_renew?"განახლების გამორთვა":"განახლების ჩართვა"}/></>}</section>}
     {!compareFree&&<section className="cab-panel"><h2>გაუქმება და თანხის დაბრუნება</h2>
-      <p>{guaranteeUsed?GUARANTEE_USED:"პირველი რეალური გადახდიდან 30 დღის განმავლობაში შეგიძლია მოითხოვო გამოწერის საფასურის დაბრუნება. გარანტია ერთ ბრენდზე ერთხელ მოქმედებს. სატესტო გადახდა ამ ვადას არ იწყებს."}</p>
-      {!guaranteeUsed&&m&&!pending&&!refundPending&&first&&deadline&&!first.demo_refund_at&&deadline.getTime()>=readAt&&m.cycle_start.getTime()===first.cycle_start?.getTime()&&
+      <p>პირველი რეალური გადახდიდან 30 დღის განმავლობაში შეგიძლია მოითხოვო გამოწერის საფასურის დაბრუნება. სატესტო გადახდა ამ ვადას არ იწყებს.</p>
+      {m&&!pending&&!refundPending&&first&&deadline&&!first.demo_refund_at&&deadline.getTime()>=readAt&&m.cycle_start.getTime()===first.cycle_start?.getTime()&&
         <details><summary>გამოწერის გაუქმება და თანხის დაბრუნება</summary>
           <p>განახლება შეჩერდება. დაბრუნების დადასტურების შემდეგ პაკეტის მოქმედება დასრულდება. შენახული მონაცემები დაგრჩება. ოპერაცია სატესტოა.</p>
           <Change order={first} action="refund" label="გაუქმების დადასტურება"/>

@@ -19,7 +19,6 @@ import {serialized} from "../billing/orders"
 import {domain,inspect,type Snapshot} from "../preview/website"
 import {initialFrame,type StudyInput,type StudyResult} from "./initial-study"
 import {canStartStudy,validateStudy} from "./free-study"
-import {claimStudy} from "./claims"
 import {lastSunday} from "./strategy"
 import {researchReport,shortStudyReport} from "./research-report"
 
@@ -55,8 +54,6 @@ export async function queueFreeResearch(pool:Pool,owner:string,action:"start"|"r
     if(extra&&(action!=="retry"||!old||hasBusinessDescription(base.notes)||extra.length<12||!["insufficient","unavailable"].includes(old.error)))return null
     const input=validateStudy({...base,notes:[base.notes,extra].filter(Boolean).join("\n")})
     if(!input||old&&input.website!==old.input.website)return null
-    // The route has already explained this to the visitor. Here it settles a race.
-    if(action==="start"&&!await claimStudy(db,workspace,input.website))return null
     const brand=old?.brand_id??"brand:"+randomUUID(), token=randomUUID()
     const flow:Flow=old?.input.flow??{id:randomUUID(),stage:"discovery",kind:"short",...(old?.result?{previous:old.result}:{})}
     if(old?.brand_id){

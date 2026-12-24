@@ -105,7 +105,7 @@ const filters: { key: string; label: string; has: Segment[] }[] = [
 const planSource = (p: Person) => p.source === "bog" ? "პერსონალური შეთავაზება" : p.source === "grant" ? "უფასო წვდომა" : periodName(p.period) + " · სატესტო"
 const SegmentTag = ({ value }: { value: Segment }) => <span className="adm-tag" data-segment={value}>{segmentLabels[value]}</span>
 
-export function PeopleView({ people, search, filter, stats, claim = "" }: { people: Person[]; search: string; filter: string; stats: boolean; claim?: "" | "saved" | "none" }) {
+export function PeopleView({ people, search, filter, stats }: { people: Person[]; search: string; filter: string; stats: boolean }) {
   const active = filters.find(f => f.key === filter) ?? filters[0]!
   const needle = search.trim().toLocaleLowerCase("ka-GE")
   const found = needle ? people.filter(p => [p.name, p.email, ...p.brands].some(v => v.toLocaleLowerCase("ka-GE").includes(needle))) : people
@@ -113,7 +113,6 @@ export function PeopleView({ people, search, filter, stats, claim = "" }: { peop
   const href = (key: string) => "/admin/people" + (key || needle ? "?" + new URLSearchParams({ ...(key ? { show: key } : {}), ...(needle ? { q: search.trim() } : {}) }) : "")
   return <>
     <Head title="ადამიანები"><p>{number(people.length)} ანგარიში</p></Head>
-    {claim && <p role={claim === "saved" ? "status" : "alert"}>{claim === "saved" ? "გამონაკლისი დაშვებულია." : "ამ საიტზე შეზღუდვა ვერ მოიძებნა. გადაამოწმე მისამართი."}</p>}
     <div className="adm-tools">
       <nav aria-label="ფილტრი" className="adm-chips">{filters.map(f => <Link key={f.key} href={href(f.key)} aria-current={f === active ? "page" : undefined}>
         {f.label} <span>{f.has.length ? found.filter(p => f.has.includes(p.segment)).length : found.length}</span></Link>)}</nav>
@@ -130,13 +129,6 @@ export function PeopleView({ people, search, filter, stats, claim = "" }: { peop
         <td data-label="ხარჯი ამ თვეში" className="num"><Cost value={p.monthUsd} /></td>
       </tr>)}</tbody>
     </table> : <p className="adm-quiet">ასეთი ანგარიში ვერ მოიძებნა.</p>}
-    <details className="adm-offer-create"><summary>უფასო კვლევის ან გარანტიის ხელახლა დაშვება</summary>
-      <p>ერთ ბრენდზე ერთი უფასო კვლევა და ერთი გარანტიაა. გამონაკლისი დაუშვი, მაგალითად, როცა ბიზნესს ახალი მფლობელი ჰყავს.</p>
-      <form action="/admin/action" method="post">
-        <label>საიტი <input name="site" required maxLength={260} placeholder="მაგ. unda.pro" autoCapitalize="none" spellCheck={false} /></label>
-        <button className="adm-button" name="claim" value="study">კვლევის დაშვება</button>{" "}
-        <button className="adm-button adm-plain" name="claim" value="refund">გარანტიის დაშვება</button>
-      </form></details>
     {stats && <Link href="/cabinet?tab=study-stats" prefetch={false} className="adm-more">უფასო კვლევების სტატისტიკა →</Link>}
   </>
 }
@@ -185,9 +177,6 @@ export function PersonView({ detail: d, items, rate, testing }: { detail: Person
     </section>
 
     <section className="adm-block"><h2>გადახდები და წვდომა</h2>{testing && d.orders.some(o => o.source === "test") && <Testing />}
-      {d.guaranteeUsed && <><p>ამ ბრენდზე 30-დღიანი გარანტია სხვა ანგარიშიდან უკვე გამოიყენეს. კლიენტი ამას გადახდამდე ხედავს.</p>
-        <Confirm label="გამონაკლისის დაშვება" text="გარანტია ამ ბრენდზე კიდევ ერთხელ იმოქმედებს. ჩანაწერი ჟურნალში დარჩება."><form action="/admin/action" method="post">
-          <input type="hidden" name="owner" value={p.id} /><button className="adm-button" name="claim" value="refund">გარანტიის დაშვება</button></form></Confirm></>}
       {d.orders.length ? <Orders orders={d.orders} /> : <p className="adm-quiet">შეკვეთა ჯერ არ აქვს.</p>}</section>
     {!!d.requests.length && <section className="adm-block"><h2>მოთხოვნები</h2><ul className="adm-plainlist">{d.requests.map(r => <li key={r.id}>
       <strong>{requestLabels[r.kind]}</strong> · {r.brand} · {requestStatusLabels[r.status]} · {day(r.createdAt)}{r.note && <blockquote>{r.note}</blockquote>}</li>)}</ul></section>}

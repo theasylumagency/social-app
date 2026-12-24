@@ -8,8 +8,6 @@ import { claim } from "../../../lib/preview/store"
 import { canStartStudy, getFreeStudy, validateStudy } from "../../../lib/brand/free-study"
 import { admitStudy, recordFriendVisit, recordStudyShare } from "../../../lib/brand/study-metrics"
 import { subscribed } from "../../../lib/brand/access"
-import { studyTaken } from "../../../lib/brand/claims"
-import { ensurePersonalWorkspace } from "../../../infrastructure/postgres/workspace-store"
 import { currentSession } from "../../_server/auth"
 import { getDatabasePool } from "../../_server/database"
 import { rememberBrand } from "../../_server/active-brand"
@@ -25,7 +23,6 @@ const issues={
   confirm:"ხელახლა გადაამოწმე მონაცემები და დაადასტურე კვლევის დაწყება.",
   unavailable:"კვლევის დაწყება დროებით მიუწვდომელია. სცადე მოგვიანებით.",
   busy:"ამ ეტაპზე ბევრი კვლევა მიმდინარეობს. ცოტა ხანში სცადე ხელახლა.",
-  taken:"ამ საიტისთვის უფასო კვლევა უკვე ჩატარებულია. თუ ეს შენი ბიზნესია, მოგვწერე hello@unda.pro. გაგრძელება ფასიანი ტარიფითაც შეგიძლია.",
   technical:"მოთხოვნა ვერ დამუშავდა. სცადე ხელახლა."
 }
 const json=(body:object,status=200)=>Response.json(body,{status,headers:{"Cache-Control":"private, no-store"}})
@@ -81,9 +78,6 @@ export async function POST(request:Request){
     if(intake&&(!input||input.website&&/(^|\.)(linkedin\.com|tiktok\.com|x\.com|twitter\.com|youtube\.com)$/i.test(new URL(input.website).hostname)
       ||!(await canStartStudy(pool,owner))))return fail("invalid",400)
     const enabled=studioEnabled()
-    // Say it before the owner fills in the answers, and once more at the start.
-    if(intake&&input?.website&&await studyTaken(pool,(await ensurePersonalWorkspace(pool,owner)).workspaceId,input.website))
-      return fail("taken",409)
     // No reservation, billing, study counters or launch on either review path.
     if(action==="intake")return input?await prepareStudyIntake(pool,owner,input,enabled):fail("invalid",400)
     if(action==="preview"){

@@ -12,9 +12,12 @@ export function studyAdmin(user: Viewer) {
     (process.env.UNDA_STUDY_ADMINS ?? "").split(",").some(item => item.trim().toLowerCase() === email)
 }
 
+// A study costs up to half a dollar and any site may be studied by any verified
+// account, so the day needs a ceiling even when nobody has set one.
+const DEFAULT_DAILY_LIMIT = 100
 function dailyLimit() {
   const raw = process.env.UNDA_STUDY_DAILY_LIMIT ?? ""
-  return /^[1-9][0-9]{0,8}$/.test(raw) ? Number(raw) : null
+  return /^[1-9][0-9]{0,8}$/.test(raw) ? Number(raw) : DEFAULT_DAILY_LIMIT
 }
 
 // visitor() provides HMAC digests. Never store IP addresses or reusable cookie values.
