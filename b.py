@@ -114,7 +114,10 @@ def restart(save,new,forward):
     else:raise RuntimeError('member login unavailable')
     r.services(new)
     need(all(r.working(worker)==new for worker in m.WORKERS.values()),'worker path')
-    z.enabled(new)
+    # The timers are intentionally paused until all service files match.
+    for fn,content in z.expected(new).items():
+        need(fn.read_bytes()==content,'refresh unit')
+    need(r.show(z.unit.name,'Result')=='success','refresh service')
     m.dropin(True)
 
 def reload_site(save,forward):
@@ -194,12 +197,19 @@ def ship(save,head,target,rollback):
     finally:
         try:m.resume()
         finally:signal.pthread_sigmask(signal.SIG_SETMASK,mask)
+    z.enabled(target)
+    need(r.show(v.timer,'ActiveState')=='active','payments timer')
     out('BETA_LIVE',target.name)
 
 def main(mode):
     need(mode in ('prepare','check','ship','verify','rollback'),'action')
     head=r.git('rev-parse','--verify','HEAD').decode().strip()
     files=manifest(head)
+    # Reuse the already built, byte-checked release if only the deploy tooling changed.
+    built='b4d914b74210ccc72bc53dd9a9b03f8fd67cfea3'
+    delta=set(r.git('diff','--name-only','--no-renames',built,head).decode().splitlines())
+    if delta <= {'b.py','beta-probe.py','docs/closed-beta.md'}:
+        head=built
     current=r.working(r.WEB)
     target=r.ROOT/head[:12]
     save=r.BACKUPS/('unda-beta-'+target.name)
@@ -208,6 +218,8 @@ def main(mode):
         if mode=='rollback':
             return ship(save,head,target,True)
         check(save,head,target,True)
+        z.enabled(target)
+        need(r.show(v.timer,'ActiveState')=='active','payments timer')
         test.probes(r.run,need,out,account())
         out('BETA_VERIFIED',target.name)
         return
@@ -225,6 +237,21 @@ def main(mode):
     v.check_sources(prev,files)
     need(b'--with-http_auth_request_module' in r.run('nginx','-V',err=r.subprocess.STDOUT),'nginx auth_request module')
     new=gate.candidate(r.SITE.read_text(),m.i.clean)
+    if mode=='ship' and not drop.exists() and cfg.exists() and secret.exists() and not r.environment().get('UNDA_ACCESS_MODE'):
+        # An interrupted rollback left an inactive generated credential. Keep it in
+        # the protected original checkpoint and generate a fresh, unrelated one.
+        prior=r.BACKUPS/('unda-beta-'+built[:12])
+        need((prior/'commit').read_text()==built and prior.stat().st_uid==0 and not prior.stat().st_mode&0o077,'previous beta release')
+        need((prior/'site').read_bytes()==r.SITE.read_bytes(),'old gate must be active')
+        for p in (cfg,secret):
+            need(p.resolve()==p and p.stat().st_uid==0 and p.stat().st_mode&0o777==0o600,'beta credentials')
+        data=dict(line.split('=',1) for line in cfg.read_text().splitlines())
+        need(data['UNDA_ACCESS_MODE']=='closed-beta' and data['UNDA_REVIEW_DIGEST']==hashlib.sha256(secret.read_text().strip().encode()).hexdigest(),'inactive login')
+        for p in (cfg,secret):
+            dest=prior/('inactive-'+p.name)
+            need(not dest.exists(),'archive exists')
+            p.rename(dest)
+        out('BETA_UNUSED_CREDENTIAL_ARCHIVED')
     need(not any(os.path.lexists(p) for p in (cfg,secret,drop)),'unexpected beta settings')
     if mode=='check':
         out('BETA_PREFLIGHT_OK')
