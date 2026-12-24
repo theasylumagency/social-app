@@ -31,6 +31,12 @@ async function check(){
     if(["comments","reactions","shares"].includes(what)){
       const raw=await res.clone().json()
       const field=raw[what]
+      const message=String(raw.error?.message??"").toLowerCase()
+      if(raw.error){
+        const allowed=["pages_read_engagement","pages_read_user_content","pages_manage_engagement","pages_manage_posts","business_management","read_insights","page public content access","advanced access","development mode","app review","permission","feature"]
+        const tags=allowed.filter(word=>message.includes(word))
+        console.log("FB_"+what.toUpperCase(),tags.slice(0,2).join(" ").toUpperCase()||"OTHER")
+      }
       const count=what==="shares"?field?.count:field?.summary?.total_count
       console.log("FB_"+what.toUpperCase(),res.status,n(raw.error?.code),n(raw.error?.error_subcode),field?"PRESENT":"ABSENT",n(count))
     }
@@ -47,6 +53,7 @@ async function check(){
     const v=await res.json()
     let count=v.summary?.total_count??v.reactions?.summary?.total_count
     const types=v.data?.[0]?.values?.[0]?.value
+    if (label==="TYPES" && types)console.log("FB_TYPES",Array.isArray(types)?"ARRAY":"OBJECT",Object.keys(types).length)
     if(types && typeof types==="object"&&!Array.isArray(types)&&Object.values(types).every(x=>n(x)!=="-"))
       count=Object.values(types).length?Object.values(types).reduce((a,b)=>a+b,0):"EMPTY"
     console.log("FB_"+label,res.status,n(v.error?.code),n(v.error?.error_subcode),count==="EMPTY"?"EMPTY":n(count))
