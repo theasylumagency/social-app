@@ -191,11 +191,11 @@ test("advice is given once and the first answer survives a worse second one", as
 // rodo.ge sends its home page in parts, and the first study of it saw 18 characters.
 test("a page that React sends in parts is read whole, in order and without its placeholders", async () => {
   const later = <T,>(value: T, ms: number) => new Promise<T>(done => setTimeout(done, ms, value))
-  const Part = async ({ ms, children }: { ms: number; children: ReactNode }) => createElement("section", null, await later(children, ms))
+  const Part = async ({ ms, body }: { ms: number; body: ReactNode }) => createElement("section", null, await later(body, ms))
   const wait = (label: string, child: ReactNode) => createElement(Suspense, { fallback: createElement("p", null, label) }, child)
   const page = createElement("html", null, createElement("head", null, createElement("title", null, "Rodo")), createElement("body", null, createElement("main", null,
-    wait("იტვირთება მთავარი", createElement(Part, { ms: 15, children: [createElement("h1", { key: 1 }, "სასოფლო ტექნიკა და ნაწილები"),
-      wait("იტვირთება ფასი", createElement(Part, { ms: 30, children: createElement("p", null, "მოტობლოკი Buffalo 177FL ღირს 1599 ₾") }))] })),
+    wait("იტვირთება მთავარი", createElement(Part, { ms: 15, body: [createElement("h1", { key: 1 }, "სასოფლო ტექნიკა და ნაწილები"),
+      wait("იტვირთება ფასი", createElement(Part, { ms: 30, body: createElement("p", null, "მოტობლოკი Buffalo 177FL ღირს 1599 ₾") }))] })),
     createElement("p", { hidden: true }, "ფარული ტექსტი"), createElement("p", null, "ბოლო აბზაცი გვერდის ბოლოში"))))
   const { pipe } = renderToPipeableStream(page, { progressiveChunkSize: 1 })
   const chunks: Buffer[] = [], sink = new PassThrough().on("data", chunk => { chunks.push(chunk) })
