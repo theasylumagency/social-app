@@ -1,0 +1,111 @@
+.gate {
+  color-scheme: light dark;
+  --paper: #f8faf8;
+  --ink: #151d1c;
+  --muted: #485754;
+  --line: #d7e0dd;
+  --accent: #0a7460;
+  --sun: #99dfc7;
+  --sun-edge: #50bda2;
+  --mist: #dcefe9;
+  min-height: 100vh;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: "Segoe UI", "Noto Sans Georgian", "Sylfaen", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+@media (prefers-color-scheme: dark) {
+  .gate {
+    --paper: #161819;
+    --ink: #f4f6f4;
+    --muted: #b5bfbd;
+    --line: #343b3a;
+    --accent: #8bdac5;
+    --sun: #aff1d9;
+    --sun-edge: #59c7ad;
+    --mist: #203733;
+  }
+}
+.gate :is(header, main) { margin: 0 auto; width: min(1140px, 87%) }
+.gate :is(header, [data-wordmark], [data-access], time, a, [data-links]) { display: flex; align-items: center }
+.gate header {
+  padding: clamp(18px, 4vh, 44px) 0;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.gate [data-wordmark] { font: 750 23px/1 Arial, sans-serif; letter-spacing: -.04em }
+.gate [data-wordmark] svg { margin-right: 11px; width: 35px; height: 35px }
+.gate [data-wordmark] span { margin-left: 7px; font-weight: 400; color: var(--muted) }
+.gate [data-access] { gap: 30px }
+.gate time { gap: 10px; font-size: 14px; font-weight: 550; color: var(--muted); font-variant-numeric: tabular-nums }
+.gate time svg { color: var(--accent) }
+.gate header a {
+  min-height: 44px;
+  padding: 9px 17px;
+  font-size: 14px;
+  font-weight: 600;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  text-decoration: none;
+}
+.gate header a:hover { border-color: var(--accent); color: var(--accent) }
+.gate main {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0,1.06fr) minmax(0,1fr);
+  align-items: center;
+  gap: 4%;
+  padding: 56px 0 clamp(72px, 15vh, 180px);
+}
+.gate h1 { margin: 0; font-size: clamp(40px, 5.85vw, 80px); letter-spacing: -.045em; line-height: 1.21; font-weight: 700 }
+.gate h1 span { color: var(--accent); display: block }
+.gate p {
+  margin: 28px 0 36px;
+  font-size: clamp(16px, 1.4vw, 19px);
+  line-height: 1.8;
+  color: var(--muted);
+  max-width: 27em;
+  text-wrap: pretty;
+}
+.gate [data-links] { gap: 14px; flex-wrap: wrap }
+.gate [data-links] a {
+  min-height: 50px;
+  padding: 12px 21px;
+  border-radius: 7px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 15px;
+  font-weight: 650;
+  text-decoration: none;
+  gap: 22px;
+}
+.gate [data-links] a[data-secondary] { background: none; color: var(--accent); padding: 8px; font-weight: 550 }
+.gate a[data-secondary]:hover { text-decoration: underline }
+.gate [data-links] a:first-child:hover { background: var(--accent) }
+.gate a:focus-visible { outline: 3px solid var(--accent); outline-offset: 5px }
+.gate [data-dawn] { width: 100%; height: auto; display: block }
+@media (max-width: 760px) {
+  .gate main { grid-template-columns: minmax(0,1fr); gap: 32px; align-content: center; padding: 32px 0 48px }
+  .gate [data-dawn] { grid-row: 1; width: min(82%, 335px); justify-self: center }
+  .gate h1 { font-size: clamp(35px, 10.7vw, 59px) }
+  .gate p { margin: 20px 0 26px }
+  .gate time { font-size: 12px; gap: 6px }
+  .gate [data-wordmark] { font-size: 18px }
+  .gate [data-wordmark] span { margin-left: 5px }
+  .gate [data-wordmark] svg { width: 28px; height: 28px; margin-right: 8px }
+}
+@media (max-width: 560px) {
+  .gate [data-access] time { display: none }
+  .gate [data-links] { gap: 10px }
+  .gate [data-links] a { padding: 12px 14px; font-size: 14px; gap: 10px }
+}
+@media (forced-colors: active) {
+  .gate [data-dawn] { display: none }
+  .gate a { border: 1px solid LinkText }
+}

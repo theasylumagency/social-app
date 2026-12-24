@@ -4,6 +4,7 @@ import { cache } from "react"
 import { headers } from "next/headers"
 import { redirect } from "next/navigation"
 import { createAuth } from "../../lib/auth/create-auth"
+import { betaEligible } from "../../lib/auth/beta"
 import { authOrigin, socialProviders } from "../../lib/auth/environment"
 import { createEmailSender } from "../../lib/auth/email"
 import { getDatabasePool } from "./database"
@@ -23,10 +24,11 @@ export function getAuth() {
   })
 }
 
-export const currentSession = cache(async () => {
-  const requestHeaders = await headers()
-  return getAuth().api.getSession({ headers: requestHeaders })
-})
+async function accountSession(requestHeaders: Headers) {
+  const session = await getAuth().api.getSession({ headers: requestHeaders })
+  return session && betaEligible(session.user) ? session : null
+}
+export const currentSession = cache(async () => accountSession(await headers()))
 export const currentSubscription = cache((ownerId: string) => readSubscription(getDatabasePool(), ownerId))
 
 export async function requireSession(returnTo = "/") {
@@ -39,7 +41,7 @@ export async function requireSession(returnTo = "/") {
 export const authenticateAccountRequest = createWorkRequestAuthenticator({
   origin: authOrigin,
   isDevelopment: () => process.env.NODE_ENV !== "production",
-  session: (request) => getAuth().api.getSession({ headers: request.headers }),
+  session: (request) => accountSession(request.headers),
 })
 
 export async function authenticateWorkRequest(request: Request) {

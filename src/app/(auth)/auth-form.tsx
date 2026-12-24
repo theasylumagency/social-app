@@ -13,6 +13,7 @@ import { authErrorMessage, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "../.
 type Mode = "login" | "register" | "forgot" | "reset"
 type Props = {
   mode: Mode
+  closedBeta?: boolean
   next?: string
   newUserNext?: string
   google?: boolean
@@ -28,14 +29,21 @@ const copy: Record<Mode, { title: string; intro: string; action: string }> = {
   reset: { title: "დააყენე ახალი პაროლი", intro: "ეს პაროლი იმავე UNDA ანგარიშში შესასვლელად გამოგადგება.", action: "პაროლის შენახვა" },
 }
 
-export function AuthForm({ mode, next = "/", newUserNext = next, google = false, github = false, token, initialError }: Props) {
+function formError(code: string | undefined, closedBeta: boolean) {
+  if (closedBeta && code && ["INVALID_EMAIL_OR_PASSWORD", "signup_disabled", "BETA_CLOSED", "OAUTH_LINK_ERROR", "unable_to_create_session"].includes(code)) {
+    return "შესვლა ვერ მოხერხდა. გადაამოწმე მონაცემები და გამოიყენე მოწვევასთან დაკავშირებული ანგარიში."
+  }
+  return authErrorMessage(code)
+}
+
+export function AuthForm({ mode, closedBeta = false, next = "/", newUserNext = next, google = false, github = false, token, initialError }: Props) {
   const destination = new URL(next, "https://app.unda.pro")
   const plan = destination.searchParams.get("plan")
   const yearly = destination.searchParams.get("period") === "year"
   const picked = ["/cabinet","/sandbox"].includes(destination.pathname) && (plan === "solo" || plan === "studio" || plan === "agency") ? SUBSCRIPTION_PLANS[plan] : null
   const router = useRouter()
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(initialError ? authErrorMessage(initialError) : "")
+  const [error, setError] = useState(initialError ? formError(initialError, closedBeta) : "")
   const [success, setSuccess] = useState("")
   const [rememberMe, setRememberMe] = useState(false)
   const [visible, setVisible] = useState(false)
@@ -73,8 +81,8 @@ export function AuthForm({ mode, next = "/", newUserNext = next, google = false,
           ...(publicChoice ? { callbackURL: next } : {}),
         })
         if (result.error) {
-          setNeedsVerification(result.error.code === "EMAIL_NOT_VERIFIED")
-          setError(authErrorMessage(result.error.status === 429 ? "TOO_MANY_REQUESTS" : result.error.code))
+          setNeedsVerification(!closedBeta && result.error.code === "EMAIL_NOT_VERIFIED")
+          setError(formError(result.error.status === 429 ? "TOO_MANY_REQUESTS" : result.error.code, closedBeta))
         } else if (!result.data?.redirect) { router.replace(next); router.refresh() }
       } else if (mode === "register") {
         const result = await authClient.signUp.email({ name: String(values.get("name") || "").trim(), email: email.trim(), password, callbackURL: verificationCallback })
@@ -103,7 +111,7 @@ export function AuthForm({ mode, next = "/", newUserNext = next, google = false,
     setError("")
     try {
       const result = await authClient.signIn.social({ provider, callbackURL: next, newUserCallbackURL: newUserNext, errorCallbackURL: `/login?next=${encodeURIComponent(next)}`, additionalData: { rememberMe } })
-      if (result.error) { setError(authErrorMessage(result.error.code)); setBusy(false) }
+      if (result.error) { setError(formError(result.error.code, closedBeta)); setBusy(false) }
     } catch { setError("შესვლა ვერ დაიწყო. სცადე ხელახლა."); setBusy(false) }
   }
 
@@ -122,7 +130,9 @@ export function AuthForm({ mode, next = "/", newUserNext = next, google = false,
     <div className="auth-card">
       <span className="eyebrow">UNDA ანგარიში</span>
       <h2>{details.title}</h2>
-      <p className="auth-intro">{research || (mode==="register"&&newUserNext==="/research")
+      <p className="auth-intro">{closedBeta && mode === "login"
+        ? "შესვლა მხოლოდ მოწვეულ მომხმარებლებს შეუძლიათ. რეგისტრაცია 15 იანვარს გაიხსნება."
+        : research || (mode==="register"&&newUserNext==="/research")
         ? "შესვლის შემდეგ ბრენდის უფასო კვლევას გააგრძელებ. მიიღებ შეფასებას, სტრატეგიას და ერთ მზა პოსტს. ბარათი არ გჭირდება."
         : picked && isEntry ? "შესვლის შემდეგ გადაამოწმებ არჩეულ ტარიფს და გადახდის პირობებს." : details.intro}</p>
       {picked && isEntry ? <p className="auth-selection">UNDA Social · {picked.name} · {yearly ? picked.annualPriceGel : picked.monthlyPriceGel} ₾ {yearly ? "წელიწადში" : "თვეში"}</p> : null}
@@ -150,7 +160,9 @@ export function AuthForm({ mode, next = "/", newUserNext = next, google = false,
       {needsVerification && email ? <button className="auth-text-button" type="button" onClick={resend} disabled={busy}>დადასტურების წერილის ხელახლა გამოგზავნა</button> : null}
       {invalidReset ? <Link className="auth-primary auth-button-link" href={`/forgot-password?next=${encodeURIComponent(next)}`}>ახალი ბმულის მოთხოვნა</Link> : null}
       <Policies/>
-      <p className="auth-switch">{mode === "login" ? <>ჯერ არ გაქვს ანგარიში? <Link href={`/register?next=${encodeURIComponent(next)}`}>რეგისტრაცია</Link></> : <>უკვე გაქვს ანგარიში? <Link href={`/login?next=${encodeURIComponent(mode === "register" && success ? newUserNext : next)}`}>შესვლა</Link></>}</p>
+      <p className="auth-switch">{mode === "login" && closedBeta
+        ? <a lang="en" href="/beta/login">Meta reviewer sign in</a>
+        : mode === "login" ? <>ჯერ არ გაქვს ანგარიში? <Link href={`/register?next=${encodeURIComponent(next)}`}>რეგისტრაცია</Link></> : <>უკვე გაქვს ანგარიში? <Link href={`/login?next=${encodeURIComponent(mode === "register" && success ? newUserNext : next)}`}>შესვლა</Link></>}</p>
     </div>
   )
 }

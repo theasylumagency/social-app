@@ -1,5 +1,6 @@
 import { betterAuth, type BetterAuthOptions } from "better-auth"
-import { createAuthMiddleware, getOAuthState } from "better-auth/api"
+import { APIError, createAuthMiddleware, getOAuthState } from "better-auth/api"
+import { betaClosed, betaMember, memberLookups } from "./beta"
 import { expireCookie, setSessionCookie } from "better-auth/cookies"
 import type { Pool } from "pg"
 import type { SendAuthEmail } from "./email"
@@ -40,6 +41,7 @@ export function createAuth({ pool, origin, secret, providers, sendEmail }: AuthC
     socialProviders: providers ?? {},
     emailAndPassword: {
       enabled: true,
+      disableSignUp: betaClosed(),
       requireEmailVerification: true,
       minPasswordLength: PASSWORD_MIN_LENGTH,
       maxPasswordLength: PASSWORD_MAX_LENGTH,
@@ -69,6 +71,13 @@ export function createAuth({ pool, origin, secret, providers, sendEmail }: AuthC
     },
     advanced: { cookiePrefix: "unda", useSecureCookies: origin.startsWith("https://") },
     hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        if (!betaClosed()) return
+        if (["/sign-up/email", "/verify-email", "/send-verification-email"].includes(ctx.path)) {
+          throw new APIError("FORBIDDEN", { code: "BETA_CLOSED", message: "Registration is closed." })
+        }
+        return { context: { context: { internalAdapter: memberLookups(ctx.context.internalAdapter) } } }
+      }),
       after: createAuthMiddleware(async (ctx) => {
         if (!ctx.context.newSession) return
         if (ctx.path === "/sign-in/email" && ctx.body?.rememberMe === true) {
@@ -94,6 +103,10 @@ export function createAuth({ pool, origin, secret, providers, sendEmail }: AuthC
     databaseHooks: {
       user: {
         create: {
+          before: async () => {
+            // Also blocks OAuth sign-up, including explicit requestSignUp.
+            if (betaClosed()) throw new APIError("FORBIDDEN", { code: "signup_disabled", message: "Registration is closed." })
+          },
           after: async (user, ctx) => {
             if (user.emailVerified) {
               if (ctx?.path.startsWith("/callback/") || ctx?.path === "/sign-in/social") registered(ctx, "social")
@@ -117,6 +130,11 @@ export function createAuth({ pool, origin, secret, providers, sendEmail }: AuthC
       session: {
         create: {
           before: async (session, ctx) => {
+            if (betaClosed()) {
+              if (!betaMember(session.userId)) return false
+              const verified = await pool.query('SELECT 1 FROM auth_user WHERE id=$1 AND "emailVerified" IS TRUE', [session.userId])
+              if (verified.rowCount !== 1) return false
+            }
             if (!ctx || (ctx.path !== "/sign-in/social" && !ctx.path.startsWith("/callback/"))) return
             const state = await getOAuthState<{ rememberMe?: boolean }>()
             const rememberMe = ctx.path === "/sign-in/social" ? ctx.body?.additionalData?.rememberMe === true : state?.rememberMe === true
