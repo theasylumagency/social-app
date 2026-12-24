@@ -1,0 +1,166 @@
+import { createHmac } from "node:crypto"
+
+export type MetaConfig = {
+  appId: string
+  appSecret: string
+  configId: string
+  version: string
+  redirectUri: string
+}
+
+export type MetaPage = { id: string; name: string; tasks: string[] }
+
+/** Never include OAuth material, URLs, upstream errors, or raw Graph objects. */
+export class MetaGraphError extends Error {
+  constructor(readonly code: "configuration" | "input" | "response" | "unavailable" | "denied" | "mismatch" | "limit") {
+    super("Facebook request failed: " + code)
+    this.name = "MetaGraphError"
+  }
+}
+
+const numericId = (x: unknown): x is string => typeof x === "string" && /^[1-9]\d{0,31}$/.test(x)
+const opaque = (x: unknown): x is string => typeof x === "string" && /^[\x21-\x7e]{1,8192}$/.test(x)
+const maxBytes = 256 * 1024
+const pageSize = 100
+
+function object(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new MetaGraphError("response")
+  return value as Record<string, unknown>
+}
+
+function pageName(value: unknown): string {
+  if (typeof value !== "string" || !value.trim() || value.length > 300 || /[\r\n\t]/.test(value)) {
+    throw new MetaGraphError("response")
+  }
+  return value
+}
+
+async function readBody(response: Response) {
+  const reader = response.body?.getReader()
+  if (!reader) throw new MetaGraphError("response")
+  try {
+    const parts: Uint8Array[] = []
+    let size = 0
+    if (Number(response.headers.get("content-length")) > maxBytes) throw new MetaGraphError("limit")
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) break
+      size += value.byteLength
+      if (size > maxBytes) throw new MetaGraphError("limit")
+      parts.push(value)
+    }
+    const payload = object(JSON.parse(Buffer.concat(parts).toString("utf8")))
+    if ("error" in payload) throw new MetaGraphError("denied")
+    return payload
+  } finally {
+    void reader.cancel().catch(() => undefined)
+    reader.releaseLock()
+  }
+}
+
+/** Read-only pilot. The only POST is the server-to-server authorization code exchange.
+ * The trusted caller chooses a fixed registered callback and a User token configuration.
+ * It must validate the single-use state and session before calling exchange. */
+export function createMetaClient(config: MetaConfig, fetchImpl: typeof fetch = fetch) {
+  const { appId, appSecret, configId, version, redirectUri } = config
+  if (!numericId(appId) || !numericId(configId) || !opaque(appSecret)
+    || !/^v[1-9]\d\.0$/.test(version) || redirectUri !== "https://app.unda.pro/api/meta/callback") {
+    throw new MetaGraphError("configuration")
+  }
+  const graph = "https://graph.facebook.com/" + version + "/"
+
+  async function request(url: URL, init: RequestInit) {
+    try {
+      const result = await fetchImpl(url, { ...init, redirect: "manual", cache: "no-store", credentials: "omit" })
+      if (result.status !== 200 || result.redirected) {
+        void result.body?.cancel().catch(() => undefined)
+        throw new MetaGraphError([400, 401, 403].includes(result.status) ? "denied" : "unavailable")
+      }
+      return await readBody(result)
+    } catch (error) {
+      if (error instanceof MetaGraphError) throw error
+      throw new MetaGraphError("unavailable")
+    }
+  }
+
+  async function get(path: string, fields: string, token: string, signal: AbortSignal, after?: string) {
+    if (!opaque(token)) throw new MetaGraphError("input")
+    const url = new URL(graph + path)
+    url.searchParams.set("fields", fields)
+    if (path === "me/accounts") url.searchParams.set("limit", String(pageSize))
+    if (after) url.searchParams.set("after", after)
+    url.searchParams.set("appsecret_proof", createHmac("sha256", appSecret).update(token).digest("hex"))
+    return request(url, { method: "GET", signal, headers: { Accept: "application/json", Authorization: "Bearer " + token } })
+  }
+
+  async function list(token: string, signal: AbortSignal) {
+    const pages = new Map<string, MetaPage>()
+    const cursors = new Set<string>()
+    let after: string | undefined
+    for (let i = 0; i < 10; i++) {
+      const result = await get("me/accounts", "id,name,tasks", token, signal, after)
+      if (!Array.isArray(result.data) || result.data.length > pageSize) throw new MetaGraphError("response")
+      for (const entry of result.data) {
+        const { id, name, tasks } = object(entry)
+        if (!numericId(id) || pages.has(id) || !Array.isArray(tasks) || tasks.length > 64 ||
+          !tasks.every(task => typeof task === "string" && /^[A-Z0-9_]{1,80}$/.test(task))) {
+          throw new MetaGraphError("response")
+        }
+        pages.set(id, { id, name: pageName(name), tasks: [...new Set<string>(tasks)] })
+      }
+      // Treat next only as a continuation flag. Graph's URL may contain sensitive parameters.
+      if (result.paging == null) return [...pages.values()]
+      const paging = object(result.paging)
+      if (paging.next == null) return [...pages.values()]
+      const cursor = object(paging.cursors).after
+      if (typeof paging.next !== "string" || !paging.next || !opaque(cursor) ||
+        cursor.length > 2048 || cursors.has(cursor)) throw new MetaGraphError("response")
+      cursors.add(cursor)
+      after = cursor
+    }
+    throw new MetaGraphError("limit")
+  }
+
+  return {
+    loginUrl(state: string) {
+      if (typeof state !== "string" || !/^[\w-]{43}$/.test(state)) throw new MetaGraphError("input")
+      const url = new URL("https://www.facebook.com/" + version + "/dialog/oauth")
+      url.search = new URLSearchParams({
+        client_id: appId, config_id: configId, redirect_uri: redirectUri, response_type: "code", state,
+      }).toString()
+      return url.href
+    },
+    async exchange(code: string): Promise<string> {
+      if (!opaque(code)) throw new MetaGraphError("input")
+      const result = await request(new URL(graph + "oauth/access_token"), {
+        method: "POST", signal: AbortSignal.timeout(10_000),
+        headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+        body: new URLSearchParams({
+          grant_type: "authorization_code", client_id: appId, client_secret: appSecret, redirect_uri: redirectUri, code,
+        }),
+      })
+      if (!opaque(result.access_token) || (result.token_type !== undefined &&
+        (typeof result.token_type !== "string" || result.token_type.toLowerCase() !== "bearer"))) {
+        throw new MetaGraphError("response")
+      }
+      return result.access_token
+    },
+    pages(userToken: string): Promise<MetaPage[]> {
+      return list(userToken, AbortSignal.timeout(12_000))
+    },
+    async verifyPage(userToken: string, pageId: string): Promise<MetaPage> {
+      if (!numericId(pageId)) throw new MetaGraphError("input")
+      const signal = AbortSignal.timeout(15_000)
+      const page = (await list(userToken, signal)).find(p => p.id === pageId)
+      if (!page) throw new MetaGraphError("mismatch")
+      // Ask for the selected Page's token only, then verify who that token actually represents.
+      const grant = await get(pageId, "id,access_token", userToken, signal)
+      if (grant.id !== page.id || !opaque(grant.access_token) || grant.access_token === userToken) {
+        throw new MetaGraphError("mismatch")
+      }
+      const identity = await get("me", "id,name", grant.access_token, signal)
+      if (identity.id !== page.id || pageName(identity.name) !== page.name) throw new MetaGraphError("mismatch")
+      return page
+    },
+  }
+}

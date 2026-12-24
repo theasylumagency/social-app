@@ -45,6 +45,7 @@ import { socialConnectionsAvailable } from "../_server/social-connections"
 import { PostgresSocialConnectionsStore } from "../../infrastructure/postgres/social-connections-store"
 import { readConnectionAccounts } from "../../application/social-connections/view"
 import { currentWeek } from "../../application/dashboard/model"
+import { metaPilot } from "../../infrastructure/meta/pilot"
 import { ConnectionsClient } from "../workspace/connections-client"
 import { BrandForm } from "./brand-form"
 import "../workspace/connections.css"
@@ -105,6 +106,7 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
   const lastDay=shift(utcDate(readAt),-1)
   const range=typeof query.from==="string"&&typeof query.to==="string"&&validPeriod(query.from,query.to,lastDay)
     ?{from:query.from,to:query.to}:{from:shift(lastDay,-6),to:lastDay}
+  const pilot=tab==="connections"&&m?metaPilot():null
   const choosingPage=tab==="connections"&&!!m&&!!brand&&typeof query.intent==="string"&&!!query.intent
   const headingName=!m&&study?study.name:brand?.name
   const sample=!m&&!!saved?.result?.short
@@ -198,6 +200,8 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
         <Link href={manage}>ტარიფის მართვა →</Link></section></details>}
     </>:tab==="connections"&&brand&&(m||connected.length>0||ga.link)?<>
       <ConnectionsClient key={brand.id+query.intent+query.connection} brandId={brand.id} brandName={brand.name} home={connectLink} accounts={connected} available={ready} canStart={!!m} intentId={m&&typeof query.intent==="string"?query.intent:""} outcome={typeof query.connection==="string"?query.connection:""}/>
+      {!choosingPage&&pilot&&pilot.ownerId===user.id&&pilot.brandId===brand.id&&connected.some(a=>a.channel==="facebook"&&a.connected)&&
+        <p className="cab-help"><a href="/api/meta/trial">Facebook-თან პირდაპირი კავშირის შემოწმება →</a></p>}
       {!choosingPage&&(m||ga.link)&&<Website pool={pool} owner={user.id} brand={brand} m={m} access={ga}
         result={typeof query.ga==="string"?query.ga:""} siteError={query.issue==="site"} last={lastDay}/>}
       {!m&&subscribe}
