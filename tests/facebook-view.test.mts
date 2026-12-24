@@ -62,6 +62,22 @@ test("an isolated reviewer and a member get the same localized connection flow",
   assert.equal(render("disconnect",{page:null}).querySelector("button[value=disconnect]"),null)
 })
 
+test("connected Pages can renew access via a protected form, with both permission disclosures",()=>{
+  for(const review of [true,false]) {
+    const doc=render("connections",{review})
+    const renew=doc.querySelector<HTMLButtonElement>("button.secondary[value=start]")
+    assert.equal(renew?.textContent,review?"Renew access":"კავშირის განახლება")
+    assert.equal(renew?.form?.querySelector<HTMLInputElement>("[name=csrf]")?.value,csrf)
+    assert.ok(doc.querySelector("a[href*='tab=disconnect']"))
+    assert.equal(render("connections",{review,csrf:""}).querySelector("button[value=start]"),null)
+    for(const step of [doc,render("connections",{review,page:null}),render("login",{review,loginUrl})]){
+      assert.match(step.body.textContent,review?/reading other people’s content and deleting comments/:/სხვა ადამიანების მასალების წაკითხვასა და კომენტარების წაშლას/)
+      assert.match(step.body.textContent,review?/only reaction and comment counts/:/მხოლოდ რეაქციებისა და კომენტარების რაოდენობას/)
+      assert.match(step.body.textContent,review?/never request comment text or author details, delete posts or comments, or run ads/:/ავტორების ვინაობას არ ვითხოვთ, პოსტებსა და კომენტარებს არ ვშლით და რეკლამას არ ვუშვებთ/)
+    }
+  }
+})
+
 test("only an unambiguous Facebook Login for Business URL is exposed",()=>{
   const doc=render("login",{loginUrl})
   assert.equal(doc.querySelector("main a.primary")?.getAttribute("href"),loginUrl)
@@ -138,6 +154,22 @@ test("results show missing data separately from zero, and refresh only the same 
   assert.equal(empty.querySelector("dl"),null)
   assert.equal(empty.querySelector("[role=alert]")?.textContent,"<script>bad()</script>")
   assert.ok(empty.querySelector("[value=refresh]"))
+})
+
+test("only unavailable engagement counts suggest renewal, once for the connected Page",()=>{
+  for(const review of [true,false]) {
+    const missingReactions={...published,result:{...result,reactions:null,comments:0}}
+    const missingComments={...published,result:{...result,reactions:0,comments:null}}
+    const hint=review?/may need to renew Page access/:/შესაძლოა კავშირის განახლება დაგჭირდეს/
+    for(const posts of [[missingReactions],[missingComments],[missingComments,missingReactions]]) {
+      const doc=render("results",{review,posts})
+      assert.match(doc.body.textContent,hint)
+      assert.equal(doc.querySelectorAll("main p.note a[href*='tab=connections']").length,1)
+    }
+    const zero={...published,result:{...result,reactions:0,comments:0}}
+    assert.doesNotMatch(render("results",{review,posts:[zero]}).body.textContent,hint)
+    assert.doesNotMatch(render("results",{review,posts:[missingReactions],page:null}).body.textContent,hint)
+  }
 })
 
 test("a published post has a canonical Facebook link even before metrics arrive, only for a valid Page-scoped ID",()=>{

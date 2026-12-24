@@ -85,7 +85,7 @@ function memory(scope: FBScope) {
 function stubGraph(page: FacebookPage) {
   const calls: Request[] = [], writes: Request[] = []
   const postId = page.id + "_999"
-  const mode = { failure: "", views: 23 }
+  const mode = { failure: "", views: 23, pageToken }
   const graph = createFacebook({ appId: "112", appSecret, configId: "664", businessId: owner.businessId,
     version: "v27.0", redirectUri: origin + callback }, async (input, init) => {
     const r = new Request(input,init)
@@ -104,7 +104,7 @@ function stubGraph(page: FacebookPage) {
     if (route === "me/businesses") return list({ id: page.businessId, name: page.businessName })
     if (route === "me/accounts") return list({ id:page.id, name:page.name, tasks:["CREATE_CONTENT"] })
     if (route === page.businessId + "/owned_pages") return list({ id:page.id, name:page.name })
-    if (route === page.id) return json({ id:page.id, access_token:pageToken })
+    if (route === page.id) return json({ id:page.id, access_token:mode.pageToken })
     if (route === "me" && mode.failure === "expired")
       return Response.json({error:{code:190,message:pageToken}}, {status:400})
     if (route === "me") return json({ id:mode.failure === "mismatch" ? "789" : page.id, name:page.name })
@@ -180,6 +180,7 @@ function fixture(review = false) {
     return callback + "?code=" + code + "&state=" + state
   }
   async function select() {
+    const before = api.calls.length
     const cb = await start()
     const res = await request(cb)
     assert.equal(res.status,303)
@@ -189,7 +190,7 @@ function fixture(review = false) {
     assert.ok(!url.includes(cookies.get("__Host-unda-fb-choice")!))
     const choice = await html(url)
     assert.ok(choice.includes(page.name))
-    assert.ok(!api.calls.some(r=>new URL(r.url).searchParams.get("fields")?.includes("access_token")))
+    assert.ok(!api.calls.slice(before).some(r=>new URL(r.url).searchParams.get("fields")?.includes("access_token")))
     return { cb,choice }
   }
   async function connect() {
@@ -250,6 +251,30 @@ for (const review of [false,true]) test((review ? "Reviewer" : "Owner") + " conn
   assert.equal(await f.store.connection(f.scope),null)
   assert.equal(f.posts.get(id)?.status,"published")
   assert.equal(f.writes.length,1)
+})
+
+test("renewal keeps the existing Page connected through cancellation and replaces credentials only on confirmation", async () => {
+  for (const review of [false,true]) {
+    const f = fixture(review)
+    await f.connect()
+    const current = () => f.store.connection(f.scope)
+    const existing = await current()
+    assert.ok(existing)
+    f.mode.pageToken = pageToken + "-renewed"
+    const cancelled = await f.select()
+    assert.deepEqual(await current(),existing)
+    const cancel = await f.request(f.path,fields(cancelled.choice,"cancel"))
+    assert.equal(cancel.status,303)
+    assert.match(cancel.headers.get("location") ?? "",/cancelled/)
+    assert.deepEqual(await current(),existing)
+    const renewal = await f.select()
+    assert.deepEqual(await current(),existing)
+    const select = fields(renewal.choice,"select")
+    assert.equal(select.get("pageId"),existing.page.id)
+    assert.equal((await f.request(f.path,select)).status,303)
+    assert.deepEqual(await current(),{...existing,token:f.mode.pageToken})
+    assert.equal(f.writes.length,0)
+  }
 })
 
 test("OAuth state belongs to the initiating session, is single-use and cannot be silently exchanged twice", async () => {

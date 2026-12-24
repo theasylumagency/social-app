@@ -142,14 +142,19 @@ export function facebookHtml(view: FBScreen): string {
   const saveNote = review
     ? "Use your own test business and Page. This workspace is isolated from customer accounts."
     : "აირჩიე მხოლოდ The asylum Agency და UNDA-ს გვერდი. პირდაპირი კავშირის დამყარება არსებულ კავშირებს არ ცვლის."
-  const details = t("ბიზნესის მართვის ნებართვით მხოლოდ პორტფელსა და მის გვერდებს ვკითხულობთ. პოსტების მართვის ნებართვა მოიცავს შექმნას, რედაქტირებასა და წაშლას. UNDA მხოლოდ ახალ პოსტს აქვეყნებს, შენი დადასტურებით. რეკლამა არ გაეშვება.",
-    "Business management permission also allows changes. UNDA uses it only to read your portfolio and its Pages. Post permissions allow creation, editing and deletion. UNDA only creates posts you explicitly approve. No ads will run. Signing out clears UNDA’s access to your review data. Published posts remain on Facebook.")
+  const details = [
+    t("ბიზნესის მართვის ნებართვით მხოლოდ პორტფელსა და მის გვერდებს ვკითხულობთ. პოსტების მართვის ნებართვა მოიცავს შექმნას, რედაქტირებასა და წაშლას. UNDA მხოლოდ შენი დადასტურებით აქვეყნებს ახალ პოსტს.",
+      "Business management permission allows changes. UNDA uses it only to read your portfolio and its Pages. Post permissions allow creation, editing and deletion. UNDA only creates posts you explicitly approve."),
+    t("Meta-ს ნებართვა სხვა ადამიანების მასალების წაკითხვასა და კომენტარების წაშლასაც მოიცავს. UNDA მხოლოდ რეაქციებისა და კომენტარების რაოდენობას ითხოვს. ტექსტებსა და ავტორების ვინაობას არ ვითხოვთ, პოსტებსა და კომენტარებს არ ვშლით და რეკლამას არ ვუშვებთ.",
+      "Meta’s user content permission allows reading other people’s content and deleting comments. UNDA requests only reaction and comment counts. We never request comment text or author details, delete posts or comments, or run ads."),
+    ...(review ? ["Signing out clears UNDA’s access to your review data. Published posts remain on Facebook."] : []),
+  ].map(line => `<p class="note">${line}</p>`).join("")
   const expired = `<p>${t("ამ გვერდზე წვდომა აღარ გაქვს. ხელახლა შეამოწმე კავშირი.", "This Page is unavailable. Check your connection.")}</p>
     ${link("connections", t("კავშირებზე დაბრუნება", "Back to connections"), "primary")}`
   const goPosts = link("posts", t("პოსტის მომზადება", "Create a post"), "primary")
   const connect = () => `<p>${t("დააკავშირე გვერდი, რომ მოამზადო პოსტი, გამოაქვეყნო და ნახო შედეგები.",
     "Connect a Page to prepare a post, publish it and track its results.")}</p>
-    <p>${saveNote}</p><p class="note">${details}</p>
+    <p>${saveNote}</p>${details}
     <div class="buttons">${submit("start", t("Facebook-გვერდის დაკავშირება", "Connect Facebook Page"))}</div>`
   const cannotPublish = `<p class="note warn">${t("გამოქვეყნება ჯერ გამორთულია. შეგიძლია მონახაზის მომზადება და გადახედვა.",
     "Publishing is currently off. You can still prepare and preview a draft.")}</p>`
@@ -233,14 +238,15 @@ ${esc(body)}</textarea>
           `${account(page)}<p>${t("მოამზადე პოსტი და გამოქვეყნებამდე გადაამოწმე მისი ტექსტი, ფოტო და გვერდი.", "Prepare a post, then review its text, photo and destination before publishing.")}</p>
           ${view.canPublish ? "" : cannotPublish}
           <div class="buttons">${goPosts}${link("results", tabs.results)}</div>
-          <section><p class="note">${details}</p>${link("disconnect", t("გვერდის გათიშვა", "Disconnect Page"), "danger")}</section>`]
+          <section>${details}<div class="buttons">${submit("start", t("კავშირის განახლება", "Renew access"), "", "secondary")}
+          ${link("disconnect", t("გვერდის გათიშვა", "Disconnect Page"), "danger")}</div></section>`]
       case "login": {
         const login = authorizationLink(view.loginUrl)
         if (!login) return [t("Facebook-ზე გადასვლა ვერ მოხერხდა", "Facebook login unavailable"), link("connections", tabs.connections, "secondary")]
         return [t("აირჩიე ბიზნესი და გვერდი", "Choose your business and Page"),
           `<p>${saveNote}</p><p>${t("Facebook-ზე მონიშნე მხოლოდ მიმდინარე ბიზნესი და მისი გვერდი. გადაამოწმე ნებართვები და დაბრუნდი UNDA-ში.",
             "Choose a current business and a Page it owns. Check the requested permissions and return to UNDA.")}</p>
-          <p class="note">${details}</p><div class="buttons"><a class="primary" href="${login}" rel="noreferrer noopener">${t("Facebook-ზე გადასვლა", "Continue to Facebook")} <span aria-hidden="true">↗</span></a>
+          ${details}<div class="buttons"><a class="primary" href="${login}" rel="noreferrer noopener">${t("Facebook-ზე გადასვლა", "Continue to Facebook")} <span aria-hidden="true">↗</span></a>
           ${link("connections", t("უკან", "Back"))}</div>`]
       }
       case "select": {
@@ -269,7 +275,11 @@ ${esc(body)}</textarea>
         return [post?.status === "draft" ? t("პოსტის გადახედვა", "Review your post") : tabs.posts,post ? preview(post) : expired]
       case "results": {
         const items = view.posts.filter(p => p.status === "published" || p.status === "unknown" || p.status === "sending")
-        return [t("პოსტების შედეგები", "Post results"),items.length ? items.map(p => record(p,true)).join("") :
+        const needsAccess = items.some(p => connected(p) && p.status === "published" && p.result &&
+          (p.result.reactions === null || p.result.comments === null))
+        const reminder = needsAccess ? `<p class="note">${t("რეაქციებისა და კომენტარების რაოდენობის სანახავად შესაძლოა კავშირის განახლება დაგჭირდეს.",
+          "You may need to renew Page access to see reaction and comment counts.")} ${link("connections", tabs.connections)} →</p>` : ""
+        return [t("პოსტების შედეგები", "Post results"),items.length ? reminder + items.map(p => record(p,true)).join("") :
           `<p>${t("აქ ნახავ UNDA-დან პირდაპირ გამოქვეყნებული პოსტების შედეგებს.", "Results will appear here once you publish a post directly from UNDA.")}</p>
           ${page ? goPosts : link("connections",tabs.connections,"primary")}`]
       }

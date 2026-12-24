@@ -73,6 +73,7 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
   const allowed=(p:FacebookPage)=>review?p.businessId!==assets.businessId&&p.id!==assets.pageId:
     p.businessId===assets.businessId&&p.id===assets.pageId
   const notices:Record<string,string>={
+    renewed:t("კავშირი განახლდა. პოსტები და მონახაზები შენარჩუნებულია.","Access renewed. Your posts and drafts are unchanged."),
     cancelled:t("დაკავშირება გააუქმე.","Connection cancelled."),
     expired:t("დაკავშირების დრო ამოიწურა. სცადე თავიდან.","The connection request expired. Please start again."),
     failed:t("Facebook-მა წვდომა არ მოგვცა. თავიდან სცადე.","Facebook did not grant access. Please start again."),
@@ -136,7 +137,7 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
         const token=choice&&await store.peek(scope,choice)
         if(!token)return redirect("?notice=expired")
         const data=await graph.discoverWithPermissions(token,assets)
-        const pages=data.pages.filter(allowed)
+        const pages=data.pages.filter(p=>allowed(p)&&(!page||(page.id===p.id&&page.businessId===p.businessId)))
         if(!pages.length)throw new FacebookError("empty")
         return render("select",{pages,key:choice})
       }
@@ -161,14 +162,14 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
     const action=field("action"),id=field("id"),pageId=field("pageId")
     const expected=action==="publish"?csrf("publish",id,pageId):action==="disconnect"?csrf("disconnect",pageId):csrf()
     if(!equal(field("csrf"),expected))return response(null,403)
-    if(action==="start"&&!c){
+    if(action==="start"){
       stage="start"
       const state=await store.start(scope)
       const result=render("login",{loginUrl:graph.loginUrl(state)})
       result.headers.set("Set-Cookie",cookie(routeCookie,review?"review":"owner",600))
       return result
     }
-    if((action==="select"||action==="cancel")&&!c){
+    if(action==="select"||action==="cancel"){
       stage="select"
       const choice=field("key")
       if(!choice||choice!==readCookie(request,choiceCookie))return stale()
@@ -178,13 +179,13 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
       if(action==="select"){
         stage="confirm"
         const selected=(await graph.discover(token,assets)).find(p=>p.id===pageId&&allowed(p))
-        if(!selected)return stale()
+        if(!selected||(page&&(page.id!==selected.id||page.businessId!==selected.businessId)))return stale()
         stage="connect"
         const binding=await graph.connect(token,selected,assets)
         if(!allowed(binding.page)||binding.page.id!==pageId)return stale()
         stage="bind"
         await store.bind(scope,{page:binding.page,token:binding.token})
-        suffix=binding.readInsights?"":"?notice=limited"
+        suffix=binding.readInsights?(page?"?notice=renewed":""):"?notice=limited"
       }
       const next=redirect(suffix)
       next.headers.set("Set-Cookie",cookie(choiceCookie,"",0))
@@ -262,7 +263,7 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
   }catch(e){
     report(e)
     if(callback)return redirect("?notice=failed")
-    if(kind(e)==="expired"&&page){
+    if(kind(e)==="expired"&&page&&stage==="metrics"){
       await store.disconnect(scope,page.id).catch(report)
       return redirect("?notice=reauthorize")
     }
