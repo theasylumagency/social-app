@@ -1,7 +1,9 @@
+import type { PriceSwitch } from "../../blueprints/social/brand-discovery/price-switch"
 import type { ObservedPrice } from "../../blueprints/social/brand-discovery/prices"
 import type { AssortmentLabel } from "../../blueprints/social/brand-discovery/assortment"
 
 export type WebsiteCorpusPage = {
+  readonly priceSwitch?: PriceSwitch
   readonly prices?: readonly ObservedPrice[]
   readonly assortment?: readonly AssortmentLabel[]
   readonly catalogOnly?: boolean

@@ -22,7 +22,8 @@ function Idea({item}:{item:StudyPlacement}){
 export function StudyBriefing({study,paid=false}:{study:FreeStudy;paid?:boolean}){
   const r=study.result
   if(!r)return null
-  const buyer=r.research?.buyers[0]
+  const short=r.short
+  const buyer=short?{question:short.buyers[0]!.question,firstTest:short.buyers[0]!.answer}:r.research?.buyers[0]
   const idea=r.week.items[0]
   return <section className="ub-brief">
     <div className="ub-lead">
@@ -40,11 +41,15 @@ export function StudyBriefing({study,paid=false}:{study:FreeStudy;paid?:boolean}
         <h3>{r.plan.objective}</h3>
         <Link href="/cabinet?tab=strategy">სტრატეგია →</Link>
       </section>
-      <section>
+      {short?<section>
+        <span>მზა პოსტი · {networks[short.post.channel]}</span>
+        <h3>{short.post.title}</h3>
+        <Link href={paid?"/research?view=initial#post":"/research#post"} prefetch={false}>პოსტის ნახვა →</Link>
+      </section>:<section>
         <span>პირველი კვირა · {dates(r.start)}</span>
         {idea?<Idea item={idea}/>:<h3>{r.week.focus}</h3>}
         <Link href="/cabinet?tab=week">{paid?"მიმდინარე კვირის გეგმა":"კვირის გეგმა"} →</Link>
-      </section>
+      </section>}
     </div>
   </section>
 }
@@ -108,7 +113,7 @@ function Work({brand,brandName,notes,website,study,week,today,data}:PaidProps){
       </section>}
       {original&&<section>
         <span>პირველი კვლევა · {saved.name}</span>
-        <h3>{original.research?.buyers[0]?.question||original.week.focus}</h3>
+        <h3>{original.short?.buyers[0]?.question||original.research?.buyers[0]?.question||original.week.focus}</h3>
         <div className="ub-links">
           <Link href="/research?view=initial" prefetch={false}>სრული კვლევა →</Link>
           <Link href="/cabinet?tab=strategy">სტრატეგია →</Link>

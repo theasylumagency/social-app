@@ -1,0 +1,37 @@
+/* The short study is one readable page. It shares the report's type and lines. */
+.cab .ss-report{gap:clamp(28px,4vw,44px);max-width:920px}
+.ss-report .fs-block{gap:16px}
+.cab .ss-report h2{font-size:clamp(1.3rem,2.1vw,1.65rem);line-height:1.4}
+.cab .ss-report :is(p,li,dd){max-width:74ch;line-height:1.7}
+.ss-jump{display:flex;flex-wrap:wrap;gap:4px 22px;border-block:1px solid var(--line);padding-block:6px;font-size:15px}
+.ss-jump a{min-height:44px;display:inline-flex;align-items:center}
+.ss-buyers{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:28px clamp(28px,4vw,48px)}
+.ss-buyer{display:grid;gap:12px;align-content:start;min-width:0}
+.cab .ss-buyer h3{font-size:1.125rem;line-height:1.5}
+.ss-buyer blockquote{margin:0;padding-inline-start:16px;border-inline-start:2px solid var(--signal,var(--blue));font-size:1.0625rem;line-height:1.65;color:var(--ink)}
+.ss-buyer blockquote::before{content:"„"}
+.ss-buyer blockquote::after{content:"“"}
+.ss-buyer dl,.ss-channels{display:grid;gap:12px;margin:0}
+.ss-buyer dt,.ss-channels dt{font-size:14px;color:var(--muted)}
+.ss-buyer dd,.ss-channels dd{margin:-8px 0 0}
+.ss-channels dd{margin:4px 0 0}
+.cab .ss-report ul.ss-rivals,.cab .ss-report ul.ss-ideas{list-style:none;padding:0;margin:0;display:grid}
+.ss-rivals li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.1fr);gap:8px 28px;padding-block:18px;margin:0;border-top:1px solid var(--line)}
+.ss-rivals li>div{display:grid;gap:6px;align-content:start;min-width:0}
+.ss-rivals li>div:first-child{font-size:15px}
+.ss-rivals strong{font-size:1.0625rem}
+.ss-rivals p{margin:0}
+.ss-post{border:1px solid var(--frame,var(--line));border-radius:4px;background:var(--paper);padding:clamp(18px,3vw,32px);display:grid;gap:16px;max-width:680px}
+.ss-post header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 16px;font-size:14px;color:var(--muted)}
+.cab .ss-post h3{font-size:1.25rem;line-height:1.5}
+.ss-caption{white-space:pre-line;font-size:1.0625rem;line-height:1.8;max-width:62ch}
+.cab .ss-report .ss-frames{display:grid;gap:10px;padding-inline-start:22px}
+.cab .ss-post .ss-visual{margin:0;padding-top:14px;border-top:1px solid var(--line);font-size:15px;color:var(--muted)}
+.ss-visual strong{color:var(--ink);margin-inline-end:6px}
+.ss-ideas li{display:grid;gap:4px;padding-block:14px;margin:0;border-top:1px solid var(--line)}
+@media(max-width:640px){.ss-rivals li{grid-template-columns:minmax(0,1fr)}}
+@media print{.ss-post,.ss-buyer,.ss-rivals li{break-inside:avoid}.ss-buyers{display:block}.ss-buyer{margin-bottom:14pt}}
+
+/* The page contents already draw the line above the first part. */
+.ss-jump + .fs-block { border-top: 0; }
+.ss-report > button { justify-self: start; }

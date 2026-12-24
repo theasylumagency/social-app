@@ -20,6 +20,7 @@ import { StudyView } from "./study-view"
 import { hasReportLayout } from "./report-brief"
 import "./study.css"
 import "./report-reader.css"
+import "./short-study.css"
 import "./intake.css"
 
 export const dynamic="force-dynamic"
@@ -28,6 +29,7 @@ const errors:Record<string,string>={
   invalid:"გადაამოწმე ვებსაიტის მისამართი და ბრენდის მონაცემები.",
   confirm:"კვლევის დაწყებამდე დაადასტურე ინფორმაცია.",
   unavailable:"კვლევის დაწყება დროებით შეუძლებელია. შენი უფასო კვლევა შენარჩუნებულია.",
+  taken:"ამ საიტისთვის უფასო კვლევა უკვე ჩატარებულია. თუ ეს შენი ბიზნესია, მოგვწერე hello@unda.pro. გაგრძელება ფასიანი ტარიფითაც შეგიძლია.",
   technical:"შენახვისას შეფერხება მოხდა. განაახლე გვერდი და შეამოწმე კვლევის მდგომარეობა.",
   stale:"დროებითი კვლევა ამ ბრაუზერში აღარ იძებნება. გადაამოწმე შენახული შედეგები.",
   busy:"ახლა ბევრი მოთხოვნაა. ცოტა ხანში სცადე ხელახლა. შენი უფასო კვლევა არ დაგიკარგავს."
@@ -74,7 +76,7 @@ export default async function Research({searchParams}:{searchParams:Promise<Reco
     {study&&!paid&&!first&&!archived&&study.status==="ready"&&study.result&&!study.result.engine&&
       <section className="cab-panel fs-no-print">
         <h2>მიიღე სიღრმისეული კვლევა</h2>
-        <p>ამავე ბრენდისთვის უფასოდ შევისწავლით მყიდველის გადაწყვეტილებას, შევარჩევთ იდეებს და შევადგენთ პირველი კვირის გეგმას. წინა შეფასება შენარჩუნდება.</p>
+        <p>ამავე ბრენდისთვის უფასოდ შევისწავლით მყიდველს და კონკურენტებს, შევადგენთ სტრატეგიას და დავწერთ ერთ მზა პოსტს. წინა შეფასება შენარჩუნდება.</p>
         <p><strong>{study.name}</strong> · {study.website||study.notes}</p>
         <form action="/research/action" method="post">
           <input type="hidden" name="action" value="upgrade"/><input type="hidden" name="confirm" value="yes"/>

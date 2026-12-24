@@ -45,7 +45,11 @@ export type UsageCounts = {
   input: number; cached: number; cacheWrite: number; output: number
   /** Audio length of calls that returned no token counts. */
   seconds: number
+  searches?: number
 }
+
+/** OpenAI web search, USD per call. Checked on 24 December 2026. Page content is billed as input tokens. */
+export const WEB_SEARCH_USD = 0.01
 
 /** Null means that the model has no known price, never that the call was free. */
 export function usageCost(u: UsageCounts, prices: readonly ModelPrice[] = MODEL_PRICES): number | null {
@@ -56,5 +60,5 @@ export function usageCost(u: UsageCounts, prices: readonly ModelPrice[] = MODEL_
   const plain = u.input - written - cached
   const inputRate = u.long ? 2 : 1, outputRate = u.long ? 1.5 : 1
   return ((plain * p.input + cached * p.cached + written * p.cacheWrite) * inputRate + u.output * p.output * outputRate) / 1_000_000
-    + u.seconds / 60 * (p.perMinute ?? 0)
+    + u.seconds / 60 * (p.perMinute ?? 0) + (u.searches ?? 0) * WEB_SEARCH_USD
 }

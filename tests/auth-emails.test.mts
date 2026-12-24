@@ -63,7 +63,7 @@ test("welcomes distinguish entry methods and avoid injecting account names or pr
   for (const [message] of messages.slice(2)) {
     assert.match(message.text, /გამარჯობა, ანა!/)
     assert.match(message.text, /კვლევის დასაწყებად მიუთითე ვებსაიტი/)
-    assert.match(message.text, /პირველი კვირის გეგმა/)
+    assert.match(message.text, /ერთი მზა პოსტი/)
     assert.match(message.text, /ბარათი არ გჭირდება/)
   }
   assert.doesNotMatch(messages[2][0].text, /Google|GitHub/)

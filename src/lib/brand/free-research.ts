@@ -9,18 +9,23 @@ import {beginWeeklyPlanning,readPlanningRun,retryPlanningRun} from "../../infras
 import {beginWeeklyPosts,readWeeklyPosts} from "../../infrastructure/postgres/weekly-posts-store"
 import {currentWeek} from "../../application/dashboard/model"
 import {runBrandDiscovery} from "../../worker/brand-discovery"
-import {runSocialStrategy} from "../../worker/social-strategy"
+import {runSocialStrategy,type StudyStrategyInput} from "../../worker/social-strategy"
+import {runShortStudy} from "../../worker/short-study"
+import {studyModel} from "../../infrastructure/models/runtime-policy"
+import type {StudyWork} from "../../blueprints/social/study/model"
 import {runWeeklyPlanning} from "../../worker/weekly-planning"
 import {runWeeklyPosts} from "../../worker/weekly-posts"
 import {serialized} from "../billing/orders"
 import {domain,inspect,type Snapshot} from "../preview/website"
 import {initialFrame,type StudyInput,type StudyResult} from "./initial-study"
 import {canStartStudy,validateStudy} from "./free-study"
+import {claimStudy} from "./claims"
 import {lastSunday} from "./strategy"
-import {researchReport} from "./research-report"
+import {researchReport,shortStudyReport} from "./research-report"
 
-type Job={owner:string;workspace:string;brand:string;id:string;token:string;input:StudyInput}
-type Flow={id:string;stage:string;previous?:StudyResult}
+type Job={owner:string;workspace:string;brand:string;id:string;token:string;input:StudyInput;short?:boolean;work?:StudyWork}
+// A flow without a kind belongs to the longer study that was already running.
+type Flow={id:string;stage:string;previous?:StudyResult;kind?:"short";work?:StudyWork}
 type Row={brand_id:string|null;input:StudyInput&{flow?:Flow};result:StudyResult|null;error:string;status:string;stale:boolean}
 const lease="interval '12 minutes'"
 
@@ -50,8 +55,10 @@ export async function queueFreeResearch(pool:Pool,owner:string,action:"start"|"r
     if(extra&&(action!=="retry"||!old||hasBusinessDescription(base.notes)||extra.length<12||!["insufficient","unavailable"].includes(old.error)))return null
     const input=validateStudy({...base,notes:[base.notes,extra].filter(Boolean).join("\n")})
     if(!input||old&&input.website!==old.input.website)return null
+    // The route has already explained this to the visitor. Here it settles a race.
+    if(action==="start"&&!await claimStudy(db,workspace,input.website))return null
     const brand=old?.brand_id??"brand:"+randomUUID(), token=randomUUID()
-    const flow:Flow=old?.input.flow??{id:randomUUID(),stage:"discovery",...(old?.result?{previous:old.result}:{})}
+    const flow:Flow=old?.input.flow??{id:randomUUID(),stage:"discovery",kind:"short",...(old?.result?{previous:old.result}:{})}
     if(old?.brand_id){
       const matches=await db.query(`SELECT 1 FROM brands b JOIN brand_profiles p ON p.brand_id=b.id
         WHERE b.id=$1 AND b.workspace_id=$2 AND NOT p.archived AND p.website=$3 AND p.name=$4 AND p.notes=$5
@@ -75,11 +82,11 @@ export async function queueFreeResearch(pool:Pool,owner:string,action:"start"|"r
       WHERE owner_id=$1 AND workspace_id=$2`,args)
     else await db.query(`INSERT INTO free_studies(owner_id,workspace_id,brand_id,input,status,attempt_id,lease_until)
       VALUES($1,$2,$3,$4,'running',$5,now()+${lease})`,args)
-    return {owner,workspace,brand,id:flow.id,token,input}
+    return {owner,workspace,brand,id:flow.id,token,input,short:flow.kind==="short",work:flow.work??{}}
   })
 }
 
-const workers={runBrandDiscovery,runSocialStrategy,runWeeklyPlanning,runWeeklyPosts,inspect}
+const workers={runShortStudy,runBrandDiscovery,runSocialStrategy,runWeeklyPlanning,runWeeklyPosts,inspect}
 const budget=3600000
 export async function runFreeResearch(pool:Pool,job:Job,overrides:Partial<typeof workers>={}){
   const tasks={...workers,...overrides}
@@ -104,52 +111,77 @@ export async function runFreeResearch(pool:Pool,job:Job,overrides:Partial<typeof
         "ბრენდის სახელი: "+input.name,input.notes&&"ბიზნესის აღწერა: "+input.notes,
         input.topic&&"თემა: "+input.topic,input.voice&&"მიმართვის ფორმა: "+(input.voice==="formal"?"თქვენობით":"შენობით")
       ].filter(Boolean).join("\n")}
+      // The short study keeps the same durable session and stops before the
+      // audience stage, where the paid preparation later continues.
+      const stop=job.short?"audiences":null
+      const finished=(session:{status:string;step:string}|null)=>!!session&&(session.status==="ready"||session.status==="queued"&&session.step===stop)
       let d=await readDiscovery(pool,owner,id)??await saveDiscoveryDraft(pool,owner,id,intro,brand)
       if(d.brandId!==brand||d.id!==id)throw Error("Study mismatch")
-      if(d.status!=="ready"){
+      if(!finished(d)){
         await touch("discovery")
         if(d.status==="draft"||d.status==="failed"&&d.step==="sources"&&d.payload.input.notes!==intro.notes)
           await startDiscovery(pool,owner,id,d.revision,intro)
         else if(d.status==="failed")await retryDiscovery(pool,owner,id,d.revision)
-        await tasks.runBrandDiscovery(pool,owner,id,budget)
+        await tasks.runBrandDiscovery(pool,owner,id,budget,job.short?{until:"audiences",...studyModel("reading")}:{})
         const fresh=await readDiscovery(pool,owner,id)
-        if(!fresh||fresh.status!=="ready"){
+        if(!fresh||!finished(fresh)){
           if(fresh?.step==="sources"&&input.website)failure="unavailable"
           throw Error("Discovery incomplete")
         }
         d=fresh
       }
-      await touch("strategy")
-      let s=await proposeStrategy(pool,owner,{id,brandId:brand})
-      if(s.id!==id)throw Error("Strategy mismatch")
-      if(s.status!=="proposed"){
-        if(s.status==="failed")await retryStrategy(pool,owner,brand,id)
-        await tasks.runSocialStrategy(pool,owner,id)
-        const fresh=(await readStrategyView(pool,owner,brand)).latest
-        if(fresh?.id!==id||fresh.status!=="proposed")throw Error("Strategy incomplete")
-        s=fresh
+      const proposed=async(study?:StudyStrategyInput)=>{
+        let s=await proposeStrategy(pool,owner,{id,brandId:brand,...(study?{beforeProfiles:true}:{})})
+        if(s.id!==id)throw Error("Strategy mismatch")
+        if(s.status!=="proposed"){
+          if(s.status==="failed")await retryStrategy(pool,owner,brand,id)
+          await tasks.runSocialStrategy(pool,owner,id,study)
+          const fresh=(await readStrategyView(pool,owner,brand)).latest
+          if(fresh?.id!==id||fresh.status!=="proposed")throw Error("Strategy incomplete")
+          s=fresh
+        }
+        if(!s.payload.proposal)throw Error("Missing proposal")
+        return s.payload.proposal
       }
-      if(!s.payload.proposal)throw Error("Missing proposal")
-      await touch("planning")
-      let run=await readPlanningRun(pool,owner,id)??await beginWeeklyPlanning(pool,owner,
-        {id,brandId:brand,week:currentWeek(),priority:input.topic??""})
-      if(run.id!==id||run.brandId!==brand)throw Error("Planning mismatch")
-      if(run.status!=="ready"){
-        if(run.status==="failed")await retryPlanningRun(pool,owner,id,run.version)
-        await tasks.runWeeklyPlanning(pool,owner,id,budget)
-        const fresh=await readPlanningRun(pool,owner,id)
-        if(fresh?.status!=="ready")throw Error("Planning incomplete")
-        run=fresh
+      const session=d
+      let report:(site:Snapshot|null)=>StudyResult
+      if(job.short){
+        const work={...job.work}
+        const save=async(patch:StudyWork)=>{
+          Object.assign(work,patch)
+          const saved=await pool.query(`UPDATE free_studies SET input=jsonb_set(input,'{flow,work}',$3::jsonb) WHERE ${fence}`,
+            [owner,token,JSON.stringify(work)])
+          if(!saved.rowCount)throw Error("Expired study")
+        }
+        const {strategy,...stages}=await tasks.runShortStudy(pool,{session,topic:input.topic??"",
+          voice:input.voice==="formal"||input.voice==="informal"?input.voice:"",work,touch,save,propose:proposed})
+        report=site=>shortStudyReport(input,site,session,strategy,stages,new Date())
+      }else{
+        await touch("strategy")
+        const strategy=await proposed()
+        await touch("planning")
+        let run=await readPlanningRun(pool,owner,id)??await beginWeeklyPlanning(pool,owner,
+          {id,brandId:brand,week:currentWeek(),priority:input.topic??""})
+        if(run.id!==id||run.brandId!==brand)throw Error("Planning mismatch")
+        if(run.status!=="ready"){
+          if(run.status==="failed")await retryPlanningRun(pool,owner,id,run.version)
+          await tasks.runWeeklyPlanning(pool,owner,id,budget)
+          const fresh=await readPlanningRun(pool,owner,id)
+          if(fresh?.status!=="ready")throw Error("Planning incomplete")
+          run=fresh
+        }
+        await touch("creative")
+        let posts=await readWeeklyPosts(pool,owner,id)
+        if(!posts||posts.status==="failed")await beginWeeklyPosts(pool,owner,id,run.version,!!posts)
+        if(posts?.status!=="ready"){
+          await tasks.runWeeklyPosts(pool,owner,id,budget)
+          posts=await readWeeklyPosts(pool,owner,id)
+        }
+        if(posts?.status!=="ready"||!posts.payload.outline||Object.keys(posts.payload.copies).length||
+          posts.payload.outline.posts.length&&!posts.payload.outlineOnly)throw Error("Outline incomplete")
+        const [plan,outline]=[run,posts]
+        report=site=>researchReport(input,site,session,strategy,plan,outline)
       }
-      await touch("creative")
-      let posts=await readWeeklyPosts(pool,owner,id)
-      if(!posts||posts.status==="failed")await beginWeeklyPosts(pool,owner,id,run.version,!!posts)
-      if(posts?.status!=="ready"){
-        await tasks.runWeeklyPosts(pool,owner,id,budget)
-        posts=await readWeeklyPosts(pool,owner,id)
-      }
-      if(posts?.status!=="ready"||!posts.payload.outline||Object.keys(posts.payload.copies).length||
-        posts.payload.outline.posts.length&&!posts.payload.outlineOnly)throw Error("Outline incomplete")
       await touch("report")
       let site:Snapshot|null=null
       if(input.website&&d.payload.sources.some(source=>source.url)){
@@ -158,7 +190,7 @@ export async function runFreeResearch(pool:Pool,job:Job,overrides:Partial<typeof
           if(domain(page.url)===domain(input.website))site=page
         }catch{/* Discovery holds the actual captured pages; preview metadata is optional. */}
       }
-      const result=researchReport(input,site,d,s.payload.proposal,run,posts)
+      const result=report(site)
       await serialized(pool,workspace,async db=>{
         if(!await hasDraftSubscription(db,owner,brand))return
         const ready=await db.query(`UPDATE free_studies SET status='ready',result=$3,

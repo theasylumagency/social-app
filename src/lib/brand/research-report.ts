@@ -7,6 +7,9 @@ import type { PostsBatch } from "../../blueprints/social/weekly-planning/posts"
 import type { Snapshot } from "../preview/website"
 import { studyEvidence, type StudyBuyer, type StudyInput, type StudyPlacement, type StudyResult } from "./initial-study"
 import type { Plan } from "./strategy"
+import { currentWeek } from "../../application/dashboard/model"
+import { shortReport } from "../../application/short-study/steps"
+import type { StudyBuyers, StudyMarket, StudySample } from "../../blueprints/social/study/model"
 
 // A buyer can compare several products and variants. Resolve references before
 // projecting the public fields, never join on name or treat a sale as current.
@@ -79,5 +82,29 @@ export function researchReport(input:StudyInput,site:Snapshot|null,d:DiscoverySe
     week:{strategy:null,priority,brief,signal:proposal.signal,stage:0,goal:strategy.objective,
       focus:plan.objective.objective,basis:plan.objective.rationale,items,deferred:[...plan.objective.deliberateOmissions],
       watch:progress.join(" ")||measurement.map(m=>m.signal).join(" ")},
+  }
+}
+
+/** The short study ends before any weekly planning. The cabinet needs a strategy
+ * to import after payment, so the plan is real and the week stays empty. */
+export function shortStudyReport(input:StudyInput,site:Snapshot|null,d:DiscoverySession,strategy:SocialStrategyProposal,
+  work:{market:StudyMarket|null;buyers:StudyBuyers;sample:StudySample},now:Date):StudyResult{
+  const u=d.payload.understanding
+  if(!u)throw Error("Incomplete research report")
+  const short=shortReport(d.payload,work.market,work.buyers,work.sample,strategy)
+  const active=short.channels.filter(c=>["continue","activate","add"].includes(c.action))
+  const brief=strategy.plan.audienceChange
+  const plan:Plan={
+    priority:strategy.measurement.some(m=>m.level==="downstream")?"demand":"dialogue",brief,
+    objective:strategy.objective,rationale:strategy.rationale,signal:"engagement",threshold:null,
+    topic:input.topic||work.sample.post.title,
+    path:unique([brief,strategy.plan.journey,strategy.plan.commercialBridge]),
+    roles:active.flatMap(c=>supported(c.channel)?[{channel:c.channel,reason:c.reason}]:[]),format:"single",
+  }
+  return {
+    engine:"short",short,summary:u.summary,findings:[],start:currentWeek(now),plan,
+    evidence:studyEvidence(input,site,new Date(d.payload.sources.find(s=>s.url)?.capturedAt??d.updatedAt)),
+    strengths:unique(u.distinctiveSignals.map(s=>s.statement)).slice(0,4),gaps:work.buyers.questions,
+    week:{strategy:null,priority:plan.priority,brief,signal:plan.signal,stage:0,goal:strategy.objective,focus:"",basis:"",items:[],deferred:[],watch:""},
   }
 }

@@ -2,6 +2,7 @@ import {hasBusinessDescription} from "../../application/brand-discovery/source-n
 import Link from "next/link"
 import type { ReactNode } from "react"
 import { ReportBrief, hasReportLayout } from "./report-brief"
+import { ShortStudyView, isShort } from "./short-study"
 import { StudyBriefing } from "../cabinet/briefing"
 import { ResearchResult } from "../measurement"
 import { studyKey } from "../../lib/measurement-receipts"
@@ -100,6 +101,7 @@ export function StudyView({study,paid=false,invite=false,archived=false,section}
       {!paid&&<Retry supplement={siteIssue&&!hasBusinessDescription(study.notes)} remaining={1400-study.notes.length-(study.notes?1:0)}/>}
     </section>
   }
+  if(isShort(r))return <ShortStudyView study={study} result={r} section={section} paid={paid} invite={invite} archived={archived}/>
   const {plan,week,evidence,research}=r
   const reader=!section&&hasReportLayout(study,paid,archived)
   const brand=<>

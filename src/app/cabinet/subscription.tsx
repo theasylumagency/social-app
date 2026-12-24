@@ -4,6 +4,7 @@ import { SUBSCRIPTION_PLANS } from "../../application/subscriptions/policy"
 import { selection, upgradeAmount, type Membership, type Order, type Choice } from "../../lib/billing/orders"
 import { SiteBenefit } from "./site-benefit"
 
+export const GUARANTEE_USED="ამ ბრენდზე 30-დღიანი გარანტია უკვე გამოყენებულია, ამიტომ ახალ გამოწერაზე აღარ ვრცელდება. თუ ბიზნესს ახალი მფლობელი ჰყავს, მოგვწერე hello@unda.pro."
 const when=(d:Date)=>d.toLocaleDateString("ka-GE",{day:"numeric",month:"long",year:"numeric",timeZone:"Asia/Tbilisi"})
 const fee=(period:string)=>period==="month"?"თვეში":"წელიწადში"
 export const manage="/cabinet?tab=subscription"
@@ -15,9 +16,9 @@ function Change({order,action,label,choice}:{order:Order;action:string;label:str
     <button className="cab-button">{label}</button>
   </form>
 }
-type Props={readAt:number;current:Membership|null;pending:Order|null;last:Order|null;first:Order|null;count:number;hasStudy?:boolean;canStartStudy?:boolean;
+type Props={readAt:number;current:Membership|null;pending:Order|null;last:Order|null;first:Order|null;count:number;hasStudy?:boolean;canStartStudy?:boolean;guaranteeUsed?:boolean;
   pick:ReturnType<typeof selection>;query:{period?:string;issue?:string;saved?:string}}
-export function Subscription({readAt,current:m,pending,last,first,count,pick,query,hasStudy=false,canStartStudy=false}:Props){
+export function Subscription({readAt,current:m,pending,last,first,count,pick,query,hasStudy=false,canStartStudy=false,guaranteeUsed=false}:Props){
   const period=["month","year"].includes(query.period??"")?query.period!:m?.access_period??"month"
   const legacy=m?.merchant_id==="1549901"
   const canRenew=legacy||!!m?.token_box
@@ -32,7 +33,7 @@ export function Subscription({readAt,current:m,pending,last,first,count,pick,que
     <div><span className="cab-tag">UNDA Social</span><h1>{compareFree&&!hasStudy?"აირჩიე ტარიფი":"გამოწერის მართვა"}</h1>
       <p>{compareFree
         ? hasStudy?"ფასიან ტარიფზე გადასვლისას იმავე ბრენდზე გავაგრძელებთ მუშაობას."
-          :"უფასოდ მიიღებ ერთი ბრენდის კვლევას, სტრატეგიას და პირველი კვირის გეგმას. პოსტების მომზადება და შემდგომი დაგეგმვა ფასიან ტარიფებში შედის."
+          :"უფასოდ მიიღებ ერთი ბრენდის კვლევას, სტრატეგიას და ერთ მზა პოსტს. კვირის გეგმა და დანარჩენი პოსტები ფასიან ტარიფებში შედის."
         :"გადახდა სატესტოა. თანხა არ ჩამოგეჭრება. ტარიფის ცვლილება შენს სამუშაო სივრცეზე აისახება."}</p></div>
     {query.issue==="stale"&&<p role="alert" className="cab-alert">ცვლილება ვერ შესრულდა. შეამოწმე მიმდინარე ტარიფი და შეკვეთის სტატუსი.</p>}
     {query.saved==="1"&&<p role="status" className="cab-notice">გამოწერა განახლდა. შენახული მონაცემები შენთან რჩება.</p>}
@@ -57,13 +58,14 @@ export function Subscription({readAt,current:m,pending,last,first,count,pick,que
       <div className="plan-heading"><h2>{compareFree?"გამოწერის პერიოდი":"ტარიფები"}</h2><nav aria-label="გადახდის პერიოდი">
         {(["month","year"] as const).map(t=><Link key={t} aria-current={t===period?"true":undefined} href={manage+"&period="+t+"#plans"}>{t==="month"?"თვიური":"წლიური"}</Link>)}
       </nav></div>
+      {guaranteeUsed&&!first&&<p className="cab-notice" role="note">{GUARANTEE_USED}</p>}
       <p className="cab-help">{period==="year"?"წლიური ტარიფით 12 თვეს 10 თვის ფასად იღებ.":"ფასი მითითებულია ერთი თვისთვის."}{compareFree&&" უფასო ტარიფს ვადა არ აქვს."}</p>
       {!compareFree&&<SiteBenefit period={period}/>}
       <div className={compareFree?"plan-options plan-choice":"plan-options"}>
         {compareFree&&<article data-plan="free" className={"cab-panel"+(hasStudy?" is-selected":"")}>
           <h3>უფასო</h3><span>1 ბრენდი</span>
           <div><strong>0 ₾</strong><p className="cab-help">{hasStudy?"მიმდინარე ტარიფი":"ბარათის გარეშე"}</p></div>
-          <p className="cab-help">{hasStudy?"ერთი ბრენდის კვლევა, სტრატეგია და გეგმა შენს კაბინეტში რჩება.":"ერთი კვლევა, სტრატეგია და პირველი კვირის გეგმა."}</p>
+          <p className="cab-help">{hasStudy?"ერთი ბრენდის კვლევა და სტრატეგია შენს კაბინეტში რჩება.":"ერთი კვლევა, სტრატეგია და ერთი მზა პოსტი."}</p>
           {hasStudy?<Link className="cab-button" href="/research" prefetch={false}>ჩემი კვლევა →</Link>:
             <PlanLink href="/research" plan="free">დაიწყე უფასოდ →</PlanLink>}
         </article>}
@@ -98,8 +100,8 @@ export function Subscription({readAt,current:m,pending,last,first,count,pick,que
       <p>{m.demo_renew?"ჩართულია. გამორთვისას დაგეგმილი ცვლილებაც გაუქმდება.":"გამორთულია. ვადის გასვლისას ფასიანი ფუნქციები შეჩერდება."} სატესტო ბარათიდან თანხა არ ჩამოიჭრება.</p>
       <Change order={m} action={m.demo_renew?"stop":"renew"} label={m.demo_renew?"განახლების გამორთვა":"განახლების ჩართვა"}/></>}</section>}
     {!compareFree&&<section className="cab-panel"><h2>გაუქმება და თანხის დაბრუნება</h2>
-      <p>პირველი რეალური გადახდიდან 30 დღის განმავლობაში შეგიძლია მოითხოვო გამოწერის საფასურის დაბრუნება. სატესტო გადახდა ამ ვადას არ იწყებს.</p>
-      {m&&!pending&&!refundPending&&first&&deadline&&!first.demo_refund_at&&deadline.getTime()>=readAt&&m.cycle_start.getTime()===first.cycle_start?.getTime()&&
+      <p>{guaranteeUsed?GUARANTEE_USED:"პირველი რეალური გადახდიდან 30 დღის განმავლობაში შეგიძლია მოითხოვო გამოწერის საფასურის დაბრუნება. გარანტია ერთ ბრენდზე ერთხელ მოქმედებს. სატესტო გადახდა ამ ვადას არ იწყებს."}</p>
+      {!guaranteeUsed&&m&&!pending&&!refundPending&&first&&deadline&&!first.demo_refund_at&&deadline.getTime()>=readAt&&m.cycle_start.getTime()===first.cycle_start?.getTime()&&
         <details><summary>გამოწერის გაუქმება და თანხის დაბრუნება</summary>
           <p>განახლება შეჩერდება. დაბრუნების დადასტურების შემდეგ პაკეტის მოქმედება დასრულდება. შენახული მონაცემები დაგრჩება. ოპერაცია სატესტოა.</p>
           <Change order={first} action="refund" label="გაუქმების დადასტურება"/>

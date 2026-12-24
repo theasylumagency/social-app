@@ -2,6 +2,7 @@ import { readMeasurement, type Measurement } from "../../blueprints/social/brand
 import { publicLanguages } from "./social-language"
 import type { PublicLanguages } from "../../blueprints/social/strategy/language"
 import { createPriceCollector, servicePlanPrices } from "./price-capture"
+import { readSwitch } from "./price-switch"
 import type { AssortmentLabel } from "../../blueprints/social/brand-discovery/assortment"
 import { createHash } from "node:crypto"
 import { lookup } from "node:dns/promises"
@@ -1333,6 +1334,27 @@ async function captureCatalog(
   return output
 }
 
+/** Public first-party code for the plan switch. Read as text and never executed. */
+async function fetchScript(url: URL, fetchPage: typeof fetch, resolveAddresses: (hostname: string) => Promise<readonly string[]>): Promise<string> {
+  await assertPublicUrl(url, resolveAddresses)
+  const response = await fetchPage(url, { method: "GET", redirect: "manual", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    headers: { accept: "text/javascript,application/javascript", "user-agent": "UNDA-Social-Operator/0.1 (+brand-discovery)" } })
+  if (!response.ok || !/javascript|ecmascript/iu.test(response.headers.get("content-type") ?? "")) return ""
+  return (await readLimitedBody(response, 400_000)).toString("utf8")
+}
+
+async function withPriceSwitch(pages: readonly WebsiteCorpusPage[], crawled: readonly CrawledWebsitePage[], fetchPage: typeof fetch,
+  resolveAddresses: (hostname: string) => Promise<readonly string[]>): Promise<readonly WebsiteCorpusPage[]> {
+  for (const [index, page] of pages.entries()) {
+    const source = page.catalogOnly ? undefined : crawled.find(candidate => candidate.url === page.url)
+    if (!source || !page.prices?.length) continue
+    const $ = loadBuffer(source.html, { baseURI: page.url, encoding: { defaultEncoding: "utf-8" } })
+    const priceSwitch = await readSwitch($, page.url, page.prices, url => fetchScript(url, fetchPage, resolveAddresses)).catch(() => undefined)
+    if (priceSwitch) return pages.map((entry, i) => i === index ? { ...entry, priceSwitch } : entry)
+  }
+  return pages
+}
+
 /** A durable setup stores this corpus once; downstream stages never crawl again. */
 export async function captureBrandWebsite(
   websiteUrl: string,
@@ -1340,7 +1362,8 @@ export async function captureBrandWebsite(
 ): Promise<readonly WebsiteCorpusPage[]> {
   const requested = normalizeWebsiteUrl(websiteUrl)
   const pages = await crawlWebsite(requested, dependencies.fetchPage ?? fetch, dependencies.resolveAddresses ?? defaultResolveAddresses)
-  return captureCatalog(pages, dependencies.fetchPage ?? fetch, dependencies.resolveAddresses ?? defaultResolveAddresses)
+  const fetchPage = dependencies.fetchPage ?? fetch, resolveAddresses = dependencies.resolveAddresses ?? defaultResolveAddresses
+  return withPriceSwitch(await captureCatalog(pages, fetchPage, resolveAddresses), pages, fetchPage, resolveAddresses)
 }
 
 /** Bounded single-page inspection using the existing SSRF/size/redirect protections. */

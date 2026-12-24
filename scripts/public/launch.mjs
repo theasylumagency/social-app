@@ -15,8 +15,8 @@ const assets = '<link rel="stylesheet" href="/assets/launch.css?v=' + digest(sty
 const research = `<section class="try-free" id="research" aria-labelledby="launch-title"><div class="shell">
 <div>
   <span>UNDA Social · ერთი ბრენდი · 0 ₾</span>
-  <h2 id="launch-title">რაზე ღირს საუბარი პირველ კვირაში?</h2>
-  <p class="launch-copy">შევისწავლით შენს ბიზნესს და შევადგენთ სოციალური მედიის სტრატეგიას. პირველი კვირის გეგმაში ნახავ, რა თემები შევარჩიეთ, ვისთვის და რატომ.</p>
+  <h2 id="launch-title">რითი დაიწყებდა შენი ბრენდი საუბარს?</h2>
+  <p class="launch-copy">შევისწავლით შენს ბიზნესსა და კონკურენტებს, შევადგენთ სოციალური მედიის სტრატეგიას და დავწერთ ერთ მზა პოსტს. ნახავ, ვის უნდა ელაპარაკო და რატომ.</p>
 </div>
 <div class="launch-entry">
   <div id="launch-field" hidden>
@@ -37,8 +37,8 @@ const prices = `<div class="section-heading"><h2>აირჩიე ტარი
  <article class="launch-plan" id="free-plan" aria-labelledby="free-title">
    <div>
      <h3 id="free-title">ერთი ბრენდის კვლევა</h3>
-     <p>ბრენდის პირველადი დიაგნოსტიკა, სტრატეგია და პირველი კვირის გეგმა. შედეგები შენს კაბინეტში რჩება.</p>
-     <p>კვლევას ერთხელ ვატარებთ. დადასტურების შემდეგ ბრენდის ან ვებსაიტის შეცვლა უფასო ტარიფით აღარ შეგიძლია.</p>
+     <p>ბრენდის შეფასება, კონკურენტებთან შედარება, სტრატეგია და ერთი მზა პოსტი. შედეგები შენს კაბინეტში რჩება.</p>
+     <p>ერთ ბრენდზე ერთ უფასო კვლევას ვატარებთ. დადასტურების შემდეგ ბრენდის ან ვებსაიტის შეცვლა უფასო ტარიფით აღარ შეგიძლია.</p>
    </div>
    <div class="quote">
      <p>უფასო · 1 ბრენდი</p>
@@ -51,6 +51,21 @@ const prices = `<div class="section-heading"><h2>აირჩიე ტარი
     <h3>სოციალური მედიის მართვა</h3>
     <p>ფასიან პაკეტებში შედის შემდგომი დაგეგმვა, პოსტების მომზადება, გამოქვეყნება და შედეგების ანალიზი.</p>`
 
+// Wording of the release that offered a first-week plan. The page around it is unchanged.
+const wording = [
+  ["რაზე ღირს საუბარი პირველ კვირაში?", "რითი დაიწყებდა შენი ბრენდი საუბარს?"],
+  ["შევისწავლით შენს ბიზნესს და შევადგენთ სოციალური მედიის სტრატეგიას. პირველი კვირის გეგმაში ნახავ, რა თემები შევარჩიეთ, ვისთვის და რატომ.",
+    "შევისწავლით შენს ბიზნესსა და კონკურენტებს, შევადგენთ სოციალური მედიის სტრატეგიას და დავწერთ ერთ მზა პოსტს. ნახავ, ვის უნდა ელაპარაკო და რატომ."],
+]
+const socialWording = [...wording,
+  ["ბრენდის პირველადი დიაგნოსტიკა, სტრატეგია და პირველი კვირის გეგმა. შედეგები შენს კაბინეტში რჩება.",
+    "ბრენდის შეფასება, კონკურენტებთან შედარება, სტრატეგია და ერთი მზა პოსტი. შედეგები შენს კაბინეტში რჩება."],
+  ["კვლევას ერთხელ ვატარებთ. დადასტურების შემდეგ ბრენდის ან ვებსაიტის შეცვლა უფასო ტარიფით აღარ შეგიძლია.",
+    "ერთ ბრენდზე ერთ უფასო კვლევას ვატარებთ. დადასტურების შემდეგ ბრენდის ან ვებსაიტის შეცვლა უფასო ტარიფით აღარ შეგიძლია."],
+  ["რეგისტრაციის შემდეგ ერთ ბრენდს უფასოდ შევისწავლით. მიიღებთ პირველად დიაგნოსტიკას, სტრატეგიასა და პირველი კვირის გეგმას. პოსტების ტექსტებსა და ვიზუალურ მასალებს ფასიანი პაკეტით მოვამზადებთ. კვლევისთვის ბარათი საჭირო არ არის.",
+    "რეგისტრაციის შემდეგ ერთ ბრენდს უფასოდ შევისწავლით. მიიღებთ შეფასებას, კონკურენტებთან შედარებას, სტრატეგიასა და ერთ მზა პოსტს. კვირის გეგმას, დანარჩენ პოსტებსა და ვიზუალურ მასალებს ფასიანი პაკეტით მოვამზადებთ. კვლევისთვის ბარათი საჭირო არ არის."],
+]
+
 function once(html, from, to) {
   if (html.split(from).length !== 2) throw Error("Missing or ambiguous markup: " + from.slice(0,65))
   return html.replace(from, () => to)
@@ -61,8 +76,9 @@ function refreshPage(input, social) {
     '<a class="btn solid" href="/social/">გაიცანით UNDA Social</a>'
   const entry = '<a class="btn ' + (social ? 'darkbtn' : 'solid') + '" href="#research">მიიღე უფასო კვლევა</a>'
   if (input.includes('id="launch-site"')) {
-    for (const fragment of [entry, research, assets, ...(social ? [prices] : [])]) once(input, fragment, fragment)
-    return input
+    const html = (social ? socialWording : wording).reduce((page, [from, to]) => page.includes(to) ? page : once(page, from, to), input)
+    for (const fragment of [entry, research, assets, ...(social ? [prices] : [])]) once(html, fragment, fragment)
+    return html
   }
   const start = input.indexOf('<section class="try-free" id="research">')
   const end = input.indexOf(social ? '</div></section>' : '<aside class="website-note">', start)
@@ -77,7 +93,7 @@ function refreshPage(input, social) {
  <div class="calculator">
   <div class="options">`, prices)
   html = once(html, "შეგიძლიათ დაათვალიეროთ კაბინეტი, შეინახოთ კვლევები და ნახოთ სამუშაო კვირის მაგალითი. უფასო ანგარიშისთვის ბარათი საჭირო არ არის.",
-    "რეგისტრაციის შემდეგ ერთ ბრენდს უფასოდ შევისწავლით. მიიღებთ პირველად დიაგნოსტიკას, სტრატეგიასა და პირველი კვირის გეგმას. პოსტების ტექსტებსა და ვიზუალურ მასალებს ფასიანი პაკეტით მოვამზადებთ. კვლევისთვის ბარათი საჭირო არ არის.")
+    "რეგისტრაციის შემდეგ ერთ ბრენდს უფასოდ შევისწავლით. მიიღებთ შეფასებას, კონკურენტებთან შედარებას, სტრატეგიასა და ერთ მზა პოსტს. კვირის გეგმას, დანარჩენ პოსტებსა და ვიზუალურ მასალებს ფასიანი პაკეტით მოვამზადებთ. კვლევისთვის ბარათი საჭირო არ არის.")
   if (!html.includes("ყველა ფასიან ტარიფში შედის დახმარება")) {
     html = once(html, "ყველა ტარიფში შედის დახმარება", "ყველა ფასიან ტარიფში შედის დახმარება")
     html = once(html, "ყველა ტარიფში შედის. Google-ს ჯერ არ დაუდასტურებია UNDA-ს წვდომა ანალიტიკის მონაცემებზე. დაკავშირებისას შეიძლება გაფრთხილება ნახოთ.",
@@ -87,11 +103,16 @@ function refreshPage(input, social) {
 }
 
 const prior = {
-  terms: {2:"982d758a41a2407d83f17896b9a3e6fcdb35fc2f493968bedfbd516f0613ae1b"},
+  // Each section lists the published versions it may replace.
+  terms: {
+    2:["982d758a41a2407d83f17896b9a3e6fcdb35fc2f493968bedfbd516f0613ae1b","a234956dda93c9c8be03c7efe118a2b376d103dd987d35f3a84d941a18563dbd"],
+    7:["571061816254ee37935973ac1c6ecaee4ebde6833cb446067405f947c478802b"],
+  },
+  refunds: {2:["78f79c1760cfb19842666186fe5de1dece3f03056f36eea3a6f7f64c2eeee721"]},
   privacy: {
-    2:"8ffe60422adab2c6abbc1f84ca782b24de3c5c2cbfb4a4285f05dceb3a4f3dd2",
-    3:"208e10c0ca7e1c1a8353370ee97418469bf20d2ad27455a8539daa72df000711",
-    9:"cae751ad606762b287ec43552f2ca61e04df5d7a8d91d2ebfe00f766470bc700",
+    2:["8ffe60422adab2c6abbc1f84ca782b24de3c5c2cbfb4a4285f05dceb3a4f3dd2","33664a58ee65c4f5a9b6d8bfc5e67510a87830386e070a36d1f26bf52f29cd4d"],
+    3:["208e10c0ca7e1c1a8353370ee97418469bf20d2ad27455a8539daa72df000711"],
+    9:["cae751ad606762b287ec43552f2ca61e04df5d7a8d91d2ebfe00f766470bc700"],
   }
 }
 export function refreshPolicy(html, slug) {
@@ -103,18 +124,19 @@ export function refreshPolicy(html, slug) {
     const index = html.indexOf(start)
     const end = html.indexOf("</section>", index)
     const block = html.slice(index, end + 10)
-    if (index < 0 || end < index || html.split(start).length !== 2 || (block !== next && digest(block) !== expected))
+    if (index < 0 || end < index || html.split(start).length !== 2 || (block !== next && !expected.includes(digest(block))))
       throw Error("Unexpected section " + slug + "/" + id)
     html = once(html, block, next)
   }
-  const oldDate = "განახლებულია 2026 წლის " + (slug === "terms" ? "12" : "18") + " დეკემბერს."
-  if (slug === "privacy") return addDisclosure(html.replace(oldDate, page.updated))
-  return once(html, "<br>"+(html.includes(page.updated) ? page.updated : oldDate)+"</p>", "<br>"+page.updated+"</p>")
+  const dated = html.match(/<br>განახლებულია 2026 წლის \d{1,2} დეკემბერს\.<\/p>/g)
+  if (dated?.length !== 1) throw Error("Unexpected policy date: " + slug)
+  html = once(html, dated[0], "<br>" + page.updated + "</p>")
+  return slug === "privacy" ? addDisclosure(html) : html
 }
 
 export function stagePublic(root) {
   const file = name => join(root, name)
-  for (const dir of [".","social","privacy","terms","assets"]) {
+  for (const dir of [".","social","privacy","terms","refunds","assets"]) {
     if (!lstatSync(file(dir)).isDirectory()) throw Error("Invalid staging directory " + dir)
   }
   function checked(name, optional = false) {
@@ -129,6 +151,7 @@ export function stagePublic(root) {
     "social/index.html":refreshPage(checked("social/index.html"),true),
     "terms/index.html":refreshPolicy(checked("terms/index.html"),"terms"),
     "privacy/index.html":refreshPolicy(checked("privacy/index.html"),"privacy"),
+    "refunds/index.html":refreshPolicy(checked("refunds/index.html"),"refunds"),
     "assets/launch.css":styles,
     "assets/launch.js":client
   }

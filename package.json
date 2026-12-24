@@ -39,6 +39,7 @@
     "test:integration": "npm run build:domain && npm run db:migrate && node --env-file=.env.local --test tests/postgres.integration.test.cjs",
     "test:auth": "node --env-file=.env.local --import tsx --test tests/auth.integration.test.mts",
     "auth:init-local": "node scripts/auth/init-local.mjs",
+    "eval:study": "node --env-file=.env.local --import tsx evals/study/cli.mts",
     "eval:golden": "node --env-file=.env.local --import tsx evals/golden/cli.ts",
     "eval:golden:profile": "node --env-file=.env.local --import tsx evals/golden/communication-profile-cli.ts",
     "eval:golden:envelope": "node --env-file=.env.local --import tsx evals/golden/communication-envelope-cli.ts",

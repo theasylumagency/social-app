@@ -1,10 +1,11 @@
 import { hasDraftSubscription as hasSubscription } from "../infrastructure/postgres/studio-access"
 import { MODEL_STAGE_RESERVE_MS, OPERATOR_WORKER_BUDGET_MS, modelFailure } from "../infrastructure/models/runtime-policy"
 import type { Pool } from "pg"
+import type { DiscoveryStep } from "../blueprints/social/brand-discovery/model"
 import { advanceDiscovery } from "../application/brand-discovery/advance"
 import { createBrandReasoner } from "../infrastructure/models/brand-reasoning"
 import { captureBrandWebsite } from "../infrastructure/web/website-discovery"
-import { claimDiscovery, finishDiscoveryStep, failDiscoveryStep, recordDiscoveryModelRun } from "../infrastructure/postgres/brand-discovery-store"
+import { readDiscovery, claimDiscovery, finishDiscoveryStep, failDiscoveryStep, recordDiscoveryModelRun } from "../infrastructure/postgres/brand-discovery-store"
 
 export function discoveryErrorMessage(error: unknown): string {
   const message = error instanceof Error ? error.message : ""
@@ -14,11 +15,14 @@ export function discoveryErrorMessage(error: unknown): string {
   return "ეს ეტაპი ვერ დასრულდა. უკვე დამუშავებული ინფორმაცია შენახულია — ხელახალი ცდა აქედან გააგრძელებს."
 }
 
-/** Durable leases fence stale workers. Each stage is persisted before continuing. */
-export async function runBrandDiscovery(pool: Pool, ownerId: string, id: string, budgetMs = OPERATOR_WORKER_BUDGET_MS): Promise<void> {
+/** Durable leases fence stale workers. Each stage is persisted before continuing.
+ * A free study stops before a named stage. The same session continues after payment. */
+export type DiscoveryRun = { until?: DiscoveryStep; model?: string; reasoningEffort?: "low" | "medium" }
+export async function runBrandDiscovery(pool: Pool, ownerId: string, id: string, budgetMs = OPERATOR_WORKER_BUDGET_MS, { until, ...models }: DiscoveryRun = {}): Promise<void> {
   const deadline = Date.now() + budgetMs
   while (Date.now() < deadline - MODEL_STAGE_RESERVE_MS) {
     if (!await hasSubscription(pool, ownerId)) return
+    if (until && (await readDiscovery(pool, ownerId, id))?.step === until) return
     const claim = await claimDiscovery(pool, ownerId, id)
     if (!claim) return
     const { session, token } = claim
@@ -26,7 +30,7 @@ export async function runBrandDiscovery(pool: Pool, ownerId: string, id: string,
       const next = await advanceDiscovery(session, {
         capture: captureBrandWebsite,
         researchDecisions: true,
-        reason: createBrandReasoner((run) => recordDiscoveryModelRun(pool, session, run)),
+        reason: createBrandReasoner((run) => recordDiscoveryModelRun(pool, session, run), models),
       })
       if (!await finishDiscoveryStep(pool, session, token, next.payload, next.step) || next.step === "ready") return
     } catch (error) {

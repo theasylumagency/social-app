@@ -60,13 +60,13 @@ test("only a public website hostname is sent and an empty input is valid", t => 
 test("current public directory upgrades idempotently and preserves purchased plan choices", enabled, t => {
   const root = stage(t)
   stagePublic(root)
-  const changed = ["index.html","social/index.html","terms/index.html","privacy/index.html","assets/launch.css","assets/launch.js"]
+  const changed = ["index.html","social/index.html","terms/index.html","privacy/index.html","refunds/index.html","assets/launch.css","assets/launch.js"]
   const first = changed.map(file=>read(root,file))
   stagePublic(root)
   assert.deepEqual(changed.map(file=>read(root,file)),first)
-  for (const file of ["refunds/index.html","assets/main.js","assets/main.css","assets/offer.css","assets/sea.js"])
+  for (const file of ["assets/main.js","assets/main.css","assets/offer.css","assets/sea.js"])
     assert.equal(read(root,file),read(fixture,file))
-  for (const file of changed.slice(0,4)) {
+  for (const file of changed.slice(0,5)) {
     const html = read(root,file)
     assert.doesNotMatch(html, /7 დღეში ერთხელ|კიდევ ორ ბიზნესს|რეგისტრაციის გარეშე შეგიძლიათ|ჯერ არ დაუდასტურებია|სატესტო სიაში|დაკავშირებისას შეიძლება გაფრთხილება/)
     const {window} = new JSDOM(html)
@@ -95,7 +95,7 @@ test("current public directory upgrades idempotently and preserves purchased pla
       continue
     }
     assert.match(q("#pricing #free-plan").textContent,/0 ₾/)
-    assert.match(q("#pricing #free-plan").textContent,/პირველი კვირის გეგმა/)
+    assert.match(q("#pricing #free-plan").textContent,/ერთი მზა პოსტი/)
     assert.equal(q("#free-plan a").href,"https://app.unda.pro/research")
     assert.match(q("#website").textContent,/ყველა ფასიან ტარიფში/)
     assert.match(q("#website").textContent,/Google-მა დაადასტურა/)
@@ -114,7 +114,7 @@ test("current public directory upgrades idempotently and preserves purchased pla
     assert.equal(q("#checkout").hasAttribute("href"),false)
     assert.match(q("#ask-plan").href,/^mailto:/)
   }
-  for (const slug of ["terms","privacy"]) {
+  for (const slug of ["terms","privacy","refunds"]) {
     const {window} = new JSDOM(read(root,slug+"/index.html"))
     const d = window.document
     for (const [i, [title,...copy]] of pages[slug].sections.entries()) {

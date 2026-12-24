@@ -7,7 +7,8 @@ import { shift } from "../../application/analytics/brand-overview"
 import { PrintReport } from "./controls"
 
 export function hasReportLayout(study: FreeStudy | null, paid: boolean, archived: boolean) {
-  return !paid && !archived && study?.status === "ready" && study.result?.engine === "f1" && !!study.result.research
+  return !paid && !archived && study?.status === "ready" &&
+    (study.result?.engine === "short" || study.result?.engine === "f1" && !!study.result.research)
 }
 
 const symbols = {

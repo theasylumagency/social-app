@@ -108,8 +108,18 @@ test("free research runs once, without granting paid access or producing posts",
     INSERT INTO sandbox_checkouts(id,workspace_id,plan,period,amount,state,cycle_start,cycle_end,access_plan,access_period)
       VALUES ('paid','wpaid','solo','month',24900,'approved',now(),now()+interval '1 month','solo','month');
   `)
-  const start = (owner: string) => queueFreeResearch(pool, owner, "start", input, "")
-  const upgrade = (owner: string) => queueFreeResearch(pool, owner, "upgrade", null, "")
+  // New studies are short. A longer study that was running before the release has no kind
+  // and must still finish on its own path. short-study.integration.test.mts covers the new one.
+  const long = async (owner: string, queued: ReturnType<typeof queueFreeResearch>) => {
+    const job = await queued
+    if (!job) return null
+    assert.equal(job.short, true)
+    await pool.query("UPDATE free_studies SET input=input#-'{flow,kind}' WHERE owner_id=$1", [owner])
+    return { ...job, short: false }
+  }
+  const site = (owner: string) => ({ ...input, website: "https://" + owner + ".example.com/" })
+  const start = (owner: string, value: StudyInput = site(owner)) => long(owner, queueFreeResearch(pool, owner, "start", value, ""))
+  const upgrade = (owner: string) => long(owner, queueFreeResearch(pool, owner, "upgrade", null, ""))
   const retry = (owner: string) => queueFreeResearch(pool, owner, "retry", null, "")
 
   await t.test("unverified and paying accounts cannot reserve or replace a study", async () => {
@@ -191,7 +201,7 @@ test("free research runs once, without granting paid access or producing posts",
 
   await t.test("expired leases lose their grant and a stale callback cannot consume the replacement", async () => {
     const owner = "stale"
-    const job = await queueFreeResearch(pool, owner, "start", { ...input, website: "" }, "")
+    const job = await start(owner, { ...input, website: "" })
     assert.ok(job)
     assert.equal(await canStartStudy(pool, owner), false)
     assert.equal(await start(owner), null)
@@ -215,7 +225,7 @@ test("free research runs once, without granting paid access or producing posts",
 
   await t.test("unavailable sources allow adding context on retry but never replacing the website", async () => {
     const owner = "offline"
-    const job = await queueFreeResearch(pool, owner, "start", { ...input, notes: "" }, "")
+    const job = await start(owner, { ...site(owner), notes: "" })
     assert.ok(job)
     await runFreeResearch(pool, job, { ...workers, async runBrandDiscovery(pool, owner, id) {
       const claim = await claimDiscovery(pool, owner, id)
@@ -232,7 +242,7 @@ test("free research runs once, without granting paid access or producing posts",
     await runFreeResearch(pool, next, workers)
     const done = await getFreeStudy(pool, owner)
     assert.equal(done?.status, "ready")
-    assert.equal(done.website, input.website)
+    assert.equal(done.website, site(owner).website)
     assert.equal(done.notes, note)
     assert.ok((await readDiscovery(pool, owner, job.id))?.payload.input.notes.includes(note))
   })
@@ -256,7 +266,7 @@ test("free research runs once, without granting paid access or producing posts",
     assert.ok(next)
     assert.equal(next.id, job.id)
     assert.equal(next.brand, job.brand)
-    assert.equal(next.input.website, input.website)
+    assert.equal(next.input.website, site(owner).website)
     const repeated: string[] = []
     await runFreeResearch(pool, next, { ...workers,
       runBrandDiscovery: async () => { repeated.push("discovery") },

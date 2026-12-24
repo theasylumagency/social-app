@@ -6,6 +6,7 @@ import { localDate, recommend, type Outline, type Placement } from "./week"
 import type { BuyerDecision, PriceRecord } from "../../blueprints/social/brand-discovery/commercial"
 import type { SocialStrategyProposal } from "../../blueprints/social/strategy/model"
 import type { PostConsideration } from "../../blueprints/social/weekly-planning/posts"
+import type { ShortReport } from "../../blueprints/social/study/model"
 import type { Snapshot } from "../preview/website"
 
 export type StudyInput = { name:string; website:string; notes:string; voice?:string; topic?:string }
@@ -21,7 +22,9 @@ export type StudyPlacement = Placement & {
 }
 export type StudyResult = {
   // Older saved reports retain their original shape.
-  engine?:"f1"
+  engine?:"f1"|"short"
+  /** The short study. It has a finished post instead of a first-week plan. */
+  short?:ShortReport
   research?:{
     positioning:string
     buyers:StudyBuyer[]

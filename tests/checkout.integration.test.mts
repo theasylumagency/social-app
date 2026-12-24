@@ -1,3 +1,4 @@
+import {addClaims} from "./claims-schema"
 import assert from "node:assert/strict"
 import {randomUUID} from "node:crypto"
 import {readFile} from "node:fs/promises"
@@ -42,6 +43,7 @@ test("status, idempotency, signed-in ownership, private drafts and no paid entit
   await pool.query(await readFile(new URL("../db/migrations/0023_flitt_test_merchant.sql",import.meta.url),"utf8"))
   await pool.query(await readFile(new URL("../db/migrations/0030_site_state.sql",import.meta.url),"utf8"))
   await pool.query(await readFile(new URL("../db/migrations/0037_personal_offers.sql",import.meta.url),"utf8"))
+  await addClaims(pool)
   const update=async(owner:string,fields:Record<string,string>)=>{
     const form=new FormData()
     for(const [k,v] of Object.entries(fields))form.set(k,v)

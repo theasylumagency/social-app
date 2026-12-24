@@ -4,8 +4,11 @@ import { validateSchema } from "../../blueprints/social/brand-discovery/validati
 import { setTimeout as delay } from "node:timers/promises"
 import { MODEL_REQUEST_TIMEOUT_MS, MODEL_RETRY_BACKOFF_MS, modelFailure } from "./runtime-policy"
 
-export type BrandModelCall = { cacheSituationPrefix?: boolean; openText?: boolean; step: string; prompt: string; version: string; input: unknown; schema: JsonSchema; validate?: (value: unknown) => string[] }
+export type BrandModelCall = { cacheSituationPrefix?: boolean; openText?: boolean; step: string; prompt: string; version: string; input: unknown; schema: JsonSchema; validate?: (value: unknown) => string[]
+  /** Public web search for this call only. ground() keeps what the visited pages support. */
+  search?: { maxCalls: number; country?: string }; ground?: (value: unknown, visited: readonly string[]) => unknown }
 export type BrandModelRun = { id: string; step: string; promptVersion: string; model: string; inputHash: string; durationMs: number; usage: unknown; validationErrors: string[] }
+type SearchAction = { type?: string; url?: string; sources?: { url?: string }[] }
 export type BrandReasoner = <T>(call: BrandModelCall) => Promise<T>
 export const BRAND_REASONING_TIMEOUT_MS = MODEL_REQUEST_TIMEOUT_MS
 
@@ -27,7 +30,7 @@ function situationMessages(model: string, instructions: string, input: unknown) 
   }
 }
 
-export function createBrandReasoner(record: (run: BrandModelRun) => Promise<void>, options: { fetch?: typeof fetch; apiKey?: string; model?: string; reasoningEffort?: "none" | "low" | "medium"; sleep?: (ms: number) => Promise<unknown>; requestTimeoutMs?: number; singleAttempt?: boolean; maxOutputTokens?: number } = {}): BrandReasoner {
+export function createBrandReasoner(record: (run: BrandModelRun) => Promise<void>, options: { fetch?: typeof fetch; apiKey?: string; model?: string; reasoningEffort?: "none" | "low" | "medium" | undefined; sleep?: (ms: number) => Promise<unknown>; requestTimeoutMs?: number; singleAttempt?: boolean; maxOutputTokens?: number } = {}): BrandReasoner {
   return async <T>(call: BrandModelCall): Promise<T> => {
     const apiKey = options.apiKey ?? process.env.OPENAI_API_KEY
     if (!apiKey) throw new Error("AI_ANALYSIS_UNAVAILABLE")
@@ -48,6 +51,7 @@ export function createBrandReasoner(record: (run: BrandModelRun) => Promise<void
     let invalid: unknown = null
     let failures: string[] = []
     let transientRetries = 0
+    let visited: string[] = []
     for (let attempt = 0; attempt < (options.singleAttempt ? 1 : 2); attempt++) {
       const started = Date.now()
       let usage: unknown = {}
@@ -67,11 +71,23 @@ export function createBrandReasoner(record: (run: BrandModelRun) => Promise<void
           body: JSON.stringify({ model, ...context,
             text: { ...(freeExploration ? {} : { verbosity: "low" }), format: { type: "json_schema", name: `brand_${call.step}`, strict: true, schema: call.schema } },
             ...(options.reasoningEffort ? { reasoning: { effort: options.reasoningEffort } } : {}),
+            // A repair works on the answer we already paid for and never searches again.
+            ...(call.search && attempt === 0 ? { max_tool_calls: call.search.maxCalls, include: ["web_search_call.action.sources"],
+              tools: [{ type: "web_search", search_context_size: "low",
+                ...(call.search.country ? { user_location: { type: "approximate", country: call.search.country } } : {}) }] } : {}),
             max_output_tokens: maxOutputTokens, store: false, prompt_cache_key: `unda-${call.version}` }),
         })
         if (!response.ok) throw new Error(`MODEL_HTTP_${response.status}`)
-        const body = await response.json() as { output?: { content?: { type: string; text?: string }[] }[]; usage?: { output_tokens?: number }; status?: string; incomplete_details?: { reason?: string } }
+        const body = await response.json() as { output?: { type?: string; action?: SearchAction; content?: { type: string; text?: string; annotations?: { url?: string }[] }[] }[]; usage?: { output_tokens?: number }; status?: string; incomplete_details?: { reason?: string } }
         usage = body.usage ?? {}
+        if (call.search && attempt === 0) {
+          const searches = body.output?.filter(item => item.type === "web_search_call") ?? []
+          // Searches are billed apart from tokens, so the ledger has to count them.
+          usage = { ...body.usage, web_search_calls: searches.length }
+          visited = [...searches.flatMap(({ action }) => [action?.url, ...(action?.sources ?? []).map(source => source.url)]),
+            ...(body.output ?? []).flatMap(item => item.content ?? []).flatMap(item => item.annotations ?? []).map(note => note.url),
+          ].filter((url): url is string => typeof url === "string")
+        }
         outputText = body.output?.flatMap((item) => item.content ?? []).filter((item) => item.type === "output_text").map((item) => item.text ?? "").join("") ?? ""
         reachedOutputLimit = focused && body.status === "incomplete" &&
           (body.incomplete_details?.reason === "max_output_tokens" ||
@@ -92,6 +108,7 @@ export function createBrandReasoner(record: (run: BrandModelRun) => Promise<void
       failures = []
       try { invalid = JSON.parse(outputText) } catch { failures = ["Invalid JSON"]; invalid = outputText.slice(0, 12000) }
       if (!failures.length) failures = validateSchema(invalid, call.schema, "output", !freeExploration)
+      if (!failures.length && call.ground) invalid = call.ground(invalid, visited)
       if (!failures.length && call.validate) failures = call.validate(invalid)
       // Persistence failure must never cause a second paid provider request.
       await record({ id: randomUUID(), step: call.step, promptVersion: call.version, model, inputHash, durationMs: Date.now() - started, usage, validationErrors: failures })

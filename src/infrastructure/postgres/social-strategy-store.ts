@@ -28,14 +28,15 @@ async function transaction<T>(pool: Pool, ownerId: string, brandId: string, fn: 
     const result = await fn(c); await c.query("COMMIT"); return result
   } catch (error) { await c.query("ROLLBACK"); throw error } finally { c.release() }
 }
-export async function proposeStrategy(pool: Pool, ownerId: string, input: { id: string; brandId: string; parentId?: string; reason?: unknown; comment?: unknown }) {
+export async function proposeStrategy(pool: Pool, ownerId: string, input: { id: string; brandId: string; parentId?: string; reason?: unknown; comment?: unknown; beforeProfiles?: boolean }) {
   const grant = freeGrant()
   const open = grant && grant.id===input.id ? await readDiscovery(pool,ownerId,input.id) : null
   // A proposal may be modelled before confirmation. Never write a fictitious owner approval.
-  const basis = grant ? (open && open.brandId===input.brandId && open.status==="ready" ? {
+  const basis = grant ? (open && open.brandId===input.brandId && (open.status==="ready" || input.beforeProfiles && open.status==="queued") ? {
     sessionId:open.id, revision:open.revision, confirmedAt:"", payload:open.payload
   } : null) : await readBrandDossier(pool, ownerId, input.brandId)
-  if (!basis?.payload.understanding || !basis.payload.envelope) throw Error("ჯერ ბრენდის საფუძველი დაადასტურეთ.")
+  // Only a leased free study may propose before the communication profiles exist.
+  if (!basis?.payload.understanding || !basis.payload.envelope && !(grant && input.beforeProfiles)) throw Error("ჯერ ბრენდის საფუძველი დაადასტურეთ.")
   return transaction(pool, ownerId, input.brandId, async (c) => {
     const duplicate = await c.query<Row>(`SELECT s.* FROM social_strategies s WHERE ${owned} AND s.id=$2 AND s.brand_id=$3`, [ownerId, input.id, input.brandId])
     if (duplicate.rowCount) return fromRow(duplicate.rows[0]!)

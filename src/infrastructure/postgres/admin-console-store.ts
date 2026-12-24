@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from "pg"
+import { ownerGuaranteeUsed, releaseGuarantee, releaseSite, type ClaimKind } from "../../lib/brand/claims"
 import { effectivePublishResults } from "./social-reconciliation-store"
 import {
   planName, requestLabels, segmentOf, stageLabels, summarizeCosts, CLIENT_COST_LIMIT_USD, NO_OWNER,
@@ -25,10 +26,11 @@ export async function readUsage(db: Db, scope: { from?: string; to?: string; own
   const { rows } = await db.query<{
     day: string; owner_id: string | null; brand_id: string | null; stage: Stage; model: string
     outcome: UsageRow["outcome"]; free_study: boolean; metered: boolean; long: boolean; calls: number
-    input: string; cached: string; written: string; output: string; seconds: string
+    input: string; cached: string; written: string; output: string; seconds: string; searches: number
   }>(`SELECT to_char(occurred_at AT TIME ZONE 'Asia/Tbilisi','YYYY-MM-DD') AS day, owner_id, brand_id, stage, model, outcome,
       free_study, metered, input_tokens>$5 AS long, count(*)::int AS calls, sum(input_tokens) AS input, sum(cached_tokens) AS cached,
-      sum(cache_write_tokens) AS written, sum(output_tokens) AS output, coalesce(sum(audio_seconds),0) AS seconds
+      sum(cache_write_tokens) AS written, sum(output_tokens) AS output, coalesce(sum(audio_seconds),0) AS seconds,
+      sum(search_calls)::int AS searches
     FROM model_usage
     WHERE ($1::timestamptz IS NULL OR occurred_at>=$1) AND ($2::timestamptz IS NULL OR occurred_at<$2)
       AND ($3::text IS NULL OR owner_id=$3) AND ($4::boolean IS NULL OR free_study=$4)
@@ -37,7 +39,7 @@ export async function readUsage(db: Db, scope: { from?: string; to?: string; own
   return rows.map(r => ({
     day: r.day, ownerId: r.owner_id, brandId: r.brand_id, stage: r.stage, model: r.model, outcome: r.outcome,
     freeStudy: r.free_study, metered: r.metered, long: r.long, calls: r.calls,
-    input: Number(r.input), cached: Number(r.cached), cacheWrite: Number(r.written), output: Number(r.output), seconds: Number(r.seconds),
+    input: Number(r.input), cached: Number(r.cached), cacheWrite: Number(r.written), output: Number(r.output), seconds: Number(r.seconds), searches: r.searches,
   }))
 }
 
@@ -140,11 +142,13 @@ export type PersonDetail = {
   connections: { channel: string; name: string; status: string | null; canPublish: boolean }[]
   publishing: { published: number; unresolved: number; failed: number }
   costs: CostSummary; months: { key: string; usd: number }[]
+  /** Another account already had its money back for one of these brands. */
+  guaranteeUsed: boolean
 }
 export async function readPerson(pool: Pool, id: string, month: Month): Promise<PersonDetail | null> {
   const person = (await listPeople(pool, month, id))[0]
   if (!person) return null
-  const [usage, study, brands, orders, requests, connections, publishing] = await Promise.all([
+  const [usage, study, brands, orders, requests, connections, publishing, guaranteeUsed] = await Promise.all([
     readUsage(pool, { owner: id }),
     pool.query(`SELECT status,status='running' AND lease_until<=now() AS stale,error,created_at,completed_at,attempts,
       coalesce(input#>>'{flow,stage}','') AS stage FROM free_studies WHERE owner_id=$1`, [id]),
@@ -162,12 +166,13 @@ export async function readPerson(pool: Pool, id: string, month: Month): Promise<
       LEFT JOIN social_provider_account_bindings b ON b.publishing_account_id=a.id AND b.binding_status='active'
       WHERE w.owner_user_id=$1 ORDER BY a.channel,a.created_at`, [id]),
     readPublishing(pool, id),
+    ownerGuaranteeUsed(pool, id, true),
   ])
   const costs = summarizeCosts(usage), s = study.rows[0]
   const perBrand = new Map(costs.byBrand.map(b => [b.key, b.usd]))
   const perMonth = Map.groupBy(usage, row => row.day.slice(0, 7))
   return {
-    person, costs, orders, publishing,
+    person, costs, orders, publishing, guaranteeUsed,
     study: s ? { status: s.status, stale: s.stale, error: s.error, startedAt: s.created_at.toISOString(), finishedAt: iso(s.completed_at), attempts: s.attempts, stage: s.stage } : null,
     brands: brands.rows.map(b => ({ id: b.id, name: b.name, website: b.website, archived: b.archived, strategy: b.strategy, week: b.week, posts: b.posts, usd: perBrand.get(b.id) ?? 0 })),
     requests: requests.rows.map(r => ({ id: r.id, kind: r.kind, status: r.status, brand: r.brand_name, note: r.note, createdAt: r.created_at.toISOString() })),
@@ -271,7 +276,7 @@ export async function readToday(pool: Pool, month: Month): Promise<TodayItem[]> 
   return items
 }
 export function studyStage(stage: string) {
-  return ({ discovery: stageLabels.study, strategy: stageLabels.strategy, planning: stageLabels.week, week: stageLabels.week, creative: stageLabels.ideas } as Record<string, string>)[stage] ?? "დასაწყისი"
+  return ({ discovery: stageLabels.study, market: "კონკურენტების ძიება", buyer: "მყიდველების აღწერა", post: "მზა პოსტი", polish: "რედაქტორის შემოწმება", strategy: stageLabels.strategy, planning: stageLabels.week, week: stageLabels.week, creative: stageLabels.ideas } as Record<string, string>)[stage] ?? "დასაწყისი"
 }
 
 export type DayFacts = { registered: number; studies: number; payments: number; usd: number }
@@ -351,7 +356,8 @@ function logText(code: string, extra: string | null): string {
     "publish.published": "პოსტი გამოქვეყნდა" + brand, "publish.unknownOutcome": "გამოქვეყნების შედეგი უცნობია" + brand, "publish.confirming": "გამოქვეყნება დასტურდება" + brand,
     "publish.retryableFailure": "პოსტი ვერ გამოქვეყნდა, განმეორდება" + brand, "publish.permanentFailure": "პოსტი ვერ გამოქვეყნდა" + brand,
     "request.start": `მოთხოვნაზე მუშაობა დაიწყო (${extra})`, "request.complete": `მოთხოვნა დასრულდა (${extra})`,
-    "request.close": `მოთხოვნა დაიხურა (${extra})`, "payment.reviewed": `გადახდის შეტყობინება გადამოწმდა (${extra})`,
+    "request.close": `მოთხოვნა დაიხურა (${extra})`, "claim.study": `უფასო კვლევა ამ საიტისთვის ხელახლა დაიშვა (${extra})`,
+    "claim.refund": `გარანტია ამ ბრენდისთვის ხელახლა დაიშვა (${extra})`, "payment.reviewed": `გადახდის შეტყობინება გადამოწმდა (${extra})`,
   } as Record<string, string>)[code] ?? code
 }
 
@@ -364,6 +370,19 @@ const transitions = {
 } as const
 export type AdminAction = keyof typeof transitions | "payment.reviewed"
 export const isAdminAction = (value: string): value is AdminAction => value === "payment.reviewed" || Object.hasOwn(transitions, value)
+
+/** An exception to one study and one guarantee per brand. The log keeps who made it. */
+export async function releaseClaim(pool: Pool, actor: string, kind: ClaimKind, by: { site: string } | { owner: string }): Promise<boolean> {
+  const c = await pool.connect()
+  try {
+    await c.query("BEGIN")
+    const target = "site" in by ? await releaseSite(c, kind, by.site) : kind === "refund" && await releaseGuarantee(c, by.owner) ? by.owner : null
+    if (!target) { await c.query("ROLLBACK"); return false }
+    await c.query("INSERT INTO admin_actions(actor_email,action,target,owner_id) VALUES($1,$2,$3,$4)", [actor, "claim." + kind, target, "owner" in by ? by.owner : null])
+    await c.query("COMMIT")
+    return true
+  } catch (error) { await c.query("ROLLBACK"); throw error } finally { c.release() }
+}
 
 /** False when someone else, often the client, has already changed the item. */
 export async function applyAdminAction(pool: Pool, actor: string, action: AdminAction, target: string): Promise<boolean> {

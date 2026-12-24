@@ -5,6 +5,9 @@ import { selection,upgradeAmount,personal } from "../../lib/billing/orders"
 import { CheckStatus,CopyTestCard } from "./_parts/controls"
 import { Shell } from "./_parts/shell"
 import { SiteBenefit } from "../cabinet/site-benefit"
+import { GUARANTEE_USED } from "../cabinet/subscription"
+import { ownerGuaranteeUsed } from "../../lib/brand/claims"
+import { getDatabasePool } from "../_server/database"
 import "../cabinet/site-benefit.css"
 
 export const metadata={title:"სატესტო გადახდა · UNDA Social",robots:{index:false,follow:false}}
@@ -22,6 +25,7 @@ export default async function Checkout({searchParams}:{searchParams:Promise<Reco
   const q=((open||args.result==="1")?saved:chosen??saved)??selection("solo","month")!
   const pending=open?.state==="processing",resume=open?.state==="created"
   const canRenew=await orders().renewalReady()
+  const guaranteeUsed=await ownerGuaranteeUsed(getDatabasePool(),user.id,true)
   const amount=open?.amount??diff??q.amount
   const title=approved?"გადახდა დადასტურდა":pending?"ველოდებით დასტურს":resume?"გადახდა არ დასრულებულა":current?"ტარიფის გაზრდა":"ბარათით გადახდა"
   return <Shell name={user.name}>
@@ -44,7 +48,7 @@ export default async function Checkout({searchParams}:{searchParams:Promise<Reco
       <div className="test-card"><div><strong>სატესტო Visa</strong><CopyTestCard/></div>
         <b>4444 5555 1111 6666</b><div><span>ვადა 12/30</span><span>CVV 123</span></div></div>
       <p>გამოიყენე მხოლოდ ზემოთ მითითებული სატესტო ბარათი. პირადი ბარათის მონაცემები არ შეიყვანო.</p>
-      <p className="auth-helper">პირველი რეალური გამოწერისას მოქმედებს <a href="/refunds">თანხის დაბრუნების 30-დღიანი გარანტია</a>. სატესტო გადახდა ამ ვადას არ იწყებს.</p>
+      <p className="auth-helper">{guaranteeUsed?GUARANTEE_USED:<>პირველი რეალური გამოწერისას მოქმედებს <a href="/refunds">თანხის დაბრუნების 30-დღიანი გარანტია</a>. გარანტია ერთ ბრენდზე ერთხელ მოქმედებს. სატესტო გადახდა ამ ვადას არ იწყებს.</>}</p>
       <form method="post" action="/sandbox/pay">
         <input type="hidden" name="plan" value={q.plan}/><input type="hidden" name="period" value={q.period}/>
         <input type="hidden" name="current" value={current?.id??""}/><input type="hidden" name="amount" value={amount}/>

@@ -1,3 +1,4 @@
+import {addClaims} from "./claims-schema"
 import assert from "node:assert/strict"
 import {randomUUID,randomBytes} from "node:crypto"
 import {readFile} from "node:fs/promises"
@@ -62,6 +63,7 @@ test("merchant switch, signed callbacks, consent, disputes, renewal race and ref
   t.after(async()=>{await pool.end();await db.query("DROP SCHEMA "+schema+" CASCADE");await db.end()})
   await pool.query("CREATE TABLE auth_user(id text primary key); CREATE TABLE workspaces(id text primary key,owner_user_id text unique);CREATE TABLE brands(id text primary key,workspace_id text)")
   for(const file of ["0020_authenticated_sandbox","0021_account_previews","0022_workspace_access","0023_flitt_test_merchant","0037_personal_offers"])await pool.query(await readFile(new URL("../db/migrations/"+file+".sql",import.meta.url),"utf8"))
+  await addClaims(pool)
   const store=sandboxStore(pool)
   const pay=async(owner:string,save:boolean)=>{
     const url=await store.begin(owner,{plan:"solo",period:"month"},{id:"",amount:24900,save})

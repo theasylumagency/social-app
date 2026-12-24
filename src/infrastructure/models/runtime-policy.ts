@@ -17,6 +17,14 @@ export function postStageModel(step: "outline" | "writing" | "review" | "ready",
   return configured(env, step === "outline" ? "OPENAI_POST_PLANNER_MODEL" : "OPENAI_POST_REVIEW_MODEL") ?? configured(env, "OPENAI_PLANNING_MODEL") ?? "gpt-5.6-terra"
 }
 
+/** The free study pays for the strongest model only where the choice itself is hard. */
+export type StudyStage = "reading" | "market" | "buyers" | "strategy" | "post" | "editor"
+export function studyModel(stage: StudyStage, env: ModelEnvironment = process.env): { model: string; reasoningEffort: "low" | "medium" } {
+  const hard = stage === "strategy" || stage === "post"
+  return { model: hard ? configured(env, "OPENAI_STUDY_HARD_MODEL") ?? "gpt-6.3-astra" : configured(env, "OPENAI_STUDY_MODEL") ?? "gpt-6.2-sol",
+    reasoningEffort: stage === "post" ? "medium" : "low" }
+}
+
 const networkCodes = new Set(["ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "EAI_AGAIN", "ENETUNREACH", "EHOSTUNREACH", "EPIPE", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT", "UND_ERR_SOCKET"])
 const transientStatuses = new Set([429, 500, 502, 503, 504])
 /** Only allowlisted metadata goes to logs/audits; never error.message or cause wholesale. */

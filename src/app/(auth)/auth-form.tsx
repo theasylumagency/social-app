@@ -123,7 +123,7 @@ export function AuthForm({ mode, next = "/", newUserNext = next, google = false,
       <span className="eyebrow">UNDA ანგარიში</span>
       <h2>{details.title}</h2>
       <p className="auth-intro">{research || (mode==="register"&&newUserNext==="/research")
-        ? "შესვლის შემდეგ ბრენდის უფასო კვლევას გააგრძელებ. მიიღებ შეფასებას, სტრატეგიას და პირველი კვირის გეგმას. ბარათი არ გჭირდება."
+        ? "შესვლის შემდეგ ბრენდის უფასო კვლევას გააგრძელებ. მიიღებ შეფასებას, სტრატეგიას და ერთ მზა პოსტს. ბარათი არ გჭირდება."
         : picked && isEntry ? "შესვლის შემდეგ გადაამოწმებ არჩეულ ტარიფს და გადახდის პირობებს." : details.intro}</p>
       {picked && isEntry ? <p className="auth-selection">UNDA Social · {picked.name} · {yearly ? picked.annualPriceGel : picked.monthlyPriceGel} ₾ {yearly ? "წელიწადში" : "თვეში"}</p> : null}
       {research && destination.searchParams.get("website") && <p className="auth-selection">{destination.searchParams.get("website")}</p>}
