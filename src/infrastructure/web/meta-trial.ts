@@ -89,8 +89,15 @@ export async function metaTrialRequest(r:Request,d:MetaTrialDeps) {
       if(!trial)return render({step:"intro"})
       const token=await d.store.peek(scope,trial)
       if(!token)return fail("expired")
-      const page=(await d.graph.pages(token)).find(p=>p.id===d.pilot.pageId)
-      if(!page){await d.store.take(scope,trial);return fail("missing")}
+      const page=await d.graph.trialPage(token,d.pilot.pageId).catch(async error=>{
+        await d.store.take(scope,trial)
+        throw error
+      })
+      if(!page || page.id!==d.pilot.pageId){
+        console.warn("UNDA_META_TRIAL selection different")
+        await d.store.take(scope,trial)
+        return fail("missing")
+      }
       return render({step:"confirm",name:page.name,trial})
     }
     const data=await form(r)
@@ -105,7 +112,7 @@ export async function metaTrialRequest(r:Request,d:MetaTrialDeps) {
     const token=await d.store.take(scope,trial)
     if(!token)return fail("expired")
     if(action==="cancel")return fail("cancelled",200)
-    const page=await d.graph.verifyPage(token,d.pilot.pageId)
+    const page=await d.graph.verifyPage(token,d.pilot.pageId,true)
     if(page.id!==d.pilot.pageId || !await d.active())return fail("missing")
     return render({step:"success",name:page.name},200,true)
   } catch(error) {

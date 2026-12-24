@@ -121,6 +121,29 @@ export function createMetaClient(config: MetaConfig, fetchImpl: typeof fetch = f
     throw new MetaGraphError("limit")
   }
 
+  // Only for an already verified active native ID, supplied by the private server configuration.
+  // A public Page name is not evidence of access. Require both grants and a Page credential
+  // whose own identity matches that ID. Never use this for a nonempty list of different Pages.
+  async function pinned(token: string, id: string, signal: AbortSignal): Promise<MetaPage> {
+    if (!numericId(id)) throw new MetaGraphError("input")
+    const perms = await get("me/permissions", "permission,status", token, signal)
+    if (!Array.isArray(perms.data)) throw new MetaGraphError("response")
+    const allowed = new Set(perms.data.map(object).filter(p => p.status === "granted").map(p => p.permission))
+    if (!allowed.has("pages_show_list") || !allowed.has("pages_read_engagement")) {
+      console.warn("UNDA_META_TRIAL permissions missing")
+      throw new MetaGraphError("mismatch")
+    }
+    const grant = await get(id, "id,name,access_token", token, signal)
+    if (grant.id !== id || !opaque(grant.access_token) || grant.access_token === token) {
+      console.warn("UNDA_META_TRIAL page credential missing")
+      throw new MetaGraphError("mismatch")
+    }
+    const identity = await get("me", "id,name", grant.access_token, signal)
+    const name = pageName(identity.name)
+    if (identity.id !== id || grant.name !== name) throw new MetaGraphError("mismatch")
+    return {id,name,tasks:[]}
+  }
+
   return {
     loginUrl(state: string) {
       if (typeof state !== "string" || !/^[\w-]{43}$/.test(state)) throw new MetaGraphError("input")
@@ -148,10 +171,20 @@ export function createMetaClient(config: MetaConfig, fetchImpl: typeof fetch = f
     pages(userToken: string): Promise<MetaPage[]> {
       return list(userToken, AbortSignal.timeout(12_000))
     },
-    async verifyPage(userToken: string, pageId: string): Promise<MetaPage> {
+    async trialPage(userToken: string, pageId: string): Promise<MetaPage | null> {
       if (!numericId(pageId)) throw new MetaGraphError("input")
       const signal = AbortSignal.timeout(15_000)
-      const page = (await list(userToken, signal)).find(p => p.id === pageId)
+      const pages = await list(userToken, signal)
+      if (pages.length) return pages.find(p => p.id === pageId) ?? null
+      console.info("UNDA_META_TRIAL selection empty")
+      return pinned(userToken, pageId, signal)
+    },
+    async verifyPage(userToken: string, pageId: string, checkPinned = false): Promise<MetaPage> {
+      if (!numericId(pageId)) throw new MetaGraphError("input")
+      const signal = AbortSignal.timeout(15_000)
+      const pages = await list(userToken, signal)
+      if (checkPinned && !pages.length) return pinned(userToken, pageId, signal)
+      const page = pages.find(p => p.id === pageId)
       if (!page) throw new MetaGraphError("mismatch")
       // Ask for the selected Page's token only, then verify who that token actually represents.
       const grant = await get(pageId, "id,access_token", userToken, signal)

@@ -140,3 +140,28 @@ test("provider errors, transport failures and redirects cannot disclose authoriz
     assert.equal(requests.length, 1)
   }
 })
+
+const rights={data:["pages_read_engagement","pages_show_list"].map(permission=>({permission,status:"granted"}))}
+const empty={data:[]}
+const owned={...grant,name:selected.name}
+test("An empty list permits only a pinned Page with confirmed scopes and a matching independent Page proof",async()=>{
+  const {client,requests}=fixture(empty,rights,owned,identity,empty,rights,owned,identity)
+  const page=await client.trialPage(user,selected.id)
+  assert.deepEqual(page,{id:selected.id,name:selected.name,tasks:[]})
+  assert.deepEqual(await client.verifyPage(user,selected.id,true),page)
+  assert.deepEqual(requests.map(r=>new URL(r.url).pathname.slice(7)),["me/accounts","me/permissions",selected.id,"me","me/accounts","me/permissions",selected.id,"me"])
+  assert.ok(requests.every(r=>r.method==="GET"))
+})
+test("The pinned Page cannot be proven by a public name, a different Page, revoked permissions or a mismatched token",async()=>{
+  for(const response of [[empty,{data:[rights.data[0]]}],[empty,rights,{id:selected.id,name:selected.name}],
+    [empty,rights,{...owned,access_token:user}],[empty,rights,owned,{id:"45",name:selected.name}],
+    [empty,rights,owned,{...identity,name:"Changed"}]]){
+    const {client,requests}=fixture(...response)
+    await assert.rejects(client.trialPage(user,selected.id), MetaGraphError)
+    assert.equal(requests.length,response.length)
+  }
+  const {client,requests}=fixture(listing,listing)
+  assert.equal(await client.trialPage(user,"789"),null)
+  await assert.rejects(client.verifyPage(user,"789",true),MetaGraphError)
+  assert.equal(requests.length,2)
+})
