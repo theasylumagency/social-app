@@ -62,7 +62,10 @@ def checkpoint(save, head, target, files, active):
     replacement = ('WorkingDirectory=' + str(target) + '\n').encode()
     for key, path in UNITS.items():
         old, new = (save / key).read_bytes(), (save / ('next-' + key)).read_bytes()
-        need(old.count(marker) == 1 and old.replace(marker, replacement) == new, 'unexpected unit edit ' + key)
+        # WEB's writable cache and JOB's file condition are release-relative too.
+        expected = (old.replace(str(PREVIOUS).encode(), str(target).encode()) if key in ('web', 'job')
+                    else old.replace(marker, replacement))
+        need(old.count(marker) == 1 and expected == new, 'unexpected unit edit ' + key)
         need(path.is_file() and not path.is_symlink() and path.stat().st_uid == 0
              and path.read_bytes() == (new if active else old), 'unit drift ' + key)
 
