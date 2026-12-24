@@ -12,6 +12,7 @@ import sys
 
 BASE = 'af5ef845a43fe25185d5293521f31049eadd6c78'
 INITIAL = '760a68f8be2e524156f3109802cac3cd3d3b1cbb'
+REVIEW = '0ff4171d0f165d2ea22b3bbc841044ba369a9aaa'
 SCRIPT = Path(__file__).resolve()
 HELPER = SCRIPT.with_name('graphite.py')
 spec = importlib.util.spec_from_file_location('cabinet_release', HELPER)
@@ -89,8 +90,8 @@ def no_drift(folder):
     # The first UX rollout introduced the intake files. Accept its exact
     # checked versions as well as the original graphite baseline.
     initial = folder.name == INITIAL[:12]
-    previous = INITIAL if initial else BASE
-    added = {'src/application/brand-discovery/source-notes.ts'} if initial else NEW
+    previous = INITIAL if initial else REVIEW if folder.name == REVIEW[:12] else BASE
+    added = {'src/application/brand-discovery/source-notes.ts'} if initial else set() if previous == REVIEW else NEW
     for name in (EXISTING | NEW) - added:
         path = folder / name
         require(not path.is_symlink() and path.is_file() and path.read_bytes() == r.blob(previous, name),

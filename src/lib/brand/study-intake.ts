@@ -25,7 +25,7 @@ const offerQuestion: IntakeQuestion = {
 }
 const audienceQuestion: IntakeQuestion = {
   id:"audience",required:false,
-  text:"ვინ მოგმართა ბოლოს და რაში დასჭირდა შენი დახმარება?",
+  text:"ბოლოს ვინ მოგმართა და რა სჭირდებოდა?",
   reason:"ერთი შემთხვევაც დაგვეხმარება. თუ ახლა იწყებ, შეგიძლია აღწერო, ვის შეიძლება გამოადგეს შენი შეთავაზება."
 }
 
@@ -58,10 +58,17 @@ export function intakeBrief(input:StudyInput,source:IntakeSource,suggestion?:Int
   const description=trim(source.description)
   const addressed=/(?:\p{L}+სთვის|ვემსახურებ|ჩვენი მომხმარებლ|ჩვენი კლიენტ|თქვენი ბიზნეს|\b(?:for|customers|clients)\b)/iu
   const claim=(s:string)=>plain(s)&&!s.includes("?")&&/[ა-ჰ]/u.test(s)
+  // A place or a product is not evidence for an inferred group of customers.
+  const supportsCustomer=(text:string,quote:string)=>{
+    if(!backed(quote))return false
+    if(!/[ა-ჰ]/u.test(quote))return true
+    const terms=(text.match(/[ა-ჰ]{4,}/gu)??[]).filter(word=>!/(მომხმარებლ|კლიენტ|მყიდველ|მსურველ)/u.test(word))
+    return terms.some(word=>quote.includes(word.slice(0,4)))&&!/^\S+ში$/u.test(trim(quote))
+  }
   let offer="",audience=""
   if(suggestion){
     if(claim(suggestion.offer)&&backed(suggestion.offerQuote))offer=clip(trim(suggestion.offer),240)
-    if(claim(suggestion.audience)&&backed(suggestion.audienceQuote))audience=clip(trim(suggestion.audience),140)
+    if(claim(suggestion.audience)&&supportsCustomer(suggestion.audience,suggestion.audienceQuote))audience=clip(trim(suggestion.audience),140)
   }
   // A missing citation should discard the generated claim, not a service
   // already described in the source. Never replace that with a compulsory form.
@@ -73,7 +80,7 @@ export function intakeBrief(input:StudyInput,source:IntakeSource,suggestion?:Int
   }
   const questions:IntakeQuestion[]=[]
   if(!offer)questions.push(offerQuestion)
-  else if(!audience&&!addressed.test(description)&&(!suggestion||suggestion.questions.some(q=>q.id==="audience")))
+  else if(!audience&&!addressed.test(description))
     questions.push(audienceQuestion)
 
   // The model selects a missing decision. Only reviewed Georgian copy and
@@ -84,12 +91,15 @@ export function intakeBrief(input:StudyInput,source:IntakeSource,suggestion?:Int
       const a=trim(q.evidence),b=trim(q.alternative)
       if(a.length>48||b.length>48||a.includes(b)||b.includes(a)||/[?!]/.test(a+b))continue
       questions.push({id:"priority",required:false,
-        text:"„"+a+"“ და „"+b+"“ — რომელზე გინდა მეტი შეკვეთის მიღება?",
+        text:"„"+a+"“ და „"+b+"“ — რომელი მიმართულებით გინდა მეტი მომხმარებლის მოზიდვა?",
         reason:"ამ პასუხით შევარჩევთ, რომელ მიმართულებას დავუთმოთ პირველი კვირა."})
     }
-    if((q.id==="delivery"||q.id==="onsite")&&!questions.some(p=>p.id==="market")){
+    // A workshop or store at a fixed address need not travel to a customer.
+    const delivery=q.id==="delivery"&&/მიწოდებ|მიტან|მიგვაქვს|მიგიტან|ვაწვდით|გზავნ|კურიერ|deliver|ship/iu.test(q.evidence)
+    const mobile=q.id==="onsite"&&/გამოძახებ|გასვლით|ადგილზე მისვლ|ბინაზე|მოვდივართ|home visits?|on[ -]site/iu.test(q.evidence)
+    if((delivery||mobile)&&!questions.some(p=>p.id==="market")){
       questions.push({id:"market",required:false,
-        text:q.id==="delivery"?"სად აწვდი შეკვეთებს?":"რომელ ქალაქებსა თუ რაიონებში შეგიძლია მომსახურების გაწევა?",
+        text:delivery?"სად აწვდი შეკვეთებს?":"რომელ ქალაქებსა თუ რაიონებში შეგიძლია მომსახურების გაწევა?",
         reason:"ეს დაგვეხმარება, იმ ადამიანებს მივმართოთ, ვისაც შენი შეთავაზებით სარგებლობა შეუძლია."})
     }
   }

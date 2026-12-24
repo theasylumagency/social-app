@@ -233,3 +233,14 @@ test("research POST gates both starts, reserves only on confirmation and keeps e
   assert.equal(retried.headers.get("location"),origin+"/cabinet?tab=overview")
   assert.equal(queued,4)
 })
+
+test("a workshop with a known address needs audience context, not a delivery area",()=>{
+  const input={name:"კერამიკის სახელოსნო",notes:"მცხეთაში კერამიკის სახელოსნო გვაქვს. ჭურჭელს ვამზადებთ და მასტერკლასებს ვატარებთ.",website:""}
+  for(const id of ["delivery","onsite"] as const){
+    const reader=intakeBrief(input,intakeSource(input,null),{...proposal,name:input.name,offer:"ამზადებს ჭურჭელს",offerQuote:"ჭურჭელს",audience:"მცხეთის მცხოვრებლები",audienceQuote:"მცხეთაში",
+      questions:[{id,evidence:"მასტერკლასებს",alternative:""}]})
+    assert.equal(reader.audience,"")
+    assert.deepEqual(reader.questions.map(q=>q.id),["audience"])
+    assert.equal(reader.questions[0]?.required,false)
+  }
+})
