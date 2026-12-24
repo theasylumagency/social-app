@@ -19,20 +19,44 @@ def files(root):
 
 if files(source) != files(stage) or {p for p in files(source) if p.endswith('.html')} != pages:
     raise SystemExit('Unexpected set of public pages or assets')
-for name in pages:
+css = 'assets/main.css'
+style = b'/assets/main.css?v=cabinet1'
+versioned = b'/assets/main.css?v=legal-footer-1'
+extra = b"""
+/* Keep the legal name and both links clear of the fixed cookie control. */
+@media (max-width: 1800px) {
+  footer.foot .baseline { padding-bottom: calc(32px + env(safe-area-inset-bottom, 0px)); }
+}
+@media (max-width: 480px) {
+  footer.foot .baseline { flex-direction: column; align-items: flex-start; gap: 10px; }
+}
+"""
+for name in pages | {css}:
     data = (source / name).read_bytes()
     if (stage / name).read_bytes() != data or any((source / (name + ext)).exists() for ext in ('.gz', '.br')):
         raise SystemExit('Unexpected staged or precompressed copy of ' + name)
-    if data.count(old) != 1 or b'<div class="baseline">' + old not in data or new in data:
+    if name == css:
+        if not data.strip() or extra in data:
+            raise SystemExit('Unexpected CSS')
+        continue
+    if data.count(old) + data.count(new) != 1 or not any(
+        b'<div class="baseline">' + line in data for line in (old, new)
+    ):
         raise SystemExit('Unexpected copyright markup in ' + name)
+    if data.count(style) != 1 or style + b'"' not in data or versioned in data:
+        raise SystemExit('Unexpected stylesheet in ' + name)
 for name in pages:
     page = stage / name
-    page.write_bytes(page.read_bytes().replace(old, new))
+    page.write_bytes(page.read_bytes().replace(old, new).replace(style, versioned))
+(stage / css).write_bytes((source / css).read_bytes() + extra)
 for name in files(source):
     before, after = ((root / name).read_bytes() for root in (source, stage))
     if name in pages:
-        if after.count(new) != 1 or old in after or after.replace(new, old) != before:
+        if after.count(new) != 1 or old in after or after.replace(versioned, style) != before.replace(old, new):
             raise SystemExit('Unexpected HTML diff in ' + name)
+    elif name == css:
+        if after != before + extra:
+            raise SystemExit('Unexpected stylesheet diff')
     elif before != after:
         raise SystemExit('Asset mismatch in ' + name)
 print('UNDA_FOOTER_STAGED', len(pages))
@@ -64,13 +88,18 @@ work=$(mktemp -d /var/www/unda-public/.footer.XXXXXXXX)
 stage=$work/site
 prepare "$live" "$stage"
 probe() {
-  local page route
+  local page route css_key
   for page in index.html {social,privacy,terms,refunds}/index.html; do
     route=${page%index.html}
     curl --noproxy '*' -fsS --max-time 12 --resolve unda.pro:443:127.0.0.1 "https://unda.pro/${route%/}" \
       -o "$work/check" -w '%{http_code}' | grep -qx 200 || return 1
     cmp -s "$work/check" "$live/$page" || return 1
   done
+  css_key=cabinet1
+  if grep -qF 'main.css?v=legal-footer-1' "$live/index.html"; then css_key=legal-footer-1; fi
+  curl --noproxy '*' -fsS --max-time 12 --resolve unda.pro:443:127.0.0.1 \
+    "https://unda.pro/assets/main.css?v=$css_key" -o "$work/check" -w '%{http_code}' | grep -qx 200 || return 1
+  cmp -s "$work/check" "$live/assets/main.css" || return 1
 }
 exchange() {
   python3 -I - "$live" "$stage" <<'PY'
