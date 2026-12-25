@@ -359,6 +359,15 @@ ${esc(body)}</textarea>
     if (p.story && !result)
       return '<p class="note">Story-ს მონაცემები ამჟამად მიუწვდომელია. სტატისტიკა შეგიძლია Meta Business Suite-შიც შეამოწმო.</p>'
     if (!result) return `<p class="note">${t("მონაცემები ჯერ არ მიგვიღია.", "No results have been retrieved yet.")}</p>`
+    if (p.story && result.views === null && result.reach === null) {
+      const ids = /^([1-9]\d{0,31})_([1-9]\d{0,31})$/.exec(p.postId ?? "")
+      if (!review && connected(p) && ids && ids[1] === p.page.id) {
+        const report = "https://business.facebook.com/latest/insights/object_insights/?asset_id=" + ids[1] + "&content_id=" + ids[2]
+        return `<p class="note">Facebook ამ Story-ის ნახვების რაოდენობას UNDA-ს არ აწვდის.</p>
+          <a href="${esc(report)}" target="_blank" rel="noreferrer noopener">სტატისტიკა Meta Business Suite-ში <span aria-hidden="true">↗</span></a>`
+      }
+      return '<p class="note">ამ Story-ის სტატისტიკა მიუწვდომელია.</p>'
+    }
     const counts = [
       [t("ნახვები", "Views"), result.views], [t("უნიკალური მაყურებლები", "Unique viewers"), result.reach],
       [t("რეაქციები", "Reactions"), result.reactions], [t("კომენტარები", "Comments"), result.comments],
@@ -410,7 +419,7 @@ ${esc(body)}</textarea>
       ${(published || scheduled) && !full ? link("results", tabs.results) : ""}
       ${scheduled && full && connected(p) && p.postId ? submit("refresh", "სტატუსის შემოწმება", hidden("id", p.id), "secondary") : ""}
       ${scheduled && !connected(p) ? link("connections", "კავშირის შემოწმება", "secondary") : ""}
-      ${published && full && connected(p) && p.postId ? submit("refresh", t("შედეგების განახლება", "Refresh results"), hidden("id", p.id), "secondary") : ""}
+      ${published && full && connected(p) && p.postId ? submit("refresh", p.story ? "Story-ის სტატუსის შემოწმება" : t("შედეგების განახლება", "Refresh results"), hidden("id", p.id), "secondary") : ""}
       </div></article>`
   }
 

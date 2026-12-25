@@ -839,13 +839,15 @@ test("Story: private vertical preview, explicit consent, exactly one public Stor
   const post=f.posts.get(id)!
   assert.equal(post.status,"published")
   assert.equal(post.postId,f.postId)
-  assert.equal(post.result?.views,23)
+  assert.equal(post.result?.views,null)
   const results=await f.html(f.path+"?tab=results")
   assert.match(results,/facebook.com\/stories\/123\/abc\//)
   assert.doesNotMatch(results,/facebook.com\/123\/posts/)
-  f.mode.views=27
-  assert.equal((await f.request(f.path,fields(results,"refresh"))).status,303)
-  assert.equal(post.result?.views,27)
+  assert.match(results,/business\.facebook\.com\/latest\/insights\/object_insights\/\?asset_id=123&amp;content_id=999/)
+  const checked=await f.request(f.path,fields(results,"refresh"))
+  assert.equal(checked.status,303)
+  assert.match(checked.headers.get("location")??"",/storyChecked/)
+  assert.equal(post.result?.views,null)
   assert.equal(f.writes.length,2)
 })
 

@@ -36,7 +36,7 @@ function render(tab:FBScreen["tab"], overrides:Partial<FBScreen> = {}) {
     const href = a.getAttribute("href")!
     if(!href.startsWith("/")) {
       assert.match(a.getAttribute("rel")!,/noreferrer/)
-      assert.match(href,/^https:\/\/(?:www\.facebook\.com|unda\.pro)\//)
+      assert.match(href,/^https:\/\/(?:www\.facebook\.com|business\.facebook\.com|facebook\.com|unda\.pro)\//)
     }
     assert.ok(!href.includes(csrf))
   }
@@ -377,4 +377,22 @@ test("Story controls are owner-only and never leak into the isolated reviewer",(
   }
   const paused=render("posts",{canPublish:false,story:true,visuals})
   assert.equal(paused.querySelector("[name=format],a[href*=story]"),null)
+})
+
+test("Story numbers unavailable: show only a Page-bound report instead of empty counters",()=>{
+  const noCounts={...liveStory,result:{...liveStory.result!,views:null}}
+  const needle='a[href^="https://business.facebook.com/"]'
+  const doc=render("results",{posts:[noCounts]})
+  assert.equal(doc.querySelector(needle)?.getAttribute("href"),
+    "https://business.facebook.com/latest/insights/object_insights/?asset_id=412&content_id=589")
+  assert.equal(doc.querySelector("dd"),null)
+  assert.match(doc.body.textContent,/Story-ის სტატუსის შემოწმება/)
+  for (const postId of ["413_589","412_589?key=oops","412_0",null]) {
+    assert.equal(render("results",{posts:[{...noCounts,postId}]}).querySelector(needle),null)
+  }
+  assert.equal(render("results",{page:null,posts:[noCounts]}).querySelector(needle),null)
+  assert.equal(render("results",{review:true,posts:[noCounts]}).querySelector(needle),null)
+  const expired=render("results",{posts:[{...noCounts,publishedAt:"2020-01-01T10:15:00Z"}]})
+  assert.ok(expired.querySelector(needle))
+  assert.equal(expired.querySelector('a[href*="/stories/"]'),null)
 })

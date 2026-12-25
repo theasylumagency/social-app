@@ -235,8 +235,12 @@ test("ambiguous, invalid or rejected Story writes never trigger retries or a fal
 test("Story results match the receipt in Page stories, filter links and do not request feed interactions", async () => {
   const url = "https://www.facebook.com/stories/987/aBc-D9_Ef==/?view_single=1"
   const item = { post_id: "789", status: "published", url: url + "&fbclid=private#private" }
+  const numericStory = fixture(who, { data: [item] })
+  assert.deepEqual(await numericStory.fb.results(token, page, postId, true, true),
+    { permalink: url, views: null, reach: null, reactions: null, comments: null, shares: null })
+  assert.deepEqual(numericStory.calls.map(path), ["me","123/stories"])
   const metric = { data: [{ name: "post_media_view", period: "lifetime", values: [{ value: 0 }] }] }
-  const { fb, calls } = fixture(who, { data: [{ ...item, post_id: "467", url: "https://wrong.test/" }, item] }, metric, rejected(100))
+  const { fb, calls } = fixture(who, { data: [{ ...item, post_id: "467", url: "https://wrong.test/" }, {...item,post_id:postId}] }, metric, rejected(100))
   assert.deepEqual(await fb.results(token, page, postId, true, true),
     { permalink: url, views: 0, reach: null, reactions: null, comments: null, shares: null })
   assert.deepEqual(calls.map(path), ["me", "123/stories", postId+"/insights", postId+"/insights"])

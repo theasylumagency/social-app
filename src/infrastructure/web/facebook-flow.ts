@@ -108,6 +108,7 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
     disconnected:t("პირდაპირი კავშირი გათიშულია.","Direct connection removed."),
     published:t("პოსტი გამოქვეყნდა.","Post published."),
     ...(!review?{
+      storyChecked:"Story-ის სტატუსი გადავამოწმეთ.",
       storyPublished:"ფოტო Story გამოქვეყნდა. Facebook-ზე ის 24 საათით გამოჩნდება.",
       storyDelayed:"ფოტო Story გამოქვეყნდა. Facebook-ს სტატისტიკა ჯერ არ მოუწოდებია.",
       storyRejected:"ფოტო Story ვერ გამოქვეყნდა. შეამოწმე გვერდი და მისი ნებართვები.",
@@ -342,7 +343,7 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
         if(!await store.confirmPublished(scope,id,post.postId))return stale()
       }else if(post.status!=="published")return stale()
       await measure(c,id,post.postId,post.story)
-      return redirect("?tab=results&notice=refreshed")
+      return redirect("?tab=results&notice="+(post.story?"storyChecked":"refreshed"))
     }
     if(!canPublish||pageId!==page.id)return response(null,403)
     if(post.status!=="draft")return stale()

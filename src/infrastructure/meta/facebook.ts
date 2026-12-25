@@ -439,7 +439,11 @@ export function createFacebook(config: MetaConfig, transport: typeof fetch = fet
       if (found.length !== 1 || !match || typeof match.status !== "string" ||
           !["published", "archived"].includes(match.status.toLowerCase())) return fail("unavailable")
       const url = match.status.toLowerCase() === "published" ? storyPermalink(match.url) : null
-      // Unsupported or unavailable counters remain null, including replies.
+      // A numeric Story receipt is a Business Suite content ID, not a feed
+      // post. Graph v27 rejects the post-insights edge for this object.
+      if (numeric(match.post_id))
+        return { permalink: url, views: null, reach: null, reactions: null, comments: null, shares: null }
+      // Only attempt post insights if Graph itself supplied a composite post ID.
       const [views, reach] = await Promise.all([
         readInsights ? optional(() => metric("post_media_view")) : null,
         readInsights ? optional(() => metric("post_total_media_view_unique")) : null,
