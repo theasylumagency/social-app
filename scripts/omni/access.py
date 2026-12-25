@@ -1,4 +1,4 @@
-"""bash og [check|set|verify]. Local check by default. Only set creates a file."""
+"""bash og [check|set|verify|paths]. Only set/paths can install a verified key."""
 import getpass
 from http.client import HTTPSConnection
 import json
@@ -19,12 +19,15 @@ DEST = Path('/etc/unda/omni.env')
 OWNER = (0, 0)
 KEY = re.compile(r'(?:AQ\.|AIza)[A-Za-z0-9_.-]{20,512}={0,2}')
 MODEL = 'models/gemini-omni-1.2-flash'
+API_HOST = 'generativelanguage.googleapis.com'
+PATHS = ((socket.AF_INET, 'IPv4'), (socket.AF_INET6, 'IPv6'))
 SAFE_REASONS = frozenset({
     'API_KEY_INVALID', 'API_KEY_EXPIRED', 'API_KEY_SERVICE_BLOCKED',
     'API_KEY_IP_ADDRESS_BLOCKED', 'API_KEY_HTTP_REFERRER_BLOCKED',
     'API_KEY_NOT_FOUND', 'API_KEY_DISABLED', 'API_KEY_LEAKED',
     'API_KEY_INVALID_FOR_API', 'API_KEY_UNSUPPORTED', 'AUTH_KEY_REQUIRED',
     'SERVICE_DISABLED', 'BILLING_DISABLED', 'LOCATION_UNSUPPORTED',
+    'FREE_TIER_LOCATION', 'LOCATION_AND_BILLING',
     'BILLING_REQUIRED', 'MALFORMED_REQUEST', 'QUOTA_EXCEEDED',
     'CONSUMER_INVALID', 'RATE_LIMIT_EXCEEDED', 'PREPAY_REQUIRED',
 })
@@ -39,6 +42,8 @@ RPC_STATUS = frozenset({
 # Messages are used only for classification when ErrorInfo is missing or unfamiliar.
 # Return fixed labels only. A message or even a detail's reason may contain a key.
 MESSAGE_RULES = (
+    ('FREE_TIER_LOCATION', r'(?:free tier|free of charge|free quota).{0,160}(?:location|region|country)|(?:location|region|country).{0,160}free tier'),
+    ('LOCATION_AND_BILLING', r'(?:location|region|country).{0,160}(?:billing|prepay)|(?:billing|prepay).{0,160}(?:location|region|country)'),
     ('LOCATION_UNSUPPORTED', r'(?:location|country|region) (?:is )?(?:not supported|unsupported|not available)|not (?:available|supported) in (?:your|this) (?:location|country|region)'),
     ('PREPAY_REQUIRED', r'prepay(?:ment| billing)? (?:is )?required|(?:set up|purchase|add) prepay|(?:insufficient|positive) (?:prepaid|prepay) (?:credits|balance)|prepay (?:credit )?balance (?:is )?(?:empty|depleted)'),
     ('BILLING_DISABLED', r'billing (?:account )?(?:is (?:not enabled|disabled)|has been disabled)'),
@@ -142,12 +147,39 @@ def classify_failure(body):
     return result
 
 
-def metadata(key, name):
+class DirectHTTPS(HTTPSConnection):
+    """Connect directly from this machine over the selected native address family."""
+
+    def __init__(self, family, context):
+        require(family in (socket.AF_INET, socket.AF_INET6))
+        super().__init__(API_HOST, port=443, context=context, timeout=8)
+        self.family = family
+        self.tls = context
+
+    def connect(self):
+        # Preserve the Google hostname for SNI and certificate verification.
+        records = socket.getaddrinfo(API_HOST, 443, self.family, socket.SOCK_STREAM, socket.IPPROTO_TCP)
+        if not records:
+            raise socket.gaierror()
+        family, kind, proto, _, endpoint = records[0]
+        require(family == self.family and endpoint[1] == 443)
+        raw = socket.socket(family, kind, proto)
+        try:
+            raw.settimeout(self.timeout)
+            raw.connect(endpoint)
+            self.sock = self.tls.wrap_socket(raw, server_hostname=API_HOST)
+        except BaseException:
+            raw.close()
+            raise
+
+
+def metadata(key, name, family=None):
     require(name in ('models', MODEL))
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.load_verify_locations('/etc/ssl/certs/ca-certificates.crt')
     # Direct HTTPS only. No proxy, redirect handling, query credentials or body logging.
-    conn = HTTPSConnection('generativelanguage.googleapis.com', context=context, timeout=8)
+    conn = (HTTPSConnection(API_HOST, context=context, timeout=8)
+            if family is None else DirectHTTPS(family, context))
     try:
         conn.request('GET', '/v1beta/' + name, headers={'X-Goog-Api-Key': key})
         response = conn.getresponse()
@@ -160,15 +192,16 @@ def metadata(key, name):
         conn.close()
 
 
-def verify(key, retry):
+def verify(key, retry, family=None):
     for delay in (0, 15, 45) if retry else (0,):
         if delay:
             print('OMNI_RETRY_SECONDS', delay, flush=True)
             time.sleep(delay)
-        status, doc = metadata(key, 'models')
+        status, doc = metadata(key, 'models', family)
         if status != 401 or doc.get('reason') in (
             'PREPAY_REQUIRED', 'BILLING_DISABLED', 'BILLING_REQUIRED',
-            'LOCATION_UNSUPPORTED', 'API_KEY_LEAKED', 'API_KEY_EXPIRED',
+            'LOCATION_UNSUPPORTED', 'LOCATION_AND_BILLING', 'FREE_TIER_LOCATION',
+            'API_KEY_LEAKED', 'API_KEY_EXPIRED',
             'AUTH_KEY_REQUIRED', 'API_KEY_UNSUPPORTED',
         ):
             break
@@ -193,7 +226,7 @@ def verify(key, retry):
     visible = MODEL in names
     if not visible:
         try:
-            status, doc = metadata(key, MODEL)
+            status, doc = metadata(key, MODEL, family)
             visible = status == 200 and doc.get('name') == MODEL
         except Exception:
             pass  # The list already authenticated the key. Visibility is separate.
@@ -201,9 +234,30 @@ def verify(key, retry):
     return True
 
 
+def compare_paths(key):
+    verified = []
+    for family, label in PATHS:
+        print('OMNI_PATH', label, time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), flush=True)
+        try:
+            if verify(key, False, family):
+                verified.append(label)
+        except socket.gaierror:
+            print('OMNI_NETWORK no_address')
+        except ssl.SSLError:
+            print('OMNI_NETWORK tls_failed')
+        except TimeoutError:
+            print('OMNI_NETWORK timeout')
+        except OSError:
+            print('OMNI_NETWORK connection_failed')
+        except Exception:
+            print('OMNI_NETWORK unexpected_response')
+    print('OMNI_VERIFIED_PATHS', ','.join(verified) or 'none')
+    return bool(verified)
+
+
 def run(mode):
     try:
-        require(mode in ('check', 'set', 'verify'))
+        require(mode in ('check', 'set', 'verify', 'paths'))
         check_host()
         require(DEST.parent.resolve(strict=True) == DEST.parent)
         directory = os.open(DEST.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -215,10 +269,18 @@ def run(mode):
                 return 0
             if mode == 'verify':
                 return 0 if key and verify(key, False) else 1
-            require(key is None)
-            key = prompt()
-            if not verify(key, True):
-                return 1
+            if mode == 'paths':
+                candidate = key or prompt()
+                if not compare_paths(candidate):
+                    return 1
+                if key:
+                    return 0
+                key = candidate
+            else:
+                require(key is None)
+                key = prompt()
+                if not verify(key, True):
+                    return 1
             install(directory, key)
             print('OMNI_ENV installed')
             return 0

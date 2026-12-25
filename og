@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
 case "$#:${1-}" in
-  0:|1:check|1:set|1:verify) exec sudo python3 -I -B scripts/omni/access.py "$@" ;;
-  *) echo 'Usage: bash og [check|set|verify]' >&2; exit 2 ;;
+  0:|1:check|1:set|1:verify|1:paths) exec sudo python3 -I -B scripts/omni/access.py "$@" ;;
+  *) echo 'Usage: bash og [check|set|verify|paths]' >&2; exit 2 ;;
 esac

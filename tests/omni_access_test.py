@@ -5,10 +5,12 @@ import io
 import json
 import os
 from pathlib import Path
+import socket
+import ssl
 import stat
 import tempfile
 import unittest
-from unittest.mock import call, patch
+from unittest.mock import call, patch, MagicMock
 import warnings
 
 spec = importlib.util.spec_from_file_location('access', Path(__file__).resolve().parents[1] / 'scripts/omni/access.py')
@@ -114,6 +116,8 @@ class Access(unittest.TestCase):
         self.reply.status = 400
         cases = [
             ('User location is not supported for the API use.', 'LOCATION_UNSUPPORTED'),
+            ('Free tier is not available in your country. Please enable billing.', 'FREE_TIER_LOCATION'),
+            ('API not supported in this region without billing.', 'LOCATION_AND_BILLING'),
             ('Prepay required for project.', 'PREPAY_REQUIRED'),
             ('Billing account is disabled.', 'BILLING_DISABLED'),
             ('You must enable billing.', 'BILLING_REQUIRED'),
@@ -186,6 +190,75 @@ class Access(unittest.TestCase):
             self.assertNotIn('OMNI_RPC_STATUS', output)
             self.reply.read.assert_called_with(16_384)
             self.assertFalse(self.dest.exists())
+
+    def test_paths_use_one_prompt_and_save_only_after_matching_list_response(self):
+        for working in (socket.AF_INET, socket.AF_INET6):
+            with self.subTest(working=working), patch.object(access, 'metadata') as send:
+                self.ask.reset_mock()
+                def reply(key, name, family):
+                    self.assertEqual(key, KEY)
+                    self.assertEqual(name, 'models')
+                    if family == working:
+                        return 200, VISIBLE
+                    return 400, {'reason': 'LOCATION_UNSUPPORTED'}
+                send.side_effect = reply
+                label = 'IPv4' if working == socket.AF_INET else 'IPv6'
+                output = self.invoke('paths')
+                self.assertIn('OMNI_VERIFIED_PATHS ' + label + '\n', output)
+                self.assertIn('OMNI_MODEL visible', output)
+                self.assertIn('OMNI_REASON LOCATION_UNSUPPORTED', output)
+                self.assertEqual(send.call_args_list, [call(KEY, 'models', family) for family, _ in access.PATHS])
+                self.assertEqual(self.dest.stat().st_mode & 0o777, 0o600)
+                before = self.dest.stat()
+                self.invoke('paths')
+                self.assertEqual(self.dest.stat(), before)
+                self.ask.assert_called_once()
+                self.dest.unlink()
+        self.sleep.assert_not_called()
+
+    def test_paths_no_write_on_two_failures_or_missing_network(self):
+        for issue in (TimeoutError(KEY), socket.gaierror(KEY), ssl.SSLError(KEY),
+                      OSError(KEY), ValueError(KEY), (400, {'reason': 'LOCATION_UNSUPPORTED'})):
+            with patch.object(access, 'metadata', side_effect=[(400, {'reason': 'LOCATION_UNSUPPORTED'}), issue]):
+                output = self.invoke('paths', 1)
+                self.assertIn('OMNI_VERIFIED_PATHS none', output)
+                self.assertFalse(self.dest.exists())
+        self.sleep.assert_not_called()
+
+    def test_native_families_keep_google_certificate_and_sni_and_restrict_methods(self):
+        host = 'generativelanguage.googleapis.com'
+        for family, addr in [(socket.AF_INET, ('192.0.2.5', 443)),
+                             (socket.AF_INET6, ('2001:db8::a', 443, 0, 0))]:
+            context = MagicMock()
+            client = access.DirectHTTPS(family, context)
+            record = (family, socket.SOCK_STREAM, socket.IPPROTO_TCP, '', addr)
+            with patch.object(socket, 'getaddrinfo', return_value=[record]) as resolve, patch.object(socket, 'socket') as sock:
+                client.connect()
+                resolve.assert_called_once_with(host, 443, family, socket.SOCK_STREAM, socket.IPPROTO_TCP)
+                sock.return_value.connect.assert_called_once_with(addr)
+                context.wrap_socket.assert_called_once_with(sock.return_value, server_hostname=host)
+            with patch.object(access, 'DirectHTTPS') as connection:
+                connection.return_value.getresponse.return_value = self.reply
+                self.assertEqual(access.metadata(KEY, 'models', family), (200, VISIBLE))
+                tls = connection.call_args.args[1]
+                self.assertTrue(tls.check_hostname)
+                self.assertEqual(tls.verify_mode, ssl.CERT_REQUIRED)
+                connection.return_value.request.assert_called_once_with('GET', '/v1beta/models',
+                                                                         headers={'X-Goog-Api-Key': KEY})
+                with self.assertRaises(RuntimeError):
+                    access.metadata(KEY, 'interactions', family)
+
+    def test_path_specific_model_check_uses_same_network(self):
+        with patch.object(access, 'metadata', side_effect=[
+            (200, {'models': [{'name': 'models/other'}]}), (200, {'name': access.MODEL}),
+            OSError(KEY),
+        ]) as send:
+            output = self.invoke('paths')
+            self.assertIn('OMNI_MODEL visible', output)
+            self.assertIn('OMNI_NETWORK connection_failed', output)
+            self.assertEqual(send.call_args_list, [call(KEY, 'models', socket.AF_INET),
+                                                    call(KEY, access.MODEL, socket.AF_INET),
+                                                    call(KEY, 'models', socket.AF_INET6)])
 
     def test_no_echo_fallback_or_malformed_keys(self):
         for value in ('', KEY + '\nX=1', KEY + ' ', KEY + '$', KEY + ';', 'wrong' * 12):
