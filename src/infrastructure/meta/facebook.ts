@@ -13,6 +13,8 @@ export type FacebookResult = {
   reach: number | null
 }
 export type FacebookPhoto = { bytes: Uint8Array; mime: string }
+export type FacebookCard = { title: string; link: string; picture: string }
+export type FacebookPublishOptions = { cards?: FacebookCard[]; scheduledAt?: string }
 type Failure = "configuration" | "input" | "mismatch" | "empty" | "expired" | "permissions" | "unavailable" | "denied" | "unknown"
 
 /** Safe to classify in the caller. Do not attach upstream messages, tokens or the response URL. */
@@ -106,6 +108,44 @@ function photoForm(photo: FacebookPhoto, message: string) {
   form.set("caption", message)
   form.set("source", new Blob([new Uint8Array(bytes)], { type: mime }), png ? "post.png" : "post.jpg")
   return form
+}
+
+// Restrict the beta to UNDA destinations. Check the original authority as well:
+// URL normalization can silently drop explicit port 443 and empty credentials.
+export function undaLink(value: unknown): value is string {
+  return typeof value === "string" && value.length <= 2048 && !/[\s\\\p{Cc}]/u.test(value) &&
+    /^https:\/\/(?:www\.)?unda\.pro(?:[/?#]|$)/.test(value) && URL.canParse(value)
+}
+
+function carousel(body: URLSearchParams, cards: FacebookCard[]) {
+  if (!Array.isArray(cards) || cards.length < 2 || cards.length > 5) return fail("input")
+  const pictures = new Set<string>()
+  const attachments = []
+  for (const card of cards) {
+    if (!record(card)) return fail("input")
+    const { title, link, picture } = card
+    if (!validName(title) || [...title].length > 70 || /\p{Cc}/u.test(title) || title !== Buffer.from(title).toString("utf8") ||
+        !undaLink(link) || typeof picture !== "string" || pictures.has(picture) ||
+        !(/^https:\/\/app\.unda\.pro\/api\/meta\/media\/[A-Za-z0-9_-]{43}$/.test(picture) ||
+          (undaLink(picture) && /^https:\/\/unda\.pro\/[^?#]+\.(?:png|jpe?g|webp)$/i.test(picture)))) return fail("input")
+    pictures.add(picture)
+    attachments.push({ link, name: title, picture })
+  }
+  body.set("link", attachments[0]!.link)
+  body.set("child_attachments", JSON.stringify(attachments))
+  body.set("multi_share_end_card", "false")
+  body.set("multi_share_optimized", "false")
+}
+
+export function scheduleSeconds(value: string) {
+  if (typeof value !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(value)) return fail("input")
+  const ms = Date.parse(value)
+  if (!Number.isFinite(ms) || new Date(ms).toISOString() !== (value.length === 20 ? value.slice(0, -1) + ".000Z" : value))
+    return fail("input")
+  const seconds = Math.floor(ms / 1000)
+  const delay = seconds - Math.floor(Date.now() / 1000)
+  if (delay < 600 || delay > 30 * 86400) return fail("input")
+  return seconds
 }
 
 function permalink(value: unknown, id: string) {
@@ -241,6 +281,23 @@ export function createFacebook(config: MetaConfig, transport: typeof fetch = fet
     const who = await read("me", token, { fields: "id,name" }, signal)
     if (who.id !== page.id || who.name !== page.name) return fail("mismatch")
   }
+  async function verifyLinks(token: string, page: FacebookPage, links: string[]): Promise<boolean> {
+    if (!record(page) || !Array.isArray(links) || links.length < 2 || links.length > 5) return fail("input")
+    const unique = new Set(links)
+    for (const link of unique) {
+      if (!undaLink(link) || link !== Buffer.from(link).toString("utf8")) return fail("input")
+    }
+    const signal = AbortSignal.timeout(15_000)
+    await identity(token, page, signal)
+    // A single URL node per request keeps commas, queries and fragments intact.
+    // Page feed custom attachments need an explicit grant for each destination.
+    for (const id of unique) {
+      const node = await read("", token, { id, fields: "ownership_permissions{can_customize_link_posts}" }, signal)
+      if (node.id !== id || !record(node.ownership_permissions) ||
+          node.ownership_permissions.can_customize_link_posts !== true) return false
+    }
+    return true
+  }
   async function connect(token: string, page: FacebookPage, scope: FacebookScope) {
     if (!validPage(page)) return fail("input")
     const signal = AbortSignal.timeout(24_000)
@@ -254,18 +311,52 @@ export function createFacebook(config: MetaConfig, transport: typeof fetch = fet
     return { page: match, token: grant.access_token, readInsights }
   }
 
-  async function publish(token: string, page: FacebookPage, message: string, photo?: FacebookPhoto): Promise<string> {
+  async function publish(token: string, page: FacebookPage, message: string, photo?: FacebookPhoto,
+    options: FacebookPublishOptions = {}): Promise<string> {
     if (!validPage(page) || typeof message !== "string" || !message.trim() || message.length > 63_206 ||
-        message.includes("\0") || message !== Buffer.from(message).toString("utf8")) return fail("input")
+        message.includes("\0") || message !== Buffer.from(message).toString("utf8") || !record(options) ||
+        Object.keys(options).some(k => k !== "scheduledAt" && k !== "cards")) return fail("input")
+    const { cards, scheduledAt } = options
     const body = photo ? photoForm(photo, message) : new URLSearchParams({ message })
-    body.set("published", "true")
+    if (cards !== undefined) {
+      if (!(body instanceof URLSearchParams)) return fail("input")
+      carousel(body, cards)
+    }
+    if (scheduledAt !== undefined) {
+      body.set("published", "false")
+      body.set("scheduled_publish_time", String(scheduleSeconds(scheduledAt)))
+      if (photo) body.set("unpublished_content_type", "SCHEDULED")
+    } else body.set("published", "true")
     const url = endpoint(page.id + (photo ? "/photos" : "/feed"), token, {})
     await identity(token, page)
+    // A slow identity lookup can push the requested time outside the allowed window.
+    if (scheduledAt !== undefined) scheduleSeconds(scheduledAt)
     const receipt = await send(transport, url, { method: "POST", headers: headers(token), body, signal: AbortSignal.timeout(22_000) }, true)
     // A photo node ID alone is not a feed post receipt.
     const id = photo ? receipt.post_id : receipt.id
-    if (!belongs(id, page)) return fail("unknown")
-    return id
+    if (belongs(id, page)) return id
+    if (photo && numeric(id)) {
+      const candidate = page.id + "_" + id
+      // Verify a short photo post_id by reading the Page-bound post. This is
+      // after the write, so even a failed read means delivery is unknown.
+      const post = await read(candidate, token, { fields: "id" }, AbortSignal.timeout(7_000)).catch(() => fail("unknown"))
+      if (post.id === candidate) return candidate
+    }
+    return fail("unknown")
+  }
+
+  async function scheduledStatus(token: string, page: FacebookPage, postId: string) {
+    if (!validPage(page) || !belongs(postId, page)) return fail("input")
+    const signal = AbortSignal.timeout(15_000)
+    await identity(token, page, signal)
+    const post = await read(postId, token, { fields: "id,is_published,scheduled_publish_time" }, signal)
+    if (post.id !== postId) return fail("mismatch")
+    if (typeof post.is_published !== "boolean") return fail("unavailable")
+    const value = post.scheduled_publish_time
+    const seconds = typeof value === "string" && /^\d{1,10}$/.test(value) ? Number(value) : value
+    if (seconds != null && (typeof seconds !== "number" || !Number.isSafeInteger(seconds) || seconds < 0 || seconds > 9999999999))
+      return fail("unavailable")
+    return { published: post.is_published, scheduledAt: seconds ? new Date(seconds * 1000).toISOString() : null }
   }
 
   async function results(token: string, page: FacebookPage, postId: string, readInsights = true): Promise<FacebookResult> {
@@ -273,7 +364,7 @@ export function createFacebook(config: MetaConfig, transport: typeof fetch = fet
     const signal = AbortSignal.timeout(15_000)
     await identity(token, page, signal)
     const post = await read(postId, token, { fields: "id,permalink_url,is_published" }, signal)
-    if (post.id !== postId || post.is_published === false) return fail("mismatch")
+    if (post.id !== postId || post.is_published !== true) return fail("mismatch")
     async function optional<T>(lookup: () => Promise<T>) {
       try { return await lookup() } catch (e) {
         if (e instanceof FacebookError && (e.kind === "expired" || e.kind === "mismatch")) throw e
@@ -307,5 +398,5 @@ export function createFacebook(config: MetaConfig, transport: typeof fetch = fet
     return { permalink: permalink(post.permalink_url, postId), reactions, comments, shares, views, reach }
   }
 
-  return { loginUrl, exchange, discover, discoverWithPermissions, connect, identity, publish, results }
+  return { loginUrl, exchange, discover, discoverWithPermissions, connect, identity, verifyLinks, publish, scheduledStatus, results }
 }

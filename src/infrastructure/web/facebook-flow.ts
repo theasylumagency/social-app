@@ -1,13 +1,14 @@
 import { createHmac, timingSafeEqual } from "node:crypto"
 import sharp from "sharp"
-import { type createFacebook, FacebookError, type FacebookScope, type FacebookPage } from "../meta/facebook"
-import type { FBStorage, FBScope, FBScreen, FBPhoto, FBConnection } from "../meta/facebook-types"
+import { type createFacebook, FacebookError, type FacebookScope, type FacebookPage, scheduleSeconds, undaLink } from "../meta/facebook"
+import type { FBStorage, FBScope, FBScreen, FBPhoto, FBConnection, FBPost, FBVisual, FBDraftOptions } from "../meta/facebook-types"
 import { callbackPath, metaOrigin, trialPath } from "../meta/pilot"
 import { facebookHtml } from "./facebook-view"
 
 type Deps = {
   scope:FBScope; assets:FacebookScope; store:FBStorage; graph:ReturnType<typeof createFacebook>
   key:string; canPublish:boolean; seed?:()=>Promise<string>
+  visuals?:()=>Promise<FBVisual[]>; asset?:(id:string)=>Promise<FBPhoto|null>
 }
 const routeCookie="__Host-unda-fb-route", choiceCookie="__Host-unda-fb-choice"
 const cookie=(name:string,value:string,ttl:number)=>name+"="+value+"; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age="+ttl
@@ -28,10 +29,10 @@ function response(body:string|ArrayBuffer|null,status:number,contentType="text/h
   if(location)headers.set("Location",metaOrigin+location)
   return new Response(body,{status,headers})
 }
-async function readForm(r:Request){
+async function readForm(r:Request,review:boolean){
   const type=r.headers.get("content-type")??""
   if(!/^(multipart\/form-data|application\/x-www-form-urlencoded)(?:;|$)/i.test(type))return null
-  const max=type.startsWith("multipart")?4_194_304:90_000
+  const max=type.startsWith("multipart")?(review?4:12)*1_048_576:90_000
   const reader=r.body?.getReader()
   if(!reader||Number(r.headers.get("content-length"))>max)return null
   const chunks:Uint8Array[]=[]
@@ -47,15 +48,24 @@ async function readForm(r:Request){
   if([...form.keys()].some(k=>form.getAll(k).length!==1))return null
   return form
 }
-async function sanitizePhoto(file:File):Promise<FBPhoto>{
+async function sanitizePhoto(file:File,square=false):Promise<FBPhoto>{
   if(file.size>4_000_000||!["image/jpeg","image/png","image/webp"].includes(file.type))throw new Error("Photo")
   const pipeline=sharp(Buffer.from(await file.arrayBuffer()),{limitInputPixels:20_000_000,failOn:"warning"})
   const info=await pipeline.metadata()
   if(file.type!=="image/"+info.format||(info.pages??1)!==1)throw new Error("Photo")
-  const bytes=await pipeline.rotate().resize(2048,2048,{fit:"inside",withoutEnlargement:true})
-    .flatten({background:"#ffffff"}).jpeg({quality:87}).toBuffer()
+  pipeline.rotate()
+  if(square)pipeline.resize(1080,1080,{fit:"cover"})
+  else pipeline.resize(2048,2048,{fit:"inside",withoutEnlargement:true})
+  const bytes=await pipeline.flatten({background:"#ffffff"}).jpeg({quality:87}).toBuffer()
   if(bytes.length>4_000_000)throw new Error("Photo")
   return {bytes,mime:"image/jpeg"}
+}
+function scheduledTime(local:string){
+  if(!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(local))throw Error("Date")
+  const date=new Date(local+":00+04:00")
+  if(new Date(date.getTime()+14_400_000).toISOString().slice(0,16)!==local)throw Error("Date")
+  scheduleSeconds(date.toISOString())
+  return date.toISOString()
 }
 const equal=(a:string,b:string)=>a.length===b.length&&/^[\w-]{43}$/.test(a)&&timingSafeEqual(Buffer.from(a),Buffer.from(b))
 const kind=(error:unknown)=>error instanceof FacebookError?error.kind:"internal"
@@ -63,6 +73,8 @@ const kind=(error:unknown)=>error instanceof FacebookError?error.kind:"internal"
 export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
   const {scope,store,graph,assets,key,canPublish}=deps
   const {review}=scope, path=review?"/api/meta/review":trialPath
+  const formats=!review&&canPublish
+  const gallery=async()=>formats&&deps.visuals?await deps.visuals():[]
   const {pathname,searchParams:q}=new URL(request.url)
   const callback=pathname===callbackPath
   if(review!==assets.review||(!callback&&pathname!==path))return response(null,404)
@@ -80,6 +92,11 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
     limited:t("გვერდი დაკავშირებულია. ნახვების მონაცემებისთვის წვდომა შეზღუდულია.","Connected with limited access to insights."),
     disconnected:t("პირდაპირი კავშირი გათიშულია.","Direct connection removed."),
     published:t("პოსტი გამოქვეყნდა.","Post published."),
+    ...(!review?{
+      scheduled:"Facebook-მა გამოქვეყნების მოთხოვნა მიიღო. გადაამოწმე დაგეგმილი დრო.",
+      pending:"Facebook-ზე პოსტი ჯერ დაგეგმილია. გამოქვეყნების შემდეგ განაახლე შედეგები.",
+      checktime:"Facebook-ზე მითითებული დრო ვერ დავადასტურეთ. გადაამოწმე პოსტი Meta Business Suite-ში. ხელახლა არ გაგვიგზავნია.",
+    }:{}),
     delayed:t("პოსტი გამოქვეყნდა. შედეგები მოგვიანებით განაახლე.","Post published. Refresh results later."),
     refreshed:t("შედეგები განახლდა.","Results refreshed."),
     uncertain:t("გამოქვეყნება ვერ დავადასტურეთ. გადაამოწმე გვერდი Facebook-ზე. განმეორებით არ გაგვიგზავნია.","Publication unconfirmed. Check your Facebook Page. We did not resend."),
@@ -97,6 +114,20 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
   const stale=()=>problem(t("ეს მოქმედება აღარ არის ხელმისაწვდომი. თავიდან გახსენი გვერდი.","This action is no longer available. Reload the page."),409)
   let stage="entry"
   const report=(e:unknown)=>console.warn("UNDA_FACEBOOK",stage,kind(e))
+  const timeError="აირჩიე თბილისის დრო მომდევნო 10 წუთიდან 30 დღემდე. თუ დადასტურებას დრო სჭირდება, დატოვე მინიმუმ 15 წუთი."
+  async function checkDraft(c:FBConnection,post:FBPost){
+    if(post.scheduledAt)try{scheduleSeconds(post.scheduledAt)}catch{return timeError}
+    if(post.cards){
+      stage="links"
+      try {
+        if(!await graph.verifyLinks(c.token,c.page,post.cards.map(card=>card.link)))
+          return "Facebook-მა ბმულების სურათისა და სათაურის შეცვლის უფლება არ დაადასტურა. შეამოწმე დომენის კავშირი გვერდთან. პოსტი არ გაგზავნილა."
+      }catch(e){
+        report(e)
+        return "Facebook-ზე ბმულების შემოწმება ვერ დასრულდა. პოსტი არ გაგზავნილა. მოგვიანებით განაახლე წინასწარი ნახვა."
+      }
+    }
+  }
   async function measure(c:FBConnection,id:string,postId:string){
     stage="metrics"
     const result=await graph.results(c.token,c.page,postId)
@@ -126,6 +157,11 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
     if(c&&!allowed(c.page))return response(null,403)
     page=c?.page??null
     if(request.method==="GET"){
+      if(q.has("card")){
+        if(review||q.size!==1||!/^[\w-]{43}$/.test(q.get("card")!))return response(null,404)
+        const card=await store.cardPhoto(scope,q.get("card")!)
+        return card?response(Uint8Array.from(card.bytes).buffer,200,card.mime):response(null,404)
+      }
       if(q.has("photo")){
         const photo=await store.photo(scope,q.get("photo")!)
         return photo?response(Uint8Array.from(photo.bytes).buffer,200,photo.mime):response(null,404)
@@ -143,20 +179,25 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
       }
       if(tab==="posts"||tab==="results"){
         const posts=await store.list(scope)
-        const seed=tab==="posts"&&page&&deps.seed?await deps.seed():""
-        return render(tab,{posts,...(seed?{seed}:{})})
+        const carousel=formats&&q.get("format")==="carousel"
+        const seed=tab==="posts"&&page&&!carousel&&deps.seed?await deps.seed():""
+        const used=!review&&posts.some(p=>p.message.trim()===seed.trim())
+        return render(tab,{posts,carousel,...(seed&&!used?{seed}:{}),...(tab==="posts"&&page?{visuals:await gallery()}:{})})
       }
       if(tab==="preview"||tab==="edit"){
         const post=await store.post(scope,q.get("id")??"")
         if(!post||!allowed(post.page))return stale()
-        return render(tab,{post,csrf:tab==="preview"&&post.status==="draft"?csrf("publish",post.id,post.page.id):csrf()})
+        const preview=tab==="preview"&&post.status==="draft"
+        const error=preview&&c&&formats?await checkDraft(c,post):undefined
+        return render(tab,{post,...(error?{error}:{}),...(tab==="edit"?{visuals:await gallery(),carousel:!!post.cards}:{}),
+          csrf:preview&&!error?csrf("publish",post.id,post.page.id):csrf()})
       }
       if(tab==="disconnect"&&page)return render(tab,{csrf:csrf("disconnect",page.id)})
       return render("connections")
     }
 
     if(q.size)return response(null,400)
-    const form=await readForm(request).catch(()=>null)
+    const form=await readForm(request,review).catch(()=>null)
     if(!form)return response(null,400)
     const field=(k:string)=>{const value=form.get(k);return typeof value==="string"?value:""}
     const action=field("action"),id=field("id"),pageId=field("pageId")
@@ -198,23 +239,56 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
     if(action==="draft"){
       stage="draft"
       const message=field("message").replace(/\r\n?/g,"\n").trim()
-      const invalid=(error:string,status=400)=>render("posts",{seed:message,error},status)
+      const carousel=field("format")==="carousel"
+      const when=field("schedule")
+      const invalid=async(error:string,status=400)=>render("posts",{seed:message,error,when,carousel,visuals:await gallery()},status)
       if(!message||message.includes("\0")||Array.from(message).length>5000)
         return invalid(t("ჩაწერე პოსტის ტექსტი 5 000 სიმბოლოს ფარგლებში.","Enter a post of up to 5,000 characters."))
       let photo:FBPhoto|null=null
-      const upload=form.get("photo")
-      if(upload&&typeof upload!=="string"&&upload.size){
-        try{photo=await sanitizePhoto(upload)}catch{
-          return invalid(t("ფოტო ვერ დამუშავდა. აირჩიე JPG, PNG ან WebP, მაქსიმუმ 4 მბ და 20 მეგაპიქსელი.","Choose a valid JPG, PNG or WebP up to 4 MB and 20 megapixels."))
+      const options:FBDraftOptions={}
+      const photoError=t("აირჩიე ერთი შენახული გამოსახულება ან ატვირთე JPG, PNG ან WebP, მაქსიმუმ 4 მბ და 20 მეგაპიქსელი.","Choose a valid JPG, PNG or WebP up to 4 MB and 20 megapixels.")
+      if((!formats&&(carousel||when||field("asset")))||(form.has("format")&&!carousel)||
+        (form.has("schedule")&&typeof form.get("schedule")!=="string")||
+        [...form.keys()].some(k=>/^(title|link|photo|asset)\d/.test(k)&&(!carousel||!/^(title|link|photo|asset)[1-5]$/.test(k))))
+        return invalid(photoError)
+      if(when)try{options.scheduledAt=scheduledTime(when)}catch{return invalid(timeError)}
+      const source=field("sourceId")?await store.post(scope,field("sourceId")):null
+      if(field("sourceId")&&(!source||source.page.id!==page.id||source.status!=="draft"||!!source.cards!==carousel))return stale()
+      const media=async(suffix:string)=>{
+        const asset=form.get("asset"+suffix),upload=form.get("photo"+suffix)
+        if(typeof upload==="string"||asset&&typeof asset!=="string"||upload?.name&&!upload.size)throw Error("Upload")
+        if(asset){
+          if(!formats||!deps.asset||upload?.size||!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(asset))throw Error("Asset")
+          const item=await deps.asset(asset)
+          if(!item)throw Error("Asset")
+          return sanitizePhoto(new File([Uint8Array.from(item.bytes)],"visual",{type:item.mime}),!!suffix)
         }
-      }else if(field("keepPhoto")==="1"){
-        const source=await store.post(scope,field("sourceId"))
-        if(!source||source.page.id!==page.id||source.status!=="draft"||!source.photo)return stale()
-        photo=await store.photo(scope,source.id)
-        if(!photo)return stale()
-      }else if(typeof upload==="string"||upload?.name)return invalid(t("ფაილი ცარიელია.","The file is empty."))
+        return upload?.size?sanitizePhoto(upload,!!suffix):null
+      }
+      if(carousel){
+        if(form.has("photo")||field("asset")||field("keepPhoto"))return invalid(photoError)
+        options.cards=[]
+        for(let i=1;i<=5;i++){
+          const title=field("title"+i).trim(),link=field("link"+i).trim()
+          const saved=source?.cards?.[i-1]
+          let image:FBPhoto|null
+          try{image=await media(String(i))}catch{return invalid("ბარათი "+i+" · "+photoError)}
+          if(!title&&!link&&!image&&!saved&&i>2)continue
+          if(!image&&saved)image=await store.cardPhoto(scope,saved.image)
+          if(!title||[...title].length>70||/\p{Cc}/u.test(title)||!undaLink(link)||!image||options.cards.length!==i-1)
+            return invalid("შეამოწმე ბარათი "+i+". შეავსე ზედიზედ 2–5 ბარათი. საჭიროა სათაური, ფოტო და https://unda.pro/ ბმული.")
+          options.cards.push({title,link,photo:image})
+        }
+      }else{
+        try{photo=await media("")}catch{return invalid(photoError)}
+        if(!photo&&field("keepPhoto")==="1"){
+          if(!source?.photo)return stale()
+          photo=await store.photo(scope,source.id)
+          if(!photo)return stale()
+        }
+      }
       try{
-        const saved=await store.draft(scope,page.id,message,photo)
+        const saved=await store.draft(scope,page.id,message,photo,options)
         return redirect("?tab=preview&id="+encodeURIComponent(saved.id))
       }catch(e){
         if(e instanceof Error&&e.message==="Facebook draft rate limited")
@@ -226,12 +300,22 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
     const post=await store.post(scope,id)
     if(!post||post.page.id!==page.id||post.page.businessId!==page.businessId)return stale()
     if(action==="refresh"){
-      if(post.status!=="published"||!post.postId)return stale()
+      if(!post.postId)return stale()
+      if(!review&&post.status==="scheduled"&&post.scheduledAt){
+        stage="metrics"
+        const actual=await graph.scheduledStatus(c.token,page,post.postId)
+        if(!actual.published)
+          return redirect("?tab=results&notice="+(actual.scheduledAt===post.scheduledAt?"pending":"checktime"))
+        if(!await store.confirmPublished(scope,id,post.postId))return stale()
+      }else if(post.status!=="published")return stale()
       await measure(c,id,post.postId)
       return redirect("?tab=results&notice=refreshed")
     }
     if(!canPublish||pageId!==page.id)return response(null,403)
     if(post.status!=="draft")return stale()
+    if(review&&(post.cards||post.scheduledAt))return response(null,403)
+    const error=await checkDraft(c,post)
+    if(error)return render("preview",{post,error},409)
     const photo=post.photo?await store.photo(scope,id):null
     if(post.photo&&!photo)return stale()
     stage="claim"
@@ -239,7 +323,10 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
     stage="publish"
     let postId:string
     try{
-      postId=await graph.publish(c.token,page,post.message,photo??undefined)
+      postId=await graph.publish(c.token,page,post.message,photo??undefined,{
+        ...(post.cards?{cards:post.cards.map(card=>({title:card.title,link:card.link,picture:metaOrigin+"/api/meta/media/"+card.image}))}:{}),
+        ...(post.scheduledAt?{scheduledAt:post.scheduledAt}:{})
+      })
     }catch(e){
       report(e)
       const uncertain=!(e instanceof FacebookError)||e.kind==="unknown"
@@ -251,10 +338,11 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
       return redirect(uncertain?"?tab=results&notice=uncertain":"?tab=posts&notice=rejected")
     }
     stage="receipt"
-    try{await store.finish(scope,id,"published",postId)}catch(e){
+    try{await store.finish(scope,id,post.scheduledAt?"scheduled":"published",postId)}catch(e){
       report(e)
       return redirect("?tab=results&notice=uncertain")
     }
+    if(post.scheduledAt)return redirect("?tab=results&notice=scheduled")
     try{await measure(c,id,postId)}catch(e){
       report(e)
       return redirect("?tab=results&notice=delayed")

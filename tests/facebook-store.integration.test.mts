@@ -17,6 +17,12 @@ const connection = {page,token:"mock-page-token-test-only"}
 const userToken = "mock-user-token-test-only"
 const result = {permalink:"https://www.facebook.com/151/posts/175",reactions:0,comments:3,shares:1,views:null,reach:null}
 const asset = {bytes:Buffer.from([255,216,255,224,20,255,217]),mime:"image/jpeg"}
+const png = {bytes:Buffer.from([137,80,78,71,13,10,26,10,0]),mime:"image/png"}
+const cards = [
+  {title:"გეგმა",link:"https://unda.pro",photo:asset},
+  {title:"პოსტი",link:"https://unda.pro",photo:png}
+]
+const inMinutes = (minutes:number) => new Date(Date.now()+minutes*60000).toISOString()
 
 async function setup(t:TestContext){
   const schema="direct_"+randomUUID().replaceAll("-","")
@@ -92,6 +98,8 @@ test("one publication claim, no resends, page-bound measurements retained withou
   await connect()
   const draft=await store.draft(owner,page.id,"გავტესტოთ",asset)
   assert.equal(draft.status,"draft")
+  assert.equal("scheduledAt" in draft,false)
+  assert.equal("cards" in draft,false)
   assert.equal(draft.photo,true)
   assert.deepEqual(await second.photo(next,draft.id),asset)
   assert.deepEqual(await store.list(owner),[draft])
@@ -101,6 +109,7 @@ test("one publication claim, no resends, page-bound measurements retained withou
   const claims=await Promise.all(Array.from({length:8},(_,i)=>(i%2?store:second).claim(owner,draft.id,page.id)))
   assert.equal(claims.filter(Boolean).length,1)
   await assert.rejects(store.finish(owner,draft.id,"published","900_175"))
+  await assert.rejects(store.finish(owner,draft.id,"scheduled","151_175"))
   await store.finish(owner,draft.id,"published","151_175")
   await assert.rejects(store.finish(owner,draft.id,"rejected",null))
   assert.equal(await store.claim(owner,draft.id,page.id),false)
@@ -244,7 +253,135 @@ test("the 25-draft rolling limit is shared by sessions but isolated by brand",da
   const attempts=await Promise.allSettled(Array.from({length:28},(_,i)=>store.draft(i%2?owner:next,page.id,"test "+i,null)))
   assert.equal(attempts.filter(r=>r.status==="fulfilled").length,25)
   await assert.rejects(store.draft(owner,page.id,"blocked",null),/rate limited/)
+  await assert.rejects(store.draft(next,page.id,"blocked",null,{cards}),/rate limited/)
+  assert.equal((await pool.query("SELECT 1 FROM facebook_card_media")).rowCount,0)
   assert.ok(await store.draft(another,page.id,"allowed",null))
   await pool.query("UPDATE facebook_posts SET created_at=now()-interval '61 minutes'")
   assert.ok(await store.draft(next,page.id,"after",null))
+})
+
+test("an immutable carousel exposes only approved card media for a bounded lifetime",database,async t=>{
+  const {pool,store,connect,key}=await setup(t)
+  const replica=new FacebookStore(pool,key)
+  for(const s of [owner,foreign,another,review])await connect(s)
+  const copy=cards.map(c=>({...c,photo:{...c.photo,bytes:Buffer.from(c.photo.bytes)}}))
+  const pending=store.draft(owner,page.id,"ჩვენი კვირა",null,{cards:copy})
+  copy[0]!.title="Changed"
+  copy[0]!.photo.bytes.fill(0)
+  const draft=await pending
+  assert.equal(draft.photo,false)
+  assert.deepEqual(await replica.list(next),[draft])
+  assert.equal(await replica.photo(next,draft.id),null)
+  assert.equal(draft.cards?.length,2)
+  const image=draft.cards![0]!.image
+  const other=draft.cards![1]!.image
+  assert.match(image,/^[A-Za-z0-9_-]{43}$/)
+  assert.notEqual(image,other)
+  assert.deepEqual(draft.cards!.map(({title,link})=>({title,link})),cards.map(({title,link})=>({title,link})))
+  assert.ok(!JSON.stringify(draft).includes("bytes"))
+  for(const s of [review,foreign,another,{...owner,sessionId:foreign.sessionId}])assert.equal(await store.cardPhoto(s,image),null)
+  assert.deepEqual(await replica.cardPhoto(next,image),asset)
+  assert.deepEqual(await replica.cardPhoto(next,other),png)
+  assert.equal(await store.publicPhoto(image),null)
+  assert.equal(await store.claim(foreign,draft.id,page.id),false)
+  assert.equal(await store.claim(owner,draft.id,page.id),true)
+  assert.equal(await store.publicPhoto(draft.id),null)
+  assert.equal(await store.publicPhoto(image+"X"),null)
+  assert.equal(await store.publicPhoto("a".repeat(43)),null)
+  assert.deepEqual(await replica.publicPhoto(image),asset)
+  assert.deepEqual(await replica.publicPhoto(other),png)
+  await store.finish(owner,draft.id,"published","151_176")
+  assert.deepEqual(await replica.publicPhoto(image),asset)
+  await pool.query("UPDATE brand_profiles SET archived=true")
+  assert.equal(await store.publicPhoto(image),null)
+  await pool.query("UPDATE brand_profiles SET archived=false")
+  await store.disconnect(owner,page.id)
+  assert.equal(await store.publicPhoto(image),null)
+  await connect()
+  await pool.query("UPDATE facebook_posts SET claimed_at=now()-interval '49 hours'")
+  assert.equal(await store.publicPhoto(image),null)
+  assert.deepEqual(await store.cardPhoto(next,image),asset)
+  await pool.query("DELETE FROM facebook_posts WHERE id=$1",[draft.id])
+  assert.equal((await pool.query("SELECT 1 FROM facebook_card_media")).rowCount,0)
+})
+
+test("an accepted schedule needs a matching page and Graph receipt before measurements",database,async t=>{
+  const {store,pool,connect,key}=await setup(t)
+  const replica=new FacebookStore(pool,key)
+  await connect()
+  await connect(foreign)
+  const scheduledAt=inMinutes(90)
+  const first=await store.draft(owner,page.id,"გეგმა",null,{cards,scheduledAt})
+  const twin=await replica.draft(next,page.id,"გეგმა",null,{cards})
+  assert.notEqual(first.cards![0]!.image,twin.cards![0]!.image)
+  assert.equal(first.scheduledAt,scheduledAt)
+  assert.equal(await store.claim(owner,first.id,page.id),true)
+  await assert.rejects(store.finish(owner,first.id,"published","151_175"))
+  await assert.rejects(store.finish(owner,first.id,"scheduled",null))
+  await assert.rejects(store.finish(owner,first.id,"scheduled","900_175"))
+  await store.finish(owner,first.id,"scheduled","151_175")
+  assert.deepEqual(await replica.post(next,first.id),{...first,status:"scheduled",postId:"151_175"})
+  await assert.rejects(replica.measured(next,first.id,result))
+  await pool.query("UPDATE facebook_posts SET claimed_at=now()-interval '50 hours' WHERE id=$1",[first.id])
+  assert.deepEqual(await replica.publicPhoto(first.cards![0]!.image),asset)
+  assert.equal(await replica.publicPhoto(twin.cards![0]!.image),null)
+  assert.equal(await replica.claim(next,twin.id,page.id),false)
+  assert.equal(await replica.confirmPublished(foreign,first.id,"151_175"),false)
+  assert.equal(await replica.confirmPublished(next,first.id,"151_176"),false)
+  await connect(owner,{...connection,page:{...page,businessId:"402"}})
+  assert.equal(await replica.confirmPublished(next,first.id,"151_175"),false)
+  assert.equal(await replica.publicPhoto(first.cards![0]!.image),null)
+  await connect()
+  const confirmations=await Promise.all([
+    store.confirmPublished(owner,first.id,"151_175"),replica.confirmPublished(next,first.id,"151_175")
+  ])
+  assert.equal(confirmations.filter(Boolean).length,1)
+  await store.measured(owner,first.id,result)
+  assert.equal((await replica.post(next,first.id))?.status,"published")
+  assert.equal(await replica.claim(next,twin.id,page.id),false)
+  const reordered=await store.draft(owner,page.id,"გეგმა",null,{cards:[...cards].reverse()})
+  assert.equal(await store.claim(owner,reordered.id,page.id),true)
+  await store.finish(owner,reordered.id,"rejected",null)
+  assert.equal(await replica.publicPhoto(reordered.cards![0]!.image),null)
+  const changed=await store.draft(owner,page.id,"გეგმა",null,{cards:cards.map(c=>({...c,photo:png}))})
+  assert.equal(await store.claim(owner,changed.id,page.id),true)
+  await store.finish(owner,changed.id,"unknown",null)
+  assert.deepEqual(await replica.publicPhoto(changed.cards![0]!.image),png)
+})
+
+test("schedule and card input fails closed, including a stale preview at approval time",database,async t=>{
+  const {store,pool,connect}=await setup(t)
+  await connect()
+  await connect(review)
+  const scheduledAt=inMinutes(40)
+  await assert.rejects(store.draft(review,page.id,"Review",null,{cards}))
+  await assert.rejects(store.draft(review,page.id,"Review",null,{scheduledAt}))
+  await assert.rejects(store.draft(owner,page.id,"Combined",asset,{cards}))
+  for(const invalid of [[],cards.slice(1),[...cards,...cards,...cards]]){
+    await assert.rejects(store.draft(owner,page.id,"Count",null,{cards:invalid}))
+  }
+  for(const invalid of [
+    {title:" "},{title:"🌝".repeat(71)},{link:"https://unda.pro.example.net/"},
+    {link:"https://example.net@unda.pro/"},{link:"http://unda.pro/"},{link:"https://unda.pro:443/"},
+    {photo:{...asset,mime:"image/png"}},{photo:{...asset,bytes:Buffer.alloc(4000001)}}
+  ]){
+    await assert.rejects(store.draft(owner,page.id,"Invalid card",null,{cards:[...cards,{...cards[0]!,...invalid}]}))
+  }
+  for(const invalid of ["",inMinutes(-60),inMinutes(8),inMinutes(31*1440),scheduledAt.slice(0,19)]){
+    await assert.rejects(store.draft(owner,page.id,"Invalid schedule",null,{scheduledAt:invalid}))
+  }
+  assert.deepEqual(await store.list(owner),[])
+  const stale=await store.draft(owner,page.id,"Later",asset,{scheduledAt})
+  await pool.query("UPDATE facebook_posts SET scheduled_at=now()+interval '9 minutes'")
+  assert.equal(await store.claim(owner,stale.id,page.id),false)
+  assert.equal((await store.post(owner,stale.id))?.status,"draft")
+  const broken=await store.draft(owner,page.id,"Missing attachment",null,{cards})
+  await pool.query("DELETE FROM facebook_card_media WHERE image=$1",[broken.cards![1]!.image])
+  assert.equal(await store.claim(owner,broken.id,page.id),false)
+  assert.equal(await store.publicPhoto(broken.cards![0]!.image),null)
+  const valid=await store.draft(owner,page.id,"Later",asset,{scheduledAt})
+  assert.deepEqual(await store.photo(owner,valid.id),asset)
+  assert.equal(await store.claim(owner,valid.id,page.id),true)
+  await store.finish(owner,valid.id,"scheduled","151_189")
+  assert.equal((await store.post(owner,valid.id))?.status,"scheduled")
 })

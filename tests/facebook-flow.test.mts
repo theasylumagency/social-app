@@ -21,6 +21,7 @@ function memory(scope: FBScope) {
   let connection: FBConnection | null = null
   let pending = "", selection = "", token = ""
   const posts = new Map<string, FBPost>(), images = new Map<string, FBPhoto>()
+  const cardImages = new Map<string,{post:string; photo:FBPhoto}>()
   const matches = (s: FBScope) => s.sessionId === scope.sessionId && s.brandId === scope.brandId &&
     s.ownerId === scope.ownerId && s.review === scope.review
   const store: FBStorage = {
@@ -48,18 +49,31 @@ function memory(scope: FBScope) {
       connection = null
       return true
     },
-    async draft(s, pageId, message, photo) {
+    async draft(s, pageId, message, photo, options = {}) {
       if (!matches(s) || !connection || connection.page.id !== pageId) throw new Error("bad scope")
       const id = randomUUID()
       const draft: FBPost = { id, page: connection.page, message, photo: !!photo, postId: null,
         createdAt: new Date().toISOString(), status: "draft", result: null, measuredAt: null }
+      if (options.scheduledAt) draft.scheduledAt = options.scheduledAt
+      if (options.cards) draft.cards = options.cards.map(({ title, link, photo }) => {
+        const image = randomBytes(32).toString("base64url")
+        cardImages.set(image, {post:id,photo:structuredClone(photo)})
+        return { title, link, image }
+      })
       posts.set(id, draft)
-      if (photo) images.set(id, photo)
+      if (photo) images.set(id, structuredClone(photo))
       return structuredClone(draft)
     },
     async post(s,id) { return matches(s) ? structuredClone(posts.get(id) ?? null) : null },
     async list(s) { return matches(s) ? structuredClone([...posts.values()].reverse()) : [] },
     async photo(s,id) { return matches(s) ? images.get(id) ?? null : null },
+    async cardPhoto(s,image) { return matches(s) ? cardImages.get(image)?.photo ?? null : null },
+    async publicPhoto(image) {
+      const found = cardImages.get(image)
+      if (!found || scope.review) return null
+      const post = posts.get(found.post)
+      return post && ["sending","unknown","published","scheduled"].includes(post.status) ? found.photo : null
+    },
     async claim(s,id,pageId) {
       const draft = posts.get(id)
       if (!matches(s) || draft?.status !== "draft" || connection?.page.id !== pageId ||
@@ -71,6 +85,13 @@ function memory(scope: FBScope) {
       const post = posts.get(id)
       if (!matches(s) || post?.status !== "sending") throw new Error("invalid transition")
       Object.assign(post, { status, postId })
+    },
+    async confirmPublished(s,id,postId) {
+      const post = posts.get(id)
+      if (!matches(s) || post?.status !== "scheduled" || post.postId !== postId ||
+        post.page.id !== connection?.page.id || post.page.businessId !== connection.page.businessId) return false
+      post.status = "published"
+      return true
     },
     async measured(s,id,result) {
       const post = posts.get(id)
@@ -85,7 +106,7 @@ function memory(scope: FBScope) {
 function stubGraph(page: FacebookPage) {
   const calls: Request[] = [], writes: Request[] = []
   const postId = page.id + "_999"
-  const mode = { failure: "", views: 23, pageToken }
+  const mode = { failure: "", views: 23, pageToken, published:true, scheduledSeconds:0, canCustomize:true }
   const graph = createFacebook({ appId: "112", appSecret, configId: "664", businessId: owner.businessId,
     version: "v27.0", redirectUri: origin + callback }, async (input, init) => {
     const r = new Request(input,init)
@@ -108,6 +129,9 @@ function stubGraph(page: FacebookPage) {
     if (route === "me" && mode.failure === "expired")
       return Response.json({error:{code:190,message:pageToken}}, {status:400})
     if (route === "me") return json({ id:mode.failure === "mismatch" ? "789" : page.id, name:page.name })
+    if (route === "" && params.get("fields")==="ownership_permissions{can_customize_link_posts}") {
+      return json({ id:params.get("id"), ownership_permissions:{can_customize_link_posts:mode.canCustomize} })
+    }
     if (r.method === "POST" && [page.id + "/feed",page.id + "/photos"].includes(route)) {
       writes.push(r)
       if (mode.failure === "lost") throw new Error(pageToken)
@@ -115,7 +139,8 @@ function stubGraph(page: FacebookPage) {
       return json(route.endsWith("photos") ? {id:"770",post_id:postId} : {id:postId})
     }
     if (mode.failure === "metrics") throw new Error(pageToken)
-    if (route === postId) return json({ id:postId,is_published:true,permalink_url:"https://www.facebook.com/brand/posts/999",
+    if (route === postId) return json({ id:postId,is_published:mode.published,scheduled_publish_time:mode.scheduledSeconds,
+      permalink_url:"https://www.facebook.com/brand/posts/999",
       comments:{summary:{total_count:0}}, reactions:{summary:{total_count:2}}, shares:{count:1} })
     if (route === postId + "/insights") return list({name:params.get("metric"),period:"lifetime",
       values:[{value:params.get("metric") === "post_media_view" ? mode.views : 14}]})
@@ -145,7 +170,12 @@ function fixture(review = false) {
   const page = review ? reviewer : owner
   const db = memory(scope)
   const api = stubGraph(page)
-  const deps = { scope, assets, store:db.store, graph:api.graph, canPublish:true, key:randomBytes(32).toString("base64") }
+  const library = new Map<string,FBPhoto>()
+  const reads:string[] = []
+  const deps = { scope, assets, store:db.store, graph:api.graph, canPublish:true, key:randomBytes(32).toString("base64"),
+    async visuals() { return [...library.keys()].map((id,i)=>({id,label:"Visual "+(i+1),ratio:"1:1"})) },
+    async asset(id:string) { reads.push(id); return library.get(id) ?? null }
+  }
   const cookies = new Map<string,string>()
   async function request(url: string, body?: FormData | URLSearchParams, from = origin) {
     const headers = new Headers({ cookie:[...cookies].map(([k,v])=> k + "=" + v).join("; ") })
@@ -200,11 +230,19 @@ function fixture(review = false) {
     assert.equal((await db.store.connection(scope))?.token,pageToken)
     assert.equal(api.writes.length,0)
   }
-  async function draft(message = "სატესტო პოსტი", file?: Blob) {
+  async function compose(carousel = false) {
     const body = new FormData()
-    fields(await html(path + "?tab=posts"),"draft").forEach((v,k)=>body.set(k,v))
+    const form = await html(path + "?tab=posts" + (carousel ? "&format=carousel" : ""))
+    fields(form,"draft").forEach((v,k)=>body.set(k,v))
+    return body
+  }
+  async function draft(message = "სატესტო პოსტი", file?: Blob) {
+    const body = await compose()
     body.set("message",message)
     if(file)body.set("photo",file,"sample.png")
+    return save(body)
+  }
+  async function save(body:FormData) {
     const res = await request(path,body)
     assert.equal(res.status,303)
     const url = res.headers.get("location")!
@@ -214,7 +252,7 @@ function fixture(review = false) {
     const preview = await html(url)
     return { id,preview,url }
   }
-  return { path, page, scope, deps, cookies, request, html, start, select, connect, draft, ...db, ...api }
+  return { path, page, scope, deps, cookies, request, html, start, select, connect, compose, save, draft, library, reads, ...db, ...api }
 }
 
 for (const review of [false,true]) test((review ? "Reviewer" : "Owner") + " connects, previews, confirms once, sees provider receipt, refreshes and disconnects", async () => {
@@ -393,6 +431,223 @@ test("approved image matches the private sanitized preview byte for byte and can
   const attachment = body.get("source")
   assert.ok(attachment instanceof Blob)
   assert.deepEqual(Buffer.from(await attachment.arrayBuffer()),approved)
+})
+
+async function sampleVisual(format:"webp"|"png"="webp") {
+  const bytes = await sharp({create:{width:1280,height:960,channels:3,background:"#4477aa"}})
+    .toFormat(format).withMetadata().toBuffer()
+  return {mime:"image/"+format,bytes:new Uint8Array(bytes)}
+}
+
+function localTime(minutes:number) {
+  const seconds = 60*(Math.floor(Date.now()/60000)+minutes)
+  const iso = new Date(seconds*1000).toISOString()
+  const schedule = new Date((seconds+4*3600)*1000).toISOString().slice(0,16)
+  return {seconds,iso,schedule}
+}
+
+async function carouselForm(f:ReturnType<typeof fixture>,asset:string) {
+  const form = await f.compose(true)
+  assert.equal(form.get("format"),"carousel")
+  form.set("message","UNDA Social")
+  for (const i of [1,2]) {
+    form.set("title"+i,"ბარათი "+i)
+    form.set("link"+i,"https://unda.pro/")
+    form.set("asset"+i,asset)
+  }
+  return form
+}
+
+test("a single saved visual is snapshotted once and publishes the exact private preview", async () => {
+  const f = fixture()
+  await f.connect()
+  const asset = randomUUID()
+  f.library.set(asset,await sampleVisual())
+  const composer = load(await f.html(f.path+"?tab=posts"))
+  assert.equal(composer('select[name="asset"] option[value="'+asset+'"]').length,1)
+  const body = await f.compose()
+  body.set("message","ერთი ფოტო")
+  body.set("asset",asset)
+  const {preview,id} = await f.save(body)
+  assert.deepEqual(f.reads,[asset])
+  f.library.clear()
+  const photo = await f.request(load(preview)('img[src*="?photo="]').attr("src")!)
+  assert.equal(photo.status,200)
+  const approved = Buffer.from(await photo.arrayBuffer())
+  assert.equal(f.writes.length,0)
+  await f.request(f.path,fields(preview,"publish"))
+  assert.equal(f.posts.get(id)?.status,"published")
+  assert.equal(f.writes.length,1)
+  const attachment = (await f.writes[0]!.formData()).get("source")
+  assert.ok(attachment instanceof Blob)
+  assert.deepEqual(Buffer.from(await attachment.arrayBuffer()),approved)
+  assert.deepEqual(f.reads,[asset])
+})
+
+test("a mixed carousel keeps private previews until consent, then sends the approved order and URLs once", async () => {
+  const f = fixture()
+  await f.connect()
+  const asset = randomUUID()
+  f.library.set(asset,await sampleVisual())
+  const visual = await sampleVisual("png")
+  const body = await carouselForm(f,asset)
+  body.set("asset2","")
+  body.set("photo2",new Blob([visual.bytes],{type:visual.mime}),"upload.png")
+  body.set("title2","სურათი <b>2</b>")
+  body.set("link2","https://unda.pro/?source=facebook")
+  const {preview,id} = await f.save(body)
+  const cards = f.posts.get(id)!.cards!
+  assert.equal(cards.length,2)
+  assert.deepEqual(f.reads,[asset])
+  f.library.clear()
+  assert.ok(preview.includes("სურათი &lt;b&gt;2&lt;/b&gt;"))
+  const src = load(preview)('img[src*="?card="]').toArray().map(image=>image.attribs.src!)
+  assert.equal(src.length,2)
+  const bytes:Buffer[] = []
+  for (const [i,card] of cards.entries()) {
+    assert.equal(new URL(src[i]!,origin).searchParams.get("card"),card.image)
+    assert.equal(await f.store.publicPhoto(card.image),null)
+    const response = await f.request(src[i]!)
+    assert.equal(response.status,200)
+    assert.match(response.headers.get("cache-control") ?? "",/no-store/)
+    const image = Buffer.from(await response.arrayBuffer())
+    const metadata = await sharp(image).metadata()
+    assert.equal(metadata.width,metadata.height)
+    assert.equal(metadata.exif,undefined)
+    bytes.push(image)
+  }
+  assert.equal(f.writes.length,0)
+  const approval = fields(preview,"publish")
+  const sent = await f.request(f.path,approval)
+  assert.equal(sent.status,303)
+  assert.equal(f.posts.get(id)?.status,"published")
+  await f.request(f.path,approval)
+  assert.equal(f.writes.length,1)
+  const data = await f.writes[0]!.formData()
+  assert.equal(data.get("message"),"UNDA Social")
+  assert.equal(data.get("multi_share_optimized"),"false")
+  assert.deepEqual(JSON.parse(String(data.get("child_attachments"))),cards.map(card=>({
+    name:card.title,link:card.link,picture:origin+"/api/meta/media/"+card.image
+  })))
+  for (const [i,card] of cards.entries()) {
+    assert.deepEqual(Buffer.from((await f.store.publicPhoto(card.image))!.bytes),bytes[i])
+  }
+  assert.equal(f.posts.get(id)?.result?.views,23)
+  assert.deepEqual(f.reads,[asset])
+})
+
+test("a revoked link permission after preview prevents claiming or publishing a carousel", async () => {
+  const f = fixture()
+  await f.connect()
+  const asset = randomUUID()
+  f.library.set(asset,await sampleVisual())
+  const {preview,id,url} = await f.save(await carouselForm(f,asset))
+  const approve = fields(preview,"publish")
+  f.mode.canCustomize = false
+  assert.equal(load(await f.html(url))('button[value="publish"]').length,0)
+  await f.request(f.path,approve)
+  assert.equal(f.writes.length,0)
+  assert.equal(f.posts.get(id)?.status,"draft")
+  assert.equal(await f.store.publicPhoto(f.posts.get(id)!.cards![0]!.image),null)
+})
+
+test("native scheduled publishing uses Tbilisi time, refresh verifies delivery without a second write", async () => {
+  const f = fixture()
+  await f.connect()
+  const {schedule,iso,seconds} = localTime(90)
+  const form = await f.compose()
+  form.set("message","დაგეგმილი პოსტი")
+  form.set("schedule",schedule)
+  const {preview,id} = await f.save(form)
+  assert.equal(f.posts.get(id)?.scheduledAt,iso)
+  assert.equal(f.writes.length,0)
+  f.mode.scheduledSeconds = seconds
+  f.mode.published = false
+  const approval = fields(preview,"publish")
+  const sent = await f.request(f.path,approval)
+  assert.equal(sent.status,303)
+  assert.match(sent.headers.get("location")!,/tab=results&notice=scheduled/)
+  assert.equal(f.posts.get(id)?.status,"scheduled")
+  assert.equal(f.posts.get(id)?.postId,f.postId)
+  assert.equal(f.posts.get(id)?.result,null)
+  const body = await f.writes[0]!.formData()
+  assert.equal(body.get("published"),"false")
+  assert.equal(body.get("scheduled_publish_time"),String(seconds))
+  await f.request(f.path,approval)
+  const refresh = fields(await f.html(sent.headers.get("location")!),"refresh")
+  const pending = await f.request(f.path,refresh)
+  assert.match(pending.headers.get("location")!,/notice=pending/)
+  f.mode.scheduledSeconds += 60
+  const changed = await f.request(f.path,refresh)
+  assert.match(changed.headers.get("location")!,/notice=checktime/)
+  assert.equal(f.posts.get(id)?.status,"scheduled")
+  assert.equal(f.posts.get(id)?.scheduledAt,iso)
+  assert.equal(f.calls.filter(r=>r.url.includes("/insights")).length,0)
+  f.mode.published = true
+  await f.request(f.path,refresh)
+  assert.equal(f.posts.get(id)?.status,"published")
+  assert.equal(f.posts.get(id)?.result?.views,23)
+  assert.equal(f.writes.length,1)
+})
+
+test("a stale photo schedule cannot be claimed or converted into an immediate publication", async t => {
+  const f = fixture()
+  await f.connect()
+  const asset = randomUUID()
+  f.library.set(asset,await sampleVisual())
+  const {schedule,seconds} = localTime(20)
+  const form = await f.compose()
+  form.set("message","დაგეგმილი ფოტო")
+  form.set("asset",asset)
+  form.set("schedule",schedule)
+  const {id,preview,url} = await f.save(form)
+  const approve = fields(preview,"publish")
+  t.mock.method(Date,"now",()=>seconds*1000-60000)
+  assert.equal(load(await f.html(url))('button[value="publish"]').length,0)
+  await f.request(f.path,approve)
+  assert.equal(f.posts.get(id)?.status,"draft")
+  assert.equal(f.writes.length,0)
+})
+
+test("invalid or incomplete media and schedule inputs cannot silently become plain immediate posts", async () => {
+  const f = fixture()
+  await f.connect()
+  const asset = randomUUID()
+  f.library.set(asset,await sampleVisual())
+  for (const overrides of [
+    {title1:""}, {link1:"https://unda.pro.example.org/"}, {asset1:""}, {asset1:randomUUID()},
+    {title4:"გეგმა",link4:"https://unda.pro/",asset4:asset}, {asset}, {title1:"ა".repeat(71)}
+  ]) {
+    const body = await carouselForm(f,asset)
+    for(const [name,value] of Object.entries(overrides))body.set(name,value)
+    assert.equal((await f.request(f.path,body)).status,400,JSON.stringify(overrides))
+  }
+  for(const schedule of [localTime(4).schedule,localTime(31*1440).schedule,"2027-02-30T10:00",localTime(40).iso]) {
+    const body = await f.compose()
+    body.set("message","შეამოწმე")
+    body.set("schedule",schedule)
+    assert.equal((await f.request(f.path,body)).status,400,schedule)
+  }
+  assert.equal(f.posts.size,0)
+  assert.equal(f.writes.length,0)
+})
+
+test("reviewers cannot request owner library media, carousels or scheduling by forging form fields", async () => {
+  const f = fixture(true)
+  await f.connect()
+  const asset = randomUUID()
+  f.library.set(asset,await sampleVisual())
+  const screen = load(await f.html(f.path+"?tab=posts"))
+  assert.equal(screen('[name="asset"],[name="schedule"],a[href*="format=carousel"]').length,0)
+  for(const [key,value] of [["asset",asset],["schedule",localTime(90).schedule],["format","carousel"]] as const) {
+    const body = await f.compose()
+    body.set("message","Not authorized")
+    body.set(key,value)
+    assert.equal((await f.request(f.path,body)).status,400,key)
+  }
+  assert.deepEqual(f.reads,[])
+  assert.equal(f.posts.size,0)
+  assert.equal(f.writes.length,0)
 })
 
 test("reviewer and owner routes reject exchanged cookies and out-of-scope stored Page credentials", async () => {

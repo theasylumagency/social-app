@@ -1,8 +1,8 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto"
 import type { Pool, PoolClient } from "pg"
 import type { EncryptedConnectionContext } from "../../application/social-connections/connection-flow"
-import type { FacebookPage, FacebookResult } from "../meta/facebook"
-import type { FBConnection, FBPhoto, FBPost, FBScope, FBStorage } from "../meta/facebook-types"
+import { scheduleSeconds, undaLink, type FacebookPage, type FacebookResult } from "../meta/facebook"
+import type { FBCard, FBConnection, FBDraftOptions, FBPhoto, FBPost, FBScope, FBStorage } from "../meta/facebook-types"
 import { createConnectionContextCipher } from "../zernio/connection-context"
 
 const digest = (value:string) => createHash("sha256").update(value).digest()
@@ -22,15 +22,41 @@ const pageAAD = (space:Buffer,p:FacebookPage) =>
   JSON.stringify(["facebook.page.v1",space.toString("hex"),p.businessId,p.businessName,p.id,p.name])
 const clear = "choice_hash=NULL,ciphertext=NULL,iv=NULL,tag=NULL"
 const fail = () => new Error("Facebook operation unavailable")
+const validImage = (image:string) => typeof image==="string" && /^[\w-]{43}$/.test(image)
+const validReceipt = (postId:string|null) => typeof postId==="string" && /^[1-9]\d{0,31}_[1-9]\d{0,31}$/.test(postId)
+
+function snapshot(photo:FBPhoto){
+  if(!(photo?.bytes instanceof Uint8Array)||!photo.bytes.length||photo.bytes.length>4000000)throw fail()
+  const {mime}=photo
+  const bytes=Buffer.from(photo.bytes)
+  const jpeg=mime==="image/jpeg"&&bytes[0]===255&&bytes[1]===216&&bytes[2]===255
+  const png=mime==="image/png"&&[137,80,78,71,13,10,26,10].every((x,i)=>bytes[i]===x)
+  if(!jpeg&&!png)throw fail()
+  return {bytes,mime}
+}
+
+function cardSnapshots(cards:FBDraftOptions["cards"]){
+  if(cards===undefined)return []
+  if(!Array.isArray(cards)||cards.length<2||cards.length>5)throw fail()
+  return Array.from(cards,({title,link,photo})=>{
+    if(typeof title!=="string"||!title.trim()||/\p{Cc}/u.test(title)||Array.from(title).length>70||
+      title!==Buffer.from(title).toString("utf8")||!undaLink(link)||link!==Buffer.from(link).toString("utf8"))throw fail()
+    return {card:{title,link,image:randomBytes(32).toString("base64url")},...snapshot(photo)}
+  })
+}
 
 // Only projections without credentials or binary payloads may be returned for post lists.
 // An interrupted in-flight call remains in doubt until reconciled. It is never retried.
-const postFields = `id,message,page,photo IS NOT NULL AS photo,
+const postFields = `id,message,page,photo IS NOT NULL AS photo,cards,scheduled_at AS "scheduledAt",
   CASE WHEN status='sending' AND claimed_at<=clock_timestamp()-interval '3 minutes'
     THEN 'unknown' ELSE status END AS status,post_id AS "postId",result,
   measured_at AS "measuredAt",created_at AS "createdAt"`
-type PostRow = Omit<FBPost,"createdAt"|"measuredAt"> & {createdAt:Date;measuredAt:Date|null}
-const postView = (r:PostRow):FBPost => ({...r,createdAt:r.createdAt.toISOString(),measuredAt:r.measuredAt?.toISOString()??null})
+type PostRow = Omit<FBPost,"createdAt"|"measuredAt"|"scheduledAt"|"cards"> &
+  {createdAt:Date;measuredAt:Date|null;scheduledAt:Date|null;cards:FBCard[]|null}
+const postView = ({cards,scheduledAt,createdAt,measuredAt,...r}:PostRow):FBPost => ({
+  ...r,createdAt:createdAt.toISOString(),measuredAt:measuredAt?.toISOString()??null,
+  ...(cards?{cards}:{}),...(scheduledAt?{scheduledAt:scheduledAt.toISOString()}:{})
+})
 type Operation<T> = (db:PoolClient,space:Buffer,page:FacebookPage|null)=>Promise<T>
 
 export class FacebookStore implements FBStorage {
@@ -196,20 +222,33 @@ export class FacebookStore implements FBStorage {
     })
   }
 
-  async draft(s:FBScope,pageId:string,message:string,photo:FBPhoto|null):Promise<FBPost>{
-    if(typeof message!=="string"||!message.trim()||message.includes("\0")||Array.from(message).length>5000)throw fail()
-    if(photo&&(!["image/jpeg","image/png"].includes(photo.mime)||!(photo.bytes instanceof Uint8Array)||
-      !photo.bytes.length||photo.bytes.length>4000000))throw fail()
-    const bytes=photo?Buffer.from(photo.bytes):null
-    const fingerprint=createHash("sha256").update(JSON.stringify([message,photo?.mime??null]))
-      .update(bytes??Buffer.alloc(0)).digest()
+  async draft(s:FBScope,pageId:string,message:string,photo:FBPhoto|null,options:FBDraftOptions={}):Promise<FBPost>{
+    if(typeof message!=="string"||!message.trim()||message.includes("\0")||Array.from(message).length>5000||
+      message!==Buffer.from(message).toString("utf8"))throw fail()
+    if(s.review&&(options.cards!==undefined||options.scheduledAt!==undefined))throw fail()
+    if(photo!==null&&options.cards!==undefined)throw fail()
+    if(options.scheduledAt!==undefined)scheduleSeconds(options.scheduledAt)
+    const scheduledAt=options.scheduledAt??null
+    const single=photo===null?null:snapshot(photo)
+    const media=cardSnapshots(options.cards)
+    // Preserve legacy hashes exactly. Random image IDs and the requested time
+    // must never let an otherwise identical second approval through.
+    const fingerprint=createHash("sha256").update(JSON.stringify([message,single?.mime??null]))
+    if(single)fingerprint.update(single.bytes)
+    if(media.length)fingerprint.update(JSON.stringify(media.map(({card,mime,bytes})=>
+      [card.title,new URL(card.link).href,mime,createHash("sha256").update(bytes).digest("hex")])))
     const result=await this.run(s,async(db,space,page)=>{
       if(!page||page.id!==pageId)return null
-      const inserted=await db.query<PostRow>(`INSERT INTO facebook_posts(id,space,page,message,photo,mime,content_hash)
-        SELECT $1,$2,$3,$4,$5,$6,$7 WHERE (SELECT count(*) FROM facebook_posts
+      const inserted=await db.query<PostRow>(`INSERT INTO facebook_posts(id,space,page,message,photo,mime,content_hash,cards,scheduled_at)
+        SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9 WHERE (SELECT count(*) FROM facebook_posts
           WHERE space=$2 AND created_at>clock_timestamp()-interval '1 hour') < 25 RETURNING ${postFields}`,
-        [randomUUID(),space,page,message,bytes,photo?.mime??null,fingerprint])
+        [randomUUID(),space,page,message,single?.bytes??null,single?.mime??null,fingerprint.digest(),
+          media.length?JSON.stringify(media.map(({card})=>card)):null,scheduledAt])
       if(!inserted.rows[0])throw new Error("Facebook draft rate limited")
+      for(const {card,bytes,mime} of media){
+        await db.query("INSERT INTO facebook_card_media(image,post,photo,mime) VALUES ($1,$2,$3,$4)",
+          [card.image,inserted.rows[0].id,bytes,mime])
+      }
       return postView(inserted.rows[0])
     })
     if(!result)throw fail()
@@ -235,6 +274,32 @@ export class FacebookStore implements FBStorage {
       "SELECT photo AS bytes,mime FROM facebook_posts WHERE space=$1 AND id=$2 AND photo IS NOT NULL",[space,id])).rows[0]??null)
   }
 
+  async cardPhoto(s:FBScope,image:string):Promise<FBPhoto|null>{
+    if(!validImage(image))return null
+    return this.run(s,async(db,space)=>(await db.query<FBPhoto>(`SELECT m.photo AS bytes,m.mime
+      FROM facebook_card_media m JOIN facebook_posts p ON p.id=m.post
+      WHERE p.space=$1 AND m.image=$2 AND p.cards @> jsonb_build_array(jsonb_build_object('image',m.image))`,
+      [space,image])).rows[0]??null)
+  }
+
+  // A crawler can fetch only the random card URL in a claimed, customer-owned
+  // post. No access to draft previews, reviewer assets, or the visual library.
+  async publicPhoto(image:string):Promise<FBPhoto|null>{
+    if(!validImage(image))return null
+    return (await this.pool.query<FBPhoto>(`SELECT m.photo AS bytes,m.mime
+      FROM facebook_card_media m JOIN facebook_posts p ON p.id=m.post
+      JOIN facebook_spaces s ON s.space=p.space JOIN brands b ON b.id=s.brand_id
+      JOIN workspaces w ON w.id=b.workspace_id AND w.owner_user_id=s.owner_id
+      JOIN auth_user u ON u.id=s.owner_id AND u."emailVerified"
+      WHERE m.image=$1 AND s.expires_at IS NULL AND p.claimed_at IS NOT NULL
+      AND p.status IN ('sending','unknown','scheduled','published')
+      AND p.page->>'id'=s.page->>'id' AND p.page->>'businessId'=s.page->>'businessId'
+      AND p.cards @> jsonb_build_array(jsonb_build_object('image',m.image))
+      AND greatest(p.claimed_at,p.scheduled_at)+interval '48 hours'>clock_timestamp()
+      AND NOT EXISTS (SELECT 1 FROM brand_profiles bp WHERE bp.brand_id=b.id AND bp.archived)`,
+      [image])).rows[0]??null
+  }
+
   async claim(s:FBScope,id:string,pageId:string):Promise<boolean>{
     if(!validId(id)||!numeric(pageId))return false
     return !!await this.run(s,async(db,space,page)=>{
@@ -243,22 +308,40 @@ export class FacebookStore implements FBStorage {
       // of separately saved copies cannot both pass this guard.
       const claimed=await db.query(`UPDATE facebook_posts p SET status='sending',claimed_at=clock_timestamp()
         WHERE p.space=$1 AND p.id=$2 AND p.status='draft' AND p.page->>'id'=$3 AND p.page->>'businessId'=$4
+        AND (p.scheduled_at IS NULL OR p.scheduled_at BETWEEN clock_timestamp()+interval '10 minutes'
+          AND clock_timestamp()+interval '720 hours')
+        AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p.cards) AS items(card)
+          LEFT JOIN facebook_card_media m ON m.post=p.id AND m.image=items.card->>'image'
+          WHERE m.image IS NULL)
         AND NOT EXISTS (SELECT 1 FROM facebook_posts prior WHERE prior.space=p.space
-          AND prior.content_hash=p.content_hash AND prior.page->>'id'=$3 AND prior.status IN ('sending','unknown','published')
+          AND prior.content_hash=p.content_hash AND prior.page->>'id'=$3 AND prior.status IN ('sending','unknown','scheduled','published')
           AND (prior.status<>'published' OR prior.published_at>clock_timestamp()-interval '10 minutes'))`,
         [space,id,pageId,page.businessId])
       return claimed.rowCount===1
     })
   }
 
-  async finish(s:FBScope,id:string,status:"unknown"|"rejected"|"published",postId:string|null):Promise<void>{
-    if(!validId(id)||!["published","rejected","unknown"].includes(status)||
-       (status==="published"?typeof postId!=="string"||!/^\d+_\d+$/.test(postId):postId!==null))throw fail()
+  async finish(s:FBScope,id:string,status:"scheduled"|"unknown"|"rejected"|"published",postId:string|null):Promise<void>{
+    if(!validId(id)||!["scheduled","published","rejected","unknown"].includes(status)||
+       (status==="published"||status==="scheduled"?!validReceipt(postId):postId!==null))throw fail()
     const ok=await this.run(s,async(db,space)=>(await db.query(`UPDATE facebook_posts SET status=$3,post_id=$4,
       published_at=CASE WHEN $3='published' THEN clock_timestamp() END
-      WHERE space=$1 AND id=$2 AND status='sending' AND ($4::text IS NULL OR page->>'id'=split_part($4,'_',1))`,
+      WHERE space=$1 AND id=$2 AND status='sending' AND ($4::text IS NULL OR
+        (page->>'id'=split_part($4,'_',1) AND ($3='scheduled')=(scheduled_at IS NOT NULL)))`,
       [space,id,status,postId])).rowCount===1)
     if(!ok)throw fail()
+  }
+
+  // Only a verified Graph response for this exact receipt can promote a
+  // scheduled post. Passing the wall clock deadline alone is not evidence.
+  async confirmPublished(s:FBScope,id:string,postId:string):Promise<boolean>{
+    if(!validId(id)||!validReceipt(postId))return false
+    return !!await this.run(s,async(db,space,page)=>{
+      if(!page)return false
+      return (await db.query(`UPDATE facebook_posts SET status='published',published_at=clock_timestamp()
+        WHERE space=$1 AND id=$2 AND post_id=$3 AND status='scheduled'
+        AND page->>'id'=$4 AND page->>'businessId'=$5`,[space,id,postId,page.id,page.businessId])).rowCount===1
+    })
   }
 
   async measured(s:FBScope,id:string,result:FacebookResult):Promise<void>{
