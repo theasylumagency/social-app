@@ -21,6 +21,22 @@ function authorizationLink(value?: string) {
   return esc(url.href)
 }
 
+// A Story receipt and Business Suite content ID can differ. Only a recognized
+// public Story card permalink can supply the latter. Fall back to the Page's
+// content list if Facebook changes its URL format.
+function storyReport(pageId: string, value: unknown) {
+  const fallback = "https://business.facebook.com/latest/insights/content?asset_id=" + pageId
+  const link = storyPermalink(value)
+  if (!link) return fallback
+  const card = decodeURIComponent(new URL(link).pathname.split("/")[3] ?? "")
+  if (!/^[A-Za-z0-9+/]{1,64}={0,2}$/.test(card)) return fallback
+  const bytes = Buffer.from(card,"base64")
+  if (bytes.toString("base64").replace(/=+$/, "") !== card.replace(/=+$/, "")) return fallback
+  const content = /^S:_ISC:([1-9]\d{0,31})$/.exec(bytes.toString("utf8"))
+  return content ? "https://business.facebook.com/latest/insights/object_insights/?asset_id=" + pageId +
+    "&content_id=" + content[1] : fallback
+}
+
 function storyEnd(post: FBPost) {
   if (!post.story || post.status !== "published" || !post.publishedAt) return null
   const end = new Date(Date.parse(post.publishedAt) + 24 * 60 * 60 * 1000)
@@ -362,7 +378,7 @@ ${esc(body)}</textarea>
     if (p.story && result.views === null && result.reach === null) {
       const ids = /^([1-9]\d{0,31})_([1-9]\d{0,31})$/.exec(p.postId ?? "")
       if (!review && connected(p) && ids && ids[1] === p.page.id) {
-        const report = "https://business.facebook.com/latest/insights/object_insights/?asset_id=" + ids[1] + "&content_id=" + ids[2]
+        const report = storyReport(p.page.id, result.permalink)
         return `<p class="note">Facebook ამ Story-ის ნახვების რაოდენობას UNDA-ს არ აწვდის.</p>
           <a href="${esc(report)}" target="_blank" rel="noreferrer noopener">სტატისტიკა Meta Business Suite-ში <span aria-hidden="true">↗</span></a>`
       }
