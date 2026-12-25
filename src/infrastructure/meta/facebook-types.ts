@@ -5,12 +5,14 @@ export type FBPhoto = { bytes:Uint8Array; mime:string }
 export type FBConnection = {page:FacebookPage;token:string}
 export type FBCard = {title:string;link:string;image:string}
 export type FBDraftOptions = {
+  story?:boolean
   cards?:{title:string;link:string;photo:FBPhoto}[]; scheduledAt?:string
   /** Newly selected gallery generations. Never part of a post or public media URL. */
   visualIds?:string[]
 }
 export type FBVisual = {id:string;label:string;ratio:string}
 export type FBPost = {
+  story?:boolean; publishedAt?:string
   cards?:FBCard[]; scheduledAt?:string
   id:string; message:string; page:FacebookPage; photo:boolean
   status:"scheduled"|"draft"|"sending"|"unknown"|"rejected"|"published"
@@ -40,6 +42,6 @@ export interface FBStorage {
 export type FBScreen = {
   review:boolean; path:string; tab:"connections"|"posts"|"results"|"select"|"login"|"preview"|"disconnect"|"edit"; csrf:string;
   page:FacebookPage|null; posts:FBPost[]; post?:FBPost; loginUrl?:string; pages?:FacebookPage[]; key?:string;
-  carousel?:boolean; visuals?:FBVisual[]; when?:string
+  carousel?:boolean; story?:boolean; visuals?:FBVisual[]; when?:string
   notice?:string; error?:string; seed?:string; canPublish:boolean
 }

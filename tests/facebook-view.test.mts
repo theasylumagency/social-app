@@ -290,3 +290,91 @@ test("a published post has a canonical Facebook link even before metrics arrive,
     for (const id of [null,"0","412_0","412_32?token=abc","412_32/","999_32"]) assert.equal(linkFor(id),undefined)
   }
 })
+
+const story:FBPost={...post,story:true,message:""}
+const storyUrl="https://www.facebook.com/stories/412/abc_123%3D/?view_single=1"
+const liveStory:FBPost={...story,status:"published",publishedAt:new Date().toISOString(),postId:"412_589",
+  result:{permalink:storyUrl,views:0,reach:null,reactions:null,comments:null,shares:null}}
+
+test("owner Story composer offers a private, directly selectable gallery and photo upload, never a caption or schedule",()=>{
+  const href="/api/meta/trial?tab=posts&format=story"
+  const switcher=render("posts").querySelector('.formats a[href="'+href+'"]')
+  assert.equal(switcher?.textContent,"ფოტო Story")
+  const form=render("posts",{story:true,visuals,seed:"Not in this Story",when:"2028-01-06T03:25"})
+  assert.equal(form.querySelector(".formats a[aria-current=page]")?.getAttribute("href"),href)
+  assert.ok(form.querySelector('input[type=hidden][name=format][value=story]'))
+  assert.equal(form.querySelector("textarea,[name=message],[name=schedule],[name=extra],[value=publish],[name=confirmStory]"),null)
+  assert.doesNotMatch(form.body.textContent,/Not in this Story|2028-01-06|სურვილისამებრ/)
+  assert.equal(form.querySelector(".story-choice img")?.getAttribute("alt"),visuals[0]!.label)
+  const choices=Array.from(form.querySelectorAll<HTMLInputElement>(".story-choice input[type=radio][name=asset]"))
+  assert.deepEqual(choices.map(c=>c.value),visuals.map(v=>v.id))
+  choices[0]!.click()
+  choices[1]!.click()
+  assert.equal(form.querySelector<HTMLInputElement>("[name=asset]:checked")?.value,visuals[1]!.id)
+  assert.equal(form.querySelector<HTMLInputElement>("[name=photo]")?.required,false)
+  assert.ok(form.querySelector("button[value=draft]"))
+  const upload=render("posts",{story:true})
+  assert.equal(upload.querySelector<HTMLInputElement>("[name=photo]")?.required,true)
+  const edit=render("edit",{post:story,visuals})
+  assert.ok(edit.querySelector('input[name=format][value=story]'))
+  assert.equal(edit.querySelector<HTMLInputElement>("[name=sourceId]")?.value,story.id)
+  assert.equal(edit.querySelector<HTMLInputElement>("[name=keepPhoto]")?.checked,true)
+  assert.equal(edit.querySelector("textarea,[name=schedule],.formats"),null)
+})
+
+test("Story preview requires explicit acknowledgement of immediate public Story only, bound to draft and Page",()=>{
+  const preview=render("preview",{post:story})
+  assert.equal(preview.querySelector(".story-frame img")?.getAttribute("src"),"/api/meta/trial?photo="+story.id)
+  assert.match(preview.body.textContent,/24 საათით/)
+  assert.match(preview.body.textContent,/ფიდში პოსტი არ დაემატება/)
+  assert.match(preview.body.textContent,/რეკლამა არ ჩაირთვება/)
+  assert.equal(preview.querySelector(".account bdi")?.textContent,page.name)
+  assert.equal(preview.querySelector("textarea, input[type=file], [name=schedule]"),null)
+  const form=preview.querySelector<HTMLButtonElement>("button[value=publish]")!.form!
+  const check=form.querySelector<HTMLInputElement>("input[name=confirmStory]")!
+  assert.equal(check.type,"checkbox")
+  assert.equal(check.checked,false)
+  assert.equal(form.checkValidity(),false)
+  check.click()
+  assert.ok(form.checkValidity())
+  assert.deepEqual(Array.from(form.querySelectorAll<HTMLInputElement>("input"),n=>[n.name,n.value]),
+    [["csrf",csrf],["id",story.id],["pageId",page.id],["confirmStory","1"]])
+  for (const change of [{page:null},{page:{...page,id:"77"}},{error:"Bad file"},{canPublish:false},{csrf:""},
+    {post:{...story,photo:false}},{post:{...story,message:"Feed"}},{post:{...story,cards}},
+    {post:{...story,scheduledAt:planned.scheduledAt!}},{post:liveStory}]){
+    assert.equal(render("preview",{post:story,...change}).querySelector("[value=publish],[name=confirmStory]"),null)
+  }
+})
+
+test("Story links expire and never fall back to feed links, including mixed results lists",()=>{
+  const mixed=render("results",{posts:[liveStory,published]})
+  const rows=mixed.querySelectorAll("article")
+  assert.equal(rows.length,2)
+  assert.match(rows[0]!.textContent,/Story-ს ვადა იწურება/)
+  assert.equal(rows[0]!.querySelector("a[target=_blank]")?.getAttribute("href"),storyUrl)
+  assert.deepEqual(Array.from(rows[0]!.querySelectorAll("dd"),e=>e.textContent),["0","—"])
+  assert.equal(rows[1]!.querySelector("a[target=_blank]")?.getAttribute("href"),result.permalink)
+  assert.doesNotMatch(mixed.body.textContent,/შესაძლოა კავშირის განახლება დაგჭირდეს/)
+  const expired=render("results",{posts:[{...liveStory,publishedAt:"2020-01-01T10:15:00Z"}]})
+  assert.match(expired.body.textContent,/24 საათი გავიდა/)
+  assert.equal(expired.querySelector("a[target=_blank]"),null)
+  for(const change of [{result:null},{result},{postId:"555_777"},{publishedAt:"invalid"},
+    {result:{...result,permalink:"https://www.facebook.com.evil/stories/123/abc"}}]){
+    const hidden=render("results",{posts:[{...liveStory,...change}]})
+    assert.equal(hidden.querySelector("a[target=_blank]"),null)
+    assert.ok(hidden.querySelector("button[value=refresh]"))
+  }
+  const review=render("posts",{posts:[story]})
+  assert.equal(review.querySelector("article img")?.getAttribute("src"),"/api/meta/trial?photo="+story.id)
+  assert.equal(review.querySelector("article a")?.getAttribute("href"),"/api/meta/trial?tab=preview&id="+story.id)
+})
+
+test("Story controls are owner-only and never leak into the isolated reviewer",()=>{
+  for(const tab of ["posts","edit","preview","results"] as const) {
+    const reviewer=render(tab,{review:true,story:true,post:story,posts:[story,liveStory],visuals})
+    assert.doesNotMatch(reviewer.body.innerHTML,/Story|story|[ა-ჰ]|visual=asset|[?]photo=/)
+    assert.equal(reviewer.querySelector("[value=publish],[name=format]"),null)
+  }
+  const paused=render("posts",{canPublish:false,story:true,visuals})
+  assert.equal(paused.querySelector("[name=format],a[href*=story]"),null)
+})

@@ -254,10 +254,77 @@ test("the 25-draft rolling limit is shared by sessions but isolated by brand",da
   assert.equal(attempts.filter(r=>r.status==="fulfilled").length,25)
   await assert.rejects(store.draft(owner,page.id,"blocked",null),/rate limited/)
   await assert.rejects(store.draft(next,page.id,"blocked",null,{cards}),/rate limited/)
+  await assert.rejects(store.draft(next,page.id,"",asset,{story:true}),/rate limited/)
   assert.equal((await pool.query("SELECT 1 FROM facebook_card_media")).rowCount,0)
   assert.ok(await store.draft(another,page.id,"allowed",null))
   await pool.query("UPDATE facebook_posts SET created_at=now()-interval '61 minutes'")
   assert.ok(await store.draft(next,page.id,"after",null))
+})
+
+test("a photo Story stores an isolated JPEG, deduplicates approvals and records the Page receipt",database,async t=>{
+  const {pool,store,key,connect}=await setup(t)
+  for(const s of [owner,review,foreign,another])await connect(s)
+  const peer=new FacebookStore(pool,key)
+  const copy={...asset,bytes:Buffer.from(asset.bytes)}
+  const pending=store.draft(owner,page.id,"",copy,{story:true})
+  copy.bytes.fill(0)
+  const first=await pending
+  assert.equal(first.story,true)
+  assert.equal(first.message,"")
+  assert.equal(first.photo,true)
+  assert.equal("publishedAt" in first,false)
+  assert.equal("scheduledAt" in first,false)
+  assert.equal("cards" in first,false)
+  assert.deepEqual(await peer.list(next),[first])
+  assert.deepEqual(await peer.photo(next,first.id),asset)
+  for(const s of [review,foreign,another]){
+    assert.equal(await peer.photo(s,first.id),null)
+    assert.equal(await peer.post(s,first.id),null)
+    assert.equal(await peer.claim(s,first.id,page.id),false)
+  }
+  assert.equal((await pool.query("SELECT 1 FROM facebook_card_media")).rowCount,0)
+  const feed=await store.draft(owner,page.id,"Feed",asset)
+  assert.equal("story" in feed,false)
+  assert.equal(await store.claim(owner,feed.id,page.id),true)
+  await store.finish(owner,feed.id,"published","151_181")
+  const second=await peer.draft(next,page.id,"",asset,{story:true})
+  const claims=await Promise.all([store.claim(owner,first.id,page.id),peer.claim(next,second.id,page.id)])
+  assert.equal(claims.filter(Boolean).length,1)
+  const sent=claims[0]?first:second
+  await assert.rejects(store.finish(owner,sent.id,"published","900_182"))
+  await assert.rejects(store.finish(owner,sent.id,"scheduled","151_182"))
+  await store.finish(owner,sent.id,"published","151_182")
+  const published=await peer.post(next,sent.id)
+  assert.ok(published?.publishedAt)
+  assert.equal(new Date(published.publishedAt).toISOString(),published.publishedAt)
+  assert.deepEqual(published,{...sent,status:"published",postId:"151_182",publishedAt:published.publishedAt})
+  assert.equal(await peer.claim(next,first.id,page.id),false)
+  assert.equal(await peer.claim(next,second.id,page.id),false)
+  const counts={...result,permalink:null,views:0,shares:null}
+  await peer.measured(next,sent.id,counts)
+  assert.deepEqual((await store.post(owner,sent.id))?.result,counts)
+})
+
+test("only a member's immediate, captionless JPEG may be a Story, and regular posts still need text",database,async t=>{
+  const {pool,store,connect}=await setup(t)
+  await connect()
+  await connect(review)
+  await assert.rejects(store.draft(owner,page.id,"",asset))
+  await assert.rejects(store.draft(owner,page.id," ",null,{story:false}))
+  await assert.rejects(store.draft(review,page.id,"",asset,{story:true}))
+  await assert.rejects(store.draft(owner,page.id,"caption",asset,{story:true}))
+  await assert.rejects(store.draft(owner,page.id,"",null,{story:true}))
+  await assert.rejects(store.draft(owner,page.id,"",png,{story:true}))
+  await assert.rejects(store.draft(owner,page.id,"",asset,{story:true,scheduledAt:inMinutes(90)}))
+  await assert.rejects(store.draft(owner,page.id,"",asset,{story:true,cards}))
+  assert.deepEqual(await store.list(owner),[])
+  const draft=await store.draft(owner,page.id,"",asset,{story:true})
+  for(const change of ["message='caption'","photo_story=false","photo=NULL,mime=NULL",
+    "mime='image/png'","photo=decode('ffff','hex')","scheduled_at=now()+interval '1 hour'"]){
+    await assert.rejects(pool.query("UPDATE facebook_posts SET "+change+" WHERE id=$1",[draft.id]),
+      {code:"23514",constraint:"facebook_posts_photo_story_check"})
+  }
+  assert.deepEqual(await store.post(owner,draft.id),draft)
 })
 
 test("an immutable carousel exposes only approved card media for a bounded lifetime",database,async t=>{
@@ -324,6 +391,7 @@ test("gallery first use is atomic, brand-scoped and never charges or recounts a 
     await visual("a","brand-a","failed"),await visual("a","brand-a","succeeded",false)]
   for(const id of invalid){
     await assert.rejects(store.draft(owner,page.id,"Invalid carousel",null,{cards,visualIds:[first,id]}))
+    await assert.rejects(store.draft(owner,page.id,"",asset,{story:true,visualIds:[id]}))
   }
   await assert.rejects(store.draft(review,page.id,"Review",asset,{visualIds:[first]}))
   await assert.rejects(store.draft(owner,page.id,"No photo",null,{visualIds:[first]}))
@@ -348,6 +416,7 @@ test("gallery first use is atomic, brand-scoped and never charges or recounts a 
   assert.deepEqual(await metadata(first),used)
   assert.equal((await metadata(second)).firstAttachedBrandId,owner.brandId)
   await store.draft(owner,page.id,"Retain photo",await store.photo(owner,single.id))
+  await store.draft(owner,page.id,"",asset,{story:true,visualIds:[first]})
   assert.deepEqual(await metadata(first),used)
   assert.equal((await pool.query("SELECT 1 FROM visual_generations WHERE metadata ? 'firstAttachedAt'")).rowCount,2)
   assert.equal((await pool.query("SELECT 1 FROM visual_credit_ledger")).rowCount,0)

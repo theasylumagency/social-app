@@ -56,6 +56,7 @@ function memory(scope: FBScope) {
       const draft: FBPost = { id, page: connection.page, message, photo: !!photo, postId: null,
         createdAt: new Date().toISOString(), status: "draft", result: null, measuredAt: null }
       if (options.scheduledAt) draft.scheduledAt = options.scheduledAt
+      if (options.story) draft.story = true
       if (options.cards) draft.cards = options.cards.map(({ title, link, photo }) => {
         const image = randomBytes(32).toString("base64url")
         cardImages.set(image, {post:id,photo:structuredClone(photo)})
@@ -87,6 +88,7 @@ function memory(scope: FBScope) {
       const post = posts.get(id)
       if (!matches(s) || post?.status !== "sending") throw new Error("invalid transition")
       Object.assign(post, { status, postId })
+      if(status==="published") post.publishedAt=new Date().toISOString()
     },
     async confirmPublished(s,id,postId) {
       const post = posts.get(id)
@@ -134,8 +136,19 @@ function stubGraph(page: FacebookPage) {
     if (route === "" && params.get("fields")==="ownership_permissions{can_customize_link_posts}") {
       return json({ id:params.get("id"), ownership_permissions:{can_customize_link_posts:mode.canCustomize} })
     }
+    if (r.method === "POST" && route===page.id+"/photo_stories") {
+      writes.push(r)
+      if (mode.failure==="lostStory") throw new Error(pageToken)
+      if (mode.failure==="storyDenied") return Response.json({error:{code:200}},{status:403})
+      return json({success:true,post_id:"999"})
+    }
+    if (route===page.id+"/stories") return list({post_id:"999",status:"PUBLISHED",url:"https://www.facebook.com/stories/123/abc/"})
     if (r.method === "POST" && [page.id + "/feed",page.id + "/photos"].includes(route)) {
       writes.push(r)
+      if (route.endsWith("photos")) {
+        const media=await r.clone().formData()
+        if(media.get("published")==="false" && !media.has("scheduled_publish_time")) return json({id:"770"})
+      }
       if (mode.failure === "lost") throw new Error(pageToken)
       if (mode.failure === "denied") return Response.json({error:{code:200,message:pageToken}}, {status:400})
       return json(route.endsWith("photos") ? {id:"770",post_id:postId} : {id:postId})
@@ -770,4 +783,133 @@ test("lost storage receipt cannot turn a successful send into a retryable draft"
   assert.equal(f.posts.get(id)?.status,"sending")
   await f.request(f.path,approve)
   assert.equal(f.writes.length,1)
+})
+
+async function storyForm(f:ReturnType<typeof fixture>) {
+  const doc=await f.html(f.path+"?tab=posts&format=story")
+  const form=new FormData()
+  fields(doc,"draft").forEach((v,k)=>form.set(k,v))
+  assert.equal(form.get("format"),"story")
+  assert.equal(load(doc)("textarea[name=message],input[name=schedule]").length,0)
+  return form
+}
+
+test("Story: private vertical preview, explicit consent, exactly one public Story, no feed, isolated refresh", async()=>{
+  const f=fixture()
+  await f.connect()
+  f.deps.seed=async()=>{throw new Error("Story has no seed")}
+  const asset=randomUUID()
+  f.library.set(asset,await sampleVisual())
+  const body=await storyForm(f)
+  body.set("asset",asset)
+  const {preview,id}=await f.save(body)
+  assert.equal(f.posts.get(id)?.story,true)
+  assert.equal(f.posts.get(id)?.message,"")
+  assert.deepEqual(f.draftVisuals.get(id),[asset])
+  f.library.clear()
+  const img=await f.request(f.path+"?photo="+id)
+  assert.match(img.headers.get("cache-control")??"",/no-store/)
+  const bytes=Buffer.from(await img.arrayBuffer())
+  const meta=await sharp(bytes).metadata()
+  assert.deepEqual([meta.width,meta.height,meta.format,meta.exif],[1080,1920,"jpeg",undefined])
+  const edit=await f.edit(id)
+  const kept=await f.save(edit)
+  assert.deepEqual(Buffer.from(f.images.get(kept.id)!.bytes),bytes)
+  assert.deepEqual(f.draftVisuals.get(kept.id),[])
+  edit.delete("format")
+  edit.set("message","not a story")
+  assert.equal((await f.request(f.path,edit)).status,409)
+  const confirm=fields(preview,"publish")
+  assert.equal((await f.request(f.path,confirm)).status,403)
+  confirm.set("confirmStory","1")
+  confirm.set("message","do not change")
+  assert.equal((await f.request(f.path,confirm)).status,403)
+  confirm.delete("message")
+  f.deps.canPublish=false
+  assert.equal((await f.request(f.path,confirm)).status,403)
+  assert.equal(f.writes.length,0)
+  f.deps.canPublish=true
+  const sent=await Promise.all([f.request(f.path,confirm),f.request(f.path,confirm)])
+  assert.equal(sent.filter(r=>r.headers.get("location")?.includes("notice=storyPublished")).length,1)
+  assert.deepEqual(f.writes.map(r=>new URL(r.url).pathname),["/v27.0/123/photos","/v27.0/123/photo_stories"])
+  const media=await f.writes[0]!.formData()
+  assert.equal(media.get("published"),"false")
+  assert.deepEqual(Buffer.from(await (media.get("source") as File).arrayBuffer()),bytes)
+  assert.equal(new URLSearchParams(await f.writes[1]!.text()).get("photo_id"),"770")
+  const post=f.posts.get(id)!
+  assert.equal(post.status,"published")
+  assert.equal(post.postId,f.postId)
+  assert.equal(post.result?.views,23)
+  const results=await f.html(f.path+"?tab=results")
+  assert.match(results,/facebook.com\/stories\/123\/abc\//)
+  assert.doesNotMatch(results,/facebook.com\/123\/posts/)
+  f.mode.views=27
+  assert.equal((await f.request(f.path,fields(results,"refresh"))).status,303)
+  assert.equal(post.result?.views,27)
+  assert.equal(f.writes.length,2)
+})
+
+test("Story: no cross-scope gallery access, caption, scheduling, carousel or missing photo",async()=>{
+  for(const review of [true,false]){
+    const f=fixture(review)
+    await f.connect()
+    f.deps.canPublish=review
+    const denied=await f.compose()
+    denied.set("format","story")
+    denied.set("asset",randomUUID())
+    assert.equal((await f.request(f.path,denied)).status,403)
+    assert.deepEqual(f.reads,[])
+    assert.equal(f.posts.size,0)
+  }
+  const f=fixture()
+  await f.connect()
+  const body=await storyForm(f)
+  assert.equal((await f.request(f.path,body)).status,400)
+  const png=await sampleVisual("png")
+  body.set("photo",new Blob([png.bytes],{type:png.mime}),"test.png")
+  for (const key of ["message","schedule","title1","photo2","asset","confirmStory"]){
+    body.set(key,"1")
+    assert.equal((await f.request(f.path,body)).status,400,key)
+    body.delete(key)
+  }
+  assert.equal(f.posts.size,0)
+  assert.equal(f.writes.length,0)
+})
+
+test("Story: native 9:16 upload with lost final receipt is never retried or sent to feed",async()=>{
+  const f=fixture()
+  await f.connect()
+  const input=await storyForm(f)
+  const image=await sharp({create:{width:270,height:480,channels:3,background:"#99aabb"}}).jpeg().toBuffer()
+  input.set("photo",new Blob([new Uint8Array(image)],{type:"image/jpeg"}),"portrait.jpg")
+  const {id,preview}=await f.save(input)
+  const confirm=fields(preview,"publish")
+  confirm.set("confirmStory","1")
+  f.mode.failure="lostStory"
+  assert.match((await f.request(f.path,confirm)).headers.get("location")??"",/storyUncertain/)
+  assert.equal(f.posts.get(id)?.status,"unknown")
+  assert.equal((await f.request(f.path,confirm)).status,409)
+  assert.equal(f.writes.length,2)
+  assert.ok(f.writes.every(r=>!r.url.includes("/feed")))
+})
+
+test("Story: explicit rejection keeps the Story form and never substitutes a feed post",async()=>{
+  const f=fixture()
+  await f.connect()
+  const body=await storyForm(f)
+  const asset=randomUUID()
+  f.library.set(asset,await sampleVisual())
+  body.set("asset",asset)
+  const {id,preview}=await f.save(body)
+  const confirm=fields(preview,"publish")
+  confirm.set("confirmStory","1")
+  f.mode.failure="storyDenied"
+  const location=(await f.request(f.path,confirm)).headers.get("location")
+  assert.equal(location,origin+f.path+"?tab=posts&format=story&notice=storyRejected")
+  const doc=load(await f.html(location))
+  assert.match(doc("[role=alert]").text(),/ვერ გამოქვეყნდა/)
+  assert.equal(doc("input[name=format]").val(),"story")
+  assert.equal(f.posts.get(id)?.status,"rejected")
+  assert.equal((await f.request(f.path,confirm)).status,409)
+  assert.equal(f.writes.length,2)
 })

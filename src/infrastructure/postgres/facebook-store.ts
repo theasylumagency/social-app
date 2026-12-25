@@ -77,14 +77,16 @@ async function attachVisuals(db:PoolClient,s:FBScope,ids:string[]){
 
 // Only projections without credentials or binary payloads may be returned for post lists.
 // An interrupted in-flight call remains in doubt until reconciled. It is never retried.
-const postFields = `id,message,page,photo IS NOT NULL AS photo,cards,scheduled_at AS "scheduledAt",
+const postFields = `id,message,page,photo IS NOT NULL AS photo,photo_story AS story,cards,
+  scheduled_at AS "scheduledAt",published_at AS "publishedAt",
   CASE WHEN status='sending' AND claimed_at<=clock_timestamp()-interval '3 minutes'
     THEN 'unknown' ELSE status END AS status,post_id AS "postId",result,
   measured_at AS "measuredAt",created_at AS "createdAt"`
-type PostRow = Omit<FBPost,"createdAt"|"measuredAt"|"scheduledAt"|"cards"> &
-  {createdAt:Date;measuredAt:Date|null;scheduledAt:Date|null;cards:FBCard[]|null}
-const postView = ({cards,scheduledAt,createdAt,measuredAt,...r}:PostRow):FBPost => ({
+type PostRow = Omit<FBPost,"createdAt"|"measuredAt"|"scheduledAt"|"publishedAt"|"cards"|"story"> &
+  {createdAt:Date;measuredAt:Date|null;scheduledAt:Date|null;publishedAt:Date|null;cards:FBCard[]|null;story:boolean}
+const postView = ({cards,scheduledAt,publishedAt,story,createdAt,measuredAt,...r}:PostRow):FBPost => ({
   ...r,createdAt:createdAt.toISOString(),measuredAt:measuredAt?.toISOString()??null,
+  ...(story?{story}:{}),...(publishedAt?{publishedAt:publishedAt.toISOString()}:{}),
   ...(cards?{cards}:{}),...(scheduledAt?{scheduledAt:scheduledAt.toISOString()}:{})
 })
 type Operation<T> = (db:PoolClient,space:Buffer,page:FacebookPage|null)=>Promise<T>
@@ -253,7 +255,11 @@ export class FacebookStore implements FBStorage {
   }
 
   async draft(s:FBScope,pageId:string,message:string,photo:FBPhoto|null,options:FBDraftOptions={}):Promise<FBPost>{
-    if(typeof message!=="string"||!message.trim()||message.includes("\0")||Array.from(message).length>5000||
+    const {story=false}=options
+    if(typeof story!=="boolean")throw fail()
+    if(story){
+      if(s.review||message!==""||photo?.mime!=="image/jpeg"||options.cards!==undefined||options.scheduledAt!==undefined)throw fail()
+    }else if(typeof message!=="string"||!message.trim()||message.includes("\0")||Array.from(message).length>5000||
       message!==Buffer.from(message).toString("utf8"))throw fail()
     if(s.review&&(options.cards!==undefined||options.scheduledAt!==undefined||options.visualIds!==undefined))throw fail()
     if(photo!==null&&options.cards!==undefined)throw fail()
@@ -264,17 +270,18 @@ export class FacebookStore implements FBStorage {
     const visualIds=selectedVisuals(options.visualIds,single?1:media.length)
     // Preserve legacy hashes exactly. Random image IDs and the requested time
     // must never let an otherwise identical second approval through.
-    const fingerprint=createHash("sha256").update(JSON.stringify([message,single?.mime??null]))
+    const fingerprint=createHash("sha256").update(JSON.stringify(
+      story?["facebook.photo_story.v1",message,single?.mime]:[message,single?.mime??null]))
     if(single)fingerprint.update(single.bytes)
     if(media.length)fingerprint.update(JSON.stringify(media.map(({card,mime,bytes})=>
       [card.title,new URL(card.link).href,mime,createHash("sha256").update(bytes).digest("hex")])))
     const result=await this.run(s,async(db,space,page)=>{
       if(!page||page.id!==pageId)return null
-      const inserted=await db.query<PostRow>(`INSERT INTO facebook_posts(id,space,page,message,photo,mime,content_hash,cards,scheduled_at)
-        SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9 WHERE (SELECT count(*) FROM facebook_posts
+      const inserted=await db.query<PostRow>(`INSERT INTO facebook_posts(id,space,page,message,photo,mime,content_hash,cards,scheduled_at,photo_story)
+        SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10 WHERE (SELECT count(*) FROM facebook_posts
           WHERE space=$2 AND created_at>clock_timestamp()-interval '1 hour') < 25 RETURNING ${postFields}`,
         [randomUUID(),space,page,message,single?.bytes??null,single?.mime??null,fingerprint.digest(),
-          media.length?JSON.stringify(media.map(({card})=>card)):null,scheduledAt])
+          media.length?JSON.stringify(media.map(({card})=>card)):null,scheduledAt,story])
       if(!inserted.rows[0])throw new Error("Facebook draft rate limited")
       for(const {card,bytes,mime} of media){
         await db.query("INSERT INTO facebook_card_media(image,post,photo,mime) VALUES ($1,$2,$3,$4)",
@@ -340,6 +347,7 @@ export class FacebookStore implements FBStorage {
       // of separately saved copies cannot both pass this guard.
       const claimed=await db.query(`UPDATE facebook_posts p SET status='sending',claimed_at=clock_timestamp()
         WHERE p.space=$1 AND p.id=$2 AND p.status='draft' AND p.page->>'id'=$3 AND p.page->>'businessId'=$4
+        AND NOT (p.photo_story AND $5::boolean)
         AND (p.scheduled_at IS NULL OR p.scheduled_at BETWEEN clock_timestamp()+interval '10 minutes'
           AND clock_timestamp()+interval '720 hours')
         AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p.cards) AS items(card)
@@ -348,7 +356,7 @@ export class FacebookStore implements FBStorage {
         AND NOT EXISTS (SELECT 1 FROM facebook_posts prior WHERE prior.space=p.space
           AND prior.content_hash=p.content_hash AND prior.page->>'id'=$3 AND prior.status IN ('sending','unknown','scheduled','published')
           AND (prior.status<>'published' OR prior.published_at>clock_timestamp()-interval '10 minutes'))`,
-        [space,id,pageId,page.businessId])
+        [space,id,pageId,page.businessId,s.review])
       return claimed.rowCount===1
     })
   }

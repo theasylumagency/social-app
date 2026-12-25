@@ -14,7 +14,7 @@ export type FacebookResult = {
 }
 export type FacebookPhoto = { bytes: Uint8Array; mime: string }
 export type FacebookCard = { title: string; link: string; picture: string }
-export type FacebookPublishOptions = { cards?: FacebookCard[]; scheduledAt?: string }
+export type FacebookPublishOptions = { cards?: FacebookCard[]; scheduledAt?: string; story?: boolean }
 type Failure = "configuration" | "input" | "mismatch" | "empty" | "expired" | "permissions" | "unavailable" | "denied" | "unknown"
 
 /** Safe to classify in the caller. Do not attach upstream messages, tokens or the response URL. */
@@ -37,7 +37,15 @@ const validPage = (p: FacebookPage) => numeric(p.id) && numeric(p.businessId) &&
 const belongs = (id: unknown, page: FacebookPage): id is string =>
   typeof id === "string" && /^[1-9]\d{0,31}_[1-9]\d{0,31}$/.test(id) && id.startsWith(page.id + "_")
 
-async function bounded(response: Response): Promise<Row> {
+// The Stories API may encode an ID as an unquoted 64-bit integer. Preserve its
+// original digits. Never turn a rounded JS number into a different receipt.
+function storyIds(key: string, value: unknown, context?: { source?: string }) {
+  if ((key !== "id" && key !== "post_id") || typeof value !== "number") return value
+  if (context?.source !== undefined) return numeric(context.source) ? context.source : null
+  return Number.isSafeInteger(value) && value > 0 ? String(value) : null
+}
+
+async function bounded(response: Response, story = false): Promise<Row> {
   const reader = response.body?.getReader()
   if (!reader) return fail("unavailable")
   const cap = 256 * 1024
@@ -51,7 +59,7 @@ async function bounded(response: Response): Promise<Row> {
       if ((size += value.byteLength) > cap) return fail("unavailable")
       chunks.push(value)
     }
-    const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"))
+    const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"), story ? storyIds : undefined)
     return record(parsed) ? parsed : fail("unavailable")
   } finally {
     void reader.cancel().catch(() => undefined)
@@ -61,7 +69,8 @@ async function bounded(response: Response): Promise<Row> {
 
 // The transport is never retried. Only an explicit Graph rejection can establish
 // a failed write. A timeout, partial reply or malformed receipt must be reconciled.
-async function send(transport: typeof fetch, url: URL, init: RequestInit, write = false): Promise<Row> {
+async function send(transport: typeof fetch, url: URL, init: RequestInit, mode: "read" | "write" | "story-read" | "story-write" = "read"): Promise<Row> {
+  const write = mode === "write" || mode === "story-write"
   let response: Response, data: Row
   try {
     response = await transport(url, { ...init, cache: "no-store", credentials: "omit", redirect: "error" })
@@ -69,7 +78,7 @@ async function send(transport: typeof fetch, url: URL, init: RequestInit, write 
       void response.body?.cancel().catch(() => undefined)
       return fail(write ? "unknown" : "unavailable")
     }
-    data = await bounded(response)
+    data = await bounded(response, mode === "story-write" || mode === "story-read")
   } catch {
     return fail(write ? "unknown" : "unavailable")
   }
@@ -97,7 +106,7 @@ function assets(rows: Row[]) {
   return result
 }
 
-function photoForm(photo: FacebookPhoto, message: string) {
+function photoForm(photo: FacebookPhoto, message?: string) {
   // Callers must decode, orient and re-encode the exact preview before approval.
   const { bytes, mime } = photo
   if (!(bytes instanceof Uint8Array) || bytes.byteLength < 8 || bytes.byteLength > 4_000_000) return fail("input")
@@ -105,7 +114,7 @@ function photoForm(photo: FacebookPhoto, message: string) {
   const jpeg = mime === "image/jpeg" && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255
   if (!jpeg && !png) return fail("input")
   const form = new FormData()
-  form.set("caption", message)
+  if (message !== undefined) form.set("caption", message)
   form.set("source", new Blob([new Uint8Array(bytes)], { type: mime }), png ? "post.png" : "post.jpg")
   return form
 }
@@ -158,6 +167,22 @@ function permalink(value: unknown, id: string) {
     const [page, post] = id.split("_")
     return "https://www.facebook.com/" + page + "/posts/" + post
   } catch { return null }
+}
+
+// Meta supplies the actual Story URL. A post_id cannot be used to build one.
+export function storyPermalink(value: unknown): string | null {
+  if (typeof value !== "string" || value.length > 4096 ||
+      !/^https:\/\/(?:www\.|m\.)?facebook\.com\/stories\/[1-9]\d{0,31}\/(?:[A-Za-z0-9_+=-]|%3[Dd]|%2[BbFf])+\/?(?:[?#][^\s]*)?$/.test(value))
+    return null
+  const url = new URL(value)
+  url.hash = ""
+  url.search = url.searchParams.get("view_single") === "1" ? "view_single=1" : ""
+  return url.href
+}
+
+function storyReceipt(page: FacebookPage, value: unknown) {
+  if (belongs(value, page)) return value
+  return numeric(value) ? page.id + "_" + value : null
 }
 
 function summary(value: unknown) {
@@ -311,11 +336,34 @@ export function createFacebook(config: MetaConfig, transport: typeof fetch = fet
     return { page: match, token: grant.access_token, readInsights }
   }
 
+  async function publishStory(token: string, page: FacebookPage, photo: FacebookPhoto) {
+    // Always upload fresh bytes as an unpublished photo. The second and only
+    // public write is scoped to the same verified Page. No feed fallback.
+    const body = photoForm(photo)
+    body.set("published", "false")
+    await identity(token, page)
+    const signal = AbortSignal.timeout(35_000)
+    const write = (edge: "photos" | "photo_stories", data: FormData | URLSearchParams) =>
+      send(transport, endpoint(page.id + "/" + edge, token, {}),
+        { method: "POST", headers: headers(token), signal, body: data }, "story-write")
+    const media = await write("photos", body)
+    if (!numeric(media.id) || media.post_id != null || media.published === true) return fail("unknown")
+    const receipt = await write("photo_stories", new URLSearchParams({ photo_id: media.id }))
+    if (receipt.success !== true) return fail("unknown")
+    return storyReceipt(page, receipt.post_id) ?? fail("unknown")
+  }
+
   async function publish(token: string, page: FacebookPage, message: string, photo?: FacebookPhoto,
     options: FacebookPublishOptions = {}): Promise<string> {
-    if (!validPage(page) || typeof message !== "string" || !message.trim() || message.length > 63_206 ||
-        message.includes("\0") || message !== Buffer.from(message).toString("utf8") || !record(options) ||
-        Object.keys(options).some(k => k !== "scheduledAt" && k !== "cards")) return fail("input")
+    if (!validPage(page) || !record(options) ||
+        Object.keys(options).some(k => k !== "scheduledAt" && k !== "cards" && k !== "story")) return fail("input")
+    if (options.story === true) {
+      if (!photo || message !== "" || options.cards !== undefined || options.scheduledAt !== undefined) return fail("input")
+      return publishStory(token, page, photo)
+    }
+    if ((options.story !== undefined && options.story !== false) || typeof message !== "string" ||
+        !message.trim() || message.length > 63_206 ||
+        message.includes("\0") || message !== Buffer.from(message).toString("utf8")) return fail("input")
     const { cards, scheduledAt } = options
     const body = photo ? photoForm(photo, message) : new URLSearchParams({ message })
     if (cards !== undefined) {
@@ -331,7 +379,7 @@ export function createFacebook(config: MetaConfig, transport: typeof fetch = fet
     await identity(token, page)
     // A slow identity lookup can push the requested time outside the allowed window.
     if (scheduledAt !== undefined) scheduleSeconds(scheduledAt)
-    const receipt = await send(transport, url, { method: "POST", headers: headers(token), body, signal: AbortSignal.timeout(22_000) }, true)
+    const receipt = await send(transport, url, { method: "POST", headers: headers(token), body, signal: AbortSignal.timeout(22_000) }, "write")
     // A photo node ID alone is not a feed post receipt.
     const id = photo ? receipt.post_id : receipt.id
     if (belongs(id, page)) return id
@@ -359,12 +407,10 @@ export function createFacebook(config: MetaConfig, transport: typeof fetch = fet
     return { published: post.is_published, scheduledAt: seconds ? new Date(seconds * 1000).toISOString() : null }
   }
 
-  async function results(token: string, page: FacebookPage, postId: string, readInsights = true): Promise<FacebookResult> {
+  async function results(token: string, page: FacebookPage, postId: string, readInsights = true, story = false): Promise<FacebookResult> {
     if (!validPage(page) || !belongs(postId, page)) return fail("input")
     const signal = AbortSignal.timeout(15_000)
     await identity(token, page, signal)
-    const post = await read(postId, token, { fields: "id,permalink_url,is_published" }, signal)
-    if (post.id !== postId || post.is_published !== true) return fail("mismatch")
     async function optional<T>(lookup: () => Promise<T>) {
       try { return await lookup() } catch (e) {
         if (e instanceof FacebookError && (e.kind === "expired" || e.kind === "mismatch")) throw e
@@ -385,6 +431,23 @@ export function createFacebook(config: MetaConfig, transport: typeof fetch = fet
       if (!Array.isArray(row.values) || row.values.length !== 1 || !record(row.values[0])) return null
       return count(row.values[0].value)
     }
+    if (story) {
+      const stories = await send(transport, endpoint(page.id + "/stories", token, { limit: "100" }),
+        { method: "GET", headers: headers(token), signal }, "story-read")
+      const found = parseList(stories.data).filter(row => storyReceipt(page, row.post_id) === postId)
+      const match = found[0]
+      if (found.length !== 1 || !match || typeof match.status !== "string" ||
+          !["published", "archived"].includes(match.status.toLowerCase())) return fail("unavailable")
+      const url = match.status.toLowerCase() === "published" ? storyPermalink(match.url) : null
+      // Unsupported or unavailable counters remain null, including replies.
+      const [views, reach] = await Promise.all([
+        readInsights ? optional(() => metric("post_media_view")) : null,
+        readInsights ? optional(() => metric("post_total_media_view_unique")) : null,
+      ])
+      return { permalink: url, views, reach, reactions: null, comments: null, shares: null }
+    }
+    const post = await read(postId, token, { fields: "id,permalink_url,is_published" }, signal)
+    if (post.id !== postId || post.is_published !== true) return fail("mismatch")
     const [reactions, comments, shares, views, reach] = await Promise.all([
       optional(async () => summary((await engagement("reactions.limit(0).summary(true)")).reactions)),
       optional(async () => summary((await engagement("comments.limit(0).summary(true)")).comments)),

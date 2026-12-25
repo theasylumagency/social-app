@@ -1,5 +1,5 @@
 import type { FBCard, FBPost, FBScreen } from "../meta/facebook-types"
-import type { FacebookPage } from "../meta/facebook"
+import { storyPermalink, type FacebookPage } from "../meta/facebook"
 
 const esc = (s: string) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;")
   .replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;")
@@ -21,12 +21,23 @@ function authorizationLink(value?: string) {
   return esc(url.href)
 }
 
+function storyEnd(post: FBPost) {
+  if (!post.story || post.status !== "published" || !post.publishedAt) return null
+  const end = new Date(Date.parse(post.publishedAt) + 24 * 60 * 60 * 1000)
+  return Number.isFinite(end.getTime()) ? end : null
+}
+
 function permalink(post: FBPost) {
   if (post.status !== "published" || !post.postId) return null
   const parts = /^([1-9]\d*)_([1-9]\d*)$/.exec(post.postId)
   if (!parts || parts[1] !== post.page.id) return null
-  const canonical = `https://www.facebook.com/${parts[1]}/posts/${parts[2]}`
   const provided = post.result?.permalink
+  // A Page Story receipt is not a feed permalink.
+  if (post.story) {
+    const end = storyEnd(post)
+    return end && end.getTime() > Date.now() ? storyPermalink(provided) : null
+  }
+  const canonical = `https://www.facebook.com/${parts[1]}/posts/${parts[2]}`
   return provided == null || provided === canonical ? canonical : null
 }
 
@@ -98,9 +109,25 @@ figure{margin:0}.gallery img,.cards img{display:block;width:100%;border-radius:.
 .preview p,.message{white-space:pre-wrap;overflow-wrap:anywhere;unicode-bidi:plaintext;margin:0;color:var(--ink)}
 .preview img{display:block;margin:1.15rem auto 0;max-width:100%;max-height:64vh;object-fit:contain}
 .preview .cards img{margin:0;max-height:none;object-fit:cover}
+.story-choice{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,8rem),1fr));gap:.75rem}
+.story-choice label{cursor:pointer;background:#101213;border:2px solid transparent;border-radius:.55rem;padding:.4rem}
+.story-choice img{width:100%;aspect-ratio:1;object-fit:contain;display:block;border-radius:.25rem}
+.story-choice span{display:flex;gap:.35rem;align-items:center;padding:.35rem .2rem 0;font-size:.85rem}
+.story-choice label:has(:checked){border-color:var(--mint);background:#243632;color:var(--mint)}
+.story-choice input,.story-upload input[type=radio]{width:1.1rem;height:1.1rem;margin:0;flex:none}
+.story-upload{margin:1.25rem 0 0}.story-upload label{display:flex;align-items:center;gap:.5rem}
+.story-stage{display:grid;grid-template-columns:minmax(0,19rem) minmax(0,1fr);align-items:center;gap:clamp(1.25rem,4vw,2.5rem);margin:1rem 0}
+.story-frame{margin:0 auto;width:min(100%,19rem,39vh)}
+.story-frame img{display:block;width:100%;aspect-ratio:9/16;object-fit:contain;border-radius:.7rem;background:#101213}
+.story-frame figcaption{text-align:center;font-size:.8rem;color:var(--muted);margin-top:.5rem}
+.story-stage .keep{min-height:44px;padding:.8rem;margin:1.1rem 0;border-block:1px solid var(--line)}
+.story-stage .primary{width:100%}.story-stage .secondary{margin-top:.65rem;width:100%}
+.story-history{display:flex;align-items:center;flex-wrap:wrap;gap:.75rem 1.25rem}
+.story-history .thumb{max-height:11rem;border-radius:.35rem}
 .thumb{max-width:9rem;max-height:9rem;display:block;margin:.75rem 0}
 .excerpt{margin:.7rem 0;white-space:pre-line}
 dl{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-block:1px solid var(--line);margin:1rem 0}
+dl.story-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}dl.story-metrics div:last-child{grid-column:auto}
 dl div{padding:.9rem .8rem}dl div+div{border-left:1px solid var(--line)}
 dt{font-size:.8rem;color:var(--muted);line-height:1.4}dd{margin:.25rem 0 0;font-size:1.45rem;font-weight:590}
 footer{margin:2.5rem auto 0;padding-top:1rem;max-width:50rem;border-top:1px solid var(--line)}
@@ -109,6 +136,8 @@ footer a{font-size:.875rem;color:var(--muted)}
   body{width:calc(100% - 2.25rem)}header{padding:.75rem 0;gap:.3rem .7rem}
   nav{justify-content:space-between;gap:.3rem;margin:.9rem 0 1.3rem}nav a{font-size:clamp(.75rem,3.8vw,.91rem)}
   .brand{font-size:1.12rem;gap:.4rem}.brand span{display:none}
+  .formats a{font-size:clamp(.75rem,3.3vw,.9rem);padding:.3rem .14rem}
+  .story-stage{grid-template-columns:1fr;gap:1rem}.story-frame{max-width:30vh}
   dl{grid-template-columns:repeat(2,minmax(0,1fr))}dl div+div{border:0}dl div:nth-child(even){border-left:1px solid var(--line)}
   dl div:nth-child(n+3){border-top:1px solid var(--line)}dl div:last-child{grid-column:span 2}
   .buttons{gap:.5rem .9rem}.buttons>:is(form,.primary,.secondary),.buttons form :is(.primary,.secondary,.remove){width:100%}
@@ -159,7 +188,7 @@ export function facebookHtml(view: FBScreen): string {
     <bdi>${esc(p.name)}</bdi> <small>ID ${esc(p.id)}</small></div>
     <div><small>${t("ბიზნესპორტფელი", "Business portfolio")}</small><bdi>${esc(p.businessName)}</bdi></div></div>`
   const image = (p: FBPost, thumb = false) => p.photo
-    ? `<img src="${path}?photo=${encodeURIComponent(p.id)}" alt="${t("პოსტზე დართული ფოტო", "Photo attached to this post")}"${thumb ? ' class="thumb"' : ""}>` : ""
+    ? `<img src="${path}?photo=${encodeURIComponent(p.id)}" alt="${p.story ? "ფოტო Story" : t("პოსტზე დართული ფოტო", "Photo attached to this post")}"${thumb ? ' class="thumb"' : ""}>` : ""
   const cardImage = (card: FBCard, number: number, thumb = false) =>
     `<img src="${path}?card=${encodeURIComponent(card.image)}" alt="ბარათი ${number} · ${esc(card.title)}"${thumb ? ' class="thumb"' : ""}>`
   const cards = (p: FBPost) => !review && p.cards?.length ?
@@ -242,17 +271,43 @@ export function facebookHtml(view: FBScreen): string {
       შეგიძლია დაგეგმო 10 წუთიდან 30 დღემდე შუალედში. გირჩევ, დასადასტურებლად მინიმუმ 15 წუთი დაიტოვო.</p></div>`
   }
 
+  function storyFields(previous?: FBPost) {
+    const visuals = view.visuals ?? []
+    return `${hidden("format","story")}
+      <p>აირჩიე ერთი ფოტო. მას მთლიანად შევინარჩუნებთ და საჭიროების შემთხვევაში ცარიელ სივრცეს ბუნდოვანი ფონით შევავსებთ.</p>
+      <p class="note">ვერტიკალური ფორმატი · 9:16 · 1080 × 1920 პიქსელი</p>
+      ${previous ? `<div class="story-history">${image(previous,true)}
+        <label class="keep"><input type="checkbox" name="keepPhoto" value="1" checked>
+        დატოვე ეს ფოტო, თუ ახალს არ ავირჩევ</label></div>` : ""}
+      ${visuals.length ? `<fieldset><legend>შენი ვიზუალები</legend>
+        <div class="story-choice">${visuals.map((v,i) => `<label>
+          <img loading="lazy" src="/cabinet/brand?visual=asset&amp;id=${encodeURIComponent(v.id)}" alt="${esc(v.label)}">
+          <span><input type="radio" name="asset" value="${esc(v.id)}">№${i+1} · ${esc(v.ratio)}</span>
+        </label>`).join("")}</div>
+        <label class="keep"><input type="radio" name="asset" value="" checked>არ ავირჩიო ბიბლიოთეკიდან</label>
+      </fieldset>` : ""}
+      <div class="story-upload">
+        <label for="photo">${visuals.length ? "ან ატვირთე ფოტო" : "ატვირთე ფოტო"}</label>
+        <input type="file" name="photo" id="photo" accept="image/jpeg,image/png,image/webp" aria-describedby="types"${!visuals.length && !previous ? " required" : ""}>
+        <p class="note" id="types">JPG, PNG ან WebP · მაქსიმუმ 4 მბ და 20 მეგაპიქსელი.</p>
+      </div>`
+  }
+
   function composer(previous?: FBPost) {
     if (!page || !canAct) return expired
-    if (!formats && (previous?.cards || previous?.scheduledAt)) return expired
+    if (!formats && (previous?.cards || previous?.scheduledAt || previous?.story)) return expired
     const carousel = formats && (previous ? Boolean(previous.cards) : view.carousel)
+    const story = formats && (previous ? Boolean(previous.story) : view.story)
+    if (story && (carousel || previous?.scheduledAt)) return expired
     const body = view.seed ?? previous?.message ?? ""
     return `${account(page)}
       ${formats && !previous ? `<div class="formats" role="group" aria-label="პოსტის ფორმატი">
-      <a href="${url("posts")}"${carousel ? "" : ' aria-current="page"'}>ტექსტი ან ფოტო</a>
-      <a href="${url("posts")}&amp;format=carousel"${carousel ? ' aria-current="page"' : ""}>კარუსელი</a></div>` : ""}
+      <a href="${url("posts")}"${carousel || story ? "" : ' aria-current="page"'}>ტექსტი ან ფოტო</a>
+      <a href="${url("posts")}&amp;format=carousel"${carousel ? ' aria-current="page"' : ""}>კარუსელი</a>
+      <a href="${url("posts")}&amp;format=story"${story ? ' aria-current="page"' : ""}>ფოტო Story</a></div>` : ""}
       <form method="post" enctype="multipart/form-data" action="${path}">
       ${hidden("csrf", view.csrf)}${previous ? hidden("sourceId", previous.id) : ""}
+      ${story ? storyFields(previous) : `
       ${carousel ? hidden("format","carousel") : ""}
       <label for="message">${t("პოსტის ტექსტი", "Post text")}</label>
       <textarea id="message" rows="7" name="message" required dir="auto" aria-describedby="limit">
@@ -262,16 +317,29 @@ ${esc(body)}</textarea>
       ${!carousel && previous?.photo ? image(previous, true) + `<label class="keep"><input type="checkbox" name="keepPhoto" value="1" checked>
       ${t("დატოვე დართული ფოტო, თუ ახალს არ აირჩევ", "Keep the attached photo unless you choose a replacement")}</label>` : ""}
       ${carousel ? cardFields(previous) : mediaFields() + `<p id="types" class="note">${t("JPG, PNG ან WebP, მაქსიმუმ 4 მბ.", "JPG, PNG or WebP, up to 4 MB.")}</p>`}
-      ${scheduleField(previous)}
+      ${scheduleField(previous)}`}
       ${view.canPublish ? "" : cannotPublish}
-      <div class="buttons"><button type="submit" class="primary" name="action" value="draft">${t("პოსტის გადახედვა", "Preview post")}</button>
+      <div class="buttons"><button type="submit" class="primary" name="action" value="draft">${story ? "Story-ს გადახედვა" : t("პოსტის გადახედვა", "Preview post")}</button>
       <span class="note">${t("ამით მონახაზს შეინახავ. ჯერ არაფერი გამოქვეყნდება.", "This saves a draft. Nothing will be published yet.")}</span></div>
       </form>`
   }
 
   function preview(p: FBPost) {
     if (p.status !== "draft") return record(p, true)
-    if (!connected(p) || (review && (p.cards || p.scheduledAt))) return expired
+    if (!connected(p) || (review && (p.cards || p.scheduledAt || p.story))) return expired
+    if (p.story) {
+      if (!p.photo || p.scheduledAt || p.cards || p.message) return expired
+      const confirmation = `<label class="keep"><input type="checkbox" name="confirmStory" value="1" required>
+        ვადასტურებ ამ ფოტოს საჯაროდ გამოქვეყნებას Story-ში.</label>`
+      return `<div class="story-stage"><figure class="story-frame">${image(p)}
+        <figcaption>9:16 · 1080 × 1920 პიქსელი</figcaption></figure>
+        <div>${account(p.page)}
+        <p>დადასტურებისთანავე ფოტო ამ გვერდის Story-ში საჯაროდ გამოჩნდება 24 საათით.</p>
+        <p class="note">ფიდში პოსტი არ დაემატება. რეკლამა არ ჩაირთვება.</p>
+        ${view.error ? "" : !view.canPublish ? cannotPublish :
+          submit("publish", "გამოაქვეყნე Story ახლა", hidden("id",p.id) + hidden("pageId",p.page.id) + confirmation)}
+        ${revise(p)}</div></div>`
+    }
     const scheduled = p.scheduledAt !== undefined
     const time = scheduled ? datetime(p.scheduledAt!) : ""
     if (scheduled && !time) return expired
@@ -288,21 +356,33 @@ ${esc(body)}</textarea>
 
   function metrics(p: FBPost) {
     const result = p.result
+    if (p.story && !result)
+      return '<p class="note">Story-ს მონაცემები ამჟამად მიუწვდომელია. სტატისტიკა შეგიძლია Meta Business Suite-შიც შეამოწმო.</p>'
     if (!result) return `<p class="note">${t("მონაცემები ჯერ არ მიგვიღია.", "No results have been retrieved yet.")}</p>`
-    const values = [
+    const counts = [
       [t("ნახვები", "Views"), result.views], [t("უნიკალური მაყურებლები", "Unique viewers"), result.reach],
       [t("რეაქციები", "Reactions"), result.reactions], [t("კომენტარები", "Comments"), result.comments],
       [t("გაზიარებები", "Shares"), result.shares],
     ] as const
+    const values = p.story ? counts.slice(0,2) : counts
     const number = new Intl.NumberFormat(review ? "en-GB" : "ka-GE")
     const cells = values.map(([name, count]) =>
       `<div><dt>${name}</dt><dd>${count == null ? "—" : number.format(count)}</dd></div>`).join("")
-    return `<dl>${cells}</dl>${values.some(([,n]) => n == null) ? `<p class="note">${t("ტირე ნიშნავს, რომ Facebook-მა ეს მაჩვენებელი არ მოგვაწოდა.", "A dash means Facebook did not provide this metric.")}</p>` : ""}
+    return `<dl${p.story ? ' class="story-metrics"' : ""}>${cells}</dl>${values.some(([,n]) => n == null) ? `<p class="note">${t("ტირე ნიშნავს, რომ Facebook-მა ეს მაჩვენებელი არ მოგვაწოდა.", "A dash means Facebook did not provide this metric.")}</p>` : ""}
       ${p.measuredAt ? `<p class="note">${t("ბოლო განახლება", "Last updated")} · ${datetime(p.measuredAt)}</p>` : ""}`
   }
 
+  function storySummary(p: FBPost) {
+    const end = storyEnd(p)
+    const availability = !end ? "" : end.getTime() <= Date.now()
+      ? '<p class="note">Story-ს გამოქვეყნებიდან 24 საათი გავიდა.</p>'
+      : `<p class="note">Story-ს ვადა იწურება · ${datetime(end.toISOString())}</p>`
+    return `<div class="story-history">${image(p,true)}<div>
+      <strong>ფოტო Story</strong> <span class="note">· 9:16</span>${availability}</div></div>`
+  }
+
   function record(p: FBPost, full = false) {
-    if (review && (p.cards || p.scheduledAt || p.status === "scheduled")) return ""
+    if (review && (p.cards || p.story || p.scheduledAt || p.status === "scheduled")) return ""
     const published = p.status === "published"
     const scheduled = p.status === "scheduled"
     const draft = p.status === "draft"
@@ -314,18 +394,19 @@ ${esc(body)}</textarea>
     const summaryHtml = `<p class="excerpt" dir="auto">${esc(summary)}</p>`
     return `<article>
       <div class="row"><div><bdi>${esc(p.page.name)}</bdi> · <span class="${label}">${status[p.status]}</span></div>
-      <small>${t("შექმნა", "Created")} · ${datetime(p.createdAt)}</small></div>
-      ${full ? content(p) : summaryHtml}
+      <small>${p.story && published && p.publishedAt ? "გამოქვეყნება · " + datetime(p.publishedAt) : t("შექმნა", "Created") + " · " + datetime(p.createdAt)}</small></div>
+      ${p.story ? storySummary(p) : full ? content(p) : summaryHtml}
       ${!full && p.cards?.length ? `<p class="note">კარუსელი · ${p.cards.length} ბარათი</p>` : ""}
       ${!published && p.scheduledAt ? `<div class="schedule">გამოქვეყნების დრო · თბილისი${datetime(p.scheduledAt)}</div>` : ""}
       ${scheduled ? scheduleWarning : ""}
-      ${pending && p.scheduledAt ? '<p class="warn">შეამოწმე დაგეგმილი პოსტები Meta Business Suite-ში. ამ მოთხოვნას აღარ გავიმეორებთ.</p>' :
+      ${pending && p.story ? '<p class="warn">Story შესაძლოა უკვე გამოქვეყნდა. გადაამოწმე გვერდი Facebook-ზე. ამ მოთხოვნას აღარ გავიმეორებთ.</p>' :
+        pending && p.scheduledAt ? '<p class="warn">შეამოწმე დაგეგმილი პოსტები Meta Business Suite-ში. ამ მოთხოვნას აღარ გავიმეორებთ.</p>' :
         pending ? `<p class="warn">${t("პოსტი შესაძლოა უკვე გამოქვეყნდა. გადაამოწმე გვერდი Facebook-ზე. ამ მოთხოვნას აღარ გავიმეორებთ.",
         "The post may already be live. Check your Page on Facebook. UNDA will not send this request again.")}</p>` : ""}
       ${published && full ? metrics(p) : ""}
       <div class="buttons">
       ${draft && connected(p) ? link("preview", t("გადახედვა", "Review draft"), "secondary", p.id) : ""}
-      ${published && href ? `<a href="${href}" target="_blank" rel="noreferrer noopener">${t("Facebook-ზე ნახვა", "View on Facebook")} <span aria-hidden="true">↗</span></a>` : ""}
+      ${published && href ? `<a href="${esc(href)}" target="_blank" rel="noreferrer noopener">${p.story ? "Story-ს ნახვა Facebook-ზე" : t("Facebook-ზე ნახვა", "View on Facebook")} <span aria-hidden="true">↗</span></a>` : ""}
       ${(published || scheduled) && !full ? link("results", tabs.results) : ""}
       ${scheduled && full && connected(p) && p.postId ? submit("refresh", "სტატუსის შემოწმება", hidden("id", p.id), "secondary") : ""}
       ${scheduled && !connected(p) ? link("connections", "კავშირის შემოწმება", "secondary") : ""}
@@ -370,16 +451,17 @@ ${esc(body)}</textarea>
           <div class="buttons">${link("connections",t("გაუქმება","Cancel"),"secondary")}
           ${submit("disconnect",t("დიახ, გათიშე", "Confirm disconnect"),hidden("pageId",page.id),"remove")}</div>`]
       case "posts":
-        return [page ? t("ახალი პოსტი", "New post") : tabs.posts,
+        return [page ? formats && view.story ? "ახალი ფოტო Story" : t("ახალი პოსტი", "New post") : tabs.posts,
           `${page ? composer() : connect()}${view.posts.length ? `<section><h2>${t("ბოლო პოსტები და მონახაზები", "Recent posts and drafts")}</h2></section>
             ${view.posts.map(p => record(p)).join("")}` : ""}`]
       case "edit":
-        return [t("მონახაზის რედაქტირება", "Edit draft"),post?.status === "draft" && connected(post) ? composer(post) : expired]
+        return [formats && post?.story ? "Story-ს ფოტოს შეცვლა" : t("მონახაზის რედაქტირება", "Edit draft"),post?.status === "draft" && connected(post) ? composer(post) : expired]
       case "preview":
-        return [post?.status === "draft" ? t("პოსტის გადახედვა", "Review your post") : tabs.posts,post ? preview(post) : expired]
+        return [post?.status === "draft" ? !review && post.story ? "Story-ს გადახედვა" : t("პოსტის გადახედვა", "Review your post") : tabs.posts,post ? preview(post) : expired]
       case "results": {
-        const items = view.posts.filter(p => p.status === "published" || p.status === "unknown" || p.status === "sending" || (!review && p.status === "scheduled"))
-        const needsAccess = items.some(p => connected(p) && p.status === "published" && p.result &&
+        const items = view.posts.filter(p => !(review && p.story) &&
+          (p.status === "published" || p.status === "unknown" || p.status === "sending" || (!review && p.status === "scheduled")))
+        const needsAccess = items.some(p => !p.story && connected(p) && p.status === "published" && p.result &&
           (p.result.reactions === null || p.result.comments === null))
         const reminder = needsAccess ? `<p class="note">${t("რეაქციებისა და კომენტარების რაოდენობის სანახავად შესაძლოა კავშირის განახლება დაგჭირდეს.",
           "You may need to renew Page access to see reaction and comment counts.")} ${link("connections", tabs.connections)} →</p>` : ""

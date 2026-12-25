@@ -48,15 +48,30 @@ async function readForm(r:Request,review:boolean){
   if([...form.keys()].some(k=>form.getAll(k).length!==1))return null
   return form
 }
-async function sanitizePhoto(file:File,square=false):Promise<FBPhoto>{
+// Make the exact bitmap we will send before asking for approval. In particular,
+// never crop a product (or its label) to fill a vertical canvas.
+async function storyFrame(pipeline:ReturnType<typeof sharp>){
+  const width=1080,height=1920
+  const front=await pipeline.resize(width,height,{fit:"inside"}).flatten({background:"#fff"})
+    .png().toBuffer({resolveWithObject:true})
+  let frame=sharp(front.data)
+  if(front.info.width!==width||front.info.height!==height){
+    frame=frame.resize(width,height,{fit:"cover"}).blur(36).modulate({brightness:0.60})
+      .composite([{input:front.data,gravity:"centre"}])
+  }
+  return frame.jpeg({quality:90}).toBuffer()
+}
+async function sanitizePhoto(file:File,square=false,story=false):Promise<FBPhoto>{
   if(file.size>4_000_000||!["image/jpeg","image/png","image/webp"].includes(file.type))throw new Error("Photo")
   const pipeline=sharp(Buffer.from(await file.arrayBuffer()),{limitInputPixels:20_000_000,failOn:"warning"})
   const info=await pipeline.metadata()
   if(file.type!=="image/"+info.format||(info.pages??1)!==1)throw new Error("Photo")
   pipeline.rotate()
-  if(square)pipeline.resize(1080,1080,{fit:"cover"})
-  else pipeline.resize(2048,2048,{fit:"inside",withoutEnlargement:true})
-  const bytes=await pipeline.flatten({background:"#ffffff"}).jpeg({quality:87}).toBuffer()
+  if(!story){
+    if(square)pipeline.resize(1080,1080,{fit:"cover"})
+    else pipeline.resize(2048,2048,{fit:"inside",withoutEnlargement:true})
+  }
+  const bytes=await (story?storyFrame(pipeline):pipeline.flatten({background:"#ffffff"}).jpeg({quality:87}).toBuffer())
   if(bytes.length>4_000_000)throw new Error("Photo")
   return {bytes,mime:"image/jpeg"}
 }
@@ -93,6 +108,10 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
     disconnected:t("პირდაპირი კავშირი გათიშულია.","Direct connection removed."),
     published:t("პოსტი გამოქვეყნდა.","Post published."),
     ...(!review?{
+      storyPublished:"ფოტო Story გამოქვეყნდა. Facebook-ზე ის 24 საათით გამოჩნდება.",
+      storyDelayed:"ფოტო Story გამოქვეყნდა. Facebook-ს სტატისტიკა ჯერ არ მოუწოდებია.",
+      storyRejected:"ფოტო Story ვერ გამოქვეყნდა. შეამოწმე გვერდი და მისი ნებართვები.",
+      storyUncertain:"Story-ის გამოქვეყნება ვერ დავადასტურეთ. შეამოწმე Facebook-ზე. მეორედ არ გაგვიგზავნია.",
       scheduled:"Facebook-მა გამოქვეყნების მოთხოვნა მიიღო. გადაამოწმე დაგეგმილი დრო.",
       pending:"Facebook-ზე პოსტი ჯერ დაგეგმილია. გამოქვეყნების შემდეგ განაახლე შედეგები.",
       checktime:"Facebook-ზე მითითებული დრო ვერ დავადასტურეთ. გადაამოწმე პოსტი Meta Business Suite-ში. ხელახლა არ გაგვიგზავნია.",
@@ -108,7 +127,9 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
   function render(tab:FBScreen["tab"],extra:Partial<FBScreen>={},status=200){
     const notice=q.get("notice")??""
     return response(facebookHtml({review,path,tab,csrf:csrf(),page,posts:[],canPublish,
-      ...(Object.hasOwn(notices,notice)?{notice:notices[notice]!}:{}),...extra}),status)
+      ...(Object.hasOwn(notices,notice)
+        ? (notice==="storyRejected"||notice==="storyUncertain")?{error:notices[notice]!}:{notice:notices[notice]!}
+        :{}),...extra}),status)
   }
   const problem=(error:string,status=400)=>render("connections",{error},status)
   const stale=()=>problem(t("ეს მოქმედება აღარ არის ხელმისაწვდომი. თავიდან გახსენი გვერდი.","This action is no longer available. Reload the page."),409)
@@ -128,9 +149,9 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
       }
     }
   }
-  async function measure(c:FBConnection,id:string,postId:string){
+  async function measure(c:FBConnection,id:string,postId:string,story=false){
     stage="metrics"
-    const result=await graph.results(c.token,c.page,postId)
+    const result=await graph.results(c.token,c.page,postId,true,story)
     await store.measured(scope,id,result)
   }
   try {
@@ -180,17 +201,18 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
       if(tab==="posts"||tab==="results"){
         const posts=await store.list(scope)
         const carousel=formats&&q.get("format")==="carousel"
-        const seed=tab==="posts"&&page&&!carousel&&deps.seed?await deps.seed():""
+        const story=formats&&q.get("format")==="story"
+        const seed=tab==="posts"&&page&&!carousel&&!story&&deps.seed?await deps.seed():""
         const normalized=(value:string)=>value.replace(/\r\n?/g,"\n").trim()
         const used=!review&&posts.some(p=>normalized(p.message)===normalized(seed))
-        return render(tab,{posts,carousel,...(seed&&!used?{seed}:{}),...(tab==="posts"&&page?{visuals:await gallery()}:{})})
+        return render(tab,{posts,carousel,story,...(seed&&!used?{seed}:{}),...(tab==="posts"&&page?{visuals:await gallery()}:{})})
       }
       if(tab==="preview"||tab==="edit"){
         const post=await store.post(scope,q.get("id")??"")
-        if(!post||!allowed(post.page))return stale()
+        if(!post||!allowed(post.page)||(review&&post.story))return stale()
         const preview=tab==="preview"&&post.status==="draft"
         const error=preview&&c&&formats?await checkDraft(c,post):undefined
-        return render(tab,{post,...(error?{error}:{}),...(tab==="edit"?{visuals:await gallery(),carousel:!!post.cards}:{}),
+        return render(tab,{post,story:!!post.story,...(error?{error}:{}),...(tab==="edit"?{visuals:await gallery(),carousel:!!post.cards}:{}),
           csrf:preview&&!error?csrf("publish",post.id,post.page.id):csrf()})
       }
       if(tab==="disconnect"&&page)return render(tab,{csrf:csrf("disconnect",page.id)})
@@ -241,21 +263,26 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
       stage="draft"
       const message=field("message").replace(/\r\n?/g,"\n").trim()
       const carousel=field("format")==="carousel"
+      const story=field("format")==="story"
+      if(story&&!formats)return response(null,403)
       const when=field("schedule")
-      const invalid=async(error:string,status=400)=>render("posts",{seed:message,error,when,carousel,visuals:await gallery()},status)
-      if(!message||message.includes("\0")||Array.from(message).length>5000)
+      const invalid=async(error:string,status=400)=>render("posts",{seed:message,error,when,carousel,story,visuals:await gallery()},status)
+      if(!story&&(!message||message.includes("\0")||Array.from(message).length>5000))
         return invalid(t("ჩაწერე პოსტის ტექსტი 5 000 სიმბოლოს ფარგლებში.","Enter a post of up to 5,000 characters."))
+      if(story&&(form.has("message")||form.has("schedule")||form.has("confirmStory")))
+        return invalid("ფოტო Story-ისთვის აირჩიე მხოლოდ ერთი სურათი. გამოქვეყნების დროს ვერ დაგეგმავ.")
       let photo:FBPhoto|null=null
-      const options:FBDraftOptions={}
+      const options:FBDraftOptions=story?{story:true}:{}
       const selected=new Set<string>()
       const photoError=t("აირჩიე ერთი შენახული გამოსახულება ან ატვირთე JPG, PNG ან WebP, მაქსიმუმ 4 მბ და 20 მეგაპიქსელი.","Choose a valid JPG, PNG or WebP up to 4 MB and 20 megapixels.")
-      if((!formats&&(carousel||when||field("asset")))||(form.has("format")&&!carousel)||
+      if((!formats&&(carousel||when||field("asset")))||(form.has("format")&&!carousel&&!story)||
         (form.has("schedule")&&typeof form.get("schedule")!=="string")||
         [...form.keys()].some(k=>/^(title|link|photo|asset)\d/.test(k)&&(!carousel||!/^(title|link|photo|asset)[1-5]$/.test(k))))
         return invalid(photoError)
       if(when)try{options.scheduledAt=scheduledTime(when)}catch{return invalid(timeError)}
       const source=field("sourceId")?await store.post(scope,field("sourceId")):null
-      if(field("sourceId")&&(!source||source.page.id!==page.id||source.status!=="draft"||!!source.cards!==carousel))return stale()
+      if(field("sourceId")&&(!source||source.page.id!==page.id||source.page.businessId!==page.businessId||
+        source.status!=="draft"||!!source.cards!==carousel||!!source.story!==story))return stale()
       const media=async(suffix:string)=>{
         const asset=form.get("asset"+suffix),upload=form.get("photo"+suffix)
         if(typeof upload==="string"||asset&&typeof asset!=="string"||upload?.name&&!upload.size)throw Error("Upload")
@@ -263,11 +290,11 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
           if(!formats||!deps.asset||upload?.size||!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(asset))throw Error("Asset")
           const item=await deps.asset(asset)
           if(!item)throw Error("Asset")
-          const image=await sanitizePhoto(new File([Uint8Array.from(item.bytes)],"visual",{type:item.mime}),!!suffix)
+          const image=await sanitizePhoto(new File([Uint8Array.from(item.bytes)],"visual",{type:item.mime}),!!suffix,story)
           selected.add(asset.toLowerCase())
           return image
         }
-        return upload?.size?sanitizePhoto(upload,!!suffix):null
+        return upload?.size?sanitizePhoto(upload,!!suffix,story):null
       }
       if(carousel){
         if(form.has("photo")||field("asset")||field("keepPhoto"))return invalid(photoError)
@@ -290,6 +317,7 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
           photo=await store.photo(scope,source.id)
           if(!photo)return stale()
         }
+        if(story&&!photo)return invalid("Story-ისთვის აირჩიე ფოტო ბიბლიოთეკიდან ან ატვირთე სურათი.")
       }
       try{
         if(selected.size)options.visualIds=[...selected]
@@ -303,7 +331,7 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
     }
     if(action!=="publish"&&action!=="refresh")return response(null,400)
     const post=await store.post(scope,id)
-    if(!post||post.page.id!==page.id||post.page.businessId!==page.businessId)return stale()
+    if(!post||post.page.id!==page.id||post.page.businessId!==page.businessId||(review&&post.story))return stale()
     if(action==="refresh"){
       if(!post.postId)return stale()
       if(!review&&post.status==="scheduled"&&post.scheduledAt){
@@ -313,11 +341,16 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
           return redirect("?tab=results&notice="+(actual.scheduledAt===post.scheduledAt?"pending":"checktime"))
         if(!await store.confirmPublished(scope,id,post.postId))return stale()
       }else if(post.status!=="published")return stale()
-      await measure(c,id,post.postId)
+      await measure(c,id,post.postId,post.story)
       return redirect("?tab=results&notice=refreshed")
     }
     if(!canPublish||pageId!==page.id)return response(null,403)
     if(post.status!=="draft")return stale()
+    if(post.story){
+      if(!formats||!post.photo||post.message!==""||post.cards||post.scheduledAt||
+        field("confirmStory")!=="1"||[...form.keys()].some(k=>!["action","id","csrf","pageId","confirmStory"].includes(k)))
+        return response(null,403)
+    }else if(form.has("confirmStory")||form.has("format"))return response(null,403)
     if(review&&(post.cards||post.scheduledAt))return response(null,403)
     const error=await checkDraft(c,post)
     if(error)return render("preview",{post,error},409)
@@ -329,6 +362,7 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
     let postId:string
     try{
       postId=await graph.publish(c.token,page,post.message,photo??undefined,{
+        ...(post.story?{story:true}:{}),
         ...(post.cards?{cards:post.cards.map(card=>({title:card.title,link:card.link,picture:metaOrigin+"/api/meta/media/"+card.image}))}:{}),
         ...(post.scheduledAt?{scheduledAt:post.scheduledAt}:{})
       })
@@ -340,19 +374,20 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
         await store.disconnect(scope,page.id)
         return redirect("?notice=reauthorize")
       }
+      if(post.story)return redirect(uncertain?"?tab=results&notice=storyUncertain":"?tab=posts&format=story&notice=storyRejected")
       return redirect(uncertain?"?tab=results&notice=uncertain":"?tab=posts&notice=rejected")
     }
     stage="receipt"
     try{await store.finish(scope,id,post.scheduledAt?"scheduled":"published",postId)}catch(e){
       report(e)
-      return redirect("?tab=results&notice=uncertain")
+      return redirect("?tab=results&notice="+(post.story?"storyUncertain":"uncertain"))
     }
     if(post.scheduledAt)return redirect("?tab=results&notice=scheduled")
-    try{await measure(c,id,postId)}catch(e){
+    try{await measure(c,id,postId,post.story)}catch(e){
       report(e)
-      return redirect("?tab=results&notice=delayed")
+      return redirect("?tab=results&notice="+(post.story?"storyDelayed":"delayed"))
     }
-    return redirect("?tab=results&notice=published")
+    return redirect("?tab=results&notice="+(post.story?"storyPublished":"published"))
   }catch(e){
     report(e)
     if(callback)return redirect("?notice=failed")

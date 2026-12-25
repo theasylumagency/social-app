@@ -168,6 +168,97 @@ test("invalid uploads and messages or mismatched identities never trigger a writ
   assert.deepEqual(calls.map(path), ["me"])
 })
 
+test("photo Story uploads unpublished photo bytes, then creates only a Story on the verified Page", async () => {
+  const { fb, calls } = fixture(who, { id: "300" }, { success: true, post_id: "789" })
+  assert.equal(await fb.publish(token, page, "", png, { story: true }), postId)
+  assert.deepEqual(calls.map(c => c.method + " " + path(c)), ["GET me", "POST 123/photos", "POST 123/photo_stories"])
+  for (const request of calls) {
+    assert.equal(request.headers.get("authorization"), "Bearer " + token)
+    assert.ok(!request.url.includes(token))
+    assert.equal(request.redirect, "error")
+    assert.equal(new URL(request.url).searchParams.get("appsecret_proof"), createHmac("sha256", config.appSecret).update(token).digest("hex"))
+  }
+  const upload = await calls[1]!.formData()
+  assert.deepEqual([...upload.keys()].sort(), ["published", "source"])
+  assert.equal(upload.get("published"), "false")
+  const file = upload.get("source")
+  assert.ok(file instanceof Blob && file.type === png.mime)
+  assert.deepEqual(Buffer.from(await file.arrayBuffer()), png.bytes)
+  assert.deepEqual(Object.fromEntries(await calls[2]!.formData()), { photo_id: "300" })
+  const full = fixture(who, { id: "301" }, { success: true, post_id: postId })
+  assert.equal(await full.fb.publish(token, page, "", png, { story: true }), postId)
+})
+
+test("Story IDs keep exact digits even when Graph encodes large integers as JSON numbers", async () => {
+  const { fb, calls } = fixture(who, new Response('{"id":122109226131579977}'),
+    new Response('{"success":true,"post_id":122109226131579979}'))
+  assert.equal(await fb.publish(token, page, "", png, { story: true }), "123_122109226131579979")
+  assert.equal((await calls[2]!.formData()).get("photo_id"), "122109226131579977")
+})
+
+test("photo Stories reject mixed formats, invalid media and mismatched Page credentials before uploading", async () => {
+  const { fb, calls } = fixture(owner)
+  const options = { story: true }
+  await assert.rejects(fb.publish(token, page, "text", png, options), failure("input"))
+  await assert.rejects(fb.publish(token, page, "", undefined, options), failure("input"))
+  await assert.rejects(fb.publish(token, page, "", { ...png, mime: "image/jpeg" }, options), failure("input"))
+  await assert.rejects(fb.publish(token, page, "", png, { ...options, cards }), failure("input"))
+  await assert.rejects(fb.publish(token, page, "", png, { ...options, scheduledAt: new Date(Date.now()+3600000).toISOString() }), failure("input"))
+  await assert.rejects(fb.publish(token, page, "text", png, { story: "true" as unknown as boolean }), failure("input"))
+  assert.equal(calls.length, 0)
+  await assert.rejects(fb.publish(token, page, "", png, options), failure("mismatch"))
+  assert.deepEqual(calls.map(path), ["me"])
+})
+
+test("ambiguous, invalid or rejected Story writes never trigger retries or a fallback post", async () => {
+  for (const response of [new Error(token), { id: "." }, { id: "300", post_id: postId }, { id: "300", published: true },
+    { id: "123_300" }, new Response('{"id":1.1}')]) {
+    const { fb, calls } = fixture(who, response)
+    await assert.rejects(fb.publish(token, page, "", png, { story: true }), failure("unknown"))
+    assert.deepEqual(calls.map(path), ["me", "123/photos"])
+  }
+  const denied = fixture(who, rejected(200))
+  await assert.rejects(denied.fb.publish(token, page, "", png, { story: true }), failure("denied"))
+  assert.deepEqual(denied.calls.map(path), ["me", "123/photos"])
+  for (const response of [new Error(token), new Response("partial"), { success: true }, { success: true, id: "300" },
+    { post_id: postId }, { success: false, post_id: postId }, { success: true, post_id: "456_789" },
+    { success: true, post_id: "789?secret" }, new Response('{"success":true,"post_id":1e9}'), rejected(100, 500)]) {
+    const { fb, calls } = fixture(who, { id: "300" }, response)
+    await assert.rejects(fb.publish(token, page, "", png, { story: true }), failure("unknown"))
+    assert.deepEqual(calls.map(path), ["me", "123/photos", "123/photo_stories"])
+  }
+  const finalDenied = fixture(who, { id: "300" }, rejected(200))
+  await assert.rejects(finalDenied.fb.publish(token, page, "", png, { story: true }), failure("denied"))
+  assert.deepEqual(finalDenied.calls.map(path), ["me", "123/photos", "123/photo_stories"])
+})
+
+test("Story results match the receipt in Page stories, filter links and do not request feed interactions", async () => {
+  const url = "https://www.facebook.com/stories/987/aBc-D9_Ef==/?view_single=1"
+  const item = { post_id: "789", status: "published", url: url + "&fbclid=private#private" }
+  const metric = { data: [{ name: "post_media_view", period: "lifetime", values: [{ value: 0 }] }] }
+  const { fb, calls } = fixture(who, { data: [{ ...item, post_id: "467", url: "https://wrong.test/" }, item] }, metric, rejected(100))
+  assert.deepEqual(await fb.results(token, page, postId, true, true),
+    { permalink: url, views: 0, reach: null, reactions: null, comments: null, shares: null })
+  assert.deepEqual(calls.map(path), ["me", "123/stories", postId+"/insights", postId+"/insights"])
+  assert.ok(calls.every(c => c.method === "GET"))
+  assert.deepEqual(calls.slice(-2).map(r => new URL(r.url).searchParams.get("metric")), ["post_media_view", "post_total_media_view_unique"])
+  for (const src of [undefined, "https://www.facebook.com/123/posts/789", "https://www.facebook.com/stories/789",
+    "https://www.facebook.com.example.invalid/stories/123/abc", "https://u@facebook.com/stories/123/abc",
+    "https://www.facebook.com/stories/123/../abc", "https://www.facebook.com/stories/123/abc\"onclick=yes"]) {
+    const invalid = fixture(who, { data: [{ ...item, post_id: postId, url: src }] })
+    assert.deepEqual(await invalid.fb.results(token, page, postId, false, true),
+      { permalink: null, views: null, reach: null, reactions: null, comments: null, shares: null })
+    assert.deepEqual(invalid.calls.map(path), ["me", "123/stories"])
+  }
+  const archived = fixture(who, { data: [{ ...item, status: "ARCHIVED" }] })
+  assert.equal((await archived.fb.results(token, page, postId, false, true)).permalink, null)
+  for (const data of [[], [{ ...item, post_id: "456_789" }], [item, item], [{ ...item, status: "processing" }]]) {
+    const absent = fixture(who, { data })
+    await assert.rejects(absent.fb.results(token, page, postId, true, true), failure("unavailable"))
+    assert.deepEqual(absent.calls.map(path), ["me", "123/stories"])
+  }
+})
+
 test("carousel is a single ordered link share with distinct images and no automatic end card", async () => {
   const { fb, calls } = fixture(who, { id: postId })
   assert.equal(await fb.publish(token, page, "cards", undefined, { cards }), postId)
