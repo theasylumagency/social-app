@@ -16,6 +16,7 @@ import warnings
 spec = importlib.util.spec_from_file_location('access', Path(__file__).resolve().parents[1] / 'scripts/omni/access.py')
 access = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(access)
+RealDirectHTTPS = access.DirectHTTPS
 KEY = 'AQ.' + 'test-only_' * 6
 VISIBLE = {'models': [{'name': access.MODEL}]}
 
@@ -30,7 +31,7 @@ class Access(unittest.TestCase):
         self.sleep = self.enterContext(patch.object(access.time, 'sleep'))
         self.ask = self.enterContext(patch.object(access.getpass, 'getpass', return_value=KEY))
         self.enterContext(patch.object(access.sys.stdin, 'isatty', return_value=True))
-        self.https = self.enterContext(patch.object(access, 'HTTPSConnection'))
+        self.https = self.enterContext(patch.object(access, 'DirectHTTPS'))
         self.conn = self.https.return_value
         self.reply = self.conn.getresponse.return_value
         self.reply.status = 200
@@ -54,7 +55,7 @@ class Access(unittest.TestCase):
 
     def test_set_once_verify_unchanged(self):
         self.assertIn('OMNI_MODEL visible', self.invoke('set'))
-        self.https.assert_called_once_with('generativelanguage.googleapis.com', context=unittest.mock.ANY, timeout=8)
+        self.https.assert_called_once_with(socket.AF_INET, unittest.mock.ANY)
         self.conn.request.assert_called_once_with('GET', '/v1beta/models', headers={'X-Goog-Api-Key': KEY})
         self.conn.close.assert_called_once()
         self.assertEqual(self.dest.read_bytes(), f'GEMINI_API_KEY={KEY}\n'.encode())
@@ -64,7 +65,11 @@ class Access(unittest.TestCase):
         self.invoke('set', 1)
         self.invoke('check')
         self.assertEqual(self.https.call_count, 1)
-        self.assertIn('verified', self.invoke('verify'))
+        result = self.invoke('verify')
+        self.assertIn('OMNI_PATH IPv4', result)
+        self.assertIn('OMNI_AUTH verified', result)
+        self.assertIn('OMNI_MODEL visible', result)
+        self.https.assert_called_with(socket.AF_INET, unittest.mock.ANY)
         self.assertEqual(self.https.call_count, 2)
         self.ask.assert_called_once()
         self.assertEqual(before, self.dest.stat())
@@ -216,6 +221,20 @@ class Access(unittest.TestCase):
                 self.dest.unlink()
         self.sleep.assert_not_called()
 
+    def test_stored_verify_stays_on_ipv4_for_model_lookup_and_network_failure(self):
+        self.dest.write_text('GEMINI_API_KEY=' + KEY + '\n')
+        self.dest.chmod(0o600)
+        before = self.dest.stat()
+        self.reply.read.side_effect = [b'{"models":[{"name":"models/other"}]}',
+                                       json.dumps({'name': access.MODEL}).encode()]
+        self.assertIn('OMNI_MODEL visible', self.invoke('verify'))
+        self.conn.request.side_effect = TimeoutError(KEY)
+        self.assertIn('OMNI_STOPPED', self.invoke('verify', 1))
+        self.assertEqual(self.https.call_args_list, [call(socket.AF_INET, unittest.mock.ANY)] * 3)
+        self.ask.assert_not_called()
+        self.sleep.assert_not_called()
+        self.assertEqual(self.dest.stat(), before)
+
     def test_paths_no_write_on_two_failures_or_missing_network(self):
         for issue in (TimeoutError(KEY), socket.gaierror(KEY), ssl.SSLError(KEY),
                       OSError(KEY), ValueError(KEY), (400, {'reason': 'LOCATION_UNSUPPORTED'})):
@@ -230,7 +249,7 @@ class Access(unittest.TestCase):
         for family, addr in [(socket.AF_INET, ('192.0.2.5', 443)),
                              (socket.AF_INET6, ('2001:db8::a', 443, 0, 0))]:
             context = MagicMock()
-            client = access.DirectHTTPS(family, context)
+            client = RealDirectHTTPS(family, context)
             record = (family, socket.SOCK_STREAM, socket.IPPROTO_TCP, '', addr)
             with patch.object(socket, 'getaddrinfo', return_value=[record]) as resolve, patch.object(socket, 'socket') as sock:
                 client.connect()

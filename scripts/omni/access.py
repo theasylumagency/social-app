@@ -20,6 +20,9 @@ OWNER = (0, 0)
 KEY = re.compile(r'(?:AQ\.|AIza)[A-Za-z0-9_.-]{20,512}={0,2}')
 MODEL = 'models/gemini-omni-1.2-flash'
 API_HOST = 'generativelanguage.googleapis.com'
+# The OVH host's native IPv6 address fails Gemini's location check. Keep
+# IPv6 available to the explicit 'paths' diagnostic, without changing host DNS.
+GEMINI_FAMILY = socket.AF_INET
 PATHS = ((socket.AF_INET, 'IPv4'), (socket.AF_INET6, 'IPv6'))
 SAFE_REASONS = frozenset({
     'API_KEY_INVALID', 'API_KEY_EXPIRED', 'API_KEY_SERVICE_BLOCKED',
@@ -173,13 +176,12 @@ class DirectHTTPS(HTTPSConnection):
             raise
 
 
-def metadata(key, name, family=None):
+def metadata(key, name, family=GEMINI_FAMILY):
     require(name in ('models', MODEL))
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.load_verify_locations('/etc/ssl/certs/ca-certificates.crt')
     # Direct HTTPS only. No proxy, redirect handling, query credentials or body logging.
-    conn = (HTTPSConnection(API_HOST, context=context, timeout=8)
-            if family is None else DirectHTTPS(family, context))
+    conn = DirectHTTPS(family, context)
     try:
         conn.request('GET', '/v1beta/' + name, headers={'X-Goog-Api-Key': key})
         response = conn.getresponse()
@@ -192,7 +194,7 @@ def metadata(key, name, family=None):
         conn.close()
 
 
-def verify(key, retry, family=None):
+def verify(key, retry, family=GEMINI_FAMILY):
     for delay in (0, 15, 45) if retry else (0,):
         if delay:
             print('OMNI_RETRY_SECONDS', delay, flush=True)
@@ -267,6 +269,8 @@ def run(mode):
             print('OMNI_ENV', 'present' if key else 'absent')
             if mode == 'check':
                 return 0
+            if mode in ('verify', 'set'):
+                print('OMNI_PATH', dict(PATHS)[GEMINI_FAMILY])
             if mode == 'verify':
                 return 0 if key and verify(key, False) else 1
             if mode == 'paths':
