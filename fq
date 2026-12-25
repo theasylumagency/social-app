@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Read-only owner pilot checks. Does not load credentials, prompts, or user records."""
+import datetime
+import os
+import re
+import socket
+import subprocess
+import sys
+
+
+def check(ok, reason):
+    if not ok:
+        raise RuntimeError(reason)
+
+
+def read(query):
+    sql = "BEGIN TRANSACTION READ ONLY; SET LOCAL statement_timeout='6s';\n" + query + "\nCOMMIT;"
+    out = subprocess.run(['/usr/bin/sudo','-Hu','unda','psql','-XqAt','-v','ON_ERROR_STOP=1','-d','unda'],
+                         input=sql.encode(), capture_output=True, timeout=12, check=True)
+    return out.stdout.decode().strip().splitlines()
+
+
+def probe(key, draft, expected):
+    check(re.fullmatch(r'[A-Za-z0-9_-]{43}', key), 'invalid photo key')
+    result = subprocess.run(['/usr/bin/curl','-q','--noproxy','*','--resolve','app.unda.pro:443:127.0.0.1',
+                             '--max-time','10','-s','-o','/dev/null','-w','%{http_code}|%{size_download}|%{content_type}',
+                             '--config','-'],input=('url = "https://app.unda.pro/api/meta/media/'+key+'"\n').encode(),
+                            capture_output=True,timeout=12,check=True)
+    status, length, mime = result.stdout.decode().split('|')
+    check(status=='404' if draft else status=='200' and length==expected and mime=='image/jpeg', 'media status or size')
+
+
+def run(start):
+    check(socket.gethostname().split('.')[0]=='unda-prod-01' and os.getuid()!=0, 'server only')
+    check(re.fullmatch(r'\d{4}',start),'expected HHMM')
+    now=datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=4)))
+    moment=now.replace(hour=int(start[:2]),minute=int(start[2:]),second=0,microsecond=0)
+    check(0 <= (now-moment).total_seconds() <= 7200, 'test window exceeded')
+    # Four minutes of owner-only image usage. Output anonymous counts and prices only.
+    rows=read("""
+    WITH shots AS (
+      SELECT g.id,g.aspect_ratio,
+        g.provider_cost_usd AS billed,
+        CASE WHEN coalesce(nullif(g.metadata->>'returnedModel',''),g.model) ~ '^gpt-image-2[.]5-sunburst(-[0-9-]+)?$' THEN
+        (5*(g.metadata#>>'{usage,input_tokens}')::numeric + 30*(g.metadata#>>'{usage,output_tokens}')::numeric)/1000000 END AS estimate,
+        (g.metadata#>>'{exchange,rate}')::numeric AS rate,
+        (SELECT sum(-delta) FROM visual_credit_ledger WHERE generation_id=g.id AND reason='generation_success') AS credits,
+        g.metadata ? 'firstAttachedAt' AS tracked
+        FROM visual_generations g JOIN workspaces w ON w.id=g.workspace_id
+        JOIN facebook_spaces s ON s.owner_id=w.owner_user_id AND s.brand_id=g.brand_id
+        WHERE lower(s.page->>'name')='unda' AND s.expires_at IS NULL AND g.status='succeeded'
+          AND g.created_at >= '%s'::timestamptz AND g.created_at < '%s'::timestamptz + interval '4 minutes'
+    )
+    SELECT aspect_ratio,count(*),sum(credits),count(billed),count(coalesce(billed,estimate)),round(sum(coalesce(billed,estimate)),7),
+      count(rate),round(sum(coalesce(billed,estimate)*rate),7),count(*) FILTER (WHERE tracked)
+    FROM shots GROUP BY aspect_ratio ORDER BY aspect_ratio;
+    """%(moment.isoformat(),moment.isoformat()))
+    check(rows and all(re.fullmatch(r'[0-9.:|]+',x) for x in rows),'image data')
+    print("ratio|photos|credits|billed|priced|USD|rates|GEL|tracked")
+    for row in rows:
+        print(row)
+    photos=read("""
+    SELECT m.image, p.status, octet_length(m.photo) FROM facebook_card_media m
+    JOIN facebook_posts p ON p.id=m.post JOIN facebook_spaces s ON s.space=p.space
+    WHERE lower(s.page->>'name')='unda' AND s.expires_at IS NULL AND s.owner_id IS NOT NULL
+      AND p.page->>'id'=s.page->>'id' AND p.created_at>now()-interval '2 hours'
+      AND p.status IN ('draft','scheduled','published') ORDER BY p.created_at DESC LIMIT 15;
+    """)
+    verified={'draft':0,'scheduled':0,'published':0}
+    for row in photos:
+        key, status, size=row.split('|')
+        probe(key,status=='draft',size)
+        verified[status]+=1
+    print("MEDIA_OK draft_404 scheduled_200 published_200",*verified.values())
+
+
+if __name__ == '__main__':
+    try:
+        run(sys.argv[1])
+    except Exception as e:
+        print('CHECK_STOP',str(e) if type(e) is RuntimeError else type(e).__name__)
+        sys.exit(1)
