@@ -1,8 +1,9 @@
 // Adds the team section to a disposable copy of the public Social page,
 // between the sample week and the free research. Safe to run again: an
 // earlier copy of the section and its assets is replaced as a whole.
+// With --remove the section and its assets are taken out instead.
 import { createHash } from "node:crypto"
-import { existsSync, lstatSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 
@@ -73,17 +74,22 @@ function once(html, from, to) {
   return html.replace(from, () => to)
 }
 
-export function addTeam(input) {
-  let html = input
+export function removeTeam(input) {
+  const html = input
     .replace(/<section class="team" id="team"[\s\S]*?<\/section>\n/, "")
     .replace(/<link rel="stylesheet" href="\/assets\/team\.css\?v=[a-f0-9]{12}">\n<script defer src="\/assets\/team\.js\?v=[a-f0-9]{12}"><\/script>\n/, "")
   if (/id="team"|\/assets\/team\./.test(html)) throw Error("Unexpected earlier team section")
+  return html
+}
+
+export function addTeam(input) {
+  let html = removeTeam(input)
   if (html.indexOf('id="week"') < 0 || html.indexOf('id="week"') > html.indexOf(anchor)) throw Error("Unexpected section order")
   html = once(html, anchor, section + anchor)
   return once(html, "</head>", assets + "</head>")
 }
 
-export function stageTeam(root) {
+export function stageTeam(root, remove = false) {
   const file = name => join(root, name)
   function checked(name, optional = false) {
     if ([".gz",".br"].some(ext => existsSync(file(name+ext)))) throw Error("Precompressed copy of " + name)
@@ -93,17 +99,21 @@ export function stageTeam(root) {
     return readFileSync(file(name),"utf8")
   }
   const output = {
-    [page]: addTeam(checked(page)),
-    "assets/team.css": styles,
-    "assets/team.js": client
+    [page]: remove ? removeTeam(checked(page)) : addTeam(checked(page)),
+    "assets/team.css": remove ? null : styles,
+    "assets/team.js": remove ? null : client
   }
   const before = Object.fromEntries(Object.keys(output).map(name => [name, checked(name, name !== page)]))
-  for (const [name, value] of Object.entries(output))
-    if (before[name] !== value) writeFileSync(file(name),value)
+  for (const [name, value] of Object.entries(output)) {
+    if (before[name] === value) continue
+    if (value === null) rmSync(file(name))
+    else writeFileSync(file(name),value)
+  }
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  if (process.argv.length !== 3 || !process.argv[2]) throw Error("Expected one staged public directory")
-  stageTeam(process.argv[2])
+  const [root, option, ...rest] = process.argv.slice(2)
+  if (!root || rest.length || (option !== undefined && option !== "--remove")) throw Error("Expected one staged public directory")
+  stageTeam(root, option === "--remove")
   console.log("UNDA_PUBLIC_TEAM_OK")
 }

@@ -1,11 +1,11 @@
 import assert from "node:assert/strict"
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import { runInContext } from "node:vm"
 import { JSDOM } from "jsdom"
-import { addTeam, section, stageTeam } from "../scripts/public/team.mjs"
+import { addTeam, removeTeam, section, stageTeam } from "../scripts/public/team.mjs"
 
 // Set to a copy of the public directory that is live now to test against it.
 const fixture = process.env.UNDA_TEAM_FIXTURE
@@ -31,6 +31,11 @@ test("adding it again changes nothing and an older copy is replaced", () => {
   const html = addTeam(plain)
   assert.equal(addTeam(html),html)
   assert.equal(addTeam(html.replace("ერთი ხელმოწერა","ძველი სათაური")),html)
+})
+
+test("removing it returns the exact earlier page", () => {
+  assert.equal(removeTeam(addTeam(plain)),plain)
+  assert.equal(removeTeam(plain),plain)
 })
 
 test("an unexpected page is refused", () => {
@@ -83,6 +88,9 @@ test("staging writes only the Social page and its two assets", t => {
   assert.equal(readFileSync(join(root,"social/index.html"),"utf8"),addTeam(plain))
   assert.equal(readFileSync(join(root,"assets/team.js"),"utf8"),client)
   assert.equal(readFileSync(join(root,"index.html"),"utf8"),"home")
+  stageTeam(root,true)
+  assert.equal(readFileSync(join(root,"social/index.html"),"utf8"),plain)
+  assert.deepEqual(readdirSync(join(root,"assets")),[])
   writeFileSync(join(root,"assets/team.css.gz"),"")
   assert.throws(() => stageTeam(root),/Precompressed/)
 })
