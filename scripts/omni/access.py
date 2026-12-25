@@ -21,9 +21,36 @@ KEY = re.compile(r'(?:AQ\.|AIza)[A-Za-z0-9_.-]{20,512}={0,2}')
 MODEL = 'models/gemini-omni-1.2-flash'
 SAFE_REASONS = frozenset({
     'API_KEY_INVALID', 'API_KEY_EXPIRED', 'API_KEY_SERVICE_BLOCKED',
-    'API_KEY_IP_ADDRESS_BLOCKED', 'SERVICE_DISABLED', 'BILLING_DISABLED',
+    'API_KEY_IP_ADDRESS_BLOCKED', 'API_KEY_HTTP_REFERRER_BLOCKED',
+    'API_KEY_NOT_FOUND', 'API_KEY_DISABLED', 'API_KEY_LEAKED',
+    'API_KEY_INVALID_FOR_API', 'API_KEY_UNSUPPORTED', 'AUTH_KEY_REQUIRED',
+    'SERVICE_DISABLED', 'BILLING_DISABLED', 'LOCATION_UNSUPPORTED',
+    'BILLING_REQUIRED', 'MALFORMED_REQUEST', 'QUOTA_EXCEEDED',
     'CONSUMER_INVALID', 'RATE_LIMIT_EXCEEDED', 'PREPAY_REQUIRED',
 })
+RPC_STATUS = frozenset({
+    'INVALID_ARGUMENT', 'FAILED_PRECONDITION', 'UNAUTHENTICATED',
+    'PERMISSION_DENIED', 'RESOURCE_EXHAUSTED', 'OUT_OF_RANGE',
+    'NOT_FOUND', 'UNAVAILABLE', 'INTERNAL', 'UNIMPLEMENTED',
+    'INVALID_REQUEST', 'PARAMETER_UNKNOWN', 'PAYMENT_REQUIRED',
+    'AUTHENTICATION_ERROR', 'RATE_LIMIT_EXCEEDED', 'INVALID_API_KEY',
+    'API_KEY_INVALID', 'ACCESS_TOKEN_TYPE_UNSUPPORTED',
+})
+# Messages are used only for classification when ErrorInfo is missing or unfamiliar.
+# Return fixed labels only. A message or even a detail's reason may contain a key.
+MESSAGE_RULES = (
+    ('LOCATION_UNSUPPORTED', r'(?:location|country|region) (?:is )?(?:not supported|unsupported|not available)|not (?:available|supported) in (?:your|this) (?:location|country|region)'),
+    ('PREPAY_REQUIRED', r'prepay(?:ment| billing)? (?:is )?required|(?:set up|purchase|add) prepay|(?:insufficient|positive) (?:prepaid|prepay) (?:credits|balance)|prepay (?:credit )?balance (?:is )?(?:empty|depleted)'),
+    ('BILLING_DISABLED', r'billing (?:account )?(?:is (?:not enabled|disabled)|has been disabled)'),
+    ('BILLING_REQUIRED', r'(?:requires? billing|enable billing|billing (?:is )?required|set up (?:a )?billing|billing (?:must|needs to) be enabled)'),
+    ('SERVICE_DISABLED', r'api (?:has not been used|is (?:not enabled|disabled))|service (?:has been|is) disabled'),
+    ('AUTH_KEY_REQUIRED', r'(?:requires?|use|provide|pass) (?:an? )?(?:authorization|auth) key|(?:authorization|auth) key (?:is )?required'),
+    ('API_KEY_UNSUPPORTED', r'api keys? (?:are |is )?not supported|standard (?:api )?keys? (?:are |is )?(?:no longer|not) (?:supported|allowed|accepted)'),
+    ('API_KEY_LEAKED', r'key (?:was |has been )?(?:reported as )?leaked'),
+    ('API_KEY_EXPIRED', r'key (?:is |has )?expired'),
+    ('API_KEY_INVALID', r'key (?:is )?(?:invalid|not valid|malformed)|invalid (?:api|authorization|auth) key|pass a valid api key'),
+    ('MALFORMED_REQUEST', r'malformed (?:request|http)|invalid json payload|request contains an invalid argument|bad request syntax'),
+)
 
 
 def require(ok):
@@ -86,6 +113,35 @@ def prompt():
     return key
 
 
+def classify_failure(body):
+    try:
+        payload = json.loads(body)
+    except (ValueError, RecursionError):
+        return {'detail': 'UNREADABLE_ERROR_BODY'}
+    error = payload.get('error') if isinstance(payload, dict) else None
+    if not isinstance(error, dict):
+        return {'detail': 'NO_ERROR_OBJECT'}
+    result = {'detail': 'NO_REASON'}
+    for status in (error.get('status'), error.get('code')):
+        if isinstance(status, str) and status.upper() in RPC_STATUS:
+            result['rpc'] = status.upper()
+            break
+    details = error.get('details')
+    for detail in details if isinstance(details, list) else ():
+        reason = detail.get('reason') if isinstance(detail, dict) else None
+        if isinstance(reason, str) and reason in SAFE_REASONS:
+            return {**result, 'detail': 'ERROR_INFO', 'reason': reason}
+        if reason is not None:
+            result['detail'] = 'UNRECOGNIZED_REASON'
+    message = error.get('message')
+    if isinstance(message, str):
+        message = ' '.join(message.casefold().split())
+        for label, pattern in MESSAGE_RULES:
+            if re.search(pattern, message):
+                return {**result, 'detail': 'MESSAGE_MATCH', 'reason': label}
+    return result
+
+
 def metadata(key, name):
     require(name in ('models', MODEL))
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
@@ -97,16 +153,8 @@ def metadata(key, name):
         response = conn.getresponse()
         if response.status == 200:
             return response.status, json.loads(response.read(1_048_576))
-        # Only allow fixed reason codes. Provider error messages may contain credentials.
-        if response.status in (400, 401, 403, 429):
-            try:
-                details = json.loads(response.read(16_384))['error']['details']
-                for item in details:
-                    reason = item.get('reason')
-                    if reason in SAFE_REASONS:
-                        return response.status, {'reason': reason}
-            except (ValueError, KeyError, TypeError, AttributeError):
-                pass
+        if response.status in (400, 401, 402, 403, 429):
+            return response.status, classify_failure(response.read(16_384))
         return response.status, {}
     finally:
         conn.close()
@@ -118,13 +166,26 @@ def verify(key, retry):
             print('OMNI_RETRY_SECONDS', delay, flush=True)
             time.sleep(delay)
         status, doc = metadata(key, 'models')
-        if status not in (401, 403) or doc.get('reason') in ('PREPAY_REQUIRED', 'BILLING_DISABLED'):
+        if status != 401 or doc.get('reason') in (
+            'PREPAY_REQUIRED', 'BILLING_DISABLED', 'BILLING_REQUIRED',
+            'LOCATION_UNSUPPORTED', 'API_KEY_LEAKED', 'API_KEY_EXPIRED',
+            'AUTH_KEY_REQUIRED', 'API_KEY_UNSUPPORTED',
+        ):
             break
     if status != 200:
         print('OMNI_METADATA_HTTP', status)
+        if doc.get('rpc') in RPC_STATUS:
+            print('OMNI_RPC_STATUS', doc['rpc'])
+        if doc.get('detail') in ('NO_REASON', 'UNRECOGNIZED_REASON', 'NO_ERROR_OBJECT',
+                                 'UNREADABLE_ERROR_BODY', 'ERROR_INFO', 'MESSAGE_MATCH'):
+            print('OMNI_DETAIL', doc['detail'])
         if doc.get('reason') in SAFE_REASONS:
             print('OMNI_REASON', doc['reason'])
-        print('OMNI_AUTH', 'denied' if status in (400, 401, 403) else 'unconfirmed')
+        # A 400 may be unrelated to credentials, e.g. a project precondition.
+        denied = status in (401, 403) or doc.get('rpc') in (
+            'UNAUTHENTICATED', 'PERMISSION_DENIED', 'INVALID_API_KEY', 'API_KEY_INVALID', 'AUTHENTICATION_ERROR') or (
+            doc.get('reason') in SAFE_REASONS and doc['reason'].startswith(('API_KEY_', 'AUTH_KEY_')))
+        print('OMNI_AUTH', 'denied' if denied else 'unconfirmed')
         return False
     names = [entry['name'] for entry in doc['models']]
     require(names and all(re.fullmatch(r'models/[\w.-]+', name) for name in names))

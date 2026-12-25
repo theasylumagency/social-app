@@ -79,11 +79,11 @@ class Access(unittest.TestCase):
         self.assertTrue(self.dest.exists())
 
     def test_no_redirect_or_storage_on_failure(self):
-        for status in (302, 400, 403, 429, 503):
+        for status in (302, 400, 401, 402, 403, 429, 503):
             self.https.reset_mock()
             self.reply.status = status
             self.invoke('set', 1)
-            self.assertEqual(self.https.call_count, 3 if status == 403 else 1)
+            self.assertEqual(self.https.call_count, 3 if status == 401 else 1)
             if status in (302, 503):
                 self.reply.read.assert_not_called()
         self.sleep.assert_has_calls([call(15), call(45)])
@@ -107,6 +107,84 @@ class Access(unittest.TestCase):
                 self.sleep.assert_not_called()
             else:
                 self.assertNotIn('OMNI_REASON', output)
+                self.assertIn('OMNI_DETAIL UNRECOGNIZED_REASON', output)
+            self.assertFalse(self.dest.exists())
+
+    def test_400_classifies_messages_without_error_info_and_never_echoes_credentials(self):
+        self.reply.status = 400
+        cases = [
+            ('User location is not supported for the API use.', 'LOCATION_UNSUPPORTED'),
+            ('Prepay required for project.', 'PREPAY_REQUIRED'),
+            ('Billing account is disabled.', 'BILLING_DISABLED'),
+            ('You must enable billing.', 'BILLING_REQUIRED'),
+            ('Gemini API has not been used in project.', 'SERVICE_DISABLED'),
+            ('Please use an authorization key.', 'AUTH_KEY_REQUIRED'),
+            ('Standard API keys are no longer accepted.', 'API_KEY_UNSUPPORTED'),
+            ('Your API key was reported as leaked.', 'API_KEY_LEAKED'),
+            ('API key expired. Please renew the API key.', 'API_KEY_EXPIRED'),
+            ('API key not valid. Please pass a valid API key.', 'API_KEY_INVALID'),
+            ('Request contains an invalid argument.', 'MALFORMED_REQUEST'),
+        ]
+        for key in (KEY, 'AIza' + 'x' * 35):
+            self.ask.return_value = key
+            for message, expected in cases:
+                with self.subTest(expected=expected):
+                    self.reply.read.return_value = json.dumps({'error': {
+                        'status': 'FAILED_PRECONDITION', 'message': f'{message} {key}',
+                    }}).encode()
+                    output = self.invoke('set', 1)
+                    self.assertIn('OMNI_METADATA_HTTP 400', output)
+                    self.assertIn('OMNI_RPC_STATUS FAILED_PRECONDITION', output)
+                    self.assertIn('OMNI_DETAIL MESSAGE_MATCH', output)
+                    self.assertIn('OMNI_REASON ' + expected, output)
+                    denied = expected.startswith(('AUTH_KEY_', 'API_KEY_'))
+                    self.assertIn('OMNI_AUTH ' + ('denied' if denied else 'unconfirmed'), output)
+                    self.assertNotIn(key, output)
+                    self.assertFalse(self.dest.exists())
+        self.sleep.assert_not_called()
+
+    def test_structured_reason_precedes_message_and_ignores_junk_details(self):
+        self.reply.status = 400
+        self.reply.read.return_value = json.dumps({'error': {
+            'status': 'INVALID_ARGUMENT', 'message': 'Invalid API key: ' + KEY,
+            'details': [None, 123, {'reason': []}, {'reason': KEY}, {'reason': 'API_KEY_EXPIRED'}],
+        }}).encode()
+        output = self.invoke('set', 1)
+        self.assertIn('OMNI_RPC_STATUS INVALID_ARGUMENT', output)
+        self.assertIn('OMNI_DETAIL ERROR_INFO', output)
+        self.assertIn('OMNI_REASON API_KEY_EXPIRED', output)
+        self.assertNotIn('API_KEY_INVALID', output)
+        self.assertFalse(self.dest.exists())
+
+    def test_error_code_in_place_of_status_and_payment_required(self):
+        for status, code in [(400, 'failed_precondition'), (402, 'payment_required')]:
+            self.reply.status = status
+            self.reply.read.return_value = json.dumps({'error': {
+                'code': code, 'message': 'Prepay billing is required. ' + KEY,
+            }}).encode()
+            output = self.invoke('set', 1)
+            self.assertIn('OMNI_RPC_STATUS ' + code.upper(), output)
+            self.assertIn('OMNI_REASON PREPAY_REQUIRED', output)
+            self.assertIn('OMNI_AUTH unconfirmed', output)
+            self.assertFalse(self.dest.exists())
+        self.sleep.assert_not_called()
+
+    def test_unknown_400_does_not_blame_the_key_or_print_raw_fields(self):
+        self.reply.status = 400
+        for body, detail in [
+            (KEY.encode(), 'UNREADABLE_ERROR_BODY'),
+            (b'[]', 'NO_ERROR_OBJECT'),
+            (json.dumps({'error': {'status': KEY, 'message': KEY}}).encode(), 'NO_REASON'),
+            (json.dumps({'error': {'status': [], 'message': [KEY],
+                                   'details': [{'reason': KEY}]}}).encode(), 'UNRECOGNIZED_REASON'),
+        ]:
+            self.reply.read.return_value = body
+            output = self.invoke('set', 1)
+            self.assertIn('OMNI_DETAIL ' + detail, output)
+            self.assertIn('OMNI_AUTH unconfirmed', output)
+            self.assertNotIn('OMNI_REASON', output)
+            self.assertNotIn('OMNI_RPC_STATUS', output)
+            self.reply.read.assert_called_with(16_384)
             self.assertFalse(self.dest.exists())
 
     def test_no_echo_fallback_or_malformed_keys(self):
