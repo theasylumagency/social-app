@@ -305,6 +305,54 @@ test("an immutable carousel exposes only approved card media for a bounded lifet
   assert.equal((await pool.query("SELECT 1 FROM facebook_card_media")).rowCount,0)
 })
 
+test("gallery first use is atomic, brand-scoped and never charges or recounts a visual",database,async t=>{
+  const {pool,store,connect}=await setup(t)
+  await connect()
+  await connect(review)
+  async function visual(workspace="a",brand="brand-a",status="succeeded",withAsset=true){
+    const id=randomUUID()
+    await pool.query(`INSERT INTO visual_generations(id,workspace_id,brand_id,request_id,request_fingerprint,
+        prompt,model,quality,aspect_ratio,request_kind,status,completed_at,metadata)
+      VALUES ($1,$2,$3,$4,'test','test','test','low','1:1','generate',$5,now(),'{"project":"Keep"}')`,
+      [id,workspace,brand,randomUUID(),status])
+    if(withAsset)await pool.query("INSERT INTO visual_assets(generation_id,content,width,height) VALUES ($1,$2,10,10)",[id,asset.bytes])
+    return id
+  }
+  const metadata=async(id:string)=>(await pool.query("SELECT metadata FROM visual_generations WHERE id=$1",[id])).rows[0].metadata
+  const first=await visual(),second=await visual()
+  const invalid=[randomUUID(),await visual("b","brand-b"),await visual("a","brand-c"),await visual("b","brand-a"),
+    await visual("a","brand-a","failed"),await visual("a","brand-a","succeeded",false)]
+  for(const id of invalid){
+    await assert.rejects(store.draft(owner,page.id,"Invalid carousel",null,{cards,visualIds:[first,id]}))
+  }
+  await assert.rejects(store.draft(review,page.id,"Review",asset,{visualIds:[first]}))
+  await assert.rejects(store.draft(owner,page.id,"No photo",null,{visualIds:[first]}))
+  await assert.rejects(store.draft(owner,page.id,"Too many",asset,{visualIds:[first,second]}))
+  await assert.rejects(store.draft(owner,page.id,"Invalid",asset,{visualIds:["bad-id"]}))
+  await assert.rejects(store.draft(owner,page.id,"Repeated",null,{cards,visualIds:[first,first.toUpperCase()]}))
+  await pool.query("UPDATE brand_profiles SET archived=true")
+  await assert.rejects(store.draft(owner,page.id,"Archived",asset,{visualIds:[first]}))
+  await pool.query("UPDATE brand_profiles SET archived=false")
+  for(const table of ["facebook_posts","facebook_card_media"]){
+    assert.equal((await pool.query("SELECT 1 FROM "+table)).rowCount,0)
+  }
+  assert.equal((await pool.query("SELECT 1 FROM visual_generations WHERE metadata ? 'firstAttachedAt'")).rowCount,0)
+  const single=await store.draft(owner,page.id,"Single",asset,{visualIds:[first.toUpperCase()]})
+  assert.equal("visualIds" in single,false)
+  const used=await metadata(first)
+  assert.ok(Number.isFinite(Date.parse(used.firstAttachedAt)))
+  assert.equal(used.firstAttachedBrandId,owner.brandId)
+  assert.equal(used.project,"Keep")
+  assert.deepEqual(await metadata(second),{project:"Keep"})
+  await store.draft(next,page.id,"Carousel",null,{cards,visualIds:[first,second]})
+  assert.deepEqual(await metadata(first),used)
+  assert.equal((await metadata(second)).firstAttachedBrandId,owner.brandId)
+  await store.draft(owner,page.id,"Retain photo",await store.photo(owner,single.id))
+  assert.deepEqual(await metadata(first),used)
+  assert.equal((await pool.query("SELECT 1 FROM visual_generations WHERE metadata ? 'firstAttachedAt'")).rowCount,2)
+  assert.equal((await pool.query("SELECT 1 FROM visual_credit_ledger")).rowCount,0)
+})
+
 test("an accepted schedule needs a matching page and Graph receipt before measurements",database,async t=>{
   const {store,pool,connect,key}=await setup(t)
   const replica=new FacebookStore(pool,key)

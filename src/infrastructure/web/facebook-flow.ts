@@ -181,7 +181,8 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
         const posts=await store.list(scope)
         const carousel=formats&&q.get("format")==="carousel"
         const seed=tab==="posts"&&page&&!carousel&&deps.seed?await deps.seed():""
-        const used=!review&&posts.some(p=>p.message.trim()===seed.trim())
+        const normalized=(value:string)=>value.replace(/\r\n?/g,"\n").trim()
+        const used=!review&&posts.some(p=>normalized(p.message)===normalized(seed))
         return render(tab,{posts,carousel,...(seed&&!used?{seed}:{}),...(tab==="posts"&&page?{visuals:await gallery()}:{})})
       }
       if(tab==="preview"||tab==="edit"){
@@ -246,6 +247,7 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
         return invalid(t("ჩაწერე პოსტის ტექსტი 5 000 სიმბოლოს ფარგლებში.","Enter a post of up to 5,000 characters."))
       let photo:FBPhoto|null=null
       const options:FBDraftOptions={}
+      const selected=new Set<string>()
       const photoError=t("აირჩიე ერთი შენახული გამოსახულება ან ატვირთე JPG, PNG ან WebP, მაქსიმუმ 4 მბ და 20 მეგაპიქსელი.","Choose a valid JPG, PNG or WebP up to 4 MB and 20 megapixels.")
       if((!formats&&(carousel||when||field("asset")))||(form.has("format")&&!carousel)||
         (form.has("schedule")&&typeof form.get("schedule")!=="string")||
@@ -261,7 +263,9 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
           if(!formats||!deps.asset||upload?.size||!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(asset))throw Error("Asset")
           const item=await deps.asset(asset)
           if(!item)throw Error("Asset")
-          return sanitizePhoto(new File([Uint8Array.from(item.bytes)],"visual",{type:item.mime}),!!suffix)
+          const image=await sanitizePhoto(new File([Uint8Array.from(item.bytes)],"visual",{type:item.mime}),!!suffix)
+          selected.add(asset.toLowerCase())
+          return image
         }
         return upload?.size?sanitizePhoto(upload,!!suffix):null
       }
@@ -288,6 +292,7 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
         }
       }
       try{
+        if(selected.size)options.visualIds=[...selected]
         const saved=await store.draft(scope,page.id,message,photo,options)
         return redirect("?tab=preview&id="+encodeURIComponent(saved.id))
       }catch(e){

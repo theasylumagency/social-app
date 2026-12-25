@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto"
 import type { Pool, PoolClient } from "pg"
 import type { EncryptedConnectionContext } from "../../application/social-connections/connection-flow"
+import { visualUuid } from "../../application/visuals/input"
 import { scheduleSeconds, undaLink, type FacebookPage, type FacebookResult } from "../meta/facebook"
 import type { FBCard, FBConnection, FBDraftOptions, FBPhoto, FBPost, FBScope, FBStorage } from "../meta/facebook-types"
 import { createConnectionContextCipher } from "../zernio/connection-context"
@@ -43,6 +44,35 @@ function cardSnapshots(cards:FBDraftOptions["cards"]){
       title!==Buffer.from(title).toString("utf8")||!undaLink(link)||link!==Buffer.from(link).toString("utf8"))throw fail()
     return {card:{title,link,image:randomBytes(32).toString("base64url")},...snapshot(photo)}
   })
+}
+
+function selectedVisuals(ids:string[]|undefined,photoCount:number){
+  if(ids===undefined)return []
+  if(!Array.isArray(ids)||ids.length>photoCount)throw fail()
+  const normalized=Array.from(ids,id=>{
+    if(!visualUuid(id))throw fail()
+    return id.toLowerCase()
+  })
+  if(new Set(normalized).size!==normalized.length)throw fail()
+  return normalized
+}
+
+// Recheck the current asset owners inside the same transaction as the draft.
+// Any missing/foreign input must roll back even the successfully copied photos.
+async function attachVisuals(db:PoolClient,s:FBScope,ids:string[]){
+  const owned=await db.query<{workspace_id:string}>(`SELECT g.workspace_id FROM visual_generations g
+    JOIN visual_assets a ON a.generation_id=g.id
+    JOIN brands b ON b.id=g.brand_id AND b.workspace_id=g.workspace_id
+    JOIN workspaces w ON w.id=g.workspace_id
+    WHERE w.owner_user_id=$1 AND b.id=$2 AND g.status='succeeded' AND g.id=ANY($3::uuid[])
+      AND NOT EXISTS (SELECT 1 FROM brand_profiles p WHERE p.brand_id=b.id AND p.archived)
+    ORDER BY g.id FOR UPDATE OF g FOR SHARE OF a`,[s.ownerId,s.brandId,ids])
+  if(owned.rowCount!==ids.length||!owned.rows[0])throw fail()
+  await db.query(`UPDATE visual_generations g SET metadata=g.metadata ||
+      jsonb_build_object('firstAttachedAt',now(),'firstAttachedBrandId',g.brand_id)
+    WHERE g.workspace_id=$1 AND g.brand_id=$2 AND g.status='succeeded'
+      AND g.id=ANY($3::uuid[]) AND NOT (g.metadata ? 'firstAttachedAt')`,
+    [owned.rows[0].workspace_id,s.brandId,ids])
 }
 
 // Only projections without credentials or binary payloads may be returned for post lists.
@@ -225,12 +255,13 @@ export class FacebookStore implements FBStorage {
   async draft(s:FBScope,pageId:string,message:string,photo:FBPhoto|null,options:FBDraftOptions={}):Promise<FBPost>{
     if(typeof message!=="string"||!message.trim()||message.includes("\0")||Array.from(message).length>5000||
       message!==Buffer.from(message).toString("utf8"))throw fail()
-    if(s.review&&(options.cards!==undefined||options.scheduledAt!==undefined))throw fail()
+    if(s.review&&(options.cards!==undefined||options.scheduledAt!==undefined||options.visualIds!==undefined))throw fail()
     if(photo!==null&&options.cards!==undefined)throw fail()
     if(options.scheduledAt!==undefined)scheduleSeconds(options.scheduledAt)
     const scheduledAt=options.scheduledAt??null
     const single=photo===null?null:snapshot(photo)
     const media=cardSnapshots(options.cards)
+    const visualIds=selectedVisuals(options.visualIds,single?1:media.length)
     // Preserve legacy hashes exactly. Random image IDs and the requested time
     // must never let an otherwise identical second approval through.
     const fingerprint=createHash("sha256").update(JSON.stringify([message,single?.mime??null]))
@@ -249,6 +280,7 @@ export class FacebookStore implements FBStorage {
         await db.query("INSERT INTO facebook_card_media(image,post,photo,mime) VALUES ($1,$2,$3,$4)",
           [card.image,inserted.rows[0].id,bytes,mime])
       }
+      if(visualIds.length)await attachVisuals(db,s,visualIds)
       return postView(inserted.rows[0])
     })
     if(!result)throw fail()

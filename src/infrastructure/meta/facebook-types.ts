@@ -4,7 +4,11 @@ export type FBScope = { ownerId:string; brandId:string; sessionId:string; review
 export type FBPhoto = { bytes:Uint8Array; mime:string }
 export type FBConnection = {page:FacebookPage;token:string}
 export type FBCard = {title:string;link:string;image:string}
-export type FBDraftOptions = {cards?:{title:string;link:string;photo:FBPhoto}[];scheduledAt?:string}
+export type FBDraftOptions = {
+  cards?:{title:string;link:string;photo:FBPhoto}[]; scheduledAt?:string
+  /** Newly selected gallery generations. Never part of a post or public media URL. */
+  visualIds?:string[]
+}
 export type FBVisual = {id:string;label:string;ratio:string}
 export type FBPost = {
   cards?:FBCard[]; scheduledAt?:string

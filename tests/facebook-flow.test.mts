@@ -22,6 +22,7 @@ function memory(scope: FBScope) {
   let pending = "", selection = "", token = ""
   const posts = new Map<string, FBPost>(), images = new Map<string, FBPhoto>()
   const cardImages = new Map<string,{post:string; photo:FBPhoto}>()
+  const draftVisuals = new Map<string,string[]>()
   const matches = (s: FBScope) => s.sessionId === scope.sessionId && s.brandId === scope.brandId &&
     s.ownerId === scope.ownerId && s.review === scope.review
   const store: FBStorage = {
@@ -61,6 +62,7 @@ function memory(scope: FBScope) {
         return { title, link, image }
       })
       posts.set(id, draft)
+      draftVisuals.set(id,[...options.visualIds ?? []])
       if (photo) images.set(id, structuredClone(photo))
       return structuredClone(draft)
     },
@@ -100,7 +102,7 @@ function memory(scope: FBScope) {
     },
     async clearReview() { throw new Error("unexpected") },
   }
-  return { store, posts, images }
+  return { store, posts, images, draftVisuals }
 }
 
 function stubGraph(page: FacebookPage) {
@@ -173,6 +175,7 @@ function fixture(review = false) {
   const library = new Map<string,FBPhoto>()
   const reads:string[] = []
   const deps = { scope, assets, store:db.store, graph:api.graph, canPublish:true, key:randomBytes(32).toString("base64"),
+    async seed() { return "" },
     async visuals() { return [...library.keys()].map((id,i)=>({id,label:"Visual "+(i+1),ratio:"1:1"})) },
     async asset(id:string) { reads.push(id); return library.get(id) ?? null }
   }
@@ -236,6 +239,16 @@ function fixture(review = false) {
     fields(form,"draft").forEach((v,k)=>body.set(k,v))
     return body
   }
+  async function edit(id:string) {
+    const form = await html(path + "?tab=edit&id=" + id)
+    const body = new FormData()
+    fields(form,"draft").forEach((v,k)=>body.set(k,v))
+    const $ = load(form)
+    $('input[type=text],input[type=url],input[type=checkbox]:checked,textarea').each((_,input) => {
+      body.set($(input).attr("name")!,String($(input).val() ?? ""))
+    })
+    return body
+  }
   async function draft(message = "სატესტო პოსტი", file?: Blob) {
     const body = await compose()
     body.set("message",message)
@@ -252,8 +265,26 @@ function fixture(review = false) {
     const preview = await html(url)
     return { id,preview,url }
   }
-  return { path, page, scope, deps, cookies, request, html, start, select, connect, compose, save, draft, library, reads, ...db, ...api }
+  return { path, page, scope, deps, cookies, request, html, start, select, connect, compose, edit, save, draft, library, reads, ...db, ...api }
 }
+
+test("owner does not get an already posted seed with different line endings, reviewer seed stays available", async () => {
+  const message = "ერთი ხაზი\n\nმეორე ხაზი"
+  for (const review of [false,true]) {
+    const f = fixture(review)
+    await f.connect()
+    f.deps.seed = async () => message.replaceAll("\n","\r\n")
+    const editor = async () => load(await f.html(f.path+"?tab=posts"))("textarea[name=message]").val()
+    assert.equal(await editor(),message)
+    const {preview,id} = await f.draft(message)
+    await f.request(f.path,fields(preview,"publish"))
+    assert.equal(f.posts.get(id)?.status,"published")
+    assert.equal(await editor(),review ? message : "")
+    f.deps.seed = async () => message+"!"
+    assert.equal(await editor(),message+"!")
+    assert.equal(f.writes.length,1)
+  }
+})
 
 for (const review of [false,true]) test((review ? "Reviewer" : "Owner") + " connects, previews, confirms once, sees provider receipt, refreshes and disconnects", async () => {
   const f = fixture(review)
@@ -463,14 +494,21 @@ test("a single saved visual is snapshotted once and publishes the exact private 
   await f.connect()
   const asset = randomUUID()
   f.library.set(asset,await sampleVisual())
+  f.library.set(randomUUID(),await sampleVisual())
   const composer = load(await f.html(f.path+"?tab=posts"))
   assert.equal(composer('select[name="asset"] option[value="'+asset+'"]').length,1)
   const body = await f.compose()
   body.set("message","ერთი ფოტო")
   body.set("asset",asset)
   const {preview,id} = await f.save(body)
+  assert.deepEqual(f.draftVisuals.get(id),[asset])
   assert.deepEqual(f.reads,[asset])
   f.library.clear()
+  const edit = await f.edit(id)
+  edit.set("message","შეცვლილი ტექსტი")
+  const revised = await f.save(edit)
+  assert.deepEqual(f.draftVisuals.get(revised.id),[])
+  assert.deepEqual(f.images.get(revised.id),f.images.get(id))
   const photo = await f.request(load(preview)('img[src*="?photo="]').attr("src")!)
   assert.equal(photo.status,200)
   const approved = Buffer.from(await photo.arrayBuffer())
@@ -497,6 +535,7 @@ test("a mixed carousel keeps private previews until consent, then sends the appr
   body.set("link2","https://unda.pro/?source=facebook")
   const {preview,id} = await f.save(body)
   const cards = f.posts.get(id)!.cards!
+  assert.deepEqual(f.draftVisuals.get(id),[asset])
   assert.equal(cards.length,2)
   assert.deepEqual(f.reads,[asset])
   f.library.clear()
@@ -534,6 +573,32 @@ test("a mixed carousel keeps private previews until consent, then sends the appr
   }
   assert.equal(f.posts.get(id)?.result?.views,23)
   assert.deepEqual(f.reads,[asset])
+})
+
+test("carousel tracks each selected visual once, excluding retained snapshots and uploads on edit", async () => {
+  const f = fixture()
+  await f.connect()
+  const original = randomUUID(), replacement = randomUUID(), extra = randomUUID()
+  const visual = await sampleVisual("png")
+  for (const id of [original,replacement,extra]) f.library.set(id,visual)
+  const first = await f.save(await carouselForm(f,original))
+  assert.deepEqual(f.draftVisuals.get(first.id),[original])
+  f.library.delete(original)
+  const unchanged = await f.save(await f.edit(first.id))
+  assert.deepEqual(f.draftVisuals.get(unchanged.id),[])
+  const body = await f.edit(unchanged.id)
+  for (const index of [2,3,4,5]) {
+    body.set("title"+index,"ბარათი "+index)
+    body.set("link"+index,"https://unda.pro/")
+  }
+  body.set("asset2",replacement)
+  body.set("asset3",replacement)
+  body.set("asset4",extra)
+  body.set("photo5",new Blob([visual.bytes],{type:visual.mime}),"fresh.png")
+  const revised = await f.save(body)
+  assert.deepEqual(f.draftVisuals.get(revised.id),[replacement,extra])
+  assert.equal(f.posts.get(revised.id)?.cards?.length,5)
+  assert.equal(f.writes.length,0)
 })
 
 test("a revoked link permission after preview prevents claiming or publishing a carousel", async () => {
@@ -629,6 +694,7 @@ test("invalid or incomplete media and schedule inputs cannot silently become pla
     assert.equal((await f.request(f.path,body)).status,400,schedule)
   }
   assert.equal(f.posts.size,0)
+  assert.equal(f.draftVisuals.size,0)
   assert.equal(f.writes.length,0)
 })
 
