@@ -3,7 +3,6 @@ import fcntl
 import importlib.util
 import os
 from pathlib import Path
-import re
 import resource
 import socket
 import sys
@@ -63,14 +62,7 @@ def main(mode):
         return
     need(mode not in ('rollback', 'verify'), 'inactive release')
     p.v.check_sources(OLD, sorted(FILES))
-    # Compare the public content ID with Business Suite before shipping.
-    receipt = r.sql("""SELECT split_part(p.post_id,'_',2) FROM facebook_posts p
-        JOIN facebook_spaces s ON s.space=p.space AND s.page=p.page
-        WHERE p.photo_story AND p.status='published' AND s.owner_id IS NOT NULL
-          AND p.published_at>clock_timestamp()-interval '24 hours' AND lower(s.page->>'name')='unda'
-        ORDER BY p.published_at DESC LIMIT 1;""")
-    need(not receipt or re.fullmatch(r'[1-9][0-9]{0,31}', receipt), 'receipt')
-    out('LAST_PUBLIC_STORY', receipt or 'NONE')
+    out('PREFLIGHT_OK')
     if mode == 'check':
         return
     if not os.path.lexists(save):

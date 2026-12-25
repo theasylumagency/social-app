@@ -142,7 +142,7 @@ function stubGraph(page: FacebookPage) {
       if (mode.failure==="storyDenied") return Response.json({error:{code:200}},{status:403})
       return json({success:true,post_id:"999"})
     }
-    if (route===page.id+"/stories") return list({post_id:"999",status:"PUBLISHED",url:"https://www.facebook.com/stories/123/abc/"})
+    if (route===page.id+"/stories") return list({post_id:"999",status:"PUBLISHED",url:"https://www.facebook.com/stories/123/UzpfSVNDOjc4OQ==/"})
     if (r.method === "POST" && [page.id + "/feed",page.id + "/photos"].includes(route)) {
       writes.push(r)
       if (route.endsWith("photos")) {
@@ -841,9 +841,9 @@ test("Story: private vertical preview, explicit consent, exactly one public Stor
   assert.equal(post.postId,f.postId)
   assert.equal(post.result?.views,null)
   const results=await f.html(f.path+"?tab=results")
-  assert.match(results,/facebook.com\/stories\/123\/abc\//)
+  assert.match(results,/facebook.com\/stories\/123\/UzpfSVNDOjc4OQ==\//)
   assert.doesNotMatch(results,/facebook.com\/123\/posts/)
-  assert.match(results,/business\.facebook\.com\/latest\/insights\/object_insights\/\?asset_id=123&amp;content_id=999/)
+  assert.match(results,/business\.facebook\.com\/latest\/insights\/object_insights\/\?asset_id=123&amp;content_id=789/)
   const checked=await f.request(f.path,fields(results,"refresh"))
   assert.equal(checked.status,303)
   assert.match(checked.headers.get("location")??"",/storyChecked/)

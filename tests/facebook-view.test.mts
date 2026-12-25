@@ -380,11 +380,17 @@ test("Story controls are owner-only and never leak into the isolated reviewer",(
 })
 
 test("Story numbers unavailable: show only a Page-bound report instead of empty counters",()=>{
-  const noCounts={...liveStory,result:{...liveStory.result!,views:null}}
+  const noCounts={...liveStory,result:{...liveStory.result!,views:null,
+    permalink:"https://facebook.com/stories/777/UzpfSVNDOjc4OQ%3D%3D/?view_single=1"}}
   const needle='a[href^="https://business.facebook.com/"]'
   const doc=render("results",{posts:[noCounts]})
   assert.equal(doc.querySelector(needle)?.getAttribute("href"),
-    "https://business.facebook.com/latest/insights/object_insights/?asset_id=412&content_id=589")
+    "https://business.facebook.com/latest/insights/object_insights/?asset_id=412&content_id=789")
+  for (const permalink of [null,storyUrl,"https://evil.test/stories/777/UzpfSVNDOjc4OQ==/",
+    "https://facebook.com/stories/777/UzpfSVNDOjA=/","https://facebook.com/stories/777/UzpfSVNDOjc4OQ==/extra"]) {
+    const safe=render("results",{posts:[{...noCounts,result:{...noCounts.result,permalink}}]})
+    assert.equal(safe.querySelector(needle)?.getAttribute("href"),"https://business.facebook.com/latest/insights/content?asset_id=412")
+  }
   assert.equal(doc.querySelector("dd"),null)
   assert.match(doc.body.textContent,/Story-ის სტატუსის შემოწმება/)
   for (const postId of ["413_589","412_589?key=oops","412_0",null]) {
