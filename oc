@@ -1,0 +1,6 @@
+#!/bin/bash
+set -euo pipefail
+case "$#:${1-}" in
+  0:|1:status|1:check|1:once) exec sudo /usr/bin/python3 -I -B scripts/omni/cups.py "$@" ;;
+  *) echo 'Usage: bash oc [status|check|once]' >&2; exit 2 ;;
+esac
