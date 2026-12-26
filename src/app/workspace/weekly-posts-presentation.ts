@@ -11,25 +11,26 @@ export function postsPresentation(batch: PostsBatch) {
   const current = keys.filter((key) => payload.copies[key]).length
   const rewritten = repairKeys.filter((key) => payload.copies[key]).length
   const active = batch.status === "queued" || batch.status === "running"
-  const complete = batch.status === "ready" && !!payload.review && current === keys.length && !payload.review.issues.some((issue) => issue.severity === "blocking")
+  const allHeld = !!payload.heldConcepts?.length && !keys.length
+  const complete = !allHeld && batch.status === "ready" && !!payload.review && current === keys.length && !payload.review.issues.some((issue) => issue.severity === "blocking")
   const phase = batch.step === "outline" ? "outline" : batch.step === "writing" ? repairKeys.length ? "repair" : "writing" : batch.step === "review" ? "review" : "ready"
   const titles = {
     outline: "პოსტების სტრუქტურას ვამზადებთ",
     writing: "ტექსტებს ვწერთ",
-    review: repairKeys.length ? "გასწორებულ ტექსტებს ხელახლა ვამოწმებთ" : "ბრენდის ხმას, არგუმენტის ხარისხსა და ფაქტებს ვამოწმებთ",
+    review: repairKeys.length ? "გასწორებულ ტექსტებს ხელახლა ვამოწმებთ" : payload.creative?.mode === "directed" ? "ქართულს, ფაქტებსა და შესრულების პირობებს ვამოწმებთ" : "ბრენდის ხმას, არგუმენტის ხარისხსა და ფაქტებს ვამოწმებთ",
     repair: "ხარისხის შემოწმების შემდეგ ტექსტებს ვასწორებთ",
     ready: complete ? "საბოლოო ვერსიები მზადაა" : "შემოწმების შედეგები განსახილველია",
   }
   const repairMessage = repairKeys.length
     ? `პირველადი ტექსტები შენახულია. ხარისხის შემოწმებისას ${repairKeys.length} პოსტს დაზუსტება დასჭირდა. ${active ? rewritten < repairKeys.length ? `ახლა მათ ვასწორებთ. გადამუშავებულია ${rewritten} / ${repairKeys.length} ტექსტი.` : "გადამუშავებული ტექსტები შენახულია; საბოლოო შემოწმება მიმდინარეობს." : batch.status === "failed" ? "გასწორება დროებით შეჩერებულია; შენახული ვერსიები ქვემოთ ჩანს." : "პირველი და მიმდინარე ვერსიები ქვემოთ შეგიძლიათ შეადაროთ."}`
     : null
-  const completion = batch.status !== "ready" ? null : !keys.length ? "ამ კვირაში პოსტები არჩეული არ არის."
+  const completion = batch.status !== "ready" ? null : allHeld ? "ყველა ჩანაფიქრი გადადებულია." : !keys.length ? "ამ კვირაში პოსტები არჩეული არ არის."
     : complete ? repairKeys.length ? `${keys.length} პოსტი მზადაა და შემოწმებულია. ხარისხის შემოწმების შემდეგ ${repairKeys.length} ტექსტი გადავამუშავეთ.` : `${keys.length} პოსტი მზადაა და შემოწმებულია.`
       : payload.review?.issues.some((issue) => issue.severity === "blocking") ? "შემოწმება დასრულდა. დარჩენილი შენიშვნები დადასტურებამდე დაზუსტებას საჭიროებს." : "შენახული ტექსტები ქვემოთ ჩანს. საბოლოო შემოწმება ჯერ დადასტურებული არ არის."
   const stages = [
     { key: "outline", label: "პოსტების სტრუქტურის მომზადება", done: !!payload.outline && phase !== "outline" },
     { key: "writing", label: "პირველადი ტექსტების დაწერა", done: !!keys.length && written === keys.length },
-    { key: "review", label: "ბრენდის ხმის, არგუმენტის ხარისხის, ფაქტებისა და კომუნიკაციის საზღვრების შემოწმება", done: complete },
+    { key: "review", label: payload.creative?.mode === "directed" ? "ქართულის, ფაქტებისა და შესრულების პირობების შემოწმება" : "ბრენდის ხმის, არგუმენტის ხარისხის, ფაქტებისა და კომუნიკაციის საზღვრების შემოწმება", done: complete },
     { key: "repair", label: repairKeys.length ? `${repairKeys.length} ტექსტის გასწორება` : "საჭიროების შემთხვევაში ტექსტების გასწორება", done: !!repairKeys.length && rewritten === repairKeys.length },
     { key: "ready", label: "საბოლოო ვერსიების მომზადება", done: complete },
   ].map((stage) => ({ ...stage, current: active && phase === stage.key }))

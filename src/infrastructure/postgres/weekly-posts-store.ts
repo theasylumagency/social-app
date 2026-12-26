@@ -1,3 +1,4 @@
+import { reopenHeldConcepts } from "../../application/weekly-planning/team"
 import { markedGenerated, needsClientOriginal, ORIGINAL_REQUIRED, type VisualBrand } from "../../blueprints/social/weekly-planning/visual-source"
 import { draftOperation, freeGrant, studioBrand } from "./studio-access"
 import { OPERATOR_LEASE_MS } from "../models/runtime-policy"
@@ -12,13 +13,13 @@ export async function readWeeklyPosts(pool: Pool, ownerId: string, runId: string
   const rows = await pool.query<Row>(`SELECT p.* FROM weekly_post_batches p JOIN weekly_planning_runs r ON r.id=p.run_id WHERE ${access} AND r.id=$2`, [ownerId, runId])
   return rows.rows[0] ? fromRow(rows.rows[0]) : null
 }
-export async function beginWeeklyPosts(pool: Pool, ownerId: string, runId: string, version: number, retry = false) {
+export async function beginWeeklyPosts(pool: Pool, ownerId: string, runId: string, version: number, retry: boolean | { heldAt: string } = false) {
   const c = await pool.connect()
   try {
     await c.query("BEGIN")
     const r = await c.query(`SELECT r.id FROM weekly_planning_runs r WHERE ${access} AND ${draftOperation(ownerId).sql} AND r.id=$2 AND r.version=$3 AND r.status IN ('ready','approved') AND NOT EXISTS(SELECT 1 FROM weekly_planning_runs n WHERE n.brand_id=r.brand_id AND n.week_start=r.week_start AND n.version>r.version) FOR UPDATE`, [ownerId, runId, version, ...draftOperation(ownerId).params])
     if (!r.rowCount) throw Error("მხოლოდ მიმდინარე დასრულებული გეგმის პოსტების მომზადებაა შესაძლებელი.")
-    await c.query("INSERT INTO weekly_post_batches(run_id,status,step,payload) VALUES($1,'queued','outline',$2::jsonb) ON CONFLICT(run_id) DO NOTHING", [runId, JSON.stringify(emptyPosts())])
+    if (typeof retry !== "object") await c.query("INSERT INTO weekly_post_batches(run_id,status,step,payload) VALUES($1,'queued','outline',$2::jsonb) ON CONFLICT(run_id) DO NOTHING", [runId, JSON.stringify(emptyPosts())])
     if (studioBrand() && !freeGrant() && !retry) {
       // Reuse the durable F1 outline, including all receipts and conditions.
       await c.query(`UPDATE weekly_post_batches SET status='queued', step='writing',
@@ -28,8 +29,22 @@ export async function beginWeeklyPosts(pool: Pool, ownerId: string, runId: strin
     if (retry) {
       const attempts = await c.query<{ n: number }>("SELECT count(*)::int n FROM weekly_planning_events WHERE run_id=$1 AND kind='posts-retried' AND created_at>now()-interval '1 hour'", [runId])
       if (attempts.rows[0]!.n >= 5) throw Error("ხელახლა ცდის ლიმიტი ამოიწურა. ცოტა ხანში გააგრძელეთ.")
-      const updated = await c.query("UPDATE weekly_post_batches SET status='queued',error=NULL,lease_token=NULL,lease_until=NULL,updated_at=now() WHERE run_id=$1 AND status='failed' RETURNING run_id", [runId])
-      if (updated.rowCount) await c.query("INSERT INTO weekly_planning_events(run_id,kind,payload) VALUES($1,'posts-retried','{}')", [runId])
+      if (typeof retry === "object") {
+        const locked = await c.query<Row>(`SELECT * FROM weekly_post_batches WHERE run_id=$1 AND status='ready'
+          AND step='ready' AND approved_at IS NULL FOR UPDATE`, [runId])
+        const current = locked.rows[0]
+        if (!current || current.updated_at.toISOString() !== retry.heldAt || freeGrant())
+          throw Error("კვირის ჩანაწერი შეიცვალა. განაახლეთ გვერდი.")
+        const keys = current.payload.heldConcepts?.map(h => h.key)
+        reopenHeldConcepts(current.payload)
+        await c.query(`UPDATE weekly_post_batches SET status='queued', step='outline', payload=$2::jsonb, error=NULL,
+          lease_token=NULL, lease_until=NULL, updated_at=now() WHERE run_id=$1`, [runId, JSON.stringify(current.payload)])
+        await c.query("INSERT INTO weekly_planning_events(run_id,kind,payload) VALUES($1,'posts-retried',$2::jsonb)",
+          [runId, JSON.stringify({ heldKeys: keys })])
+      } else {
+        const updated = await c.query("UPDATE weekly_post_batches SET status='queued',error=NULL,lease_token=NULL,lease_until=NULL,updated_at=now() WHERE run_id=$1 AND status='failed' RETURNING run_id", [runId])
+        if (updated.rowCount) await c.query("INSERT INTO weekly_planning_events(run_id,kind,payload) VALUES($1,'posts-retried','{}')", [runId])
+      }
     }
     await c.query("COMMIT")
   } catch (e) { await c.query("ROLLBACK"); throw e } finally { c.release() }
@@ -67,13 +82,6 @@ export async function saveSituationIdeas(pool: Pool, runId: string, token: strin
 export async function savePostCopy(pool: Pool, runId: string, token: string, key: string, copy: unknown) {
   const r = await pool.query("UPDATE weekly_post_batches SET payload=jsonb_set(payload,ARRAY['copies',$3],$4::jsonb),updated_at=now() WHERE run_id=$1 AND lease_token=$2 RETURNING run_id", [runId, token, key, JSON.stringify(copy)])
   return !!r.rowCount
-}
-export async function holdWeeklyConcept(pool: Pool, runId: string, token: string, team: NonNullable<PostsPayload["team"]>) {
-  const result = await pool.query(`UPDATE weekly_post_batches SET status='failed',error=$3,
-    payload=jsonb_set(payload,'{team}',$4::jsonb),lease_token=NULL,lease_until=NULL,updated_at=now()
-    WHERE run_id=$1 AND lease_token=$2 AND status='running' AND step='outline' RETURNING run_id`,
-  [runId, token, "შემოწმებისას პრობლემა განმეორდა. სამუშაო შენახულია. ხელახლა ცდისას დირექტორი მხოლოდ შესასწორებელ ჩანაფიქრებს მიუბრუნდება.", JSON.stringify(team)])
-  return !!result.rowCount
 }
 export async function failWeeklyPosts(pool: Pool, runId: string, token: string) {
   await pool.query("UPDATE weekly_post_batches SET status='failed',error=$3,lease_token=NULL,lease_until=NULL,updated_at=now() WHERE run_id=$1 AND lease_token=$2", [runId, token, "პოსტების მომზადება დროებით შეწყდა. დასრულებული ტექსტები შენახულია; ხელახლა ცდა აქედან გაგრძელდება."])

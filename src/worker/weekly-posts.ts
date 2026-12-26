@@ -1,5 +1,4 @@
-import { advanceTeam, finishTeam, holdForCorrection, startTeam } from "../application/weekly-planning/team"
-import { cadenceTotal } from "../blueprints/social/weekly-planning/posts"
+import { advanceTeam, finishTeam, startTeam } from "../application/weekly-planning/team"
 import { auditOmissions, advanceAssessment, freshF1, nextWave, exploreF1 } from "../application/weekly-planning/f1"
 import { advanceIdeaQueue, startIdeaQueue } from "../application/weekly-planning/idea-bank"
 import { freeGrant, hasDraftSubscription as hasSubscription } from "../infrastructure/postgres/studio-access"
@@ -9,13 +8,12 @@ import { createPostSchedule, writePost, reviewPosts, postChannels } from "../app
 import { completeSituations, exploreCreativeDirections, exploreSituation, nextSituations, researchAudienceSituations } from "../application/weekly-planning/creative"
 import { compileCreativeInput } from "../blueprints/social/creative/context"
 import { createChannelPlan } from "../application/weekly-planning/channel-plan"
-import { channelPlanCadence } from "../blueprints/social/weekly-planning/channel-plan"
 import { applyPostReview } from "../blueprints/social/weekly-planning/posts"
 import { createBrandReasoner } from "../infrastructure/models/brand-reasoning"
 import { readPlanningRun, recordPlanningModelRun } from "../infrastructure/postgres/weekly-planning-store"
 import { shortlistIdeas } from "../application/weekly-planning/shortlist"
 import { creativeSituations, type SituationWork } from "../blueprints/social/creative/model"
-import { holdWeeklyConcept, saveTeamRecord, saveSituationIdeas, priorBank, claimWeeklyPosts, saveWeeklyPosts, savePostCopy, failWeeklyPosts, readWeeklyPosts } from "../infrastructure/postgres/weekly-posts-store"
+import { saveTeamRecord, saveSituationIdeas, priorBank, claimWeeklyPosts, saveWeeklyPosts, savePostCopy, failWeeklyPosts, readWeeklyPosts } from "../infrastructure/postgres/weekly-posts-store"
 
 export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, budgetMs = OPERATOR_WORKER_BUDGET_MS) {
   const deadline = Date.now() + budgetMs
@@ -27,7 +25,9 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
     if (!claim) return
     const channelPlan = claim.batch.payload.channelPlan
     const exploring = claim.batch.step === "outline" && !!channelPlan?.channels.some(c => c.count > 0) && claim.batch.payload.creative === undefined && creativeExplorationEnabled()
-    const model = exploring ? creativeStageModel("exploration") : postStageModel(claim.batch.step)
+    const pilotReview = claim.batch.step === "review" && claim.batch.payload.team?.pilot
+    const model = pilotReview ? process.env.OPENAI_POST_REVIEW_MODEL?.trim() || teamModel("director").model
+      : exploring ? creativeStageModel("exploration") : postStageModel(claim.batch.step)
     try {
       const run = await readPlanningRun(pool, ownerId, id)
       if (!run) throw Error("Missing owned plan")
@@ -75,7 +75,9 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
               run.payload.basis, postChannels(run, true), { week: run.week }, payload.audienceResearch!)
             const pilot = process.env.UNDA_ACCESS_MODE === "closed-beta" && process.env.META_TRIAL_OWNER_ID === ownerId
             const style = pilot && !process.env.SOCIAL_CREATIVE_DIRECTOR_STYLE ? "curious" : creativeDirectorStyle()
-            payload.team = startTeam(input, payload, style)
+            const compare = pilot && run.week >= "2026-12-21" && run.week <= "2027-01-11"
+              && run.payload.plannedOn >= "2026-12-26" && run.payload.plannedOn < "2027-01-12"
+            payload.team = startTeam(input, payload, style, compare ? run : undefined)
           } else {
             const rules = payload.operatingRules ?? run.payload.operatingRules
             const done = await advanceTeam(payload.team, {
@@ -84,11 +86,8 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
             }, stage => createBrandReasoner(r => recordPlanningModelRun(pool, id, r), teamModel(stage)),
             (key, value) => saveTeamRecord(pool, id, claim.token, key, value),
             payload.outline?.posts.map(post => post.brief.job))
-            if (done && holdForCorrection(payload.team)) {
-              if (!await holdWeeklyConcept(pool, id, claim.token, payload.team)) throw Error("MODEL_LOST_LEASE")
-              return
-            }
-            if (done) finishTeam(payload.team, payload)
+            // Finish the usable commissions together. No rejected concept enters the planner.
+            if (done) finishTeam(payload.team, payload, true)
           }
           if (!await saveWeeklyPosts(pool, id, claim.token, payload, "outline")) throw Error("MODEL_LOST_LEASE")
           continue
@@ -169,10 +168,11 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
         }
         payload.outline = await createPostSchedule(run, reason, payload)
         delete payload.sequenceReview
-        const cadence = channelPlanCadence(payload.channelPlan)
-        step = cadenceTotal(cadence) ? "writing" : "ready"
+        step = payload.outline.posts.length ? "writing" : "ready"
         if (grant && step==="writing" && (!payload.f1 || payload.f1.plannerAudit)) payload.outlineOnly=true
-        if (step === "ready") payload.review = { summary: "ამ კვირაში პოსტები არ იგეგმება. თითოეული არხის მიზეზი გეგმაშია მითითებული.", issues: [] }
+        if (step === "ready") payload.review = { summary: payload.heldConcepts?.length
+          ? "ყველა ჩანაფიქრი გადადებულია. პოსტი არ მომზადებულა."
+          : "ამ კვირაში პოსტები არ იგეგმება. თითოეული არხის მიზეზი გეგმაშია მითითებული.", issues: [] }
       }
       else if (step === "writing") {
         const pending = payload.outline!.posts.map((_, i) => `p${i + 1}`).filter((key) => !payload.copies[key]).slice(0, 3)
@@ -186,8 +186,10 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
         payload.copies = latest!.payload.copies
         if (Object.keys(payload.copies).length === payload.outline!.posts.length) step = "review"
       } else if (step === "review") {
-        const critic = createBrandReasoner((r) => recordPlanningModelRun(pool, id, r), { model: creativeStageModel("critic"), reasoningEffort: "low" })
+        const critic = payload.creative?.mode === "directed" ? undefined :
+          createBrandReasoner((r) => recordPlanningModelRun(pool, id, r), { model: creativeStageModel("critic"), reasoningEffort: "low" })
         step = applyPostReview(payload, await reviewPosts(run, payload, reason, critic))
+        if (step === "ready") delete payload.retainedReview
       }
       if (!await saveWeeklyPosts(pool, id, claim.token, payload, step)) throw Error("MODEL_LOST_LEASE")
       if (step === "ready" || payload.outlineOnly) return
