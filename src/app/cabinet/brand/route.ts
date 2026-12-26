@@ -1,3 +1,4 @@
+import { getReels,postReels } from "./reels"
 import { cabinetStudio } from "../../../infrastructure/postgres/cabinet-studio-store"
 import { cabinetInsights } from "../../../infrastructure/postgres/cabinet-insights-store"
 import {callback,handleSite} from "./analytics"
@@ -22,6 +23,7 @@ import {GET as visualAsset} from "../../api/visuals/assets/route"
 import {POST as generate} from "../../api/visuals/generate/route"
 import {POST as attach} from "../../api/visuals/attach/route"
 export async function GET(request:Request){
+  if(new URL(request.url).searchParams.has("reel"))return getReels(request)
   const op=new URL(request.url).searchParams.get("visual")
   if(op==="list")return visualList(request)
   if(op==="asset")return visualAsset(request)
@@ -29,6 +31,7 @@ export async function GET(request:Request){
 }
 
 export async function POST(request:Request){
+  if(new URL(request.url).searchParams.has("reel"))return postReels(request)
   const op=new URL(request.url).searchParams.get("visual")
   if(op==="generate")return generate(request)
   if(op==="attach")return attach(request)

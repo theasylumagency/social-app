@@ -49,11 +49,11 @@ export type CreativeConcept = {
 }
 export type CreativeProposal = { directions: CreativeConcept[] }
 // Persisted v1 concepts still carry their channel mapping. New ideas are free text.
-export type CreativeDirection = { anchor?: string; series?: string | null; situationIndex?: number; key: string; coreThought: string; platforms: PostChannel[] } & Partial<CreativeConcept>
+export type CreativeDirection = { commission?: import("./team").Commission; anchor?: string; series?: string | null; situationIndex?: number; key: string; coreThought: string; platforms: PostChannel[] } & Partial<CreativeConcept>
 export type CreativeIdeas = { ideas: string[] }
 export type CreativeExploration = {
   id: string
-  mode?: "open"
+  mode?: "open" | "directed"
   input: CreativeInput
   directions: CreativeDirection[]
 }

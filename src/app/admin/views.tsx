@@ -163,7 +163,7 @@ export function PersonView({ detail: d, items, rate, testing }: { detail: Person
         {monthly !== null && rate ? ` ამ თვის ხარჯი გამოწერის თვიური ფასის ${percent(p.monthUsd * rate.rate, monthly)}-ია.` : ""}
         {p.monthUsd > CLIENT_COST_LIMIT_USD ? ` ზღვარი $${CLIENT_COST_LIMIT_USD}-ია.` : ""}</p>
       {d.costs.calls ? <div className="adm-columns">
-        <div><h3>რაში დაიხარჯა</h3><Bars rows={d.costs.byStage.map(s => ({ key: s.key, name: stageLabels[s.key as Stage], usd: s.usd, calls: s.calls }))} /></div>
+        <div><h3>რაში დაიხარჯა</h3><Bars rows={d.costs.byStage.map(s => ({ ...s, name: stageLabels[s.key as Stage] }))} /></div>
         <div><h3>თვეების მიხედვით</h3><Bars rows={d.months.slice(0, 6).map(m => ({ key: m.key, name: monthName(m.key), usd: m.usd }))} /></div>
       </div> : <p className="adm-quiet">მოდელები ჯერ არ გამოუყენებია.</p>}
       <Gaps costs={d.costs} />
@@ -235,38 +235,43 @@ export function MoneyView({ current, recent, testOrders, testing, testCredits }:
 
 // ---- Costs ------------------------------------------------------------------------
 
-function Bars({ rows }: { rows: { key: string; name: string; usd: number; calls?: number }[] }) {
+function measuredUsd(row: { usd: number; calls?: number; missingCalls?: number }) {
+  if (!row.missingCalls) return usd(row.usd)
+  return row.missingCalls === row.calls ? "უცნობია" : "≥ " + usd(row.usd)
+}
+function Bars({ rows }: { rows: { key: string; name: string; usd: number; calls?: number; missingCalls?: number }[] }) {
   const top = Math.max(...rows.map(r => r.usd), 0)
   return <ul className="adm-bars">{rows.map(r => <li key={r.key} title={r.calls === undefined ? undefined : number(r.calls) + " გამოძახება"}>
-    <span>{r.name}</span><strong>{usd(r.usd)}</strong><i aria-hidden="true" style={{ width: top ? Math.max(r.usd / top * 100, r.usd ? 0.6 : 0) + "%" : 0 }} /></li>)}</ul>
+    <span>{r.name}</span><strong>{measuredUsd(r)}</strong><i aria-hidden="true" style={{ width: top ? Math.max(r.usd / top * 100, r.usd ? 0.6 : 0) + "%" : 0 }} /></li>)}</ul>
 }
 function Gaps({ costs }: { costs: CostSummary }) {
   if (!costs.unpriced.length && !costs.unmeteredCalls) return null
   return <div className="adm-gaps">
-    {costs.unpriced.map(m => <p key={m.model} role="alert"><strong>{m.model}</strong>: ფასი არ ვიცით, {number(m.calls)} გამოძახება ჯამში არ შედის. ფასი ემატება ფაილში prices.ts.</p>)}
-    {!!costs.unmeteredCalls && <p>{number(costs.unmeteredCalls)} გამოძახებაზე OpenAI-მ ტოკენები არ დააბრუნა, ძირითადად შეწყვეტის გამო. რეალური ანგარიში შეიძლება ოდნავ მეტი იყოს.</p>}
+    {costs.unpriced.map(m => <p key={m.model} role="alert"><strong>{m.model}</strong> · {number(m.calls)} გამოძახების ხარჯი ვერ გამოვთვალეთ. ეს თანხა ჯამში არ შედის.</p>)}
+    {!!costs.unmeteredCalls && <p>{number(costs.unmeteredCalls)} გამოძახების მონაცემები პროვაიდერმა არ დააბრუნა. რეალური ხარჯი შეიძლება მეტი იყოს.</p>}
   </div>
 }
 function DayChart({ month, costs }: { month: Month; costs: CostSummary }) {
   const values = new Map(costs.byDay.map(d => [d.key, d])), top = Math.max(...costs.byDay.map(d => d.usd), 0)
-  const days = Array.from({ length: month.days }, (_, i) => { const key = `${month.key}-${String(i + 1).padStart(2, "0")}`; return { key, n: i + 1, usd: values.get(key)?.usd ?? 0, calls: values.get(key)?.calls ?? 0 } })
+  const days = Array.from({ length: month.days }, (_, i) => { const key = `${month.key}-${String(i + 1).padStart(2, "0")}`; return { key, n: i + 1, usd: values.get(key)?.usd ?? 0, calls: values.get(key)?.calls ?? 0, missingCalls: values.get(key)?.missingCalls ?? 0 } })
   const name = new Date(month.key + "-15T00:00:00Z").toLocaleDateString("ka-GE", { timeZone: "UTC", month: "long" })
   const peak = days.find(d => d.usd === top && top > 0)
   return <figure className="adm-chart"><figcaption>ხარჯი დღეების მიხედვით{peak && <span>ყველაზე მეტი {peak.n} რიცხვში: {usd(peak.usd)}</span>}</figcaption>
-    <ol>{days.map(d => <li key={d.key} tabIndex={d.usd ? 0 : undefined}><i style={{ height: top ? d.usd / top * 100 + "%" : 0 }} />
-      <span className="adm-tip">{d.n} {name}: {usd(d.usd)}, {number(d.calls)} გამოძახება</span><b aria-hidden="true">{d.n === 1 || d.n % 5 === 0 ? d.n : ""}</b></li>)}</ol></figure>
+    <ol>{days.map(d => <li key={d.key} tabIndex={d.calls ? 0 : undefined}><i style={{ height: top ? d.usd / top * 100 + "%" : 0 }} />
+      <span className="adm-tip">{d.n} {name}: {measuredUsd(d)}, {number(d.calls)} გამოძახება</span><b aria-hidden="true">{d.n === 1 || d.n % 5 === 0 ? d.n : ""}</b></li>)}</ol></figure>
 }
 export function CostsView({ costs: c, month, current, rate, images, pilot = false }: {
   costs: MonthCosts; month: Month; current: string; rate: Rate; images?: ImageSummary; pilot?: boolean
 }) {
   const s = c.summary, people = s.byOwner.filter(o => o.usd > 0 || o.key !== NO_OWNER)
+  const missingCalls = s.unmeteredCalls + s.unpriced.reduce((n, m) => n + m.calls, 0)
   const averageStudy = c.studies.finished ? c.studies.usd / c.studies.finished : null
   return <>
     <Head title="ხარჯი"><nav className="adm-month" aria-label="თვე">
       <Link href={"/admin/costs?month=" + month.previous} aria-label="წინა თვე">←</Link><strong>{monthName(month.key)}</strong>
       {month.key < current ? <Link href={"/admin/costs?month=" + month.next} aria-label="შემდეგი თვე">→</Link> : <span aria-hidden="true">→</span>}</nav></Head>
     <dl className="adm-figures">
-      <div><dt>სულ მოდელებში</dt><dd>{usd(s.usd)}</dd><small>{rate ? `დაახლოებით ${gel(Math.round(s.usd * rate.rate))} · ` : ""}წინა თვეში {usd(c.previousUsd)}</small></div>
+      <div><dt>სულ მოდელებში</dt><dd>{measuredUsd({ ...s, missingCalls })}</dd><small>{rate && !missingCalls ? `დაახლოებით ${gel(Math.round(s.usd * rate.rate))} · ` : ""}წინა თვეში {usd(c.previousUsd)}</small></div>
       <div><dt>ერთი უფასო კვლევა</dt><dd>{averageStudy === null ? "—" : usd(averageStudy)}</dd><small>{c.studies.finished ? `დასრულდა ${c.studies.finished}, საშუალო ფასი` : "ამ თვეში არ დასრულებულა"}</small></div>
       <div><dt>ერთი გადამხდელის მოყვანა</dt><dd>{c.converted ? usd(s.freeStudyUsd / c.converted) : "—"}</dd><small>{c.converted ? `კვლევების ხარჯი გაყოფილი ${c.converted} ახალ გადამხდელზე` : `კვლევებში ${usd(s.freeStudyUsd)}, ახალი გადამხდელი არ არის`}</small></div>
       <div><dt>უარყოფილ პასუხებზე</dt><dd>{usd(s.rejectedUsd)}</dd><small>{percent(s.rejectedUsd, s.usd)} · {number(s.rejectedCalls)} პასუხმა შემოწმება ვერ გაიარა</small></div>
@@ -276,19 +281,19 @@ export function CostsView({ costs: c, month, current, rate, images, pilot = fals
     {s.calls ? <>
       <DayChart month={month} costs={s} />
       <div className="adm-columns">
-        <section><h2>რაში</h2><Bars rows={s.byStage.map(x => ({ key: x.key, name: stageLabels[x.key as Stage], usd: x.usd, calls: x.calls }))} /></section>
-        <section><h2>რომელ მოდელში</h2><Bars rows={s.byModel.map(x => ({ key: x.key, name: x.key, usd: x.usd, calls: x.calls }))} /></section>
+        <section><h2>რაში</h2><Bars rows={s.byStage.map(x => ({ ...x, name: stageLabels[x.key as Stage] }))} /></section>
+        <section><h2>რომელ მოდელში</h2><Bars rows={s.byModel.map(x => ({ ...x, name: x.key }))} /></section>
       </div>
       <section className="adm-block"><h2>ვისზე</h2><table className="adm-table">
         <thead><tr><th scope="col">ადამიანი</th><th scope="col">ტარიფი</th><th scope="col" className="num">გამოძახება</th><th scope="col" className="num">ხარჯი</th><th scope="col" className="num">ფასის წილი</th></tr></thead>
         <tbody>{people.map(o => { const p = c.people.get(o.key), monthly = p?.plan && p.period ? monthlyGel(p.plan, p.period) : null
           return <tr key={o.key || "deleted"}><th scope="row">{p ? <Link href={personLink(o.key)}>{p.name}</Link> : "წაშლილი ანგარიშები"}{p && <small>{p.email}</small>}</th>
             <td data-label="ტარიფი">{p?.plan ? `${planName(p.plan)}, ${p.period ? periodName(p.period) + " · სატესტო" : "პერსონალური შეთავაზება"}` : p ? "უფასო" : "—"}</td><td data-label="გამოძახება" className="num">{number(o.calls)}</td>
-            <td data-label="ხარჯი" className="num"><Cost value={o.usd} /></td>
-            <td data-label="ფასის წილი" className="num" data-none={!monthly || !rate || undefined}>{monthly && rate ? percent(o.usd * rate.rate, monthly) : "—"}</td></tr> })}</tbody>
+            <td data-label="ხარჯი" className="num">{o.missingCalls ? measuredUsd(o) : <Cost value={o.usd} />}</td>
+            <td data-label="ფასის წილი" className="num" data-none={!monthly || !rate || undefined}>{monthly && rate && !o.missingCalls ? percent(o.usd * rate.rate, monthly) : "—"}</td></tr> })}</tbody>
       </table></section>
     </> : <p className="adm-quiet">ამ თვეში მოდელები არ გამოუყენებიათ.</p>}
-    <p className="adm-foot">თანხა ტოკენებიდან და OpenAI-ის ფასებიდანაა გამოთვლილი, ზუსტი ანგარიში OpenAI-ის კაბინეტშია. დღეები თბილისის დროითაა.
+    <p className="adm-foot">თანხას პროვაიდერების მიერ დაბრუნებული ტოკენების რაოდენობითა და შესაბამისი ტარიფებით ვაფასებთ. ზუსტი თანხა შეამოწმეთ OpenAI-ისა და Google-ის ანგარიშებში. დღეები თბილისის დროითაა.
       {rate ? ` ეროვნული ბანკის კურსი ${rate.date}: $1\u00a0=\u00a0${rate.rate}\u00a0₾.` : " ეროვნული ბანკის კურსი ახლა მიუწვდომელია, ამიტომ ლარის რიცხვები დამალულია."}</p>
   </>
 }

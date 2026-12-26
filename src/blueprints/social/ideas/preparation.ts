@@ -15,7 +15,7 @@ export type PreparationTask = {
 /** Only the reviewed fragment in the current exploration is a candidate. */
 export function planningCandidates(payload: PostsPayload, at: string, brandId: string) {
   const creative = payload.creative
-  if (creative?.mode !== "open" || !payload.ideaBank) return []
+  if (!creative?.mode || !payload.ideaBank) return []
   const bank = payload.ideaBank
   const count = new Map<string, number>()
   for (const row of bank) count.set(row.key, (count.get(row.key) ?? 0) + 1)
@@ -89,12 +89,12 @@ export function preparationDeadline(deadline: string, week: string, dayOffset: n
  */
 export function preparationTasks(payload: PostsPayload, week: string, brandId: string, at: string, plannedOn?: string): PreparationTask[] {
   const creative = payload.creative
-  if (!payload.outline || (creative && creative.mode !== "open" && !payload.ideaBank)) return []
+  if (!payload.outline || (creative && !creative.mode && !payload.ideaBank)) return []
   const candidates = planningCandidates(payload, at, brandId)
   const groups = new Map<string, PreparationTask>()
   const families = new Map<string, string>()
   payload.outline.posts.forEach((post, i) => {
-    if (post.creativeDirectionKey == null) return
+    if (post.creativeDirectionKey == null && creative?.mode !== "directed") return
     const postKey = "p" + (i + 1)
     const row = candidates.find(r => r.key === post.creativeDirectionKey)
     const direction = creative?.directions.find(d => d.key === post.creativeDirectionKey)
@@ -102,7 +102,11 @@ export function preparationTasks(payload: PostsPayload, week: string, brandId: s
     const known = family && families.get(family)
     const dayValid = validDay(week) && Number.isInteger(post.dayOffset) && post.dayOffset >= 0 && post.dayOffset <= 6
     const day = dayValid ? new Date(Date.parse(week) + post.dayOffset * 86400000).toISOString().slice(0, 10) : week
-    if (!row || !family || !direction || !dayValid || (known && known !== row.key) ||
+    const job = direction?.commission
+    const wrongJob = creative?.mode === "directed" && (!job || known || post.directionKey !== job.directionKey ||
+      post.channels.length !== 1 || post.channels[0]?.channel !== job.channel || post.consideration?.boost?.signal !== job.signal ||
+      (job.purpose !== "sale" && post.consideration?.purchaseStep !== null))
+    if (wrongJob || !row || !family || !direction || !dayValid || (known && known !== row.key) ||
         post.channels.some(c => !direction.platforms.includes(c.channel))) {
       groups.set(postKey, {
         id: postKey + "-0", postKeys: [postKey], ideaIds: [], owner: "editor", invalid: true, deadline: day,

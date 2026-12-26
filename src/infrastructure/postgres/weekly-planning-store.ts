@@ -82,6 +82,9 @@ export async function readPlanningView(pool: Pool, ownerId: string, brandId: str
   const previousId = approved.rows[0]?.id
   const [approvedPosts, approvedAssets] = previousId && previousId !== run?.id ? await Promise.all([readWeeklyPosts(pool, ownerId, previousId), listPostAssets(pool, ownerId, previousId)]) : [null, []]
   const preparation = run && posts ? preparationView(run, posts.payload, assets) : []
+  // The raw creative notebook stays server-side, including on an in-flight retry.
+  if (posts) delete posts.payload.team
+  if (approvedPosts) delete approvedPosts.payload.team
   return { run, posts, assets, preparation, approvedPosts, approvedAssets, approved: approved.rows[0] ? fromRow(approved.rows[0]) : null, history: history.rows.map((r) => ({ id: r.id, version: r.version, status: r.status, updatedAt: r.updated_at.toISOString(), objective: r.objective })), basis: foundation, stale: !!run && (run.payload.socialStrategy?.id !== strategy.active?.id || !run.payload.socialStrategy || run.payload.basis.sessionId !== foundation?.sessionId || run.payload.basis.revision !== foundation.revision) }
 }
 

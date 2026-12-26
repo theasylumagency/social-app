@@ -46,9 +46,12 @@ export function validatePostEditorialReview(review: PostEditorialReview, posts: 
 }
 
 /** Safety and quality remain separate records; only actionable repair feedback is consolidated. */
-export function consolidatePostReviews(safety: PostsReview, editorial: PostEditorialReview): PostsReview {
+export function consolidatePostReviews(safety: PostsReview, editorial: PostEditorialReview, directed = false): PostsReview {
   return { ...safety, editorial, issues: [...safety.issues, ...editorial.posts.flatMap((p) => p.issues.map((i) => ({
-    postKey: p.postKey, severity: "blocking" as const, message: `${i.observedText} — ${i.repairInstruction}`,
+    postKey: p.postKey, // A taste rating cannot send a director's concept into the repair loop.
+    // Rule compliance, language and the commissioned task remain enforceable.
+    severity: directed && i.dimension !== "taskFit" && i.dimension !== "brandFidelity"
+      ? "advisory" as const : "blocking" as const, message: `${i.observedText} — ${i.repairInstruction}`,
   })))] }
 }
 

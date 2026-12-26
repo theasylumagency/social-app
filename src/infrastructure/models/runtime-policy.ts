@@ -9,6 +9,23 @@ export const OPERATOR_LEASE_MS = 600_000
 type ModelEnvironment = Record<string, string | undefined>
 const configured = (env: ModelEnvironment, key: string) => env[key]?.trim() || undefined
 export const creativeExplorationEnabled = (env: ModelEnvironment = process.env) => configured(env, "SOCIAL_CREATIVE_ENABLED")?.toLowerCase() !== "false"
+export const creativeTeamEnabled = (env: ModelEnvironment = process.env) =>
+  creativeExplorationEnabled(env) && configured(env, "SOCIAL_CREATIVE_TEAM_ENABLED")?.toLowerCase() !== "false"
+
+/** Only new batches can opt into a different creative director. */
+export function creativeDirectorStyle(env: ModelEnvironment = process.env): import("../../blueprints/social/creative/team").DirectorStyle {
+  const style = configured(env, "SOCIAL_CREATIVE_DIRECTOR_STYLE")?.toLowerCase()
+  return style === "bold" || style === "curious" ? style : "original"
+}
+
+export function teamModel(stage: import("../../blueprints/social/creative/team").TeamStage, env: ModelEnvironment = process.env) {
+  if (stage === "director" || stage === "finish" || stage === "repair")
+    return { model: configured(env, "OPENAI_CREATIVE_DIRECTOR_MODEL") ?? studyModel("strategy", env).model, reasoningEffort: "medium" as const }
+  const model = stage === "brief" ? postStageModel("outline", env)
+    : creativeStageModel(stage === "check" || stage === "recheck" ? "critic" : "exploration", env)
+  return { model, reasoningEffort: "low" as const }
+}
+
 export function creativeStageModel(stage: "exploration" | "critic", env: ModelEnvironment = process.env) {
   return configured(env, stage === "exploration" ? "OPENAI_CREATIVE_MODEL" : "OPENAI_CREATIVE_CRITIC_MODEL") ?? postStageModel(stage === "exploration" ? "writing" : "review", env)
 }

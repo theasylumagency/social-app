@@ -80,11 +80,11 @@ export function orderToday(items: TodayItem[]): TodayItem[] {
 
 // ---- Model costs -------------------------------------------------------------
 
-export const STAGES = ["study", "strategy", "week", "ideas", "posts", "notes", "images", "voice", "site"] as const
+export const STAGES = ["study", "strategy", "week", "ideas", "posts", "notes", "images", "videos", "voice", "site"] as const
 export type Stage = typeof STAGES[number]
 export const stageLabels: Record<Stage, string> = {
   study: "ბრენდის კვლევა", strategy: "სტრატეგია", week: "კვირის გეგმა", ideas: "იდეები და რედაქტორი",
-  posts: "პოსტები", notes: "შენიშვნები", images: "სურათები", voice: "ხმის ამოცნობა", site: "საიტის წაკითხვა",
+  posts: "პოსტები", notes: "შენიშვნები", images: "სურათები", videos: "ვიდეოები", voice: "ხმის ამოცნობა", site: "საიტის წაკითხვა",
 }
 
 export type UsageRow = UsageCounts & {
@@ -93,7 +93,7 @@ export type UsageRow = UsageCounts & {
   freeStudy: boolean; metered: boolean; calls: number
 }
 
-type Slice = { key: string; usd: number; calls: number }
+type Slice = { key: string; usd: number; calls: number; missingCalls: number }
 export type CostSummary = {
   usd: number; calls: number
   /** Answers that our own checks refused. They were paid for. */
@@ -111,23 +111,26 @@ export const NO_OWNER = ""
 export function summarizeCosts(rows: readonly UsageRow[]): CostSummary {
   const day = new Map<string, Slice>(), stage = new Map<string, Slice>(), model = new Map<string, Slice>()
   const owner = new Map<string, Slice>(), brand = new Map<string, Slice>(), unpriced = new Map<string, number>()
-  const add = (map: Map<string, Slice>, key: string, usd: number, calls: number) => {
-    const slice = map.get(key) ?? { key, usd: 0, calls: 0 }
-    slice.usd += usd; slice.calls += calls; map.set(key, slice)
+  const add = (map: Map<string, Slice>, key: string, cost: number | null, calls: number) => {
+    const slice = map.get(key) ?? { key, usd: 0, calls: 0, missingCalls: 0 }
+    if (cost === null) slice.missingCalls += calls
+    else slice.usd += cost
+    slice.calls += calls; map.set(key, slice)
   }
   const total: CostSummary = { usd: 0, calls: 0, rejectedUsd: 0, rejectedCalls: 0, freeStudyUsd: 0, unmeteredCalls: 0,
     unpriced: [], byDay: [], byStage: [], byModel: [], byOwner: [], byBrand: [] }
   for (const row of rows) {
-    const cost = usageCost(row)
+    // A known web search charge may survive a missing token report.
+    const cost = row.metered || row.searches || row.seconds ? usageCost(row) : null
     if (cost === null && row.metered) unpriced.set(row.model, (unpriced.get(row.model) ?? 0) + row.calls)
     const usd = cost ?? 0
     total.usd += usd; total.calls += row.calls
     if (!row.metered) total.unmeteredCalls += row.calls
     if (row.outcome === "rejected") { total.rejectedUsd += usd; total.rejectedCalls += row.calls }
     if (row.freeStudy) total.freeStudyUsd += usd
-    add(day, row.day, usd, row.calls); add(stage, row.stage, usd, row.calls); add(model, row.model, usd, row.calls)
-    add(owner, row.ownerId ?? NO_OWNER, usd, row.calls)
-    if (row.brandId) add(brand, row.brandId, usd, row.calls)
+    add(day, row.day, cost, row.calls); add(stage, row.stage, cost, row.calls); add(model, row.model, cost, row.calls)
+    add(owner, row.ownerId ?? NO_OWNER, cost, row.calls)
+    if (row.brandId) add(brand, row.brandId, cost, row.calls)
   }
   const largest = (map: Map<string, Slice>) => [...map.values()].sort((a, b) => b.usd - a.usd || a.key.localeCompare(b.key))
   return { ...total, unpriced: [...unpriced].map(([name, calls]) => ({ model: name, calls })),

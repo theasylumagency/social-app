@@ -1,8 +1,9 @@
+import { advanceTeam, finishTeam, holdForCorrection, startTeam } from "../application/weekly-planning/team"
 import { cadenceTotal } from "../blueprints/social/weekly-planning/posts"
 import { auditOmissions, advanceAssessment, freshF1, nextWave, exploreF1 } from "../application/weekly-planning/f1"
 import { advanceIdeaQueue, startIdeaQueue } from "../application/weekly-planning/idea-bank"
 import { freeGrant, hasDraftSubscription as hasSubscription } from "../infrastructure/postgres/studio-access"
-import { MODEL_STAGE_RESERVE_MS, OPERATOR_WORKER_BUDGET_MS, modelFailure, postStageModel, creativeExplorationEnabled, creativeStageModel } from "../infrastructure/models/runtime-policy"
+import { MODEL_STAGE_RESERVE_MS, OPERATOR_WORKER_BUDGET_MS, modelFailure, postStageModel, creativeTeamEnabled, creativeDirectorStyle, teamModel, creativeExplorationEnabled, creativeStageModel } from "../infrastructure/models/runtime-policy"
 import type { Pool } from "pg"
 import { createPostSchedule, writePost, reviewPosts, postChannels } from "../application/weekly-planning/posts"
 import { completeSituations, exploreCreativeDirections, exploreSituation, nextSituations, researchAudienceSituations } from "../application/weekly-planning/creative"
@@ -14,7 +15,7 @@ import { createBrandReasoner } from "../infrastructure/models/brand-reasoning"
 import { readPlanningRun, recordPlanningModelRun } from "../infrastructure/postgres/weekly-planning-store"
 import { shortlistIdeas } from "../application/weekly-planning/shortlist"
 import { creativeSituations, type SituationWork } from "../blueprints/social/creative/model"
-import { saveSituationIdeas, priorBank, claimWeeklyPosts, saveWeeklyPosts, savePostCopy, failWeeklyPosts, readWeeklyPosts } from "../infrastructure/postgres/weekly-posts-store"
+import { holdWeeklyConcept, saveTeamRecord, saveSituationIdeas, priorBank, claimWeeklyPosts, saveWeeklyPosts, savePostCopy, failWeeklyPosts, readWeeklyPosts } from "../infrastructure/postgres/weekly-posts-store"
 
 export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, budgetMs = OPERATOR_WORKER_BUDGET_MS) {
   const deadline = Date.now() + budgetMs
@@ -56,6 +57,39 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
       if (step === "outline") {
         if (!payload.channelPlan) {
           payload.channelPlan = await createChannelPlan(run, reason, payload)
+          if (!await saveWeeklyPosts(pool, id, claim.token, payload, "outline")) throw Error("MODEL_LOST_LEASE")
+          continue
+        }
+        // A resumed batch keeps its protocol, even across a rollout. The free
+        // study grant never authorises a new paid team or an expansion.
+        const inTeam = payload.needsCommissions || (payload.team && !payload.team.complete)
+        if (inTeam && (grant || !creativeExplorationEnabled())) {
+          await failWeeklyPosts(pool, id, claim.token)
+          return
+        }
+        if (inTeam || (exploring && !grant && !payload.situationWork && !payload.f1 && creativeTeamEnabled())) {
+          if (!payload.audienceResearch && !payload.creative) {
+            payload.audienceResearch = await researchAudienceSituations(run.payload.basis, reason)
+          } else if (!payload.team || payload.team.complete) {
+            const input = payload.creative?.input ?? compileCreativeInput(
+              run.payload.basis, postChannels(run, true), { week: run.week }, payload.audienceResearch!)
+            const pilot = process.env.UNDA_ACCESS_MODE === "closed-beta" && process.env.META_TRIAL_OWNER_ID === ownerId
+            const style = pilot && !process.env.SOCIAL_CREATIVE_DIRECTOR_STYLE ? "curious" : creativeDirectorStyle()
+            payload.team = startTeam(input, payload, style)
+          } else {
+            const rules = payload.operatingRules ?? run.payload.operatingRules
+            const done = await advanceTeam(payload.team, {
+              brandId: run.brandId, week: run.week, objective: run.payload.objective,
+              directions: run.payload.directions, ...(rules ? { operatingRules: rules } : {}),
+            }, stage => createBrandReasoner(r => recordPlanningModelRun(pool, id, r), teamModel(stage)),
+            (key, value) => saveTeamRecord(pool, id, claim.token, key, value),
+            payload.outline?.posts.map(post => post.brief.job))
+            if (done && holdForCorrection(payload.team)) {
+              if (!await holdWeeklyConcept(pool, id, claim.token, payload.team)) throw Error("MODEL_LOST_LEASE")
+              return
+            }
+            if (done) finishTeam(payload.team, payload)
+          }
           if (!await saveWeeklyPosts(pool, id, claim.token, payload, "outline")) throw Error("MODEL_LOST_LEASE")
           continue
         }

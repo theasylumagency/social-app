@@ -127,7 +127,7 @@ export class PostgresSocialPublicationStore implements SocialPublicationStore {
       // Recheck under the same batch lock as uploads, so a replacement image
       // between the initial request and this transaction cannot inherit consent.
       const batch = approved.rows[0]!
-      if (batch.payload.ideaBank || batch.payload.creative?.mode === "open"
+      if (batch.payload.ideaBank || batch.payload.creative?.mode
         || batch.payload.outline?.posts.some(p => needsClientOriginal(p, batch.visual_brand))) {
         const run = { id: input.sourceRunId, brandId: input.brandId, ownerId: input.ownerId, week: batch.week, version: batch.version, visualBrand: batch.visual_brand }
         const checks = preparationView(run, batch.payload, await listPostAssets(client, input.ownerId, input.sourceRunId))

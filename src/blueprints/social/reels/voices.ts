@@ -1,0 +1,36 @@
+// Stock selections observed in Google Flow's Omni Flash voice library, Dec 2026.
+// Their descriptive traits guide the separate API path. These are NOT API IDs.
+export const flowVoices: readonly { name: string; description: string }[] = [
+  { name: "Achernar", description: "ქალის რბილი, მაღალი ხმა" },
+  { name: "Achird", description: "კაცის მეგობრული, საშუალო სიმაღლის ხმა" },
+  { name: "Algenib", description: "კაცის დაბალი, ხრინწიანი ხმა" },
+  { name: "Algieba", description: "კაცის თავისუფალი, ოდნავ დაბალი ხმა" },
+  { name: "Alnilam", description: "კაცის მტკიცე, ოდნავ დაბალი ხმა" },
+  { name: "Aoede", description: "ქალის მსუბუქი, ხალისიანი, საშუალო სიმაღლის ხმა" },
+  { name: "Autonoe", description: "ქალის ნათელი, საშუალო სიმაღლის ხმა" },
+  { name: "Callirrhoe", description: "ქალის ბუნებრივი, ლაღი, საშუალო სიმაღლის ხმა" },
+  { name: "Charon", description: "კაცის დაბალი ხმა, მშვიდი და განმარტებითი საუბრის მანერა" },
+  { name: "Despina", description: "ქალის მდორე, თანაბარი, საშუალო სიმაღლის ხმა" },
+  { name: "Enceladus", description: "კაცის დაბალი ხმა, რომელსაც სუნთქვა მსუბუქად დაჰყვება" },
+  { name: "Erinome", description: "ქალის მკაფიო, საშუალო სიმაღლის ხმა" },
+  { name: "Fenrir", description: "ახალგაზრდა კაცის ემოციური, ადვილად აღტაცებული ხმა" },
+  { name: "Gacrux", description: "მოწიფული ქალის საშუალო სიმაღლის ხმა" },
+  { name: "Iapetus", description: "კაცის მკაფიო, ოდნავ დაბალი ხმა" },
+  { name: "Kore", description: "ქალის მტკიცე, საშუალო სიმაღლის ხმა" },
+  { name: "Laomedeia", description: "ქალის მხნე, ოდნავ მაღალი ხმა" },
+  { name: "Leda", description: "ქალის ახალგაზრდული, ოდნავ მაღალი ხმა" },
+  { name: "Orus", description: "კაცის მტკიცე, ოდნავ დაბალი ხმა" },
+  { name: "Puck", description: "კაცის ხალისიანი, საშუალო სიმაღლის ხმა" },
+  { name: "Pulcherrima", description: "გენდერულად ნეიტრალური, ოდნავ მაღალი ხმა, პირდაპირი მიმართვის მანერა" },
+  { name: "Rasalgethi", description: "კაცის საშუალო სიმაღლის ხმა, განმარტებითი საუბრის მანერა" },
+  { name: "Sadachbia", description: "კაცის ცოცხალი, დაბალი ხმა" },
+  { name: "Sadaltager", description: "კაცის საშუალო სიმაღლის ხმა, საქმეში ჩახედული ადამიანის საუბრის მანერა" },
+  { name: "Schedar", description: "კაცის თანაბარი, ოდნავ დაბალი ხმა" },
+  { name: "Sulafat", description: "ქალის თბილი, საშუალო სიმაღლის ხმა" },
+  { name: "Umbriel", description: "კაცის დაბალი, რბილად მჟღერი ხმა" },
+  { name: "Vindemiatrix", description: "ქალის ნაზი, საშუალო სიმაღლის ხმა" },
+  { name: "Zephyr", description: "ქალის ნათელი, ოდნავ მაღალი ხმა" },
+  { name: "Zubenelgenubi", description: "კაცის ოდნავ დაბალი ხმა, უშუალო სასაუბრო მანერა" },
+]
+
+export const isFlowVoice = (name: string) => flowVoices.some(v => v.name === name)

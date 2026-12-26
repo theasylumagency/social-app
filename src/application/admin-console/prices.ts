@@ -46,6 +46,8 @@ export type UsageCounts = {
   /** Audio length of calls that returned no token counts. */
   seconds: number
   searches?: number
+  /** Summed list-price estimate captured at request time for Gemini video jobs. */
+  invoiceUsd?: number | null
 }
 
 /** OpenAI web search, USD per call. Checked on 24 December 2026. Page content is billed as input tokens. */
@@ -53,6 +55,11 @@ export const WEB_SEARCH_USD = 0.01
 
 /** Null means that the model has no known price, never that the call was free. */
 export function usageCost(u: UsageCounts, prices: readonly ModelPrice[] = MODEL_PRICES): number | null {
+  // The video creator and observer have different modality rates. Their stored
+  // estimates already include thinking tokens and must not go through OpenAI rates.
+  if (u.model === "gemini-omni-1.2-flash" || u.model === "gemini-3.5-flash-lite") {
+    return typeof u.invoiceUsd === "number" && Number.isFinite(u.invoiceUsd) && u.invoiceUsd >= 0 ? u.invoiceUsd : null
+  }
   const p = priceFor(u.model, u.day, prices)
   if (!p) return null
   const written = Math.min(u.cacheWrite, u.input)

@@ -1,5 +1,7 @@
 # Idea review, storage and publication
 
+> ახალი ფასიანი კვირის დაგეგმვისას გამოიყენება [კრეატიული გუნდის განახლებული პრინციპები](creative-team-v3.md). ქვემოთ აღწერილია წინა მიდგომა.
+
 The paid weekly worker captures 2–3 ideas per buyer situation, then enlists
 a strategist to choose distinct candidates across the entire pool and eligible
 recalls. Only the shortlist enters review batches of up to six. The worker

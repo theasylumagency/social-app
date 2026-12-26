@@ -25,18 +25,20 @@ export async function readUsage(db: Db, scope: { from?: string; to?: string; own
   const { rows } = await db.query<{
     day: string; owner_id: string | null; brand_id: string | null; stage: Stage; model: string
     outcome: UsageRow["outcome"]; free_study: boolean; metered: boolean; long: boolean; calls: number
-    input: string; cached: string; written: string; output: string; seconds: string; searches: number
+    invoice_usd: string | null; input: string; cached: string; written: string; output: string; seconds: string; searches: number
   }>(`SELECT to_char(occurred_at AT TIME ZONE 'Asia/Tbilisi','YYYY-MM-DD') AS day, owner_id, brand_id, stage, model, outcome,
       free_study, metered, input_tokens>$5 AS long, count(*)::int AS calls, sum(input_tokens) AS input, sum(cached_tokens) AS cached,
       sum(cache_write_tokens) AS written, sum(output_tokens) AS output, coalesce(sum(audio_seconds),0) AS seconds,
-      sum(search_calls)::int AS searches
+      sum(search_calls)::int AS searches, sum(invoice_usd) FILTER (WHERE stage='videos' AND metered) AS invoice_usd
     FROM model_usage
     WHERE ($1::timestamptz IS NULL OR occurred_at>=$1) AND ($2::timestamptz IS NULL OR occurred_at<$2)
       AND ($3::text IS NULL OR owner_id=$3) AND ($4::boolean IS NULL OR free_study=$4)
-    GROUP BY 1,2,3,4,5,6,7,8,9`,
+    -- A missing video estimate cannot disappear into a priced group.
+    GROUP BY 1,2,3,4,5,6,7,8,9,(invoice_usd IS NULL)`,
   [scope.from ?? null, scope.to ?? null, scope.owner ?? null, scope.freeStudy ?? null, LONG_CONTEXT_TOKENS])
   return rows.map(r => ({
     day: r.day, ownerId: r.owner_id, brandId: r.brand_id, stage: r.stage, model: r.model, outcome: r.outcome,
+    invoiceUsd: r.invoice_usd === null ? null : Number(r.invoice_usd),
     freeStudy: r.free_study, metered: r.metered, long: r.long, calls: r.calls,
     input: Number(r.input), cached: Number(r.cached), cacheWrite: Number(r.written), output: Number(r.output), seconds: Number(r.seconds), searches: r.searches,
   }))

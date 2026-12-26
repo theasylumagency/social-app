@@ -42,7 +42,7 @@ test("rejects empty, wrong-format and truncated JPEG input", () => {
 
 test("CLI prints only a local text preview and distinguishes output estimate from spend", () => {
   const file = fileURLToPath(new URL("../scripts/omni/preview.mts", import.meta.url))
-  const output = execFileSync(process.execPath, ["--import", "tsx", file], { encoding: "utf8", env: {} })
+  const output = execFileSync(process.execPath, ["--import", "tsx", file], { encoding: "utf8", env: { NODE_ENV: "test" } })
   assert.equal(videoOutputUsd, 0.69504)
   assert.ok(output.includes(speech))
   assert.ok(output.includes("$0.69504"))

@@ -36,17 +36,21 @@ const obj = (properties: Record<string, unknown>) => ({ type: "object", addition
 const list = (items: unknown) => ({ type: "array", items })
 const one = (...values: string[]) => ({ type: "string", enum: values })
 const maybe = (...values: string[]) => ({ ...optional, enum: [...values, null] })
+const findingsSchema = list(obj({ component: one(...COMPONENTS), reason: one(...HARD, ...SOFT), note: string, fix: optional }))
+const checksSchema = list(one(...IDEA_CHECKS))
+const claimsSchema = list(obj({ text: string, kind: one("explicit", "implicit"), type: one(...CLAIM_TYPES), evidenceRef: optional }))
+export const CONCEPT_CHECK_SCHEMA: JsonSchema = obj({ claims: claimsSchema, checks: checksSchema, findings: findingsSchema })
 export const IDEA_REVIEW_SCHEMA: JsonSchema = obj({ reviews: list(obj({
   key: string,
   components: obj({
     insight: optional, product: optional, moment: optional, audience: optional, frame: optional, cta: optional, measurement: optional,
-    claims: list(obj({ text: string, kind: one("explicit", "implicit"), type: one(...CLAIM_TYPES), evidenceRef: optional })),
+    claims: claimsSchema,
   }),
   insightBasis: maybe("observed", "assumed"),
   measurementScope: maybe("idea", "campaign"),
   strategy: obj({ priority: one("use", "reserve", "pass"), purpose: string, rationale: string }),
-  checks: list(one(...IDEA_CHECKS)),
-  findings: list(obj({ component: one(...COMPONENTS), reason: one(...HARD, ...SOFT), note: string, fix: optional })),
+  checks: checksSchema,
+  findings: findingsSchema,
   signals: list(string),
   revisitOn: optional,
 })) })

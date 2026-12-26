@@ -43,6 +43,16 @@ export async function saveWeeklyPosts(pool: Pool, runId: string, token: string, 
   const r = await pool.query("UPDATE weekly_post_batches SET payload=$3::jsonb,step=$4,status=$5,lease_token=NULL,lease_until=NULL,error=NULL,updated_at=now() WHERE run_id=$1 AND lease_token=$2 RETURNING run_id", [runId, token, JSON.stringify(payload), step, step === "ready" || payload.outlineOnly ? "ready" : "queued"])
   return !!r.rowCount
 }
+/** Durable writes for independent roles. Reject late replies and duplicate keys. */
+export async function saveTeamRecord(pool: Pool, runId: string, token: string, key: string, value: unknown) {
+  const r = await pool.query(`UPDATE weekly_post_batches SET
+    payload=jsonb_set(payload,ARRAY['team','records',$3::text],$4::jsonb),updated_at=now()
+    WHERE run_id=$1 AND lease_token=$2 AND status='running' AND step='outline'
+      AND jsonb_typeof(payload#>'{team,records}')='object'
+      AND NOT ((payload#>'{team,records}') ? $3::text) RETURNING run_id`,
+    [runId, token, key, JSON.stringify(value)])
+  return !!r.rowCount
+}
 /** Save each completed sibling immediately. A failed sibling never erases paid work. */
 export async function saveSituationIdeas(pool: Pool, runId: string, token: string, index: number, ideas: string[] | import("../../blueprints/social/creative/f1").Pitch[] | string) {
   const field = typeof ideas === "string" ? "reflections" : "results"
@@ -57,6 +67,13 @@ export async function saveSituationIdeas(pool: Pool, runId: string, token: strin
 export async function savePostCopy(pool: Pool, runId: string, token: string, key: string, copy: unknown) {
   const r = await pool.query("UPDATE weekly_post_batches SET payload=jsonb_set(payload,ARRAY['copies',$3],$4::jsonb),updated_at=now() WHERE run_id=$1 AND lease_token=$2 RETURNING run_id", [runId, token, key, JSON.stringify(copy)])
   return !!r.rowCount
+}
+export async function holdWeeklyConcept(pool: Pool, runId: string, token: string, team: NonNullable<PostsPayload["team"]>) {
+  const result = await pool.query(`UPDATE weekly_post_batches SET status='failed',error=$3,
+    payload=jsonb_set(payload,'{team}',$4::jsonb),lease_token=NULL,lease_until=NULL,updated_at=now()
+    WHERE run_id=$1 AND lease_token=$2 AND status='running' AND step='outline' RETURNING run_id`,
+  [runId, token, "შემოწმებისას პრობლემა განმეორდა. სამუშაო შენახულია. ხელახლა ცდისას დირექტორი მხოლოდ შესასწორებელ ჩანაფიქრებს მიუბრუნდება.", JSON.stringify(team)])
+  return !!result.rowCount
 }
 export async function failWeeklyPosts(pool: Pool, runId: string, token: string) {
   await pool.query("UPDATE weekly_post_batches SET status='failed',error=$3,lease_token=NULL,lease_until=NULL,updated_at=now() WHERE run_id=$1 AND lease_token=$2", [runId, token, "პოსტების მომზადება დროებით შეწყდა. დასრულებული ტექსტები შენახულია; ხელახლა ცდა აქედან გაგრძელდება."])

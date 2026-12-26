@@ -95,7 +95,7 @@ export async function advanceIdeaQueue(queue: IdeaQueue, creative: CreativeExplo
 
 export function usableExploration(payload: PostsPayload, at: string) {
   const creative = payload.creative
-  if (!creative || creative.mode !== "open") return creative
+  if (!creative || !creative.mode) return creative
   if (!payload.ideaBank) return {...creative,directions:[]}
   const allowed = new Set(usableIdeas(payload.ideaBank,at).map(row=>row.key))
   return {...creative,directions:creative.directions.filter(d=>allowed.has(d.key))}
@@ -106,7 +106,7 @@ export function planningExploration(payload: PostsPayload, at: string, brandId: 
   const creative = payload.creative
   const candidates = planningCandidates(payload, at, brandId)
   const keys = new Set(candidates.map(c => c.key))
-  const available = creative?.mode === "open"
+  const available = creative?.mode
     ? { ...creative, directions: creative.directions.filter(d => keys.has(d.key)) }
     : creative
   return { available, candidates }

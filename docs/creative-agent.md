@@ -1,5 +1,7 @@
 # Creative exploration and critique
 
+> ახალი ფასიანი კვირის დაგეგმვისას გამოიყენება [კრეატიული გუნდის განახლებული პრინციპები](creative-team-v3.md). ქვემოთ აღწერილია წინა მიდგომა.
+
 The creative director receives descriptive material and returns free-form ideas.
 An independent review after exploration separates strategic fit, editorial readiness and unresolved production conditions. See [the idea bank](idea-bank.md). The planner can select approved or conditional ideas recommended for use,
 adapt them for a channel or set them aside. Selected conditions become private

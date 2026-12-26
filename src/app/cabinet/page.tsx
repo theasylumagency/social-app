@@ -1,7 +1,9 @@
 import {isPilotUser} from "../../lib/billing/orders"
 import { Usage } from "./usage"
 import { DraftVisuals } from "./draft-visuals"
+import { ReelDirector } from "./reel-director"
 import "./usage.css"
+import "./reel.css"
 import { myOffer } from "../../lib/billing/offers"
 import { notFound, redirect } from "next/navigation"
 import { canStartStudy, getFreeStudy } from "../../lib/brand/free-study"
@@ -214,10 +216,11 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
       <h2>კვირის დასაწყისი · {week}</h2>
       <form key={brand.id+tab} className="cab-editor" method="post" action="/cabinet/brand">
         <input type="hidden" name="id" value={brand.id}/><input type="hidden" name="action" value={tab}/>
-        <label>{prompts[tab]}<textarea rows={8} name="body" maxLength={8000} required defaultValue={notes.find(n=>n.period===period)?.body??""}/></label>
+        <label>{prompts[tab]}<textarea id="weekly-copy" rows={8} name="body" maxLength={8000} required defaultValue={notes.find(n=>n.period===period)?.body??""}/></label>
         <DraftVisuals key={brand.id} brand={brand.id} name={brand.name} attached={notes.find(n=>n.period===period)?.visuals??[]}/>
         <div><button className="cab-button">შენახვა</button></div>
       </form>
+      <ReelDirector key={brand.id} brand={brand.id} concept={notes.find(n=>n.period===period)?.body??""} attached={notes.find(n=>n.period===period)?.visuals??[]}/>
       {notes.filter(n=>n.period!==period).map(n=><details key={n.period}><summary>{n.period}</summary><p style={{whiteSpace:"pre-wrap"}}>{n.body}</p>{n.visuals.map((id,i)=><a key={id} href={"/cabinet/brand?visual=asset&id="+id} target="_blank" rel="noopener noreferrer">ვიზუალი {i+1} ↗ </a>)}</details>)}
     </section>:null}
     {m&&brand&&(tab==="strategy"||tab==="brand"&&!!editing||tab==="week"&&start===week||tab==="content")&&

@@ -60,6 +60,9 @@ export type PostsPayload = { outline: PostSchedule | null; copies: Record<string
   audienceResearch?: import("../creative/audience-research").AudienceResearch
   /** Undefined: not explored; null: disabled for this batch. Stored outside factual knowledge. */
   creative?: CreativeExploration | null
+  team?: import("../creative/team").TeamWork
+  /** A cadence revision has retained work and needs new commissions for the remaining slots. */
+  needsCommissions?: boolean
   situationWork?: import("../creative/model").SituationWork
   f1?: import("../creative/f1").F1State
   ideaShortlist?: { key: string; reason: string }[]
@@ -150,13 +153,32 @@ export function minimumPurchaseSteps(kept: readonly PostOutline[], additions: nu
   return Math.min(additions, Math.max(0, 2 - distinctSteps(kept)))
 }
 
-export function validatePostConsiderations(kept: readonly PostOutline[], additions: readonly PostOutline[]) {
+export function validatePostConsiderations(kept: readonly PostOutline[], additions: readonly PostOutline[], directed?: CreativeExploration) {
   const errors: string[] = []
+  const pending = directed && new Map(directed.directions.map(d => [d.key, d.commission]))
   additions.forEach(({ consideration }, i) => {
     if (!consideration?.boost) errors.push("posts[" + i + "]: specify private planning guidance")
     else if ((consideration.boost.decision === "test") !== !!consideration.boost.study)
       errors.push("posts[" + i + "]: give a bounded study only for a paid test recommendation")
+    if (!pending) return
+    const post = additions[i]!
+    const key = post.creativeDirectionKey
+    const job = key && pending.get(key)
+    if (!key || !job || !pending.delete(key)) {
+      errors.push("Each new post needs a distinct commissioned creative direction")
+      return
+    }
+    if (post.channels.length !== 1 || post.channels[0]?.channel !== job.channel || post.directionKey !== job.directionKey)
+      errors.push("Use the assigned channel and strategic direction for each commission")
+    if (job.purpose !== "sale" && consideration?.purchaseStep !== null)
+      errors.push("Only a sales commission may have a purchaseStep")
+    if (consideration?.boost?.signal !== job.signal)
+      errors.push("Copy the commissioned signal exactly into consideration.boost.signal")
   })
+  if (pending) {
+    if (pending.size) errors.push("Include every outstanding commission once")
+    return errors
+  }
   const needed = minimumPurchaseSteps(kept, additions.length)
   if (distinctSteps([...kept, ...additions]) - distinctSteps(kept) < needed)
     errors.push("Add " + needed + " distinct purchase steps, different from retained paths. Do not rewrite retained posts.")
@@ -167,7 +189,7 @@ export function independentPostScheduleSchema(creative?: CreativeExploration | n
   const schema = creative ? creativePostScheduleSchema(creative.directions, creative.mode === "open") : structuredClone(POST_SCHEDULE_SCHEMA)
   const properties = schema.properties as Record<string, JsonSchema>
   const post = properties.posts!.items as { properties: Record<string, JsonSchema>; required: string[] }
-  if (f1) {
+  if (f1 || creative?.mode === "directed") {
     post.properties.consideration = structuredClone(considerationSchema)
     post.required.push("consideration")
   }

@@ -8,6 +8,7 @@ export function resizePostSchedule(previous: PostsPayload, cadence: PostCadence)
   const remaining = { ...cadence, linkedin: cadence.linkedin ?? 0 }
   if (previous.audienceResearch) payload.audienceResearch = structuredClone(previous.audienceResearch)
   if (previous.creative !== undefined) payload.creative = structuredClone(previous.creative)
+  if (previous.team) payload.team = structuredClone(previous.team)
   if (previous.ideaShortlist) payload.ideaShortlist = structuredClone(previous.ideaShortlist)
   if (previous.f1) {
     payload.f1 = structuredClone(previous.f1)
@@ -48,6 +49,14 @@ export function resizePostSchedule(previous: PostsPayload, cadence: PostCadence)
   })
   if (issues.length) payload.review = { summary: "წინა ვერსიიდან დარჩენილი შენიშვნები", issues }
   const needsAdditions = cadenceTotal(remaining) > 0
+  if (payload.creative?.mode === "directed") {
+    // Retired work stays in the original version. An expansion must never
+    // recycle a finished concept as filler for another placement.
+    const retained = new Set(payload.outline!.posts.map(post => post.creativeDirectionKey))
+    payload.creative.directions = payload.creative.directions.filter(d => retained.has(d.key))
+    if (payload.ideaBank) payload.ideaBank = payload.ideaBank.filter(row => retained.has(row.key))
+    if (needsAdditions) payload.needsCommissions = true
+  }
   if (!cadenceTotal(cadence)) {
     payload.outline!.summary = "ამ კვირაში პოსტების მომზადება თქვენი არჩევანით შეჩერებულია."
     payload.review = { summary: "ყველა არხზე არჩეულია 0 პოსტი. ტექსტები მოსამზადებელი არ არის.", issues: [] }
