@@ -53,6 +53,10 @@ export async function POST(request: Request) {
         await resolvePreparation(pool, ownerId, body.id, Number(body.version), body.revision, body.text)
       }
       else if (body.action === "posts" || body.action === "retry-posts") await beginWeeklyPosts(pool, ownerId, body.id, body.version as number, body.action === "retry-posts")
+      else if (body.action === "retry-held") {
+        if (typeof body.heldAt !== "string") throw Error("გადაამოწმეთ კვირის ვერსია.")
+        await beginWeeklyPosts(pool, ownerId, body.id, body.version as number, { heldAt: body.heldAt })
+      }
       else if (body.action === "repair-posts") await repairWeeklyPosts(pool, ownerId, body.id, body.version as number)
       else if (body.action === "retry") await retryPlanningRun(pool, ownerId, body.id, body.version as number)
       else if (body.action !== "resume") throw new Error("ქმედება არასწორია.")

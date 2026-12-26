@@ -2,7 +2,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { createPostSchedule, reviewPosts, writePost } from "../src/application/weekly-planning/posts"
 import { validateSchema } from "../src/blueprints/social/brand-discovery/validation"
-import { validatePostConsiderations, type PostsPayload } from "../src/blueprints/social/weekly-planning/posts"
+import { applyPostReview, validatePostConsiderations, type PostsPayload } from "../src/blueprints/social/weekly-planning/posts"
 import { resizePostSchedule } from "../src/blueprints/social/weekly-planning/cadence"
 import type { BrandModelCall, BrandReasoner } from "../src/infrastructure/models/brand-reasoning"
 import { completePlanningFixture, planningFixture } from "./weekly-planning-fixture"
@@ -64,12 +64,18 @@ test("the planner cannot discard or reassign an interest commission or silently 
   await assert.rejects(createPostSchedule(run, async () => { throw Error("unexpected model call") }, payload), /unreviewed/)
 })
 
-test("directed copy preserves the concept and goes through safety and editorial checks without a second jury", async () => {
+test("directed copy gets one evidence-based final read, with no critic or creative ratings", async () => {
   const run = await completePlanningFixture(await planningFixture())
   const payload = directed(run.brandId)
   payload.outline = planned()
   const copy = copyFixture()
   copy.variants.length = 1
+  const issue = {
+    kind: "fact", observedText: "დღეს ათასმა ადამიანმა გვესტუმრა.",
+    basis: "ნახვების რიცხვი ვიზიტორთა რაოდენობას არ ადასტურებს.",
+    repairInstruction: "ფეისბუქის ტექსტიდან ამოიღეთ დაუდასტურებელი რაოდენობა.",
+  }
+  copy.variants[0]!.caption += " " + issue.observedText
   payload.copies.p1 = await writePost(run, payload, "p1", reason(call => {
     assert.deepEqual((call.input as { creativeDirection: { commission: unknown } }).creativeDirection.commission,
       {channel: commission.channel, reaction: commission.reaction, purpose: commission.purpose})
@@ -80,15 +86,96 @@ test("directed copy preserves the concept and goes through safety and editorial 
   const seen: string[] = []
   const reviewed = await reviewPosts(run, payload, reason(call => {
     seen.push(call.step)
+    assert.equal(call.version, "directed-review-v2")
     assert.match(call.prompt, /No new creative judgement/)
+    assert.match(call.prompt, /Georgian case/)
+    assert.match(call.prompt, /permissions/)
+    assert.match(call.prompt, /outstanding conditions/)
+    assert.doesNotMatch(call.prompt, /assessed separately|Rate brandFidelity/)
     assert.match(JSON.stringify(call.input), /გაიგოს, ვისი გვერდია/)
-    return call.step === "post_editorial" ? editorialFixture(["p1"]) : {
-      summary: "გადასამოწმებელია", issues: [{ postKey: "p1", severity: "blocking", message: "დაუდასტურებელი ფაქტი" }],
-    }
+    const input = call.input as { preparation: unknown[]; postContexts: { publicFacts: unknown[]; eligibleProof: unknown[] }[] }
+    assert.ok(input.preparation.length)
+    assert.deepEqual(input.postContexts[0]?.publicFacts, [])
+    assert.deepEqual(input.postContexts[0]?.eligibleProof, [])
+    const report = (patch: object = {}, postKey = "p1") => ({
+      summary: "გადასამოწმებელია", posts: [{ postKey, issues: [{ ...issue, ...patch }] }],
+    })
+    assert.ok(validateSchema(report({ kind: "CTAQuality" }), call.schema).length)
+    assert.ok(call.validate!(report({ observedText: "გამოგონილი ციტატა" })).length)
+    assert.ok(call.validate!(report({ kind: "languageRule" })).length)
+    assert.ok(call.validate!(report({ kind: "operatingRule" })).length)
+    assert.ok(call.validate!(report({}, "p2")).length)
+    assert.ok(call.validate!({ ...report(), posts: [] }).length)
+    return report()
   }), async () => { throw Error("unexpected jury") })
-  assert.deepEqual(seen, ["post_review", "post_editorial"])
+  assert.deepEqual(seen, ["post_review"])
   assert.equal(reviewed.issues[0]?.severity, "blocking")
+  assert.deepEqual(reviewed.editorial?.posts[0]?.dimensions, [])
+  assert.deepEqual(reviewed.editorial?.posts[0]?.issues, [{ ...issue, dimension: "taskFit" }])
   assert.equal(reviewed.creative, undefined)
+  assert.equal(applyPostReview(payload, reviewed), "writing")
+  assert.deepEqual(payload.repairFeedback?.p1?.instructions, [issue.repairInstruction])
+  assert.equal(payload.repairs, 1)
+})
+
+test("other workflows retain their independent safety and editorial records", async () => {
+  const run = await completePlanningFixture(await planningFixture())
+  const outline = scheduleFixture()
+  outline.posts.length = 1
+  const payload: PostsPayload = { outline, copies: { p1: copyFixture() }, review: null, repairs: 0 }
+  const seen: string[] = []
+  const review = await reviewPosts(run, payload, reason(call => {
+    seen.push(call.step)
+    return call.step === "post_review" ? { summary: "შემოწმებულია", issues: [] } : editorialFixture(["p1"])
+  }))
+  assert.deepEqual(seen, ["post_review", "post_editorial"])
+  assert.deepEqual(review.editorial, editorialFixture(["p1"]))
+})
+
+test("resuming a held commission checks only the new draft and keeps earlier feedback and duplicate detection", async () => {
+  const run = await completePlanningFixture(await planningFixture())
+  const payload = directed(run.brandId)
+  payload.outline = planned()
+  const direction = { ...payload.creative!.directions[0]!, key: "c2", coreThought: "დაზიანების დეტალი" }
+  payload.creative!.directions.push(direction)
+  payload.ideaBank!.push({ ...payload.ideaBank![0]!, id: payload.creative!.id + "/c2", key: direction.key, raw: direction.coreThought })
+  payload.outline.posts.push({ ...payload.outline.posts[0]!, creativeDirectionKey: "c2" })
+  const copy = { variants: [copyFixture().variants[0]!] }
+  payload.copies = { p2: structuredClone(copy), p1: copy }
+  payload.retainedReview = {
+    count: 1, review: { summary: "დასრულებულია", editorial: editorialFixture(["p1"]),
+      issues: [{ postKey: "p1", severity: "advisory", message: "წინა შენიშვნა" }] },
+  }
+  const saved = structuredClone(payload.retainedReview)
+  const seen: string[] = []
+  const review = await reviewPosts(run, payload, reason(call => {
+    seen.push(call.step)
+    const input = call.input as { drafts: object; postContexts: { postKey: string }[]; preparation: { postKeys: string[] }[] }
+    assert.deepEqual(Object.keys(input.drafts), ["p2"])
+    assert.deepEqual(input.postContexts.map(p => p.postKey), ["p2"])
+    assert.deepEqual(input.preparation.flatMap(t => t.postKeys), ["p2"])
+    assert.ok(call.validate!({ summary: "შემოწმდა", posts: [{ postKey: "p1", issues: [] }] }).length)
+    return { summary: "შემოწმდა", posts: [{ postKey: "p2", issues: [] }] }
+  }))
+  assert.deepEqual(seen, ["post_review"])
+  assert.deepEqual(review.editorial?.posts.map(p => p.postKey), ["p1", "p2"])
+  assert.deepEqual(review.issues[0], saved.review.issues[0])
+  assert.ok(review.issues.some(i => i.postKey === "p2" && i.severity === "blocking"))
+  assert.equal(applyPostReview(payload, review), "writing")
+  assert.deepEqual(payload.copies, { p1: copy })
+  assert.deepEqual(payload.retainedReview, saved)
+})
+
+test("a retry with no newly resolved commissions never reopens completed copy", async () => {
+  const run = await completePlanningFixture(await planningFixture())
+  const payload = directed(run.brandId)
+  payload.outline = planned()
+  payload.copies.p1 = { variants: [copyFixture().variants[0]!] }
+  payload.retainedReview = { count: 1, review: { summary: "შემოწმებულია", issues: [] } }
+  const noCall = async () => { throw Error("unexpected model call") }
+  assert.deepEqual(await reviewPosts(run, payload, noCall), payload.retainedReview.review)
+  payload.retainedReview.count = 2
+  await assert.rejects(reviewPosts(run, payload, noCall), /Incomplete retained/)
 })
 
 test("cadence preserves commissioned copy and commissions only new placements", () => {

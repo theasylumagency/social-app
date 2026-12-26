@@ -61,6 +61,10 @@ export type PostsPayload = { outline: PostSchedule | null; copies: Record<string
   /** Undefined: not explored; null: disabled for this batch. Stored outside factual knowledge. */
   creative?: CreativeExploration | null
   team?: import("../creative/team").TeamWork
+  /** The public projection contains no private alternatives or rejected claims. */
+  heldConcepts?: { key: string; channel: PostChannel; reason: "neither" | "correction" }[]
+  /** A held-only retry keeps the already written prefix and its review immutable. */
+  retainedReview?: { count: number; review: PostsReview }
   /** A cadence revision has retained work and needs new commissions for the remaining slots. */
   needsCommissions?: boolean
   situationWork?: import("../creative/model").SituationWork
@@ -93,6 +97,7 @@ export function postRepairFeedback(review: PostsReview, postKey: string): PostRe
 export function applyPostReview(payload: PostsPayload, review: PostsReview): "writing" | "ready" {
   payload.review = review
   const repairKeys = new Set([...review.issues.filter(i => i.severity === "blocking").map(i => i.postKey), ...(review.creative?.posts.filter(needsCreativeRepair).map(p => p.postKey) ?? [])])
+  for (let i = 1; i <= (payload.retainedReview?.count ?? 0); i++) repairKeys.delete("p" + i)
   if (!repairKeys.size || payload.repairs >= 1) return "ready"
   payload.repairDrafts ??= {}
   for (const key of repairKeys) {

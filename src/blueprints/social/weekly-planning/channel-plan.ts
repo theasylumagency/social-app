@@ -1,6 +1,6 @@
 import type { JsonSchema } from "../brand-discovery/schemas"
 import { validateReferences } from "../brand-discovery/validation"
-import { countPostChannels, MAX_POSTS_PER_CHANNEL, type PostCadence, type PostChannel, type PostOutline } from "./posts"
+import { countPostChannels, MAX_POSTS_PER_CHANNEL, type PostCadence, type PostChannel, type PostOutline, type PostsPayload } from "./posts"
 
 import { SOCIAL_CHANNELS } from "../../../core/domain/operating-policy"
 
@@ -26,6 +26,21 @@ export const CHANNEL_PLAN_SCHEMA: JsonSchema = {
 }
 export function channelPlanCadence(plan: WeeklyChannelPlan): PostCadence {
   return { facebook: plan.channels.find(c => c.channel === "facebook")?.count ?? 0, instagram: plan.channels.find(c => c.channel === "instagram")?.count ?? 0, linkedin: plan.channels.find(c => c.channel === "linkedin")?.count ?? 0 }
+}
+/** Keep the original requested quantities for audit and retries. Only named holds
+ * reduce the executable plan. Retained work must still fit its exact counts. */
+export function executableChannelPlan(plan: WeeklyChannelPlan, held: PostsPayload["heldConcepts"]) {
+  if (!held?.length) return plan
+  if (new Set(held.map(h => h.key)).size !== held.length ||
+      held.some(h => !plan.channels.some(c => c.channel === h.channel))) throw Error("Invalid held slots")
+  return { channels: plan.channels.map(item => {
+    const n = held.filter(h => h.channel === item.channel).length
+    if (!n) return item
+    const count = item.count - n
+    if (count < 0) throw Error("More holds than commissions")
+    return { ...item, count, reason: `დაგეგმილია ${item.count} პოსტი. ცალკე გადადებულია ${n}.`,
+      omissionReason: count ? null : "ამ არხის ყველა ჩანაფიქრი გადადებულია." }
+  }) }
 }
 export function validateChannelPlan(plan: WeeklyChannelPlan, context: ChannelPlanConstraints): string[] {
   const errors = validateReferences(plan.channels.map(c => c.channel), POST_CHANNELS, "weekly channels")

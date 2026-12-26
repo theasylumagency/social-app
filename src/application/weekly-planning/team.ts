@@ -1,9 +1,10 @@
-import { randomUUID } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import type { JsonSchema } from "../../blueprints/social/brand-discovery/schemas"
 import { normalizeExcerpt, validateSchema } from "../../blueprints/social/brand-discovery/validation"
 import { creativeSituations, type CreativeInput, type CreativeDirection } from "../../blueprints/social/creative/model"
 import { PURPOSES, creativeJob, detailPrompts, directorPrompt, boldDirection, curiosityDirection, type DirectorStyle, firstPass, lastPass, strategistPrompt,
   type Assignment, type Commission, type DetailSet, type DetailRole, type Take, type TeamStage,
+  candidatePrompt, candidatePrompts, selectionPrompt, pairRepairPrompt, type Candidate, type Selection, type PilotArm,
   type TeamTask, type TeamWork } from "../../blueprints/social/creative/team"
 import type { PlanningRun } from "../../blueprints/social/weekly-planning/model"
 import { countPostChannels, type PostsPayload } from "../../blueprints/social/weekly-planning/posts"
@@ -21,8 +22,22 @@ type RecordValue = TeamWork["records"][string]
 export const taskId = ({stage,key}: TeamTask) => stage + ":" + key
 const get = <T extends RecordValue>(w: TeamWork, stage:TeamStage, key:string) => w.records[taskId({stage,key})] as T | undefined
 
+type PilotContext = Pick<TeamContext, "brandId" | "week">
+// Each channel's slots are contiguous. Alternate arms within them, invert the
+// starting arm each week and alternate which author is shown as A in pairs.
+function allocatePilot({ brandId, week }: PilotContext, slots: TeamWork["slots"], previous?: TeamWork["pilot"]) {
+  const offset = createHash("sha256").update(brandId).digest()[0]! + Math.floor(Date.parse(week) / 604800000)
+  const plan: Record<string, PilotArm> = { ...previous }
+  for (const { key } of slots) {
+    const position = offset + Number(key.slice(1))
+    plan[key] ??= position % 2 ? { arm: "synthesis" }
+      : { arm: "pair", first: position % 4 ? "associator" : "observer" }
+  }
+  return plan
+}
+
 /** A new cadence allocates only missing jobs. Prior notes remain private and cannot be overwritten. */
-export function startTeam(input: CreativeInput, payload: PostsPayload, style: DirectorStyle = "original"): TeamWork {
+export function startTeam(input: CreativeInput, payload: PostsPayload, style: DirectorStyle = "original", trial?: PilotContext): TeamWork {
   if (!payload.channelPlan || payload.f1 || payload.situationWork || (payload.creative && payload.creative.mode !== "directed"))
     throw Error("Incompatible team protocol")
   const kept = countPostChannels(payload.outline?.posts ?? [])
@@ -34,11 +49,32 @@ export function startTeam(input: CreativeInput, payload: PostsPayload, style: Di
   if (!slots.length || slots.length > 15) throw Error("Missing or excessive commissions")
   // Keep the earlier voice on a resumed or expanded week, including pre-style snapshots.
   const directorStyle = payload.team ? (payload.team.directorStyle ?? "original") : style
+  const previous = payload.team?.pilot
+  const pilot = trial && (previous || (!payload.team && !payload.creative)) ? allocatePilot(trial, slots, previous) : previous
   return {version:1, directorStyle, id:payload.creative?.id ?? randomUUID(), input, records, slots,
+    ...(pilot ? { pilot } : {}),
+    ...(payload.team?.previousPairs ? { previousPairs: payload.team.previousPairs } : {}),
     ...(payload.team?.previousRepairs ? { previousRepairs: payload.team.previousRepairs } : {}) }
 }
 
-const sheet = (work:TeamWork) => get<Record<string,Assignment>>(work, "brief", work.slots[0]!.key)
+export function declinedByDirector(work: TeamWork, key: string) {
+  return work.pilot?.[key]?.arm === "pair" && get<Take>(work, "director", key)?.selection?.choice === "neither"
+}
+
+/** Archive the declined pair before an explicit retry. Keep the shared brief and allocation. */
+export function resetDeclinedPair(work: TeamWork, key: string) {
+  if (!declinedByDirector(work, key)) return false
+  const observer = get<Candidate>(work, "observer", key)
+  const associator = get<Candidate>(work, "associator", key)
+  if (!observer || !associator) throw Error("Missing declined candidates")
+  work.previousPairs ??= {}
+  const history = work.previousPairs[key] ??= []
+  history.push({ observer, associator, director: get<Take>(work, "director", key)! })
+  for (const stage of ["observer", "associator", "director"]) delete work.records[stage + ":" + key]
+  return true
+}
+
+const sheet = (work:TeamWork) => get<Record<string,Assignment>>(work, "brief", work.briefKey ?? work.slots[0]!.key)
 const finalTake = (work:TeamWork,key:string) => get<Take>(work,"repair",key) ?? get<Take>(work,"finish",key) ?? get<Take>(work,"director",key)
 const accepted = (work:TeamWork,key:string) => get<BankIdea>(work,"recheck",key) ?? get<BankIdea>(work,"check",key)
 const blocked = (check:BankIdea) => check.verdict.state === "blocked" || check.verdict.state === "in_review"
@@ -47,6 +83,7 @@ export function pendingTeamTasks(work:TeamWork): TeamTask[] {
   if (!sheet(work)) return [{stage:"brief",key:work.slots[0]!.key}]
   const tasks: TeamTask[] = []
   for (const {key} of work.slots) {
+    if (declinedByDirector(work, key)) continue
     const missing = (["observer","associator"] as const).filter(role=>!get(work,role,key))
     const draft = get<Take>(work,"director",key)
     const check = get<BankIdea>(work,"check",key)
@@ -109,6 +146,32 @@ export async function performTeamTask(work:TeamWork, task:TeamTask, ctx:TeamCont
       schema:object(Object.fromEntries(slots.map(slot=>[slot.key,job])))})
   }
   const {commission,situation}=assignment(work,key)
+  const arm = work.pilot?.[key]
+  if (arm?.arm === "pair" && (stage === "observer" || stage === "associator" || stage === "director")) {
+    const brief = { ...creativeBackground(input), commission: creativeJob(commission), situation }
+    if (stage !== "director") {
+      const previous = work.previousPairs?.[key]?.at(-1)?.[stage]
+      return checked<Candidate>(reason, {
+        step: "creative_exploration", version: "team-pair-" + stage + "-v1",
+        prompt: candidatePrompts[stage] + "\n" + candidatePrompt + (previous ? " სცადე შენი წინა ვერსიისგან განსხვავებული ჩანაფიქრი." : ""),
+        input: { ...brief, ...(previous ? { previous } : {}) },
+        openText: true, cacheSituationPrefix: true, schema: object({ concept: text(1600, 12) }),
+      })
+    }
+    const candidates = {
+      A: get<Candidate>(work, arm.first, key)!.concept,
+      B: get<Candidate>(work, arm.first === "observer" ? "associator" : "observer", key)!.concept,
+    }
+    const decision = await checked<Omit<Selection, "selected">>(reason, {
+      step: "creative_director", version: "team-pair-director-v1", prompt: selectionPrompt,
+      input: { ...brief, candidates },
+      schema: object({ choice: one(["A", "B", "both", "neither"]), reason: text(360, 4) }),
+    })
+    // A true tie keeps A, whose author is counterbalanced. Never splice the candidates.
+    const selected = decision.choice === "neither" ? null : decision.choice === "both" ? "A" : decision.choice
+    return { concept: selected ? candidates[selected] : "", followUp: null,
+      selection: { ...decision, selected } } satisfies Take
+  }
   if (stage==="observer" || stage==="associator") return checked<DetailSet>(reason, detailCall(input,situation,stage))
   const draft=get<Take>(work,"director",key)
   if (stage==="more") {
@@ -126,10 +189,11 @@ export async function performTeamTask(work:TeamWork, task:TeamTask, ctx:TeamCont
   if (style === "bold" || style === "curious") voice.push(boldDirection)
   if (style === "curious") voice.push(curiosityDirection)
   const suffix = style === "original" ? "" : "-" + style
-  return checked<Take>(reason,{step:"creative_director",version:"team-"+stage+suffix+"-v1",
-    prompt:voice.join("\n")+"\n"+(stage==="director"?firstPass:lastPass),
+  const pairRepair = arm?.arm === "pair" && stage === "repair"
+  return checked<Take>(reason,{step:"creative_director",version:pairRepair ? "team-pair-repair-v1" : "team-"+stage+suffix+"-v1",
+    prompt:pairRepair ? pairRepairPrompt : voice.join("\n")+"\n"+(stage==="director"?firstPass:lastPass),
     input:{...creativeBackground(input),commission:creativeJob(commission),situation,
-      observer:get(work,"observer",key),associator:get(work,"associator",key),
+      ...(pairRepair ? {} : {observer:get(work,"observer",key),associator:get(work,"associator",key)}),
       ...(stage==="finish"?{draft,additionalDetails:get(work,"more",key)}:{}),
       ...(stage==="repair"?{original:prior?.take.concept ?? finalTake(work,key)!.concept,
         issues:(prior?.review ?? get<BankIdea>(work,"check",key)!).verdict.findings}:{}),
@@ -169,21 +233,64 @@ export function holdForCorrection(work: TeamWork) {
   return held
 }
 
-export function finishTeam(work:TeamWork,payload:PostsPayload) {
+/** A missing check or mismatched record is a protocol failure, never a reason to shrink a week. */
+export function finishTeam(work:TeamWork,payload:PostsPayload, isolate = false) {
+  const held: NonNullable<PostsPayload["heldConcepts"]> = []
+  if (new Set(work.slots.map(s => s.key)).size !== work.slots.length || work.complete)
+    throw Error("Duplicate or completed commission")
   if (pendingTeamTasks(work).length) throw Error("Incomplete creative work")
   const bank=[...(payload.ideaBank ?? [])]
   const directions:CreativeDirection[]=[...(payload.creative?.directions ?? [])]
   for (const {key,channel} of work.slots) {
-    const review=accepted(work,key)!
+    if (isolate && declinedByDirector(work, key)) {
+      if (directions.some(d => d.key === key) || !sheet(work)?.[key] ||
+        !get(work,"observer",key) || !get(work,"associator",key)) throw Error("Invalid declined commission")
+      held.push({ key, channel, reason: "neither" })
+      continue
+    }
+    const review=accepted(work,key)
     const {index,commission}=assignment(work,key)
     const concept=finalTake(work,key)!.concept
-    if (blocked(review) || review.raw!==concept || review.id!==work.id+"/"+key || directions.some(d=>d.key===key))
+    if (isolate && review && blocked(review) && review.raw === concept && review.id === work.id + "/" + key
+      && get(work,"repair",key) && get(work,"recheck",key) && !directions.some(d => d.key === key)) {
+      held.push({ key, channel, reason: "correction" })
+      continue
+    }
+    if (!review || blocked(review) || review.raw!==concept || review.id!==work.id+"/"+key || directions.some(d=>d.key===key))
       throw Error("Concept needs a specific editorial resolution")
     directions.push({key,commission,coreThought:concept,platforms:[channel],...(index===undefined?{}:{situationIndex:index})})
     bank.push(review)
   }
   payload.creative={mode:"directed",id:work.id,input:work.input,directions}
   payload.ideaBank=bank
+  if (held.length) payload.heldConcepts = held
+  else delete payload.heldConcepts
   work.complete = true
   delete payload.needsCommissions
+}
+
+/** Only from a locked, unapproved batch on a deliberate, versioned retry. */
+export function reopenHeldConcepts(payload: PostsPayload) {
+  const { team, heldConcepts: held, outline, review } = payload
+  if (!held?.length || !team?.complete || payload.creative?.mode !== "directed" || !review || !outline ||
+    review.issues.some(i => i.severity === "blocking") || pendingTeamTasks(team).length ||
+    outline.posts.some((_, i) => !payload.copies["p" + (i + 1)]))
+    throw Error("ჯერ დაასრულეთ მიმდინარე პოსტების გასწორება.")
+  const slots = team.slots.filter(s => held.some(h => h.key === s.key && h.channel === s.channel))
+  if (slots.length !== held.length || slots.some(({ key }) => {
+    const recheck = get<BankIdea>(team, "recheck", key)
+    const repair = get<Take>(team, "repair", key)
+    return payload.creative?.directions.some(d => d.key === key) || !sheet(team)?.[key] ||
+      !(declinedByDirector(team, key) || (repair && recheck && blocked(recheck)
+        && recheck.id === team.id + "/" + key && recheck.raw === repair.concept))
+  })) throw Error("Invalid held commission")
+  team.briefKey ??= team.slots[0]!.key
+  team.slots = slots
+  delete team.complete
+  holdForCorrection(team)
+  for (const slot of slots) resetDeclinedPair(team, slot.key)
+  if (!pendingTeamTasks(team).length) throw Error("No commissions to resume")
+  if (outline.posts.length) payload.retainedReview = { count: outline.posts.length, review }
+  payload.repairs = 0
+  delete payload.heldConcepts
 }

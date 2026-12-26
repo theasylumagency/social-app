@@ -312,6 +312,8 @@ export async function approvePlanningRun(pool: Pool, ownerId: string, id: string
     if (current?.sessionId !== run.payload.basis.sessionId || current.revision !== run.payload.basis.revision) throw new PlanningConflict("ბრენდის საფუძველი განახლდა. ჯერ გეგმა ახალ ცოდნაზე განაახლეთ.")
     if (run.payload.review.concerns.some((issue) => issue.severity === "blocking")) throw new PlanningConflict("ჯერ გეგმის შემოწმებისას აღმოჩენილი საკითხები დააზუსტეთ.")
     if ((run.payload.founderPosts || posts.rowCount) && (posts.rows[0]?.status !== "ready" || !posts.rows[0].payload.review || posts.rows[0].payload.review.issues.some((i) => i.severity === "blocking"))) throw new PlanningConflict("ჯერ პოსტების ტექსტების მომზადება და შემოწმება დაასრულეთ.")
+    if (posts.rows[0]?.payload.heldConcepts?.length && !posts.rows[0].payload.outline?.posts.length)
+      throw new PlanningConflict("ყველა ჩანაფიქრი გადადებულია. ჯერ მოამზადეთ პოსტი ან შეცვალეთ რაოდენობა.")
     const now = new Date().toISOString() as IsoDateTime
     if (posts.rowCount) {
       const preparation = preparationView(run, posts.rows[0]!.payload, await listPostAssets(c, ownerId, id), now)
