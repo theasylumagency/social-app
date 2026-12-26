@@ -27,7 +27,7 @@ const direct = () => ({
 })
 const direction: ReelDirection = {
   anchor:"თითის შეხება სახელურთან", signature:profile.signature,
-  shots:[{seconds:10,visual:"კამერა თითს ჭიქის სახელურამდე მიჰყვება.",sound:"მაგიდის ჭრიალი"}],
+  shots:[{seconds:10,action:"ხელი სახელურს ფრთხილად ეხება.",visual:"კამერა თითს ჭიქის სახელურამდე მიჰყვება.",sound:"მაგიდის ჭრიალი"}],
   voice:profile.voice, delivery:"მერვე წამზე, თბილად", speech:"ახლა როგორ ხარ?", review:"შეამოწმე თითის მოძრაობა.",
 }
 const movie = Buffer.alloc(384, 42)
@@ -144,6 +144,7 @@ test("one consent per paid phase under races, pinned voice, private movie and se
   assert.equal(renders.length,1)
   assert.equal(renders[0]?.voice,undefined)
   assert.ok(renders[0]?.prompt.includes(direction.voice))
+  assert.ok(renders[0]?.prompt.includes(direction.shots[0]!.action!))
   assert.doesNotMatch(renders[0]!.prompt,/@Voice|Charon|Leda|შემდეგი ვიდეოს ხმა/u)
   assert.deepEqual(renders[0]?.photo?.data,asset.content)
   assert.equal((await view()).items[0]?.state,"ready")

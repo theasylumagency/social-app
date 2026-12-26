@@ -6,7 +6,7 @@ import { omniMeter } from "../src/infrastructure/omni/meter.js"
 import type { ReelDirection } from "../src/blueprints/social/reels/index.js"
 
 const direction: ReelDirection = {
-  anchor: "ხელი სახელურს ეხება", shots: [{seconds:10,visual:"თითი იხრება",sound:"ქარი"}],
+  anchor: "ხელი სახელურს ეხება", shots: [{seconds:10,action:"თითი სახელურს ეხება.",visual:"თითი იხრება",sound:"ქარი"}],
   voice: "კაცის დაბალი ხმა", speech: "ხედავ?", delivery: "ჩუმად", signature: "პაუზა", review: "სიტყვა სრულად ისმის?",
 }
 const note = "მეორე წამზე თითი სახელურს შეეხო. სიტყვას ვერ ვარჩევ."
@@ -39,6 +39,7 @@ test("separate video inspection sends the exact MP4 with a pinned plan and retur
   assert.deepEqual(request.input[0].processing,{type:"static",fps:4})
   assert.deepEqual(JSON.parse(request.input[1].text.split("\n")[1]),direction)
   assert.match(request.system_instruction,/ვინაობას/)
+  assert.match(request.system_instruction, /შეხება და გადაადგილება/)
   assert.equal(request.tools, undefined)
 })
 

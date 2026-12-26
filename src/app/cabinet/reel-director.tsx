@@ -138,7 +138,10 @@ function Script({direction:d}:{direction:Direction}){
     <ol className="reel-shots">
       {d.shots.map((shot,i)=><li key={i}>
         <span>{shot.seconds} წმ</span>
-        <div>{shot.visual}{shot.sound&&<small>{shot.sound}</small>}</div>
+        <div>{shot.action&&<strong>{shot.action}</strong>}{shot.visual}
+          {!shot.action&&shot.visual.length>=454&&!/[.!?…]$/u.test(shot.visual.trim())&&
+            <small>პირვანდელი ტექსტი აქ წყდება. მთავარი მომენტი ზემოთ ცალკე წერია.</small>}
+          {shot.sound&&<small>{shot.sound}</small>}</div>
       </li>)}
     </ol>
     {d.speech&&<div><small>ქართული ტექსტი</small><p className="reel-speech">{d.speech}</p></div>}

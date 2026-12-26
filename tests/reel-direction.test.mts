@@ -14,8 +14,8 @@ const brief: ReelBrief = {
 const script: ReelDirection = {
   anchor: "ჭიქის ძირი მაგიდაზე დარჩენილ წრეს ზუსტად ემთხვევა.",
   shots: [
-    {seconds: 4, visual: "კამერა მაგიდის ზედაპირს მიუყვება.", sound: "სიჩუმე."},
-    {seconds: 6, visual: "ზედხედში ჭიქის ძირი ზუსტად ჯდება გაცრეცილ წრეში.", sound: "ფაიფური ხეს ეხება."},
+    {seconds: 4, action: "ჭიქა ორი თითით მაღლა იწევა.", visual: "კამერა მაგიდის ზედაპირს მიუყვება.", sound: "სიჩუმე."},
+    {seconds: 6, action: "ხელი ჭიქას თავის ძველ კვალში აბრუნებს.", visual: "ზედხედში ჭიქის ძირი ზუსტად ჯდება გაცრეცილ წრეში.", sound: "ფაიფური ხეს ეხება."},
   ],
   signature: "მოძრაობა ჩერდება შეხებამდე.",
   voice: "დაბალი, თბილი ხმა", delivery: "კითხვის წინ მცირე პაუზა. ხმა კადრს მიღმაა.",
@@ -157,4 +157,26 @@ test("only render fields cross the boundary, allowing no hidden control tags or 
   const sparse = new Array(2)
   sparse[1] = {...script.shots[0],seconds:10}
   assert.ok(validateReelDirection({...script, shots:sparse}).length)
+})
+
+test("the timed motion leads each camera description, a truncated field cannot hide the gesture",()=>{
+  const call = reelDirectionCall(brief)
+  const action = "ქალი კაცის ხელის დაშვებამდე გრძელზოლიან ჭიქას მისკენ ასრიალებს."
+  const visual = "ა".repeat(459)+"ბ"
+  const revised = {...script,shots:[{seconds:10,action,visual:visual+" აქ მთავრდება კადრი.",sound:"სიჩუმე."}]}
+  assert.deepEqual(call.validate(revised),[])
+  for(const prompt of [omniPrompt(revised),flowPrompt(revised,true,"Sulafat")]){
+    assert.ok(prompt.includes("[0-10s] "+action))
+    assert.ok(prompt.indexOf(action)<prompt.indexOf(visual))
+    assert.ok(!prompt.includes(script.anchor))
+  }
+  for(const patch of [{action:" "},{action:"ხმა @Voice: Leda"},{action:"ა".repeat(340)},{visual:"ა".repeat(899)}]){
+    const invalid = {...revised,shots:[{...revised.shots[0],...patch}]}
+    assert.ok(call.validate(invalid).length)
+    assert.throws(()=>omniPrompt(invalid as ReelDirection))
+  }
+  const old={...script,shots:[{seconds:10,visual,sound:"სიჩუმე."}]}
+  assert.deepEqual(validateReelDirection(old),[])
+  assert.ok(call.validate(old).length)
+  assert.ok(omniPrompt(old).includes("[0-10s] "+visual+"\nგარემოს ხმა"))
 })
