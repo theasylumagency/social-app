@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto"
+import type { Pool } from "pg"
 import sharp from "sharp"
 import { visualUuid } from "../../application/visuals/input"
 import { type Pilot, metaOrigin, callbackPath, trialPath } from "../meta/pilot"
@@ -7,16 +8,25 @@ import { facebookReelProvider } from "../meta/facebook-reel"
 import type { FBStorage, FBPhoto, FBScope, FBVisual } from "../meta/facebook-types"
 import { instagramProvider, InstagramError } from "../meta/instagram"
 import { type ChannelStore, type Job } from "../postgres/channel-store"
+import { autopilotPanel, changeAutopilot, isManagedJob, pilotMatches } from "../postgres/autopilot-store"
+import { isWeek } from "../../application/dashboard/model"
 import { channelAction } from "./channel-actions"
 import { movieResponse } from "./reel-video"
 import { channelView } from "./channel-view"
 
 type Deps={
   db:ChannelStore;store:Pick<FBStorage,"connection">;scope:FBScope;pilot:Pilot
-  configId:string;sharing:boolean;transport?:typeof fetch
+  configId:string;sharing:boolean;transport?:typeof fetch;autopilot?:Pool
   reels:()=>Promise<{id:string;label:string}[]>;visuals:()=>Promise<FBVisual[]>;asset:(id:string)=>Promise<FBPhoto|null>
 }
 const messages={
+  auto_set:"გამოქვეყნების რეჟიმი და შეტყობინებები შენახულია.",
+  auto_stop:"ავტომატური გამოქვეყნება შეჩერებულია. რიგში მყოფი პოსტები გაუქმდა.",
+  auto_cancel:"პოსტი რიგიდან ამოღებულია.",
+  auto_ack:"შეტყობინება დახურულია. პოსტს ხელახლა არ გავგზავნით.",
+  auto_recheck:"პოსტს ხელახლა შევამოწმებთ. შედეგის სანახავად ერთ წუთში განაახლე გვერდი.",
+  auto_week:"სიაში ნაჩვენები პოსტები დაგეგმილია. მოგვიანებით დამატებულ პოსტებს ცალკე დასტური დასჭირდება.",
+  auto_check:"ცვლილება ვერ დადასტურდა. გადაამოწმე კავშირი, მიმდინარე რეჟიმი და პოსტების ბოლო სია.",
   failed:"მოთხოვნა ვერ შესრულდა. გადაამოწმე კავშირი და მასალა.",
   unavailable:"მონაცემები ვერ მივიღეთ. გადაამოწმე ანგარიშის წვდომა და ჩანაწერის სტატუსი.",
   disabled:"Instagram-ზე მასალის გადაცემა ჯერ არ არის ჩართული. მონახაზი პირადია.",
@@ -59,6 +69,26 @@ async function readForm(r:Request){
   return form
 }
 
+const autoFields={
+  auto_set:["mode","confirm","email"],auto_week:["week","confirm"],
+  auto_stop:[],auto_cancel:["item"],auto_ack:["item"],auto_recheck:["item","confirm"],
+}
+type AutoAction=keyof typeof autoFields
+function validAutoForm(action:AutoAction,form:URLSearchParams){
+  const fields=["action","csrf","revision",...autoFields[action]]
+  if([...form.keys()].some(k=>!fields.includes(k)))return false
+  if(action==="auto_stop")return true
+  if(action==="auto_cancel"||action==="auto_ack")return visualUuid(form.get("item"))
+  if(form.get("confirm")!=="yes")return false
+  if(action==="auto_recheck")return visualUuid(form.get("item"))
+  if(action==="auto_week")return isWeek(form.get("week"))
+  return ["weekly","auto"].includes(form.get("mode")??"")&&(!form.has("email")||form.get("email")==="yes")
+}
+function beforeMigration(error:unknown){
+  if((error as {code?:string}|null)?.code==="42P01")return null
+  throw error
+}
+
 async function makeDraft(deps:Deps,form:URLSearchParams,igId:string|undefined,stories:boolean,pageName:string,expected:string){
   const format=form.get("format")??""
   if(!/^(facebook-reel|instagram-(reel|image|carousel|story|video_story))$/.test(format))return null
@@ -95,7 +125,7 @@ export async function channelFlow(request:Request,deps:Deps):Promise<Response>{
     [...q.keys()].some(k=>q.getAll(k).length!==1))return response(null,404)
   const base=metaOrigin+trialPath+"?panel=channels&brand="+encodeURIComponent(brandId)
   const back=(notice:keyof typeof messages|null,id?:string)=>response(null,303,undefined,
-    base+(notice?"&notice="+notice:"")+(id&&visualUuid(id)?"&id="+id:""))
+    base+(notice?"&notice="+notice:"")+(id&&visualUuid(id)?"&id="+id:"")+(notice?.startsWith("auto_")?"#autopilot":""))
   const fb=await deps.store.connection(scope)
   if(fb&&(fb.page.id!==pilot.pageId||fb.page.businessId!==pilot.graph.businessId))return response(null,403)
   const expected=pilot.instagram?.username??(pilot.pageId==="1549294398259662"?"unda_pro":"")
@@ -110,6 +140,14 @@ export async function channelFlow(request:Request,deps:Deps):Promise<Response>{
   const stories=!!pilot.instagram?.businessVerified&&ig?.account.accountType==="BUSINESS"
   const csrf=(job?:Job)=>createHmac("sha256",Buffer.from(pilot.key,"base64")).update(JSON.stringify(
     ["channels.v1",ownerId,brandId,sessionId,pilot.pageId,ig?.account.id??"",job?[job.id,job.state,job.destination_id,job.container_id]:null])).digest("base64url")
+  const autoDb=deps.autopilot&&pilotMatches(pilot)&&sessionId?deps.autopilot:null
+  const autoToken=(revision:string)=>createHmac("sha256",Buffer.from(pilot.key,"base64")).update(JSON.stringify(
+    ["channels.auto.v1",ownerId,brandId,sessionId,pilot.pageId,ig?.account.id??"",revision])).digest("base64url")
+  const managed=async(job:Job)=>!!autoDb&&job.channel==="instagram"&&!!await isManagedJob(autoDb,pilot,job.id).catch(beforeMigration)
+  const readPanel=async()=>{
+    const panel=autoDb?await autopilotPanel(autoDb,pilot).catch(beforeMigration):null
+    return panel?{...panel,online:panel.online&&deps.sharing&&!!ig}:null
+  }
   try{
     if(callback){
       if(!fb||!login||!await db.consume(q.get("state")??"",pilot.pageId))return back("cancelled")
@@ -132,19 +170,38 @@ export async function channelFlow(request:Request,deps:Deps):Promise<Response>{
       }
       const notice=q.get("notice")??""
       const target=job?.channel==="instagram"?ig?.account.id:fb?.page.id
-      const confirm=job&&target===job.destination_id&&(job.channel==="facebook"||deps.sharing)?csrf(job):""
+      const locked=job?await managed(job):false
+      const panel=job?null:await readPanel()
+      const confirm=job&&!locked&&target===job.destination_id&&(job.channel==="facebook"||deps.sharing)?csrf(job):""
       const data=job?{jobs:[],reels:[],visuals:[],slots:(await db.files(job.id)).length}:
         {jobs:await db.list(),reels:fb?await deps.reels():[],visuals:ig?await deps.visuals():[],slots:0}
+      const autoNotice=notice.startsWith("auto_")
+      const message=Object.hasOwn(messages,notice)?messages[notice as keyof typeof messages]:""
       return response(channelView({brandId,expected,pageName:fb?.page.name??"",available,connected:!!ig,stories,
-        csrf:csrf(),confirm,job,...data,notice:Object.hasOwn(messages,notice)?messages[notice as keyof typeof messages]:
-          ig&&!deps.sharing?"შეგიძლია მოამზადო კერძო მონახაზი. Instagram-ზე გაგზავნა ჯერ გამორთულია.":""}),200)
+        managed:locked,...(panel?{autopilot:{panel,csrf:autoToken(panel.revision),notice:autoNotice?message:""}}:{}),
+        csrf:csrf(),confirm,job,...data,notice:autoNotice?"":message||
+          (ig&&!deps.sharing?"შეგიძლია მოამზადო კერძო მონახაზი. Instagram-ზე გაგზავნა ჯერ გამორთულია.":"")}),200)
     }
     if(request.method!=="POST")return response(null,405)
     const form=await readForm(request)
     if(!form)return response(null,403)
     const action=form.get("action"),id=form.get("id")??""
-    const job=id&&visualUuid(id)?await db.get(id):null
     const token=form.get("csrf")??""
+    if(action?.startsWith("auto_")){
+      const revision=form.get("revision")
+      if(!autoDb||!Object.hasOwn(autoFields,action)||!revision||!/^[-\w]{43}$/.test(token)||
+        !timingSafeEqual(Buffer.from(token),Buffer.from(autoToken(revision))))return response(null,403)
+      const command=action as AutoAction
+      if(!validAutoForm(command,form))return response(null,400)
+      // A genuine stop remains valid if a post changed since the page loaded.
+      if(command!=="auto_stop"){
+        const panel=await readPanel()
+        if(!panel||panel.revision!==revision||(!panel.online&&(command==="auto_set"||command==="auto_week"||command==="auto_recheck"))||
+          (command==="auto_week"&&panel.mode!=="weekly"))return back("auto_check")
+      }
+      return back(await changeAutopilot(autoDb,pilot,scope,form)?command:"auto_check")
+    }
+    const job=id&&visualUuid(id)?await db.get(id):null
     const confirmation=action==="approve"||action==="publish"
     if((confirmation&&!job)||!/^[-\w]{43}$/.test(token)||!timingSafeEqual(Buffer.from(token),Buffer.from(csrf(confirmation&&job?job:undefined))))return response(null,403)
     if(action==="disconnect"){await db.disconnect();return back("removed")}
@@ -163,6 +220,7 @@ export async function channelFlow(request:Request,deps:Deps):Promise<Response>{
       return draft?back(null,draft):back("invalid")
     }
     if(!job||!(action==="approve"||action==="refresh"||action==="publish"))return response(null,400)
+    if((job.state!=="published"||action!=="refresh")&&await managed(job))return response(null,403)
     if(job.channel==="instagram"&&["story","video_story"].includes(job.kind)&&!stories)return back("disabled",id)
     const result=await channelAction({db,fb,ig,instagram,sharing:deps.sharing,graph:createFacebook(pilot.graph,transport),
       facebook:facebookReelProvider(version,transport,appSecret)},job,action)

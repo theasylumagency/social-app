@@ -51,6 +51,8 @@ import { currentWeek } from "../../application/dashboard/model"
 import { metaPilot, metaPilotForBrand } from "../../infrastructure/meta/pilot"
 import { instagramConfig } from "../../infrastructure/meta/channel-config"
 import { ChannelStore } from "../../infrastructure/postgres/channel-store"
+import { autopilotPanel, pilotMatches } from "../../infrastructure/postgres/autopilot-store"
+import { betaEligible } from "../../lib/auth/beta"
 import { ConnectionsClient } from "../workspace/connections-client"
 import { BrandForm } from "./brand-form"
 import "../workspace/connections.css"
@@ -149,6 +151,15 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
   const igConnected=!!directIg&&!!igPilot&&directIg.account.pageId===igPilot.pageId&&
     directIg.account.username.toLowerCase()===username.toLowerCase()&&(!igPilot.instagram||directIg.account.id===igPilot.instagram.id)
   const instagram=igPilot?{username,connected:igConnected,href:channelsPath+"#instagram"}:null
+  const auto=direct&&pilot&&pilotMatches(pilot)&&betaEligible(user)&&["overview","content","connections"].includes(tab)?
+    await autopilotPanel(pool,pilot).catch((error:unknown)=>{
+      // A rolling deployment can serve the cabinet before its optional tables exist.
+      if((error as {code?:string}|null)?.code!=="42P01")console.warn("UNDA_AUTOPILOT panel unavailable")
+      return null
+    }):null
+  const autoLink=auto&&<a href={channelsPath+"#autopilot"}>Instagram · გამოქვეყნების რეჟიმი →</a>
+  const alerts=auto?.items.filter(i=>i.state==="held"||i.state==="unknown")??[]
+  const waiting=auto?.items.filter(i=>i.state==="review").length??0
   const notes=brand&&Object.hasOwn(prompts,tab)?(await pool.query<{period:string;body:string;visuals:string[]}>(`SELECT n.period,n.body,n.visuals FROM brand_work_notes n JOIN brands b ON b.id=n.brand_id JOIN workspaces w ON w.id=b.workspace_id
     WHERE w.owner_user_id=$1 AND n.brand_id=$2 AND n.section=$3 ORDER BY n.period DESC LIMIT 14`,[user.id,brand.id,tab])).rows:[]
   const now=new Date(),week=currentWeek(now),period=week
@@ -170,6 +181,14 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
      dashboard?<Overview gaHost={ga.link?.host??""} key={[brand?.id,tab,range.from,range.to].join("/")} brandId={brand?.id??""} brandName={brand?.name??""}
        accounts={igConnected?[...connected.map(a=>a.channel),"instagram"]:connected.map(a=>a.channel)} last={lastDay} initial={range} details={tab==="results"}>
        {select}
+       {tab==="overview"&&auto&&!!(alerts.length||waiting||auto.mode!=="manual"&&!auto.online)&&
+         <aside className={alerts.length||!auto.online?"cab-alert":"cab-notice"} role="status">
+           <strong>Instagram · @{auto.username.replace(/^@/,"")}</strong>
+           {!!alerts.length&&<p>{alerts.length} პოსტს შენი ყურადღება სჭირდება. {alerts[0]?.reason}</p>}
+           {!!waiting&&<p>კვირის გეგმაში {waiting} პოსტი შენს დასტურს ელოდება.</p>}
+           {auto.mode!=="manual"&&!auto.online&&<p>ავტომატური გამოქვეყნება ამჟამად მიუწვდომელია.</p>}
+           <a href={channelsPath+"#autopilot"}>პოსტების და შეტყობინებების ნახვა →</a>
+         </aside>}
        {direct&&tab==="results"&&<div className="cab-actions"><a className="cab-button" href={facebookPath("results")}>Facebook-ზე გამოქვეყნებული პოსტების შედეგები →</a><a className="cab-button" href={channelsPath}>Instagram-ისა და რილსების შედეგები →</a></div>}
        {tab==="overview"&&brand&&<CurrentActions owner={user.id} brand={brand.id} week={week}
          study={study?.brandId===brand.id?study:null} brandName={brand.name} notes={brand.notes??""} website={brand.website??""}/>}
@@ -218,7 +237,7 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
         {archived.map(b=><div className="cab-row" key={b.id}><span>{b.name} · არქივი</span>{list.length<limit&&<Command id={b.id} action="restore" label="აღდგენა"/>}</div>)}
         <Link href={manage}>ტარიფის მართვა →</Link></section></details>}
     </>:tab==="connections"&&brand&&(m||connected.length>0||ga.link)?<>
-      {direct&&!choosingPage&&<div className="cab-actions"><a className="cab-button" href={facebookPath()}>Facebook-თან პირდაპირი კავშირი →</a></div>}
+      {direct&&!choosingPage&&<div className="cab-actions"><a className="cab-button" href={facebookPath()}>Facebook-თან პირდაპირი კავშირი →</a>{autoLink}</div>}
       <ConnectionsClient directInstagram={instagram} key={brand.id+query.intent+query.connection} brandId={brand.id} brandName={brand.name} home={connectLink} accounts={connected} available={ready} canStart={!!m} intentId={m&&typeof query.intent==="string"?query.intent:""} outcome={typeof query.connection==="string"?query.connection:""}/>
       {!choosingPage&&(m||ga.link)&&<Website pool={pool} owner={user.id} brand={brand} m={m} access={ga}
         result={typeof query.ga==="string"?query.ga:""} siteError={query.issue==="site"} last={lastDay}/>}
@@ -226,7 +245,7 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
     </>:!m?subscribe:!brand?create:tab==="strategy"?<Strategy key={brand.id} brandId={brand.id} name={brand.name}/>:
      tab==="week"?<WeekBoard key={brand.id+start} brandId={brand.id} name={brand.name} start={start} note={notes.find(n=>n.period===week)?.body??""}/>:
      tab==="content"?<section className="cab-panel">
-      {direct&&<div className="cab-actions"><a className="cab-button" href={facebookPath("posts")}>Facebook-ის პოსტის მომზადება →</a><a className="cab-button" href={channelsPath}>Instagram-ის პოსტი ან Facebook Reel →</a></div>}
+      {direct&&<div className="cab-actions"><a className="cab-button" href={facebookPath("posts")}>Facebook-ის პოსტის მომზადება →</a><a className="cab-button" href={channelsPath}>Instagram-ის პოსტი ან Facebook Reel →</a>{autoLink}</div>}
       {query.week===week&&typeof query.item==="string"&&/^[0-9]$/.test(query.item)&&<WeekBoard key={brand.id+week+query.item} revision={typeof query.revision==="string"?query.revision:""} brandId={brand.id} name={brand.name} start={week} item={Number(query.item)}/>}
       <h2>კვირის დასაწყისი · {week}</h2>
       <form key={brand.id+tab} className="cab-editor" method="post" action="/cabinet/brand">

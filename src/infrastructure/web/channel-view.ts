@@ -1,5 +1,6 @@
 import type { FBVisual } from "../meta/facebook-types"
 import type { Job } from "../postgres/channel-store"
+import { autopilotStyle, autopilotView, type AutoPanel } from "./autopilot-view"
 
 export type ChannelScreen = {
   brandId: string
@@ -16,6 +17,8 @@ export type ChannelScreen = {
   job: Job | null
   slots: number
   notice: string
+  autopilot?: { panel: AutoPanel; csrf: string; notice?: string }
+  managed?: boolean
 }
 
 const esc = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;")
@@ -99,7 +102,8 @@ function results(job: Job) {
 
 export function channelView(input: ChannelScreen): string {
   const v = input
-  const path = "/api/meta/trial?panel=channels&amp;brand=" + query(v.brandId)
+  const rawPath = "/api/meta/trial?panel=channels&brand=" + encodeURIComponent(v.brandId)
+  const path = esc(rawPath)
   const href = (job: Job) => path + "&amp;id=" + query(job.id)
   const endpoint = (action: string, label: string, fields = "", css = "secondary") => {
     const key = action === "approve" || action === "publish" ? v.confirm : v.csrf
@@ -139,6 +143,7 @@ export function channelView(input: ChannelScreen): string {
       ${!hasFb ? '<a href="/cabinet?tab=connections">კავშირების მართვა</a>' : v.reels.length
         ? draft("facebook-reel", "Reel", reel + caption, !hasIg) : "<p class='note'>მზა ვიდეო ჯერ არ გაქვს.</p>"}</section>
       <section id="instagram"><div class="row"><h2>Instagram${v.expected ? " · " + target : ""}</h2>${hasIg ? '<span class="tag">დაკავშირებულია</span>' : ""}</div>
+      ${v.autopilot ? autopilotView(v.autopilot.panel, rawPath, v.autopilot.csrf, v.autopilot.notice) : ""}
       ${hasIg ? `${v.visuals.length ? gallery : ""}
         ${v.visuals.length ? draft("instagram-image", "ფოტო", images(1) + caption) : ""}
         ${v.visuals.length >= 2 ? draft("instagram-carousel", "კარუსელი", "<p>აირჩიე განსხვავებული ფოტოები სასურველი თანმიმდევრობით.</p>" +
@@ -178,7 +183,9 @@ export function channelView(input: ChannelScreen): string {
     const destination = `<bdi>${esc(job.label)}</bdi>`
     const publicWarning = `<aside class="warn">${platform(job)}-ზე ${destination} ამ ${story ? "Story-ს საჯაროდ 24 საათით" : "მასალას საჯაროდ"} გამოაქვეყნებს. Meta-ს მივუთითებთ, რომ მასალა AI-ით შეიქმნა. რეკლამა არ ჩაირთვება.</aside>`
     let controls = ""
-    if (job.state === "draft") {
+    if (v.managed && job.state !== "published") {
+      controls = `<p>ამ პოსტს კვირის გეგმიდან ვმართავთ. <a href="${path}#autopilot">სტატუსი და მართვა →</a></p>`
+    } else if (job.state === "draft") {
       controls = !confirm ? unavailable : ig
         ? `<aside class="warn">მომზადებისას Instagram-ს ფაილებს დროებითი ბმულით გადავცემთ. ბმულის მქონე ნებისმიერ ადამიანს ფაილის გახსნა მაქსიმუმ 30 წუთით შეეძლება. გამოქვეყნებას ცალკე დაადასტურებ.</aside>
           ${endpoint("approve", "Instagram-ისთვის მომზადება", fields, "primary")}`
@@ -206,9 +213,9 @@ export function channelView(input: ChannelScreen): string {
   const title = v.job ? platform(v.job) + " · " + labels[v.job.kind] : "პუბლიკაციები"
   return `<!doctype html><html lang="ka"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="referrer" content="same-origin"><meta name="robots" content="noindex,nofollow">
-    <title>${title} · UNDA Social</title><style>${style}</style></head><body>
+    <title>${title} · UNDA Social</title><style>${style}${v.autopilot ? autopilotStyle : ""}</style></head><body>
     <header>${brand}<a href="/cabinet?tab=connections">კაბინეტში დაბრუნება</a></header><main>
-    ${v.job ? `<a href="${path}">← ყველა პუბლიკაცია</a>` : '<span class="tag">Facebook · Instagram</span>'}
+    ${v.job ? `<a href="${path}${v.managed ? "#autopilot" : ""}">← ${v.managed ? "გამოქვეყნების რეჟიმი" : "ყველა პუბლიკაცია"}</a>` : '<span class="tag">Facebook · Instagram</span>'}
     <h1>${title}</h1>${v.notice ? `<aside role="status">${esc(v.notice)}</aside>` : ""}
     ${v.job ? preview(v.job) : compose() + (v.jobs.length ? `<section><h2>ბოლო პუბლიკაციები</h2>${v.jobs.map(summary).join("")}</section>` : "")}
     </main></body></html>`

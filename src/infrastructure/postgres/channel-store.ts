@@ -273,6 +273,7 @@ export class ChannelStore {
           approved_at=coalesce(approved_at,clock_timestamp()),container_id=coalesce(container_id,$6),
           media_id=coalesce(media_id,$7),permalink=coalesce(permalink,$8)
           WHERE owner_id=$1 AND brand_id=$2 AND id=$3 AND state=$4
+          AND NOT EXISTS (SELECT 1 FROM ig_autopilot_items WHERE job_id=$3)
           AND ($5<>'preparing' OR container_id IS NULL)`,
           [...this.ids,id,from,to,container_id??null,media_id??null,permalink??null])
         return moved.rowCount===1

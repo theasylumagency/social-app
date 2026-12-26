@@ -22,8 +22,8 @@ const link=(key:string)=>metaOrigin+"/api/meta/media/"+key
 // Every network write follows an atomic database transition. A refresh
 // may assemble carousel children but never invokes either publish method.
 export async function channelAction(d:ChannelDeps,j:Job,action:"approve"|"refresh"|"publish"):Promise<Outcome>{
-  const {db,fb,ig,graph,instagram,facebook}=d
-  const {id,caption,state,media_id,container_id,kind}=j
+  const {db,fb,graph,facebook}=d
+  const {id,caption,state,media_id,kind}=j
   if(j.channel==="facebook"){
     if(j.destination_id!==fb.page.id||kind!=="reel"||action==="publish")return "unavailable"
     await graph.identity(fb.token,fb.page)
@@ -63,7 +63,16 @@ export async function channelAction(d:ChannelDeps,j:Job,action:"approve"|"refres
       return outcome
     }
   }
-  if(!ig||ig.account.id!==j.destination_id||ig.account.pageId!==fb.page.id)return "unavailable"
+  return instagramAction({...d,pageId:fb.page.id},j,action)
+}
+
+export async function instagramAction(d:{
+  db:Pick<ChannelStore,"move"|"files"|"child"|"measure">
+  ig:ChannelDeps["ig"];instagram:ChannelDeps["instagram"];sharing:boolean;pageId:string
+},j:Job,action:"approve"|"refresh"|"publish"):Promise<Outcome>{
+  const {db,ig,instagram}=d
+  const {id,caption,state,media_id,container_id,kind}=j
+  if(j.channel!=="instagram"||!ig||ig.account.id!==j.destination_id||ig.account.pageId!==d.pageId)return "unavailable"
   const {account,token}=ig
   if((kind==="story"||kind==="video_story")&&account.accountType!=="BUSINESS")return "disabled"
   if(action==="refresh"&&state==="published"&&media_id){

@@ -3,6 +3,7 @@ import {randomBytes,randomUUID} from "node:crypto"
 import {readdir,readFile} from "node:fs/promises"
 import test,{type TestContext} from "node:test"
 import {Pool} from "pg"
+import {JSDOM} from "jsdom"
 import sharp from "sharp"
 import {channelFlow} from "../src/infrastructure/web/channel-flow"
 import {metaOrigin, type Pilot} from "../src/infrastructure/meta/pilot"
@@ -13,7 +14,7 @@ import {FacebookStore} from "../src/infrastructure/postgres/facebook-store"
 const database={skip:!process.env.DATABASE_URL}
 const owner={ownerId:"owner",brandId:"brand",sessionId:"session",review:false}
 const page={id:"123",name:"Test",businessName:"Example",businessId:"10"}
-async function setup(t:TestContext){
+async function setup(t:TestContext,connectedPage=page){
   const schema="channels_"+randomUUID().replaceAll("-","")
   const connectionString=process.env.DATABASE_URL!
   const admin=new Pool({connectionString})
@@ -44,7 +45,7 @@ async function setup(t:TestContext){
   assert.ok(await fb.consume(owner,state))
   const choice=await fb.select(owner,"mock-user-test-only")
   await fb.take(owner,choice)
-  await fb.bind(owner,{page,token:"mock-page-test-only"})
+  await fb.bind(owner,{page:connectedPage,token:"mock-page-test-only"})
   return {pool,fb,key}
 }
 
@@ -156,4 +157,77 @@ test("Instagram OAuth, frozen private preview, one-shot publishing and independe
   await db.start(page.id)
   assert.ok(await fb.disconnect(scope,page.id))
   for(const table of ["ig_trial_connections","ig_trial_attempts"])assert.equal((await pool.query("SELECT 1 FROM "+table)).rowCount,0)
+})
+
+test("autopilot is a separate versioned consent, managed previews cannot be published by hand and stale stop wins",database,async t=>{
+  const pinned={...page,id:"1549294398259662",businessId:"4568349533377368"}
+  const {pool,fb,key}=await setup(t,pinned)
+  const pilot:Pilot={key,ownerId:owner.ownerId,brandId:owner.brandId,pageId:pinned.id,
+    graph:{businessId:pinned.businessId,appSecret:"test-only",appId:"1717116366864383",configId:"789",
+      version:"v27.0",redirectUri:metaOrigin+"/api/meta/callback"},
+    instagram:{id:"17841449780554151",username:"unda_pro",businessVerified:false}}
+  const db=new ChannelStore(pool,key,owner)
+  assert.ok(await db.consume(await db.start(pinned.id),pinned.id))
+  const destination=pilot.instagram!.id
+  await db.bind("fake-ig-token",{id:destination,username:"unda_pro",pageId:pinned.id,accountType:"UNKNOWN"})
+  await pool.query(`INSERT INTO sandbox_checkouts(id,workspace_id,plan,period,amount,state,cycle_start,cycle_end,access_plan,access_period,checked_at)
+    VALUES('paid','studio','studio','month',69900,'approved',now()-interval '1 day',now()+interval '1 month','studio','month',now());
+    INSERT INTO ig_autopilot(owner_id,brand_id,heartbeat_at) VALUES('owner','brand',clock_timestamp())`)
+  const uri=metaOrigin+"/api/meta/trial?panel=channels&brand=brand"
+  let calls=0
+  const deps={db,scope:owner,store:fb,pilot,configId:"902",sharing:true,autopilot:pool,
+    transport:async()=>{calls++;throw new Error("No external calls")},
+    reels:async()=>[],visuals:async()=>[],asset:async()=>null}
+  const get=async(suffix="",sharing=true)=>{
+    const result=await channelFlow(new Request(uri+suffix),{...deps,sharing})
+    assert.equal(result.status,200)
+    return JSDOM.fragment(await result.text())
+  }
+  const fields=(doc:DocumentFragment,action:string)=>{
+    const form=doc.querySelector<HTMLInputElement>(`input[name=action][value="${action}"]`)?.form
+    assert.ok(form,action)
+    return Object.fromEntries([...form.querySelectorAll<HTMLInputElement>("input[type=hidden]")].map(i=>[i.name,i.value]))
+  }
+  const post=(data:Record<string,string>,changes:Partial<typeof deps>={})=>
+    channelFlow(new Request(uri,{method:"POST",headers:{origin:metaOrigin},body:new URLSearchParams(data)}),{...deps,...changes})
+  const notice=(res:Response)=>{
+    assert.equal(res.status,303)
+    const location=new URL(res.headers.get("location")!)
+    assert.equal(location.hash,"#autopilot")
+    return location.searchParams.get("notice")
+  }
+  const doc=await get()
+  const settings=fields(doc,"auto_set")
+  const optIn={...settings,mode:"weekly",confirm:"yes",email:"yes"}
+  const manual=fields(doc,"disconnect")
+  assert.equal((await post({...optIn,csrf:manual.csrf!})).status,403)
+  assert.equal((await post({...optIn,revision:"changed"})).status,403)
+  assert.equal((await post(optIn,{scope:{...owner,sessionId:"other"}})).status,403)
+  assert.equal((await post({...settings,mode:"auto"})).status,400)
+  assert.equal(notice(await post(optIn,{sharing:false})),"auto_check")
+  assert.equal((await get("",false)).querySelector("input[value=auto_set]"),null)
+  assert.equal(notice(await post(optIn)),"auto_set")
+  assert.equal(notice(await post({...optIn,mode:"auto"})),"auto_check")
+  const active=await get()
+  assert.ok(active.querySelector("#autopilot input[name=email]:checked"))
+  const stop=fields(active,"auto_stop")
+  const id=await db.draft({channel:"instagram",kind:"image",caption:"ტესტი",source_reel:null,
+    destination_id:destination,label:"@unda_pro",images:[await sharp({create:{width:80,height:80,channels:3,background:"#eee"}}).jpeg().toBuffer()]})
+  const personal=fields(await get("&id="+id),"approve")
+  await pool.query(`INSERT INTO ig_autopilot_items(id,owner_id,brand_id,source_run,source_key,version,title,due_at,state,job_id)
+    VALUES($1,'owner','brand',$2,'p1','version','პოსტი',now()+interval '1 day','review',$3)`,[randomUUID(),randomUUID(),id])
+  const preview=await get("&id="+id)
+  assert.equal(preview.querySelector("form"),null)
+  assert.ok(preview.querySelector('a[href$="#autopilot"]'))
+  assert.equal((await post(personal)).status,403)
+  assert.equal((await post({...manual,action:"refresh",id})).status,403)
+  const week=fields(await get(),"auto_week")
+  assert.equal((await post(week)).status,400)
+  assert.equal(notice(await post({...week,confirm:"yes"})),"auto_week")
+  assert.equal((await pool.query("SELECT state FROM ig_autopilot_items")).rows[0].state,"queued")
+  assert.equal(notice(await post(stop,{sharing:false})),"auto_stop")
+  assert.equal((await pool.query("SELECT state FROM ig_autopilot_items")).rows[0].state,"cancelled")
+  assert.equal((await pool.query("SELECT mode FROM ig_autopilot")).rows[0].mode,"manual")
+  assert.equal((await post(personal)).status,403)
+  assert.equal(calls,0)
 })

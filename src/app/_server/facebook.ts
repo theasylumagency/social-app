@@ -3,6 +3,7 @@ import { createFacebook } from "../../infrastructure/meta/facebook"
 import type { FBScope, FBVisual } from "../../infrastructure/meta/facebook-types"
 import { metaPilots, metaOrigin, callbackPath } from "../../infrastructure/meta/pilot"
 import { ChannelStore } from "../../infrastructure/postgres/channel-store"
+import { pilotMatches } from "../../infrastructure/postgres/autopilot-store"
 import { channelFlow } from "../../infrastructure/web/channel-flow"
 import { instagramConfig, requestPilot, shareInstagram } from "../../infrastructure/meta/channel-config"
 import { FacebookStore } from "../../infrastructure/postgres/facebook-store"
@@ -62,6 +63,7 @@ export async function handleFacebook(request:Request,review:boolean){
       if(review||!canPublish||!gallery.visuals||!gallery.asset)return betaResponse(null,403)
       return await channelFlow(request,{db:new ChannelStore(pool,pilot.key,scope),scope,store,pilot,
         configId:instagramConfig(pilot),sharing:shareInstagram(),asset:gallery.asset,visuals:gallery.visuals,
+        ...(pilotMatches(pilot)?{autopilot:pool}:{}),
         reels:async()=>(await pool.query<{id:string;label:string}>(`SELECT r.id,
           to_char(r.created_at AT TIME ZONE 'Asia/Tbilisi','DD.MM.YYYY HH24:MI')||' · '||left(r.concept,90) AS label
           FROM reel_jobs r JOIN reel_movies m ON m.job_id=r.id WHERE r.owner_id=$1 AND r.brand_id=$2 AND r.state='ready'
