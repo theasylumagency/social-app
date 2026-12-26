@@ -3,7 +3,7 @@
 Prepare builds privately. Ship requires that build, backs up the DB and
 switches the app with the timer absent. Only enable installs the timer,
 with no outstanding publication authorizations. The user's publishing mode
-is never changed here. Rollback preserves 0053, drafts and provider receipts.
+is never changed here. Rollback preserves 0053, 0054, drafts and provider receipts.
 """
 import fcntl
 import importlib.util
@@ -27,12 +27,12 @@ OLD = rf.OLD = y.OLD = h.OLD = b.n.PREVIOUS = m.PREVIOUS = r.ROOT / BASE[:12]
 PARENT = '36c2152f59123559765f33edbbd541d091c30878'
 TOOLS = {'ap', 'ap.py'}
 PRIOR = y.TOOLS | rr.st.TOOLS | rr.TOOLS | rf.TOOLS | im.TOOLS | {'iv', 'iv.py'}
-MIGRATION = '0053_instagram_autopilot.sql'
-SQL = 'db/migrations/' + MIGRATION
+MIGRATIONS = ['0053_instagram_autopilot.sql', '0054_post_approval.sql']
+SQL = ['db/migrations/' + name for name in MIGRATIONS]
 WRAPPER = 'scripts/autopilot-env.py'
 WORKER = 'scripts/instagram-autopilot.mts'
 REQUIRED = {
-    SQL, WRAPPER, WORKER,
+    *SQL, WRAPPER, WORKER,
     'src/app/_server/facebook.ts', 'src/app/cabinet/page.tsx',
     'src/infrastructure/web/channel-flow.ts', 'src/infrastructure/web/channel-view.ts',
     'src/infrastructure/web/autopilot-view.ts', 'src/application/publishing/autopilot-policy.ts',
@@ -75,8 +75,10 @@ def manifest(head):
 
 def migrated():
     need(im.migrated(), 'missing channel schema')
-    names = r.sql("SELECT name FROM schema_migrations WHERE name LIKE '0053%';").splitlines()
-    need(names in ([], [MIGRATION]), 'conflicting migration 0053')
+    names = r.sql("""SELECT name FROM schema_migrations
+        WHERE name LIKE '0053%' OR name LIKE '0054%' ORDER BY name;""").splitlines()
+    # A prior staging run may already have installed the first additive migration.
+    need(names == MIGRATIONS[:len(names)], 'conflicting or out-of-order migrations 0053/0054')
     count = r.sql("""SELECT count(*) FROM pg_tables WHERE schemaname='public'
         AND tablename IN ('ig_autopilot','ig_autopilot_items');""")
     need(count == ('2' if names else '0'), 'partial autopilot schema')
@@ -87,32 +89,43 @@ def migrated():
              == '2', 'missing autopilot cancellation triggers')
         r.sql("""BEGIN READ ONLY;
             SELECT owner_id,brand_id,mode,heartbeat_at,email FROM ig_autopilot LIMIT 0;
-            SELECT id,owner_id,brand_id,state FROM ig_autopilot_items LIMIT 0;
+            SELECT id,owner_id,brand_id,state,recheck_requested FROM ig_autopilot_items LIMIT 0;
             COMMIT;""")
-    return bool(names)
+        shape = r.sql("""SELECT count(*),count(*) FILTER (WHERE
+            (attname='awaiting_approval' AND attnotnull AND atttypid='boolean'::regtype)
+            OR (attname='owner_approved_version' AND atttypid='text'::regtype)
+            OR (attname='owner_approved_at' AND atttypid='timestamptz'::regtype)),
+            (SELECT count(*) FROM pg_constraint WHERE conrelid='public.ig_autopilot_items'::regclass
+             AND conname='ig_single_post_decision' AND contype='c' AND convalidated)
+          FROM pg_attribute WHERE attrelid='public.ig_autopilot_items'::regclass AND NOT attisdropped
+            AND attname IN ('awaiting_approval','owner_approved_version','owner_approved_at');""")
+        need(shape == ('3|3|1' if names == MIGRATIONS else '0|0|0'), 'partial post approval schema')
+    return len(names)
 
 
 def migrate(save, target, head):
     applied = migrated()
     im.backup(save, True)
-    if not applied:
-        body = r.blob(head, SQL)
-        need((target / SQL).read_bytes() == body, 'migration drift')
-        r.sql("""BEGIN;
-            SET LOCAL lock_timeout='5s';
-            SET LOCAL statement_timeout='120s';
-            LOCK TABLE schema_migrations IN SHARE ROW EXCLUSIVE MODE;
-            """ + body.decode() + "\nINSERT INTO schema_migrations(name) VALUES ('" + MIGRATION + "'); COMMIT;",
-              timeout=180)
-    need(migrated(), 'migration ledger')
-    out('SCHEMA_OK', '0053')
+    if applied < len(MIGRATIONS):
+        statements = ["BEGIN; SET LOCAL lock_timeout='5s'; SET LOCAL statement_timeout='120s';",
+                      'LOCK TABLE schema_migrations IN SHARE ROW EXCLUSIVE MODE;']
+        for name, path in zip(MIGRATIONS[applied:], SQL[applied:]):
+            body = r.blob(head, path)
+            need((target / path).read_bytes() == body, 'migration drift')
+            statements.extend([body.decode(), "INSERT INTO schema_migrations(name) VALUES ('" + name + "');"])
+        statements.append('COMMIT;')
+        r.sql('\n'.join(statements), timeout=180)
+    need(migrated() == len(MIGRATIONS), 'migration ledger')
+    out('SCHEMA_OK', '0053', '0054')
 
 
-def manual():
-    need(r.sql("""SELECT
+def manual(applied=len(MIGRATIONS)):
+    pending = ' OR awaiting_approval' if applied == len(MIGRATIONS) else ''
+    need(r.sql(f"""SELECT
         (SELECT count(*) FROM ig_autopilot WHERE mode IS DISTINCT FROM 'manual'),
-        (SELECT count(*) FROM ig_autopilot_items WHERE state IN ('review','queued','sending'));""") == '0|0',
-         'return to manual mode and resolve pending sends first')
+        (SELECT count(*) FROM ig_autopilot_items
+          WHERE state IN ('review','queued','sending') OR recheck_requested{pending});""") == '0|0',
+         'return to manual mode and resolve pending approvals and sends first')
 
 
 def units(target):
@@ -298,12 +311,12 @@ def main(mode):
     applied = migrated()
     r.validate(OLD)
     p.v.check_sources(OLD, files)
-    for name in (WRAPPER, WORKER, SQL):
+    for name in (WRAPPER, WORKER, *SQL):
         need(not os.path.lexists(OLD / name), 'baseline conflict ' + name)
     for name in {*p.TESTS, 'scripts/reel-worker.mts'}:
         need((OLD / name).read_bytes() == r.blob(BASE, name), 'baseline drift ' + name)
     if active == target:
-        need(applied, 'schema missing')
+        need(applied == len(MIGRATIONS), 'autopilot or approval schema missing')
         y.check(save, head, target, True)
         if mode == 'rollback':
             manual()
@@ -325,7 +338,7 @@ def main(mode):
     need(mode in ('check', 'prepare', 'ship'), 'inactive patch')
     need(not installed(target), 'worker installed before release')
     if applied:
-        manual()
+        manual(applied)
     out('PREFLIGHT_OK')
     if mode == 'check':
         return

@@ -47,7 +47,7 @@ import { ACTIVE_BRAND_COOKIE } from "../_server/active-brand"
 import { socialConnectionsAvailable } from "../_server/social-connections"
 import { PostgresSocialConnectionsStore } from "../../infrastructure/postgres/social-connections-store"
 import { readConnectionAccounts } from "../../application/social-connections/view"
-import { currentWeek } from "../../application/dashboard/model"
+import { currentWeek, displayDate } from "../../application/dashboard/model"
 import { metaPilot, metaPilotForBrand } from "../../infrastructure/meta/pilot"
 import { instagramConfig } from "../../infrastructure/meta/channel-config"
 import { ChannelStore } from "../../infrastructure/postgres/channel-store"
@@ -159,6 +159,7 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
     }):null
   const autoLink=auto&&<a href={channelsPath+"#autopilot"}>Instagram · გამოქვეყნების რეჟიმი →</a>
   const alerts=auto?.items.filter(i=>i.state==="held"||i.state==="unknown")??[]
+  const decision=alerts.find(i=>i.state==="held"&&i.canApprove&&i.jobId)
   const waiting=auto?.items.filter(i=>i.state==="review").length??0
   const notes=brand&&Object.hasOwn(prompts,tab)?(await pool.query<{period:string;body:string;visuals:string[]}>(`SELECT n.period,n.body,n.visuals FROM brand_work_notes n JOIN brands b ON b.id=n.brand_id JOIN workspaces w ON w.id=b.workspace_id
     WHERE w.owner_user_id=$1 AND n.brand_id=$2 AND n.section=$3 ORDER BY n.period DESC LIMIT 14`,[user.id,brand.id,tab])).rows:[]
@@ -184,10 +185,18 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
        {tab==="overview"&&auto&&!!(alerts.length||waiting||auto.mode!=="manual"&&!auto.online)&&
          <aside className={alerts.length||!auto.online?"cab-alert":"cab-notice"} role="status">
            <strong>Instagram · @{auto.username.replace(/^@/,"")}</strong>
-           {!!alerts.length&&<p>{alerts.length} პოსტს შენი ყურადღება სჭირდება. {alerts[0]?.reason}</p>}
+           {decision?.jobId?<div>
+             <p><strong>„{decision.title||"პოსტი"}“ შენს დასტურს ელოდება</strong><br/>
+               {displayDate(decision.due.toISOString(),{hour:"2-digit"})} · თბილისი</p>
+             <p>{decision.reason}</p>
+             {auto.online&&<p>დანარჩენი პოსტები განრიგს მიჰყვება.</p>}
+             <a href={channelsPath+"&id="+encodeURIComponent(decision.jobId)}>პოსტის განხილვა →</a>
+             {alerts.length>1&&<p>კიდევ {alerts.length-1} პოსტს შენი ყურადღება სჭირდება.</p>}
+           </div>:alerts[0]&&<p>„{alerts[0].title||"პოსტი"}“ · {alerts[0].reason}</p>}
            {!!waiting&&<p>კვირის გეგმაში {waiting} პოსტი შენს დასტურს ელოდება.</p>}
            {auto.mode!=="manual"&&!auto.online&&<p>ავტომატური გამოქვეყნება ამჟამად მიუწვდომელია.</p>}
-           <a href={channelsPath+"#autopilot"}>პოსტების და შეტყობინებების ნახვა →</a>
+           {(!decision||alerts.length>1||!!waiting||!auto.online)&&
+             <a href={channelsPath+"#autopilot"}>პოსტებისა და შეტყობინებების ნახვა →</a>}
          </aside>}
        {direct&&tab==="results"&&<div className="cab-actions"><a className="cab-button" href={facebookPath("results")}>Facebook-ზე გამოქვეყნებული პოსტების შედეგები →</a><a className="cab-button" href={channelsPath}>Instagram-ისა და რილსების შედეგები →</a></div>}
        {tab==="overview"&&brand&&<CurrentActions owner={user.id} brand={brand.id} week={week}

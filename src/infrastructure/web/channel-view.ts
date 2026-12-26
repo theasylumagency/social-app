@@ -17,7 +17,7 @@ export type ChannelScreen = {
   job: Job | null
   slots: number
   notice: string
-  autopilot?: { panel: AutoPanel; csrf: string; notice?: string }
+  autopilot?: { panel: AutoPanel; csrf: string; notice?: string; approvalCsrf?: string }
   managed?: boolean
 }
 
@@ -182,8 +182,32 @@ export function channelView(input: ChannelScreen): string {
       : '<p class="warn">დადასტურება მიუწვდომელია. გადაამოწმე კავშირი და გახსენი მონახაზი თავიდან.</p>'
     const destination = `<bdi>${esc(job.label)}</bdi>`
     const publicWarning = `<aside class="warn">${platform(job)}-ზე ${destination} ამ ${story ? "Story-ს საჯაროდ 24 საათით" : "მასალას საჯაროდ"} გამოაქვეყნებს. Meta-ს მივუთითებთ, რომ მასალა AI-ით შეიქმნა. რეკლამა არ ჩაირთვება.</aside>`
+    const auto = v.autopilot
+    const held = v.managed && ig && job.state === "draft" && (job.kind === "image" || job.kind === "carousel") &&
+      auto && auto.panel.mode !== "manual" && auto.panel.items.find(i => i.jobId === job.id && i.state === "held" && i.canApprove)
     let controls = ""
-    if (v.managed && job.state !== "published") {
+    if (held && auto) {
+      const when = time(held.due)
+      const approve = ready && connected && auto.panel.online && auto.approvalCsrf && held.approvalRevision &&
+        held.reason && when && job.label === "@" + auto.panel.username.replace(/^@/, "") && job.label === "@" + v.expected
+        ? `<form method="post" action="${path}" autocomplete="off">
+            ${hidden("csrf",auto.approvalCsrf)}${hidden("action","auto_approve")}${hidden("revision",held.approvalRevision)}
+            ${hidden("item",held.id)}${hidden("job",job.id)}
+            <p class="note">Meta-ს მივუთითებთ, რომ მასალა AI-ით შეიქმნა. რეკლამა არ ჩაირთვება.</p>
+            <label class="ap-check"><input type="checkbox" name="confirm" value="yes" required autocomplete="off">
+              <span>შევამოწმე შენიშვნა და ვადასტურებ ამ პოსტის საჯაროდ გამოქვეყნებას ${destination}-ზე მითითებულ დროს.</span></label>
+            <button class="primary" type="submit">მხოლოდ ამ პოსტის დამტკიცება</button>
+          </form>` : unavailable
+      const decline = auto.csrf && auto.panel.revision ?
+        `<form method="post" action="${path}">${hidden("csrf",auto.csrf)}${hidden("action","auto_cancel")}
+          ${hidden("revision",auto.panel.revision)}${hidden("item",held.id)}
+          <button type="submit">არ გამოაქვეყნო ეს პოსტი</button></form>` : ""
+      controls = `<div id="autopilot"><h3>${esc(held.title || "პოსტი")}</h3>
+        <p>გამოქვეყნების დრო · ${when}</p>
+        <aside class="warn">${esc(held.reason || "გადაამოწმე პოსტი.")}</aside>
+        <p>შენს დასტურამდე ეს პოსტი არ გამოქვეყნდება. შენი გადაწყვეტილება სხვა პოსტებს არ შეეხება.</p>
+        ${approve}${decline}</div>`
+    } else if (v.managed && job.state !== "published") {
       controls = `<p>ამ პოსტს კვირის გეგმიდან ვმართავთ. <a href="${path}#autopilot">სტატუსი და მართვა →</a></p>`
     } else if (job.state === "draft") {
       controls = !confirm ? unavailable : ig
@@ -204,7 +228,7 @@ export function channelView(input: ChannelScreen): string {
     } else if (job.state === "preparing" || job.state === "publishing") {
       controls = `<p>მოთხოვნა მუშავდება. მოგვიანებით ხელახლა გახსენი ეს გვერდი.</p>`
     }
-    return `<div class="row"><h2>${destination}</h2><span>${states[job.state]}</span></div>
+    return `<div class="row"><h2>${destination}</h2><span>${held ? "შენს დასტურს ელოდება" : states[job.state]}</span></div>
       <p class="note">შექმნა · ${time(job.created_at)}</p>${media}
       ${job.caption ? `<p class="caption" dir="auto">${esc(job.caption)}</p>` : ""}
       <section>${controls}</section>${results(job)}`

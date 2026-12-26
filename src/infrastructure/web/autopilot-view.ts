@@ -7,6 +7,9 @@ export type AutoItem = {
   due: Date
   state: "review" | "queued" | "held" | "sending" | "published" | "cancelled" | "unknown"
   jobId: string | null
+  canApprove?: boolean
+  canHold?: boolean
+  approvalRevision?: string
   canRecheck?: boolean
   checking?: boolean
   week: string
@@ -77,7 +80,7 @@ export function autopilotView(panel: AutoPanel, endpoint: string, csrf: string, 
   const form = (action: string, body: string, css = "") => canSubmit ?
     `<form method="post" action="${path}" autocomplete="off" class="${css}">${hidden("csrf", csrf)}${hidden("revision", panel.revision)}${hidden("action", action)}${body}</form>` : ""
 
-  const stop = active ? form("auto_stop", '<button type="submit" class="secondary ap-stop">შეაჩერე გამოქვეყნება</button>', "ap-control") : ""
+  const stop = active ? form("auto_stop", '<button type="submit" class="secondary ap-stop">გამორთე ავტომატური გამოქვეყნება</button>', "ap-control") : ""
   const option = (mode: "weekly" | "auto", title: string, body: string) =>
     `<label class="ap-check"><input type="radio" name="mode" value="${mode}" required${panel.mode === mode ? " checked" : ""}>
       <span><strong>${title}</strong><small>${body}</small></span></label>`
@@ -88,7 +91,7 @@ export function autopilotView(panel: AutoPanel, endpoint: string, csrf: string, 
       <p class="note">პირადი მონახაზები და ძველი პოსტები რიგში არ მოხვდება. ხელახლა ჩართვისას შეჩერებული პოსტები არ აღდგება. Reel-სა და Story-ს ეს რეჟიმი არ ეხება.</p>
       ${form("auto_set", `<fieldset><legend>როგორ გამოვაქვეყნოთ?</legend>
         ${option("weekly", "კვირის დამტკიცება", "შენ ამტკიცებ მხოლოდ ნაჩვენებ სიას. მოგვიანებით დამატებულ პოსტებს ცალკე დასტური დასჭირდება.")}
-        ${option("auto", "ავტოპილოტი", "UNDA გეგმის მიხედვით საჯაროდ გამოაქვეყნებს პოსტებს. არც კვირის და არც ცალკეული პოსტის დამტკიცება არ დაგჭირდება.")}
+        ${option("auto", "ავტოპილოტი", "UNDA პოსტებს გეგმის მიხედვით საჯაროდ გამოაქვეყნებს. თითოეული პოსტის დამტკიცება არ დაგჭირდება. გამონაკლისებს ქვემოთ ნახავ.")}
       </fieldset>
       <div class="ap-rules">
         <strong>როდის შევაჩერებთ პოსტს?</strong>
@@ -101,7 +104,7 @@ export function autopilotView(panel: AutoPanel, endpoint: string, csrf: string, 
         </ul>
         <p>რეკლამას არ ჩავრთავთ და დამატებით თანხას არ დავხარჯავთ.</p>
       </div>
-      <p>თუ შენი ჩარევა დაგვჭირდება, კაბინეტში შეგატყობინებთ მიზეზს და გეტყვით, რა უნდა გააკეთო. პასუხის გარეშე ამ პოსტს არ გამოვაქვეყნებთ.</p>
+      <p>თუ კონკრეტულ პოსტზე შენი გადაწყვეტილება დაგვჭირდება, მხოლოდ ამ პოსტს შევაჩერებთ. კაბინეტში შეგატყობინებთ მიზეზს და გეტყვით, რა უნდა გააკეთო. დანარჩენი პოსტები განრიგს მიჰყვება.</p>
       <p class="note">ვამოწმებთ ტექსტს, გუნდის შენიშვნებს და ფაილების შესაბამისობას. ფოტოზე გამოსახულ ადამიანებსა და წარწერებს ავტომატურად ვერ ვამოწმებთ. დაურთე მხოლოდ საჯაროდ გამოსაყენებელი ფოტოები.</p>
       <label class="ap-check"><input type="checkbox" name="email" value="yes"${panel.email ? " checked" : ""}>
         <span>შემატყობინე ელფოსტითაც<small>მხოლოდ ანგარიშის მფლობელის დადასტურებულ მისამართზე.</small></span></label>
@@ -114,9 +117,11 @@ export function autopilotView(panel: AutoPanel, endpoint: string, csrf: string, 
   function entry(item: AutoItem) {
     const title = esc(item.title || "პოსტი")
     const needsOwner = deferred(item)
+    const approval = active && item.state === "held" && !!item.canApprove && !!item.jobId
+    const previewLabel = approval ? "პოსტის განხილვა" : "პოსტის ნახვა"
     const stamp = Number.isFinite(item.due.getTime()) ?
       `<time datetime="${item.due.toISOString()}">${displayDate(item.due.toISOString(), {year:"numeric", hour:"2-digit"})} · თბილისი</time>` : ""
-    const preview = item.jobId ? `<a href="${path}&amp;id=${esc(encodeURIComponent(item.jobId))}" aria-label="პოსტის ნახვა · ${title}">პოსტის ნახვა →</a>` :
+    const preview = item.jobId ? `<a href="${path}&amp;id=${esc(encodeURIComponent(item.jobId))}" aria-label="${previewLabel} · ${title}">${previewLabel} →</a>` :
       ""
     const plan = item.state === "held" && isWeek(item.week) ?
       `<a href="/cabinet?tab=week&amp;week=${item.week}">კვირის გეგმის ნახვა →</a>` : ""
@@ -132,12 +137,14 @@ export function autopilotView(panel: AutoPanel, endpoint: string, csrf: string, 
           "თუ მიზეზი აღმოფხვრილია, პოსტი დასამტკიცებელ სიაში დაბრუნდეს.")+
           '<button type="submit" class="secondary">შესწორებული პოსტის გადამოწმება</button>') : ""
     return `<article id="item-${esc(item.id)}"${needsOwner ? ' class="ap-held"' : ""}>
-      <div class="row"><small${needsOwner ? ' class="warn"' : ""}>${labels[item.state]}</small>${stamp}</div>
+      <div class="row"><small${needsOwner ? ' class="warn"' : ""}>${approval ? "შენს დასტურს ელოდება" : labels[item.state]}</small>${stamp}</div>
       <p class="ap-title"><strong><bdi>${title}</bdi></strong></p>${reason}
       ${recheck}
       ${item.state === "unknown" ? '<p>პოსტი შესაძლოა უკვე გამოქვეყნდა. მოთხოვნას აღარ გავიმეორებთ.</p>' : ""}
       <div class="ap-links">${preview}${plan}${link}
-        ${needsOwner ? control("auto_ack", "შეტყობინების დახურვა") :
+        ${active && item.state==="queued" && item.canHold ? control("auto_hold","შეაჩერე ჩემს დასტურამდე") : ""}
+        ${approval ? control("auto_cancel", "არ გამოაქვეყნო ეს პოსტი") :
+          needsOwner ? control("auto_ack", "შეტყობინების დახურვა") :
           item.state === "review" || item.state === "queued" ? control("auto_cancel", "რიგიდან ამოღება") : ""}
       </div>
     </article>`
@@ -173,11 +180,14 @@ export function autopilotView(panel: AutoPanel, endpoint: string, csrf: string, 
       <small><bdi>${esc(panel.brandName)}</bdi> · Instagram · ${target}</small>
       <p class="ap-mode${active && panel.online ? " tag" : ""}">${status}</p></div>${stop}</div>
     ${active && panel.online && !panel.items.length ? "<p>კვირის გეგმიდან აქ გუნდის მიერ მომზადებული ახალი პოსტები გამოჩნდება.</p>" : ""}
-    ${active ? `<p class="note">შეტყობინებებს მიიღებ ${panel.email ? "კაბინეტში და ელფოსტით" : "კაბინეტში"}. შეჩერება გააუქმებს რიგში მყოფ პოსტებს. უკვე გაგზავნილი მოთხოვნის უკან დაბრუნება შეუძლებელია.</p>` : ""}
+    ${active ? `<p class="note">შეტყობინებებს მიიღებ ${panel.email ? "კაბინეტში და ელფოსტით" : "კაბინეტში"}. რეჟიმის გამორთვა გააუქმებს მთელ რიგს. უკვე გაგზავნილი მოთხოვნის უკან დაბრუნება შეუძლებელია.</p>` : ""}
     ${!panel.online ? '<p role="status" class="warn">ავტომატური გამოქვეყნება ამჟამად მიუწვდომელია.</p>' : ""}
     ${!canSubmit ? '<p role="status" class="warn">მართვისთვის განაახლე გვერდი.</p>' : ""}
     ${alerts.length ? `<h4 class="warn">შენი ყურადღება სჭირდება · ${alerts.length}</h4>
-      <p class="note">შეტყობინების დახურვა პოსტს არ გამოაქვეყნებს.</p>${alerts.map(entry).join("")}` : ""}
+      ${active && panel.online && alerts.some(i => i.canApprove && i.state === "held" && i.jobId)
+        ? '<p>შეჩერებულ პოსტს ცალკე ამტკიცებ. დანარჩენი პოსტები განრიგს მიჰყვება.</p>' : ""}
+      ${alerts.some(i => !active || !i.canApprove || !i.jobId || i.state !== "held")
+        ? '<p class="note">შეტყობინების დახურვა პოსტს არ გამოაქვეყნებს.</p>' : ""}${alerts.map(entry).join("")}` : ""}
     ${settings}
     ${batches}
     ${pending.length ? `<h4>გამოქვეყნების რიგი</h4>${pending.map(entry).join("")}` : ""}

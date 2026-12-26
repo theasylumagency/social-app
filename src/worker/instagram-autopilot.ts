@@ -16,7 +16,13 @@ type Input = {
   sendEmail:SendAuthEmail
   candidates?: typeof weeklyCandidates
 }
-type Pending = {id:string;source_run:string;source_key:string;version:string;job_id:string;due_at:Date;state:"review"|"queued"}
+type Pending = {id:string;source_run:string;source_key:string;version:string;job_id:string;due_at:Date;
+  state:"review"|"queued"|"held";awaiting_approval:boolean;owner_approved_version:string|null}
+function approved(t:Pending,fresh:Candidate){
+  if(t.version!==fresh.version||+t.due_at!==+fresh.due)return false
+  if(fresh.needsApproval)return !!fresh.reason&&t.owner_approved_version===fresh.version
+  return fresh.reason===null
+}
 const changed="კვირის გეგმა ან მასალა შეიცვალა. გადაამოწმე ახალი ვერსია."
 const missed="გამოქვეყნების დრო გავიდა. შეარჩიე ახალი დრო."
 const failed="Instagram-ზე გაგზავნა ვერ მოხერხდა. შეამოწმე კავშირი და მასალა."
@@ -26,7 +32,7 @@ const late=15*60_000
 const hash=(s:Buffer|string)=>createHash("sha256").update(s).digest()
 const now=async(db:PoolClient)=>(await db.query<{at:Date}>("SELECT clock_timestamp() AS at")).rows[0]!.at
 
-async function snapshot(db:PoolClient,p:Pilot,item:Candidate){
+async function snapshot(db:PoolClient,p:Pilot,item:Candidate,previous?:string){
   const {assetIds,kind,caption}=item
   if(kind==="image"?assetIds.length!==1:kind!=="carousel"||assetIds.length<2||assetIds.length>5)return null
   if(new Set(assetIds).size!==assetIds.length||[...caption].length>2200)return null
@@ -42,6 +48,15 @@ async function snapshot(db:PoolClient,p:Pilot,item:Candidate){
       .flatten({background:"#fff"}).jpeg({quality:90}).toBuffer())
   }
   const fingerprint=hash(JSON.stringify([kind,caption,images.map(bytes=>hash(bytes).toString("hex"))]))
+  if(previous){
+    const old=(await db.query<{state:string}>(`SELECT state FROM direct_channel_jobs WHERE owner_id=$1 AND brand_id=$2
+      AND id=$3 AND channel='instagram' AND destination_id=$4 AND state IN ('draft','waiting') AND fingerprint=$5 FOR UPDATE`,
+      [...ids(p),previous,p.instagram!.id,fingerprint])).rows[0]
+    if(!old)return null
+    if(old.state==="draft")return previous
+    // Revoke the unpublished container's fetch links. Its receipt is never reused.
+    await db.query("UPDATE direct_channel_jobs SET state='failed',updated_at=clock_timestamp() WHERE id=$1",[previous])
+  }
   const job=randomUUID()
   await db.query(`INSERT INTO direct_channel_jobs(owner_id,brand_id,id,channel,destination_id,label,kind,caption,fingerprint)
     VALUES($1,$2,$3,'instagram',$4,$5,$6,$7,$8)`,
@@ -52,9 +67,28 @@ async function snapshot(db:PoolClient,p:Pilot,item:Candidate){
   return job
 }
 
+// A new editorial request may arrive after scheduling. Re-use a preview only
+// when its exact caption and media match. Never extend consent across versions.
+async function requestDecision(db:PoolClient,p:Pilot,t:Pending,c:Candidate){
+  await db.query("SAVEPOINT new_decision")
+  try{
+    const job=await snapshot(db,p,c,t.job_id)
+    if(job)await db.query(`UPDATE ig_autopilot_items SET state='held',awaiting_approval=true,
+      version=$2,reason=$3,title=$4,job_id=$5,owner_approved_at=NULL,owner_approved_version=NULL,
+      mail_claimed_at=NULL,mail_failed=false,updated_at=clock_timestamp() WHERE id=$1`,
+      [t.id,c.version,c.reason,c.title,job])
+    await db.query("RELEASE SAVEPOINT new_decision")
+    return !!job
+  }catch{
+    await db.query("ROLLBACK TO SAVEPOINT new_decision")
+    await db.query("RELEASE SAVEPOINT new_decision")
+    return false
+  }
+}
+
 async function hold(db:PoolClient,id:string,reason:string){
-  await db.query(`UPDATE ig_autopilot_items SET state='held',reason=$2,updated_at=clock_timestamp()
-    WHERE id=$1 AND state IN ('queued','review')`,[id,reason])
+  await db.query(`UPDATE ig_autopilot_items SET state='held',reason=$2,awaiting_approval=false,updated_at=clock_timestamp()
+    WHERE id=$1 AND (state IN ('queued','review') OR awaiting_approval)`,[id,reason])
 }
 
 async function collect(input:Input){
@@ -74,8 +108,8 @@ async function collect(input:Input){
     if(!a.valid){
       await db.query(`UPDATE ig_autopilot SET mode='manual',revision=revision+1,bound_at=NULL,destination_id=NULL
         WHERE owner_id=$1 AND brand_id=$2`,args)
-      await db.query(`UPDATE ig_autopilot_items SET state='held',reason=$3,updated_at=clock_timestamp()
-        WHERE owner_id=$1 AND brand_id=$2 AND state IN ('queued','review')`,
+      await db.query(`UPDATE ig_autopilot_items SET state='held',reason=$3,awaiting_approval=false,recheck_requested=false,updated_at=clock_timestamp()
+        WHERE owner_id=$1 AND brand_id=$2 AND (state IN ('queued','review') OR awaiting_approval OR recheck_requested)`,
         [...args,"წვდომა შეიცვალა. გადაამოწმე გამოწერა და Instagram-ის კავშირი."])
       return []
     }
@@ -92,10 +126,10 @@ async function collect(input:Input){
       if(!retry&&(await db.query(`SELECT 1 FROM ig_autopilot_items WHERE owner_id=$1 AND brand_id=$2 AND
          ((source_run=$3 AND source_key=$4) OR (due_at=$5 AND source_key=$4))`,
         [...args,item.runId,item.key,item.due])).rowCount)continue
-      let reason=item.reason
-      if(!reason&&item.due<=at)reason=missed
+      let reason=item.due<=at?missed:item.reason
+      const decision=item.needsApproval===true&&!!reason&&item.due>at
       let job:string|null=null
-      if(!reason){
+      if(!reason||decision){
         await db.query("SAVEPOINT prepare_item")
         try{
           job=await snapshot(db,p,item)
@@ -107,23 +141,32 @@ async function collect(input:Input){
         await db.query("RELEASE SAVEPOINT prepare_item")
       }
       const state=reason?"held":a.mode==="weekly"?"review":"queued"
+      const waiting=decision&&!!job
       if(retry){
         await db.query(`UPDATE ig_autopilot_items SET state=$2,version=$3,title=$4,job_id=$5,reason=$6,
-          mail_claimed_at=NULL,mail_failed=false,updated_at=clock_timestamp() WHERE id=$1`,
-        [retry.id,state,item.version,item.title,job,reason])
+          awaiting_approval=$7,mail_claimed_at=NULL,mail_failed=false,updated_at=clock_timestamp() WHERE id=$1`,
+        [retry.id,state,item.version,item.title,job,reason,waiting])
         continue
       }
-      await db.query(`INSERT INTO ig_autopilot_items(owner_id,brand_id,id,source_run,source_key,version,title,due_at,state,job_id,reason)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,[...args,randomUUID(),item.runId,item.key,item.version,item.title,item.due,
-        state,job,reason])
+      await db.query(`INSERT INTO ig_autopilot_items(owner_id,brand_id,id,source_run,source_key,version,title,due_at,state,job_id,reason,awaiting_approval)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,[...args,randomUUID(),item.runId,item.key,item.version,item.title,item.due,
+        state,job,reason,waiting])
     }
     const pending=await db.query<Pending>(`SELECT * FROM ig_autopilot_items WHERE owner_id=$1 AND brand_id=$2
-      AND state IN ('queued','review') ORDER BY due_at,id FOR UPDATE`,args)
+      AND (state IN ('queued','review') OR awaiting_approval) ORDER BY due_at,id FOR UPDATE`,args)
     const due:Pending[]=[]
     for(const t of pending.rows){
       const fresh=plan.find(c=>c.runId===t.source_run&&c.key===t.source_key)
       const delta=at.getTime()-t.due_at.getTime()
-      if(!fresh||fresh.reason||fresh.version!==t.version||+fresh.due!==+t.due_at)await hold(db,t.id,fresh?.reason||changed)
+      if(fresh?.needsApproval&&fresh.reason&&fresh.version!==t.version&&+fresh.due===+t.due_at&&delta<0&&
+          await requestDecision(db,p,t,fresh))continue
+      if(t.awaiting_approval){
+        if(delta>=0)await hold(db,t.id,"დასტური დაგეგმილ დრომდე ვერ მივიღეთ. პოსტი არ გამოქვეყნებულა.")
+        else if(!fresh||(fresh.reason!==null&&!fresh.needsApproval)||fresh.version!==t.version||+fresh.due!==+t.due_at)
+          await hold(db,t.id,changed)
+        continue
+      }
+      if(!fresh||!approved(t,fresh))await hold(db,t.id,fresh?.version===t.version&&fresh.reason||changed)
       else if(delta>late||(delta>=0&&t.state==="review"))await hold(db,t.id,missed)
       else if(t.state==="queued"&&delta>=-3*60_000)due.push(t)
     }
@@ -160,7 +203,7 @@ async function dispatch(input:Input,t:Pending){
       if(id!==t.job_id)return false
       const current=await delegation(client,p,true)
       const final=from==="publishing"
-      const entry=await client.query(`SELECT 1 FROM ig_autopilot_items WHERE owner_id=$1 AND brand_id=$2
+      const entry=await client.query<Pending>(`SELECT * FROM ig_autopilot_items WHERE owner_id=$1 AND brand_id=$2
         AND job_id=$3 AND id=$4 AND state=$5 AND version=$6 FOR UPDATE`,
         [...args,t.id,final?"sending":"queued",t.version])
       if(!entry.rowCount)return false
@@ -169,9 +212,11 @@ async function dispatch(input:Input,t:Pending){
         const at=await now(client)
         const fresh=(await candidates(client,p.ownerId,p.brandId,current.since,at))
           .find(c=>c.runId===t.source_run&&c.key===t.source_key)
-        if(!fresh||fresh.reason||fresh.version!==t.version||fresh.caption!==j.caption||fresh.kind!==j.kind||
+        if(!fresh||!approved(entry.rows[0]!,fresh)||fresh.caption!==j.caption||fresh.kind!==j.kind||
           +fresh.due!==+t.due_at||+at-+t.due_at>late||(to==="publishing"&&at<t.due_at)){
-          await hold(client,t.id,fresh?.reason||changed)
+          if(fresh?.needsApproval&&fresh.reason&&fresh.version!==t.version&&+fresh.due===+t.due_at&&at<t.due_at&&
+              await requestDecision(client,p,t,fresh))return false
+          await hold(client,t.id,changed)
           return false
         }
       }
@@ -194,20 +239,22 @@ async function dispatch(input:Input,t:Pending){
 async function notify(input:Input){
   const {pilot:p,pool,sendEmail}=input
   // Claim once before I/O. The dashboard remains authoritative even on mail failure.
-  const notices=await pool.query<{id:string;email:string;due_at:Date;state:string}>(`UPDATE ig_autopilot_items i
+  const notices=await pool.query<{id:string;email:string;due_at:Date;state:string;awaiting_approval:boolean;job_id:string|null}>(`UPDATE ig_autopilot_items i
     SET mail_claimed_at=clock_timestamp() FROM ig_autopilot a JOIN auth_user u ON u.id=a.owner_id
     JOIN workspaces w ON w.owner_user_id=u.id JOIN brands b ON b.workspace_id=w.id AND b.id=a.brand_id
     WHERE a.owner_id=$1 AND a.brand_id=$2 AND i.owner_id=a.owner_id AND i.brand_id=a.brand_id
       AND u."emailVerified" AND a.email AND i.state IN ('held','unknown')
       AND i.acknowledged_at IS NULL AND i.mail_claimed_at IS NULL AND i.updated_at>=a.since
-    RETURNING i.id,u.email,i.due_at,i.state`,ids(p))
+    RETURNING i.id,u.email,i.due_at,i.state,i.awaiting_approval,i.job_id`,ids(p))
   for(const n of notices.rows){
     try{
       const date=new Intl.DateTimeFormat("ka-GE",{timeZone:"Asia/Tbilisi",day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"}).format(n.due_at)
-      const message=n.state==="unknown"?"გამოქვეყნება ვერ დადასტურდა. ხელახლა გაგზავნამდე შეამოწმე Instagram.":"პოსტი შეჩერებულია. მიზეზი და შემდეგი ნაბიჯი კაბინეტში ნახე."
-      await sendEmail({to:n.email,subject:"UNDA · Instagram-ზე პოსტს შენი ყურადღება სჭირდება",
+      const message=n.awaiting_approval?"ეს პოსტი შენს დასტურს ელოდება. გადახედე და გადაწყვიტე დაგეგმილ დრომდე. დანარჩენი პოსტები საკუთარ გეგმას მიჰყვება.":
+        n.state==="unknown"?"გამოქვეყნება ვერ დადასტურდა. ხელახლა გაგზავნამდე შეამოწმე Instagram.":"პოსტი შეჩერებულია. მიზეზი და შემდეგი ნაბიჯი კაბინეტში ნახე."
+      const path=n.awaiting_approval&&n.job_id?"&id="+n.job_id:"#item-"+n.id
+      await sendEmail({to:n.email,subject:n.awaiting_approval?"UNDA · Instagram-ის პოსტი შენს დასტურს ელოდება":"UNDA · Instagram-ზე პოსტს შენი ყურადღება სჭირდება",
         text:"@"+p.instagram!.username+" · "+date+" · თბილისი\n"+message+"\n\n"+metaOrigin+trialPath+"?panel=channels&brand="+
-          encodeURIComponent(p.brandId)+"#item-"+n.id})
+          encodeURIComponent(p.brandId)+path})
     }catch{
       await pool.query("UPDATE ig_autopilot_items SET mail_failed=true WHERE id=$1",[n.id])
     }

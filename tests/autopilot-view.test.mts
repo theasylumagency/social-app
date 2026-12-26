@@ -2,6 +2,8 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { JSDOM } from "jsdom"
 import { autopilotView, type AutoItem, type AutoPanel } from "../src/infrastructure/web/autopilot-view"
+import { channelView, type ChannelScreen } from "../src/infrastructure/web/channel-view"
+import type { Job } from "../src/infrastructure/postgres/channel-store"
 
 const endpoint = "/api/meta/trial?panel=channels&brand=brand%3Aunda"
 const base: AutoPanel = {
@@ -19,6 +21,72 @@ function forms(doc: ParentNode, action: string) {
   return [...doc.querySelectorAll<HTMLInputElement>(`input[name=action][value="${action}"]`)].map(i => i.form!)
 }
 const field = (form: ParentNode, name: string) => form.querySelector<HTMLInputElement>(`input[name="${name}"]`)!
+
+const decision=item("one","held",{reason:"გადაამოწმე ფასი და ვადა.",title:"საცდელი შეთავაზება",canApprove:true,
+  approvalRevision:"one-version"})
+const draft:Job={id:decision.jobId!,kind:"carousel",channel:"instagram",label:"@unda_pro",caption:"პირველი ფოტო და მეორე ფოტო",
+  destination_id:"12",source_reel:null,state:"draft",created_at:decision.due,updated_at:decision.due,
+  approved_at:null,media_id:null,container_id:null,permalink:null,results:null,measured_at:null}
+function preview(changes:Partial<ChannelScreen>={},settings:Partial<AutoPanel>={},approvalCsrf="one-csrf") {
+  const panel:AutoPanel={...base,mode:"auto",items:[decision],...settings}
+  return JSDOM.fragment(channelView({brandId:"brand:unda",expected:"unda_pro",pageName:"UNDA",available:true,connected:true,
+    stories:false,csrf:"manual-csrf",confirm:"",reels:[],visuals:[],jobs:[],job:draft,slots:2,notice:"",managed:true,
+    autopilot:{panel,csrf:"panel-token",approvalCsrf},...changes}))
+}
+
+test("a held post is linked to its own preview and excluded from both bulk approval and acknowledgement",()=>{
+  const doc=view({mode:"weekly",items:[decision,item("two","review"),item("three","queued")]})
+  const held=doc.querySelector("#item-one")!
+  assert.match(held.textContent,/შენს დასტურს ელოდება/)
+  assert.match(doc.textContent!,/დანარჩენი პოსტები განრიგს მიჰყვება/)
+  assert.equal(held.querySelector("a")?.getAttribute("href"),endpoint+"&id=job-one")
+  assert.equal(forms(doc,"auto_approve").length,0)
+  assert.equal(forms(doc,"auto_ack").length,0)
+  assert.equal(field(forms(held,"auto_cancel")[0]!,"item").value,"one")
+  assert.equal(held.closest(".ap-week"),null)
+  assert.deepEqual([...doc.querySelectorAll(".ap-week article")].map(a=>a.id),["item-two"])
+  assert.equal(doc.querySelector("#item-three small")?.textContent,"დაგეგმილია")
+})
+
+test("approval shows frozen assets and text before confirmation, scoped to one job, item, owner and time",()=>{
+  for(const mode of ["auto","weekly"] as const){
+    const doc=preview({},{mode})
+    const [approval]=forms(doc,"auto_approve")
+    assert.ok(approval)
+    assert.equal(approval.getAttribute("action"),endpoint)
+    assert.equal(approval.method,"post")
+    assert.equal(field(approval,"job").value,"job-one")
+    assert.equal(field(approval,"item").value,"one")
+    assert.equal(field(approval,"revision").value,"one-version")
+    assert.equal(field(approval,"csrf").value,"one-csrf")
+    assert.equal(approval.checkValidity(),false)
+    assert.equal(field(approval,"confirm").value,"yes")
+    field(approval,"confirm").checked=true
+    assert.equal(approval.checkValidity(),true)
+    assert.match(approval.textContent,/@unda_pro/)
+    assert.match(approval.textContent,/მხოლოდ ამ პოსტის დამტკიცება/)
+    assert.equal(doc.querySelector("#autopilot time")?.getAttribute("datetime"),decision.due.toISOString())
+    assert.match(doc.querySelector("#autopilot")!.textContent,/18:00 · თბილისი/)
+    assert.match(doc.querySelector(".warn")!.textContent,/გადაამოწმე ფასი და ვადა/)
+    assert.equal(doc.querySelector(".caption")!.textContent,draft.caption)
+    assert.deepEqual([...doc.querySelectorAll("img")].map(i=>i.getAttribute("src")),[0,1].map(i=>endpoint+"&id=job-one&slot="+i))
+    assert.ok(doc.querySelector(".caption")!.compareDocumentPosition(approval)&4)
+    assert.equal(field(forms(doc,"auto_cancel")[0]!,"csrf").value,"panel-token")
+    for(const action of ["approve","publish","auto_stop","auto_set","auto_week","auto_ack"])
+      assert.equal(forms(doc,action).length,0)
+  }
+})
+
+test("missing access, incomplete preview, wrong item and unresolved non-editorial holds cannot be approved",()=>{
+  const blocked=[
+    preview({slots:1}),preview({connected:false}),preview({managed:false}),preview({},{online:false}),
+    preview({},{mode:"manual"}),preview({job:{...draft,label:"@other"}}),preview({job:{...draft,state:"waiting"}}),
+    preview({},{items:[{...decision,jobId:"job-two"}]}),preview({},{items:[{...decision,canApprove:false}]}),
+    preview({},{items:[{...decision,state:"unknown"}]}),preview({},{items:[{...decision,approvalRevision:""}]}),
+    preview({},{items:[{...decision,reason:null}]}),preview({},{},""),
+  ]
+  for(const doc of blocked)assert.equal(forms(doc,"auto_approve").length,0)
+})
 
 test("manual by default, with separate explicit consent and verified owner email opt-in", () => {
   const doc = view()

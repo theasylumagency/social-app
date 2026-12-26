@@ -66,7 +66,7 @@ async function fixture(t:TestContext){
   await pool.query(`INSERT INTO weekly_planning_runs(id,owner_user_id,brand_id,week_start,version,status,step,payload)
     VALUES ($1,'owner','brand',date_trunc('week',now()),1,'ready','ready','{}')`,[runId])
   await pool.query("INSERT INTO weekly_post_batches(run_id,status,step,payload) VALUES ($1,'ready','ready','{}')",[runId])
-  const plan:Candidate[]=[], mail:string[]=[],sent:InstagramInput[]=[],publications:string[]=[]
+  const plan:Candidate[]=[], mail:string[]=[],messages:string[]=[],sent:InstagramInput[]=[],publications:string[]=[]
   const add=async(key:string,kind:"image"|"carousel"="image",reason:string|null=null)=>{
     const assetIds:string[]=[]
     for(let slot=0;slot<(kind==="image"?1:2);slot++){
@@ -82,7 +82,8 @@ async function fixture(t:TestContext){
   }
   const panel=()=>autopilotPanel(pool,pilot)
   const change=async(action:string,fields:Record<string,string>={})=>changeAutopilot(pool,pilot,owner,
-    new URLSearchParams({action,revision:(await panel()).revision,confirm:"yes",...fields}))
+    new URLSearchParams({action,revision:(await panel()).revision,confirm:"yes",...fields}),
+    async(_db,_owner,_brand,_since,_now,run,key)=>plan.find(c=>c.runId===run&&c.key===key)??null)
   const due=async(c:Candidate)=>{
     c.due=new Date(Date.now()-1_000)
     await pool.query("UPDATE ig_autopilot_items SET due_at=$1 WHERE source_key=$2",[c.due,c.key])
@@ -102,10 +103,157 @@ async function fixture(t:TestContext){
       return "9000"
     },
   }
-  const tick=()=>instagramTick({pool,pilot,instagram,candidates:async()=>plan,sendEmail:async m=>{mail.push(m.to);if(mailFail)throw new Error("Not delivered")}})
+  const tick=()=>instagramTick({pool,pilot,instagram,candidates:async()=>plan,sendEmail:async m=>{mail.push(m.to);messages.push(m.text);if(mailFail)throw new Error("Not delivered")}})
   await tick()
-  return {pool,db,panel,change,add,due,tick,sent,publications,mail,failMail:()=>{mailFail=true},loseResponse:()=>{fail=true},instagram}
+  return {pool,db,panel,change,add,due,tick,sent,publications,mail,messages,failMail:()=>{mailFail=true},loseResponse:()=>{fail=true},instagram}
 }
+
+test("only the flagged post waits for its owner while a sibling publishes, and a single approval releases only that post",database,async t=>{
+  const f=await fixture(t)
+  assert.ok(await f.change("auto_set",{mode:"auto",email:"yes"}))
+  const first=await f.add("p1","carousel","გადაამოწმე ფასი.")
+  first.needsApproval=true
+  const second=await f.add("p2")
+  const third=await f.add("p3","image","დაადასტურე შეთავაზება.")
+  third.needsApproval=true
+  await f.tick()
+  const panel=await f.panel()
+  const held=panel.items.find(i=>i.title==="p1")!,other=panel.items.find(i=>i.title==="p3")!
+  assert.ok(held.jobId&&held.canApprove&&held.approvalRevision)
+  assert.equal((await f.db.get(held.jobId))?.caption,first.caption)
+  const media=(await f.db.files(held.jobId))[0]!.link_key
+  assert.equal(await publicChannelFile(f.pool,media),null)
+  assert.ok(f.messages.some(m=>m.includes("&id="+held.jobId)&&m.includes("დასტურს")))
+  assert.equal(f.sent.length,1)
+  assert.equal(await f.change("auto_ack",{item:held.id}),false)
+  const fields={item:held.id,job:held.jobId,revision:held.approvalRevision}
+  assert.equal(await f.change("auto_approve",{...fields,job:other.jobId!}),false)
+  assert.equal(await f.change("auto_approve",{...fields,confirm:"no"}),false)
+  await f.due(second)
+  await f.tick()
+  assert.deepEqual(f.publications,["101"])
+  assert.equal((await f.panel()).mode,"auto")
+  assert.equal(f.mail.length,2)
+  assert.equal((await f.panel()).items.find(i=>i.id===held.id)?.approvalRevision,held.approvalRevision)
+  assert.deepEqual((await Promise.all([f.change("auto_approve",fields),f.change("auto_approve",fields)])).sort(),[false,true])
+  assert.equal((await f.panel()).items.find(i=>i.id===other.id)?.state,"held")
+  assert.equal(f.publications.length,1)
+  assert.equal(f.sent.length,1)
+  await f.tick()
+  await f.tick()
+  assert.deepEqual(f.sent.map(m=>m.kind),["image","child","child","carousel"])
+  await f.due(first)
+  await f.tick()
+  await f.tick()
+  assert.deepEqual(f.publications,["101","104"])
+  assert.equal(f.mail.length,2)
+  assert.ok(await f.change("auto_cancel",{item:other.id}))
+  assert.equal((await f.panel()).items.find(i=>i.id===other.id)?.state,"cancelled")
+  assert.equal((await f.panel()).mode,"auto")
+})
+
+test("week approval cannot approve an exception and stale, expired or changed decisions never authorize a send",database,async t=>{
+  const f=await fixture(t)
+  assert.ok(await f.change("auto_set",{mode:"weekly"}))
+  const first=await f.add("p1","image","გადაამოწმე ფასი.")
+  first.needsApproval=true
+  await f.add("p2")
+  const third=await f.add("p3","image","დაადასტურე შეთავაზება.")
+  third.needsApproval=true
+  await f.tick()
+  const panel=await f.panel(),one=panel.items.find(i=>i.title==="p1")!,three=panel.items.find(i=>i.title==="p3")!
+  assert.ok(await f.change("auto_week",{week:panel.items.find(i=>i.title==="p2")!.week}))
+  assert.equal((await f.panel()).items.filter(i=>i.state==="queued").length,1)
+  const fields={item:one.id,job:one.jobId!,revision:one.approvalRevision!}
+  first.version="edited"
+  assert.equal(await f.change("auto_approve",fields),false)
+  first.version="p1"
+  assert.ok(await f.change("auto_approve",fields))
+  first.version="after-approval"
+  first.caption="ეს ტექსტი დამკვეთს არ დაუმტკიცებია."
+  await f.due(third)
+  await f.tick()
+  assert.equal(await f.change("auto_approve",{item:three.id,job:three.jobId!,revision:three.approvalRevision!}),false)
+  const latest=await f.panel()
+  assert.equal(latest.items.find(i=>i.id===one.id)?.state,"held")
+  assert.match(latest.items.find(i=>i.id===three.id)?.reason??"",/დასტური/)
+  assert.equal(latest.items.filter(i=>i.canApprove).length,0)
+  assert.equal(f.sent.length,1)
+  assert.equal(f.publications.length,0)
+})
+
+test("owner can hold just one queued draft, then release it with single-use, version-specific consent",database,async t=>{
+  const f=await fixture(t)
+  assert.ok(await f.change("auto_set",{mode:"auto"}))
+  const c=await f.add("p1")
+  c.due=new Date(Date.now()+600_000)
+  await f.add("p2")
+  await f.tick()
+  const first=(await f.panel()).items.find(i=>i.title==="p1")!
+  assert.ok(first.canHold)
+  assert.ok(await f.change("auto_hold",{item:first.id}))
+  await f.tick()
+  const state=await f.panel()
+  assert.equal(state.mode,"auto")
+  assert.equal(state.items.find(i=>i.title==="p2")?.state,"queued")
+  const held=state.items.find(i=>i.id===first.id)!
+  assert.ok(held.canApprove)
+  const decision={item:held.id,job:held.jobId!,revision:held.approvalRevision!}
+  assert.ok(await f.change("auto_approve",decision))
+  assert.ok(await f.change("auto_hold",{item:first.id}))
+  assert.equal(await f.change("auto_approve",decision),false)
+  assert.equal((await f.panel()).items.find(i=>i.id===first.id)?.state,"held")
+  assert.equal(f.sent.length,1)
+})
+
+test("a later team question withdraws the pending Instagram container and waits for the new decision",database,async t=>{
+  const f=await fixture(t)
+  assert.ok(await f.change("auto_set",{mode:"auto",email:"yes"}))
+  const c=await f.add("p1")
+  await f.tick()
+  const first=(await f.panel()).items[0]!
+  const key=(await f.db.files(first.jobId!))[0]!.link_key
+  assert.ok(await publicChannelFile(f.pool,key))
+  c.needsApproval=true
+  c.reason="გადაამოწმე აქციის ვადა."
+  c.version="new-decision"
+  await f.tick()
+  const pending=(await f.panel()).items[0]!
+  assert.equal(await publicChannelFile(f.pool,key),null)
+  assert.equal((await f.db.get(first.jobId!))?.state,"failed")
+  assert.ok(pending.canApprove)
+  assert.notEqual(pending.jobId,first.jobId)
+  assert.equal(f.mail.length,1)
+  assert.equal(f.publications.length,0)
+  const fields={item:pending.id,job:pending.jobId!,revision:pending.approvalRevision!}
+  assert.ok(await f.change("auto_approve",fields))
+  await f.tick()
+  await f.due(c)
+  await f.tick()
+  assert.deepEqual(f.publications,["102"])
+})
+
+test("disconnect and stop revoke outstanding decisions, even if the same handle returns",database,async t=>{
+  const f=await fixture(t)
+  assert.ok(await f.change("auto_set",{mode:"auto"}))
+  const record=await f.add("p1","image","დასტური საჭიროა")
+  record.needsApproval=true
+  await f.tick()
+  const item=(await f.panel()).items[0]!
+  assert.ok(item.canApprove)
+  await f.db.disconnect()
+  assert.equal((await f.panel()).mode,"manual")
+  assert.ok(await f.db.consume(await f.db.start(page.id),page.id))
+  await f.db.bind("another-token",{pageId:page.id,id:"17841449780554151",username:"unda_pro",accountType:"UNKNOWN"})
+  assert.ok(await f.change("auto_set",{mode:"auto"}))
+  assert.equal(await f.change("auto_approve",{item:item.id,job:item.jobId!,revision:item.approvalRevision!}),false)
+  const other=await f.add("p2","image","გადაამოწმე ფასი")
+  other.needsApproval=true
+  await f.tick()
+  assert.ok(await f.change("auto_stop"))
+  assert.equal((await f.panel()).items.find(i=>i.title==="p2")?.state,"cancelled")
+  assert.equal(f.sent.length,0)
+})
 
 test("opt-in, verified owner notices, frozen previews, no early or repeated sends even with two ticks",database,async t=>{
   const f=await fixture(t)

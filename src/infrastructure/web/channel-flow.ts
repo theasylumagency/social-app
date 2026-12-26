@@ -23,6 +23,8 @@ const messages={
   auto_set:"გამოქვეყნების რეჟიმი და შეტყობინებები შენახულია.",
   auto_stop:"ავტომატური გამოქვეყნება შეჩერებულია. რიგში მყოფი პოსტები გაუქმდა.",
   auto_cancel:"პოსტი რიგიდან ამოღებულია.",
+  auto_hold:"მხოლოდ ეს პოსტი შევაჩერეთ. გამოქვეყნებამდე შენს დასტურს დაველოდებით.",
+  auto_approve:"პოსტი დამტკიცებულია და დაგეგმილ დროს გამოქვეყნდება. დანარჩენი პოსტების განრიგი უცვლელია.",
   auto_ack:"შეტყობინება დახურულია. პოსტს ხელახლა არ გავგზავნით.",
   auto_recheck:"პოსტს ხელახლა შევამოწმებთ. შედეგის სანახავად ერთ წუთში განაახლე გვერდი.",
   auto_week:"სიაში ნაჩვენები პოსტები დაგეგმილია. მოგვიანებით დამატებულ პოსტებს ცალკე დასტური დასჭირდება.",
@@ -71,15 +73,17 @@ async function readForm(r:Request){
 
 const autoFields={
   auto_set:["mode","confirm","email"],auto_week:["week","confirm"],
-  auto_stop:[],auto_cancel:["item"],auto_ack:["item"],auto_recheck:["item","confirm"],
+  auto_approve:["item","job","confirm"],
+  auto_stop:[],auto_cancel:["item"],auto_hold:["item"],auto_ack:["item"],auto_recheck:["item","confirm"],
 }
 type AutoAction=keyof typeof autoFields
 function validAutoForm(action:AutoAction,form:URLSearchParams){
   const fields=["action","csrf","revision",...autoFields[action]]
   if([...form.keys()].some(k=>!fields.includes(k)))return false
   if(action==="auto_stop")return true
-  if(action==="auto_cancel"||action==="auto_ack")return visualUuid(form.get("item"))
+  if(action==="auto_cancel"||action==="auto_ack"||action==="auto_hold")return visualUuid(form.get("item"))
   if(form.get("confirm")!=="yes")return false
+  if(action==="auto_approve")return visualUuid(form.get("item"))&&visualUuid(form.get("job"))
   if(action==="auto_recheck")return visualUuid(form.get("item"))
   if(action==="auto_week")return isWeek(form.get("week"))
   return ["weekly","auto"].includes(form.get("mode")??"")&&(!form.has("email")||form.get("email")==="yes")
@@ -141,8 +145,9 @@ export async function channelFlow(request:Request,deps:Deps):Promise<Response>{
   const csrf=(job?:Job)=>createHmac("sha256",Buffer.from(pilot.key,"base64")).update(JSON.stringify(
     ["channels.v1",ownerId,brandId,sessionId,pilot.pageId,ig?.account.id??"",job?[job.id,job.state,job.destination_id,job.container_id]:null])).digest("base64url")
   const autoDb=deps.autopilot&&pilotMatches(pilot)&&sessionId?deps.autopilot:null
-  const autoToken=(revision:string)=>createHmac("sha256",Buffer.from(pilot.key,"base64")).update(JSON.stringify(
-    ["channels.auto.v1",ownerId,brandId,sessionId,pilot.pageId,ig?.account.id??"",revision])).digest("base64url")
+  // An approval is issued only from the preview of this exact item and job.
+  const autoToken=(revision:string,approval?:[string,string])=>createHmac("sha256",Buffer.from(pilot.key,"base64")).update(JSON.stringify(
+    ["channels.auto.v1",ownerId,brandId,sessionId,pilot.pageId,ig?.account.id??"",revision,...(approval??[])])).digest("base64url")
   const managed=async(job:Job)=>!!autoDb&&job.channel==="instagram"&&!!await isManagedJob(autoDb,pilot,job.id).catch(beforeMigration)
   const readPanel=async()=>{
     const panel=autoDb?await autopilotPanel(autoDb,pilot).catch(beforeMigration):null
@@ -171,14 +176,17 @@ export async function channelFlow(request:Request,deps:Deps):Promise<Response>{
       const notice=q.get("notice")??""
       const target=job?.channel==="instagram"?ig?.account.id:fb?.page.id
       const locked=job?await managed(job):false
-      const panel=job?null:await readPanel()
+      const panel=!job||(locked&&job.state==="draft")?await readPanel():null
+      const held=panel?.online&&panel.mode!=="manual"&&job&&job.destination_id===target&&
+        (job.kind==="image"||job.kind==="carousel")&&panel.items.find(i=>i.jobId===job.id&&i.state==="held"&&i.canApprove)
+      const approvalCsrf=job&&held&&held.approvalRevision?autoToken(held.approvalRevision,[held.id,job.id]):""
       const confirm=job&&!locked&&target===job.destination_id&&(job.channel==="facebook"||deps.sharing)?csrf(job):""
       const data=job?{jobs:[],reels:[],visuals:[],slots:(await db.files(job.id)).length}:
         {jobs:await db.list(),reels:fb?await deps.reels():[],visuals:ig?await deps.visuals():[],slots:0}
       const autoNotice=notice.startsWith("auto_")
       const message=Object.hasOwn(messages,notice)?messages[notice as keyof typeof messages]:""
       return response(channelView({brandId,expected,pageName:fb?.page.name??"",available,connected:!!ig,stories,
-        managed:locked,...(panel?{autopilot:{panel,csrf:autoToken(panel.revision),notice:autoNotice?message:""}}:{}),
+        managed:locked,...(panel?{autopilot:{panel,csrf:autoToken(panel.revision),approvalCsrf,notice:autoNotice?message:""}}:{}),
         csrf:csrf(),confirm,job,...data,notice:autoNotice?"":message||
           (ig&&!deps.sharing?"შეგიძლია მოამზადო კერძო მონახაზი. Instagram-ზე გაგზავნა ჯერ გამორთულია.":"")}),200)
     }
@@ -189,14 +197,19 @@ export async function channelFlow(request:Request,deps:Deps):Promise<Response>{
     const token=form.get("csrf")??""
     if(action?.startsWith("auto_")){
       const revision=form.get("revision")
+      const approval:[string,string]|undefined=action==="auto_approve"?[form.get("item")??"",form.get("job")??""]:undefined
       if(!autoDb||!Object.hasOwn(autoFields,action)||!revision||!/^[-\w]{43}$/.test(token)||
-        !timingSafeEqual(Buffer.from(token),Buffer.from(autoToken(revision))))return response(null,403)
+        !timingSafeEqual(Buffer.from(token),Buffer.from(autoToken(revision,approval))))return response(null,403)
       const command=action as AutoAction
       if(!validAutoForm(command,form))return response(null,400)
       // A genuine stop remains valid if a post changed since the page loaded.
       if(command!=="auto_stop"){
         const panel=await readPanel()
-        if(!panel||panel.revision!==revision||(!panel.online&&(command==="auto_set"||command==="auto_week"||command==="auto_recheck"))||
+        if(!panel)return back("auto_check")
+        if(approval){
+          if(!panel.online||panel.mode==="manual"||!panel.items.some(i=>i.state==="held"&&i.canApprove&&
+            i.id===approval[0]&&i.jobId===approval[1]&&i.approvalRevision===revision))return back("auto_check")
+        }else if(panel.revision!==revision||(!panel.online&&(command==="auto_set"||command==="auto_week"||command==="auto_recheck"))||
           (command==="auto_week"&&panel.mode!=="weekly"))return back("auto_check")
       }
       return back(await changeAutopilot(autoDb,pilot,scope,form)?command:"auto_check")

@@ -5,6 +5,7 @@ import { visualUuid } from "../../application/visuals/input"
 import type { Pilot } from "../meta/pilot"
 import type { FBScope } from "../meta/facebook-types"
 import type { AutoPanel, AutoItem } from "../web/autopilot-view"
+import { verifyCandidate } from "./autopilot-source"
 
 export const pilotMatches = (p:Pilot) => p.graph.appId==="1717116366864383" &&
   p.graph.businessId==="4568349533377368" && p.pageId==="1549294398259662" &&
@@ -54,19 +55,31 @@ export async function delegation(db:Db,p:Pilot,lock=false){
 
 export async function autopilotPanel(db:Db,p:Pilot):Promise<AutoPanel>{
   const a=await delegation(db,p)
-  const items=(await db.query<Omit<AutoItem,"week">&{version:string}>(`SELECT id,title,due_at AS due,state,
-    job_id AS "jobId",version,recheck_requested AS checking,
+  const items=(await db.query<Omit<AutoItem,"week">&{version:string;decision_time:string}>(`SELECT id,title,due_at AS due,state,
+    job_id AS "jobId",version,recheck_requested AS checking,updated_at::text AS decision_time,
+    (state='queued' AND due_at>clock_timestamp() AND EXISTS(
+      SELECT 1 FROM direct_channel_jobs j WHERE j.id=job_id AND j.state='draft'
+    )) AS "canHold",
+    (awaiting_approval AND created_at>=$3 AND due_at>clock_timestamp() AND EXISTS(
+      SELECT 1 FROM direct_channel_jobs j WHERE j.id=job_id AND j.owner_id=$1 AND j.brand_id=$2
+        AND j.channel='instagram' AND j.kind IN ('image','carousel') AND j.destination_id=$4 AND j.state='draft'
+    )) AS "canApprove",
     (state='held' AND job_id IS NULL AND created_at>=$3 AND due_at>clock_timestamp()) AS "canRecheck",
     CASE WHEN mail_failed THEN reason||' შეტყობინება ელფოსტაზე ვერ გაიგზავნა.' ELSE reason END reason
     FROM ig_autopilot_items WHERE owner_id=$1 AND brand_id=$2 AND acknowledged_at IS NULL
       AND (state NOT IN ('published','cancelled') OR updated_at>now()-interval '7 days')
-    ORDER BY due_at,id`,[...ids(p),a?.since])).rows.map(i=>({...i,week:currentWeek(i.due)}))
+    ORDER BY due_at,id`,[...ids(p),a?.since,p.instagram?.id])).rows.map(i=>({
+      ...i,week:currentWeek(i.due),
+      // Approval remains valid when an unrelated post progresses in the queue.
+      ...(i.canApprove?{approvalRevision:createHash("sha256").update(JSON.stringify(
+        ["ig.item.v1",p.ownerId,p.brandId,a?.revision,a?.grant,i.id,i.jobId,i.version,i.due,i.decision_time])).digest("base64url")}:{})
+    }))
   const revision=createHash("sha256").update(JSON.stringify([a?.revision,a?.mode,a?.grant,items])).digest("base64url")
   return {mode:a?.mode??"manual",online:!!a?.online&&a.valid&&pilotMatches(p),email:a?.email??false,items,
     username:p.instagram?.username??"",brandName:a?.name??"UNDA",revision}
 }
 
-export async function changeAutopilot(pool:Pool,p:Pilot,scope:FBScope,form:URLSearchParams){
+export async function changeAutopilot(pool:Pool,p:Pilot,scope:FBScope,form:URLSearchParams,verify=verifyCandidate){
   if(!pilotMatches(p)||scope.review!==false||scope.ownerId!==p.ownerId||scope.brandId!==p.brandId)return false
   return transaction(pool,async db=>{
     if(!(await db.query(`SELECT 1 FROM auth_session s JOIN auth_user u ON s."userId"=u.id
@@ -77,14 +90,36 @@ export async function changeAutopilot(pool:Pool,p:Pilot,scope:FBScope,form:URLSe
     const a=await delegation(db,p,true)
     if(!a)return false
     const panel=await autopilotPanel(db,p)
+    if(action==="auto_approve"){
+      const job=form.get("job")
+      const shown=panel.items.find(i=>i.id===item)
+      if(!panel.online||panel.mode==="manual"||!visualUuid(item)||!visualUuid(job)||form.get("confirm")!=="yes"||
+        !shown?.canApprove||shown.jobId!==job||shown.approvalRevision!==form.get("revision"))return false
+      const decision=(await db.query<{source_run:string;source_key:string;version:string;due_at:Date;
+          caption:string;kind:string;at:Date}>(`SELECT i.source_run,i.source_key,i.version,i.due_at,j.caption,j.kind,clock_timestamp() AS at
+        FROM ig_autopilot_items i JOIN direct_channel_jobs j ON j.id=i.job_id AND j.owner_id=i.owner_id AND j.brand_id=i.brand_id
+        WHERE i.owner_id=$1 AND i.brand_id=$2 AND i.id=$3 AND j.id=$4 AND j.destination_id=$5
+          AND i.state='held' AND i.awaiting_approval AND i.created_at>=$6 AND i.due_at>clock_timestamp()
+          AND j.state='draft' AND j.channel='instagram' AND j.kind IN ('image','carousel')
+        FOR UPDATE OF i,j`,[...ids(p),item,job,p.instagram?.id,a.since])).rows[0]
+      if(!decision)return false
+      const fresh=await verify(db,p.ownerId,p.brandId,a.since,decision.at,decision.source_run,decision.source_key)
+      if(!fresh||(fresh.reason!==null&&!fresh.needsApproval)||fresh.version!==decision.version||+fresh.due!==+decision.due_at||
+        fresh.kind!==decision.kind||fresh.caption!==decision.caption)return false
+      return !!(await db.query(`UPDATE ig_autopilot_items SET state='queued',awaiting_approval=false,
+        owner_approved_at=clock_timestamp(),owner_approved_version=version,reason=NULL,mail_failed=false,
+        mail_claimed_at=NULL,updated_at=clock_timestamp()
+        WHERE id=$1 AND awaiting_approval AND due_at>clock_timestamp()`,[item])).rowCount
+    }
     // Stop always wins, including from an older tab. No stale form can opt back in.
     if(action!=="auto_stop"&&panel.revision!==form.get("revision"))return false
     if(action==="auto_set"||action==="auto_stop"){
       const stop=action==="auto_stop"
       if(!stop&&(!panel.online||form.get("confirm")!=="yes"||(mode!=="weekly"&&mode!=="auto")))return false
       const next=stop?"manual":mode
-      if(next!==a.mode||stop)await db.query(`UPDATE ig_autopilot_items SET state='cancelled',recheck_requested=false,updated_at=clock_timestamp()
-        WHERE owner_id=$1 AND brand_id=$2 AND (state IN ('queued','review') OR recheck_requested)`,ids(p))
+      if(next!==a.mode||stop)await db.query(`UPDATE ig_autopilot_items SET state='cancelled',recheck_requested=false,
+        awaiting_approval=false,updated_at=clock_timestamp()
+        WHERE owner_id=$1 AND brand_id=$2 AND (state IN ('queued','review') OR recheck_requested OR awaiting_approval)`,ids(p))
       await db.query(`UPDATE ig_autopilot SET mode=$3,revision=revision+1,email=$4,bound_at=$5,destination_id=$6,
         since=CASE WHEN mode=$3 THEN since ELSE clock_timestamp() END WHERE owner_id=$1 AND brand_id=$2`,
         [...ids(p),next,!stop&&form.get("email")==="yes",stop?null:a.grant,stop?null:p.instagram?.id])
@@ -102,6 +137,15 @@ export async function changeAutopilot(pool:Pool,p:Pilot,scope:FBScope,form:URLSe
       return true
     }
     if(!visualUuid(item))return false
+    if(action==="auto_hold"&&panel.mode!=="manual"){
+      return !!(await db.query(`UPDATE ig_autopilot_items i SET state='held',awaiting_approval=true,
+        owner_approved_at=NULL,owner_approved_version=NULL,updated_at=clock_timestamp(),
+        reason='ეს პოსტი შენი მოთხოვნით შევაჩერეთ. შეამოწმე ტექსტი და ფოტოები და გადაწყვიტე, გამოქვეყნდეს თუ არა.',
+        mail_claimed_at=NULL,mail_failed=false
+        WHERE i.owner_id=$1 AND i.brand_id=$2 AND i.id=$3 AND i.state='queued' AND i.due_at>clock_timestamp()
+          AND EXISTS (SELECT 1 FROM direct_channel_jobs j WHERE j.id=i.job_id AND j.state='draft')`,
+        [...ids(p),item])).rowCount
+    }
     if(action==="auto_recheck"&&panel.online&&panel.mode!=="manual"&&form.get("confirm")==="yes"){
       return !!(await db.query(`UPDATE ig_autopilot_items SET recheck_requested=true
         WHERE owner_id=$1 AND brand_id=$2 AND id=$3 AND state='held' AND job_id IS NULL
@@ -109,10 +153,11 @@ export async function changeAutopilot(pool:Pool,p:Pilot,scope:FBScope,form:URLSe
       [...ids(p),item,a.since])).rowCount
     }
     if(action!=="auto_cancel"&&action!=="auto_ack")return false
-    const update=action==="auto_ack"?"acknowledged_at=clock_timestamp()":"state='cancelled'"
-    const states=action==="auto_ack"?["held","unknown"]:["queued","review"]
+    const update=action==="auto_ack"?"acknowledged_at=clock_timestamp()":"state='cancelled',awaiting_approval=false"
+    const allowed=action==="auto_ack"?"state IN ('held','unknown') AND NOT awaiting_approval":
+      "(state IN ('queued','review') OR awaiting_approval)"
     return !!(await db.query(`UPDATE ig_autopilot_items SET ${update},recheck_requested=false,updated_at=clock_timestamp()
-      WHERE owner_id=$1 AND brand_id=$2 AND id=$3 AND acknowledged_at IS NULL AND state=ANY($4::text[])`,
-      [...ids(p),item,states])).rowCount
+      WHERE owner_id=$1 AND brand_id=$2 AND id=$3 AND acknowledged_at IS NULL AND ${allowed}`,
+      [...ids(p),item])).rowCount
   })
 }
