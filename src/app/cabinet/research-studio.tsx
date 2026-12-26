@@ -6,7 +6,7 @@ import { isWeek, weekLabel } from "../../application/dashboard/model"
 import type { StudioSnapshot } from "../../lib/brand/studio-model"
 
 type Props = { brandId: string; tab: "brand" | "strategy" | "week" | "content"; enabled: boolean }
-type Command = "read" | "start" | "confirm" | "strategy" | "accept" | "week" | "posts" | "retry"
+type Command = "read" | "start" | "confirm" | "strategy" | "accept" | "week" | "posts" | "retry" | "retry-held"
 type Change = Exclude<Command, "read">
 const titles = {
   brand: "ბრენდის სიღრმისეული კვლევა",
@@ -17,7 +17,7 @@ const titles = {
 const buttons: Record<Change, string> = {
   start: "კვლევის დაწყება", confirm: "კვლევის დადასტურება", strategy: "სტრატეგიის მომზადება",
   accept: "ვეთანხმები სტრატეგიას", week: "კვირის დაგეგმვა", posts: "პოსტების მონახაზების მომზადება",
-  retry: "ხელახლა ცდა",
+  retry: "ხელახლა ცდა", "retry-held": "მხოლოდ გადადებული ჩანაფიქრების ხელახლა მომზადება",
 }
 const labels = { study: "კვლევა", strategy: "სტრატეგია", plan: "კვირის გეგმა", posts: "პოსტები" }
 const steps = ["study", "strategy", "plan", "posts"] as const
@@ -40,6 +40,7 @@ function nextAction({ study, strategy, plan, posts }: StudioSnapshot): Change | 
   if (strategy.status === "proposed") return "accept"
   if (strategy.status !== "approved") return null
   if (!plan) return posts ? null : "week"
+  if (posts?.status === "ready" && posts.held?.canRetry && posts.held.items.length) return "retry-held"
   return !posts && ["ready", "approved"].includes(plan.status) ? "posts" : null
 }
 
@@ -49,11 +50,16 @@ function List({ rows }: { rows: string[] }) {
 
 function Drafts({ posts }: { posts: NonNullable<StudioSnapshot["posts"]> }) {
   return <>
-    <div className="rs-check">
+    {posts.held && <div className="rs-check">
+      <h3>გადადებულია {posts.held.items.length} ჩანაფიქრი</h3>
+      <List rows={posts.held.items.map(h => (isSocialChannel(h.channel) ? SOCIAL_CHANNEL_NAMES[h.channel] + " · " : "")
+        + (h.reason === "neither" ? "ორივე ვარიანტი გადასამუშავებელია." : "შესწორების შემდეგ საკითხი ისევ დასაზუსტებელია."))} />
+    </div>}
+    {(posts.items.length > 0 || posts.tasks.length > 0 || posts.notes.length > 0) && <div className="rs-check">
       <h3>გამოქვეყნებამდე</h3>
       {posts.tasks.length ? <List rows={posts.tasks} /> : <p>შეადარე ტექსტი წყაროს. გადაამოწმე გამოსახულების სიზუსტე და გამოყენების უფლება.</p>}
       {posts.notes.length > 0 && <><strong>რედაქტორის შენიშვნები</strong><List rows={posts.notes} /></>}
-    </div>
+    </div>}
     {posts.items.map((item, index) => <article key={index} className="rs-draft">
       <small>{isSocialChannel(item.channel) ? SOCIAL_CHANNEL_NAMES[item.channel] : item.channel} · {item.date}</small>
       <h3>{item.title}</h3>
@@ -78,7 +84,7 @@ function Material({ view, step }: { view: StudioSnapshot; step: Step }) {
     {plan.objective && <h3>{plan.objective}</h3>}
     <List rows={plan.directions} />
   </>
-  return posts && (posts.items.length || posts.tasks.length || posts.notes.length) ? <Drafts posts={posts} /> : null
+  return posts && (posts.items.length || posts.tasks.length || posts.notes.length || posts.held) ? <Drafts posts={posts} /> : null
 }
 
 function StepResults({ view, tab }: { view: StudioSnapshot; tab: Props["tab"] }) {
@@ -91,8 +97,11 @@ function StepResults({ view, tab }: { view: StudioSnapshot; tab: Props["tab"] })
       {label}<small>{item ? states[item.status] : "დასაწყები"}</small>
     </div>
     const failed = item.status === "failed"
+    const status = step === "posts" && view.posts?.held
+      ? view.posts.items.length ? "ნაწილობრივ მზადაა" : "გადადებულია"
+      : states[item.status] ?? "გადასახედი"
     return <details key={step + item.status} open={failed || latest === step || focus === step}>
-      <summary className="rs-row">{label}<small>{states[item.status] ?? "გადასახედი"}</small></summary>
+      <summary className="rs-row">{label}<small>{status}</small></summary>
       <div className="rs-material">
         {failed && <p role="alert">{item.error || "ეს ეტაპი ვერ დასრულდა. სცადე ხელახლა."}</p>}
         <Material step={step} view={view} />
@@ -131,6 +140,7 @@ function Action({ cmd, view, disabled, send }: {
         <textarea name="priority" rows={3} maxLength={1200} placeholder="თუ ველს ცარიელს დატოვებ, შეთანხმებულ მიზანს დავეყრდნობით." />
       </label>}
       {cmd === "posts" && <p>გეგმის მიხედვით მოვამზადებთ ტექსტებს და ჩამოვწერთ, რა დაგვჭირდება თითოეული პოსტისთვის.</p>}
+      {cmd === "retry-held" && <p>ხელახლა მომზადება AI-ის დამატებით გამოყენებას მოითხოვს და შეიძლება ხარჯი გამოიწვიოს. მომზადებული პოსტები უცვლელი დარჩება.</p>}
       <button className="cab-button" type="submit" disabled={disabled}>{buttons[cmd]}</button>
     </fieldset>
   </form>

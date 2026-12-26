@@ -1,8 +1,24 @@
+import type { PostsBatch } from "../../blueprints/social/weekly-planning/posts"
+
+type HeldDrafts = { items: {channel:string; reason:"neither" | "correction"}[]; canRetry:boolean }
+
+/** Keep private concepts, raw findings, allocation and slot IDs on the server. */
+export function heldDrafts(batch: PostsBatch | null | undefined, eligible: boolean): HeldDrafts | undefined {
+  if (batch?.status !== "ready" || batch.step !== "ready" || batch.payload.outlineOnly ||
+    batch.payload.creative?.mode !== "directed" || !batch.payload.heldConcepts?.length) return
+  const { heldConcepts, review, outline, copies } = batch.payload
+  return {
+    items: heldConcepts.map(({channel, reason}) => ({channel, reason})),
+    canRetry: eligible && !batch.approvedAt && !!review && !review.issues.some(i => i.severity === "blocking")
+      && !!outline && outline.posts.every((_, i) => !!copies["p" + (i + 1)]),
+  }
+}
+
 export type StudioSnapshot = {
   week: string
   token: string
   study: null | { id: string; revision: number; status: string; summary: string; questions: string[]; prices: number; goals: {id: string; title: string}[]; error: string | null }
   strategy: null | { id: string; revision: number; status: string; objective: string; rationale: string; error: string | null }
   plan: null | { id: string; version: number; status: string; objective: string; directions: string[]; error: string | null }
-  posts: null | { status: string; error: string | null; items: {title:string; channel:string; date:string; copy:string; visual:string}[]; tasks:string[]; notes:string[] }
+  posts: null | { held?: HeldDrafts; status: string; error: string | null; items: {title:string; channel:string; date:string; copy:string; visual:string}[]; tasks:string[]; notes:string[] }
 }

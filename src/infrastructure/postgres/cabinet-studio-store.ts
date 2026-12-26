@@ -2,7 +2,8 @@ import { createHash, randomUUID } from "node:crypto"
 import type { Pool } from "pg"
 import { currentWeek } from "../../application/dashboard/model"
 import { parseDiscoveryInput } from "../../blueprints/social/brand-discovery/model"
-import type { StudioSnapshot } from "../../lib/brand/studio-model"
+import { creativeExplorationEnabled } from "../models/runtime-policy"
+import { heldDrafts, type StudioSnapshot } from "../../lib/brand/studio-model"
 import { runBrandDiscovery } from "../../worker/brand-discovery"
 import { runSocialStrategy } from "../../worker/social-strategy"
 import { runWeeklyPlanning } from "../../worker/weekly-planning"
@@ -36,11 +37,14 @@ async function load(pool: Pool, owner: string, brand: string, week: string) {
   const token = createHash("sha256").update(JSON.stringify([brand, week, study?.id, study?.revision, study?.status,
     open?.updatedAt, strategy?.id, strategy?.revision, strategy?.status, strategy?.updatedAt,
     run?.id, run?.version, run?.status, run?.updatedAt, posts?.status, posts?.updatedAt])).digest("hex")
-  return { week, token, study, strategy, run, posts, planning }
+  const held = heldDrafts(posts, studioEnabled() && creativeExplorationEnabled() && !planning.stale &&
+    study?.status === "confirmed" && strategy?.status === "approved" && !!run && run.id === posts?.runId &&
+    ["ready","approved"].includes(run.status) && !run.payload.review?.concerns.some(c => c.severity === "blocking"))
+  return { week, token, study, strategy, run, posts, planning, held }
 }
 type State = Awaited<ReturnType<typeof load>>
 
-function present({week, token, study, strategy, run, posts, planning}: State): StudioSnapshot {
+function present({week, token, study, strategy, run, posts, planning, held}: State): StudioSnapshot {
   const plan = run?.payload.plan
   const outline = posts?.status === "ready" ? posts.payload.outline : null
   const notes: string[] = []
@@ -71,7 +75,7 @@ function present({week, token, study, strategy, run, posts, planning}: State): S
       directions:plan?.contentDirections.map(d=>d.direction) ?? [],
       error:planning.stale && study?.status==="confirmed" && strategy?.status==="approved" ? "ამ გეგმის საფუძველი შეიცვალა. შეამოწმეთ სტრატეგია." :
         run.status === "failed" ? unavailable : null },
-    posts:posts ? { status:posts.status, items, tasks:(planning.preparation ?? []).filter(t=>!t.answer)
+    posts:posts ? { status:posts.status, ...(held ? {held} : {}), items, tasks:(planning.preparation ?? []).filter(t=>!t.answer)
       .map(t=>[t.deadline,t.action,t.fallback].filter(Boolean).join(" · ")), notes,
       error:posts.status === "failed" ? unavailable : null } : null,
   }
@@ -139,6 +143,9 @@ export async function cabinetStudio(pool: Pool, owner: string, form: FormData, d
         } else if (action === "studio.posts" && run && ["ready","approved"].includes(run.status) && !posts && !planning.stale) {
           if (run.payload.review?.concerns.some(c=>c.severity==="blocking")) return error(422,"ჯერ გეგმის შენიშვნებია გადასახედი.")
           await beginWeeklyPosts(pool,owner,run.id,run.version)
+        } else if (action === "studio.retry-held" && run && posts && state.held?.canRetry) {
+          // The expected studio token covers the server snapshot. The batch lock checks it again.
+          await beginWeeklyPosts(pool,owner,run.id,run.version,{heldAt:posts.updatedAt})
         } else if (action === "studio.retry") {
           if (study?.status==="failed") await retryDiscovery(pool,owner,study.id,study.revision)
           else if (strategy?.status==="failed") await retryStrategy(pool,owner,brand,strategy.id)
