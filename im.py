@@ -30,6 +30,8 @@ REQUIRED = {
     'src/app/api/meta/media/[key]/route.ts',
     'src/app/cabinet/editorial-history.tsx',
     'src/app/cabinet/page.tsx',
+    'src/app/workspace/connections-client.tsx',
+    'tests/cabinet-connections.test.mts',
     'src/infrastructure/meta/facebook-reel.ts',
     'src/infrastructure/meta/facebook-types.ts',
     'src/infrastructure/meta/instagram.ts',

@@ -138,7 +138,7 @@ export function channelView(input: ChannelScreen): string {
       <section><h2>Facebook · ${hasFb ? esc(v.pageName) : "გვერდი არ არის დაკავშირებული"}</h2>
       ${!hasFb ? '<a href="/cabinet?tab=connections">კავშირების მართვა</a>' : v.reels.length
         ? draft("facebook-reel", "Reel", reel + caption, !hasIg) : "<p class='note'>მზა ვიდეო ჯერ არ გაქვს.</p>"}</section>
-      <section><div class="row"><h2>Instagram${v.expected ? " · " + target : ""}</h2>${hasIg ? '<span class="tag">დაკავშირებულია</span>' : ""}</div>
+      <section id="instagram"><div class="row"><h2>Instagram${v.expected ? " · " + target : ""}</h2>${hasIg ? '<span class="tag">დაკავშირებულია</span>' : ""}</div>
       ${hasIg ? `${v.visuals.length ? gallery : ""}
         ${v.visuals.length ? draft("instagram-image", "ფოტო", images(1) + caption) : ""}
         ${v.visuals.length >= 2 ? draft("instagram-carousel", "კარუსელი", "<p>აირჩიე განსხვავებული ფოტოები სასურველი თანმიმდევრობით.</p>" +

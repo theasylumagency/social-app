@@ -12,6 +12,7 @@ type Channel = ConnectionAccountView["channel"]
 const networks = ["facebook", "instagram", "linkedin"] as const
 const networkTitle = { facebook: "Facebook გვერდი", instagram: "Instagram ანგარიში", linkedin: "LinkedIn პროფილი ან გვერდი" }
 type Props = {
+  directInstagram?: {username:string;connected:boolean;href:string}|null
   brandId: string
   brandName?: string
   home?: string
@@ -91,13 +92,14 @@ function ActiveCard({ account, brandName, disabled, busy, onDisconnect }: {
   </section>
 }
 
-export function ConnectionsClient({ brandId, brandName, accounts, available, canStart=true, intentId, outcome, home="/workspace/connections" }: Props) {
+export function ConnectionsClient({ directInstagram, brandId, brandName, accounts, available, canStart=true, intentId, outcome, home="/workspace/connections" }: Props) {
   const router = useRouter()
   const [starting, setStarting] = useState<Channel|null>(null)
   const [disconnecting, setDisconnecting] = useState<string|null>(null)
   const [message, setMessage] = useState(connectionNotice(outcome) ?? (outcome==="failed"?"კავშირი ვერ დადასტურდა. სცადე თავიდან და გადაამოწმე, რომელ ანგარიშს აძლევ წვდომას.":""))
   const active = accounts.filter(a=>a.connected)
-  const choices = networks.filter(c=>!active.some(a=>a.channel===c))
+  const ig=active.some(a=>a.channel==="instagram")?null:directInstagram
+  const choices = networks.filter(c=>!(ig&&c==="instagram")&&!active.some(a=>a.channel===c))
   const disabled = !available || !!starting || !!disconnecting
   useEffect(()=>{
     // Coming back with the browser Back button may restore the pre-redirect UI.
@@ -151,9 +153,18 @@ export function ConnectionsClient({ brandId, brandName, accounts, available, can
   return <div className="social-flow">
     {message&&<p role="alert" className="social-alert">{message}</p>}
     {active.map(a=><ActiveCard key={a.id} account={a} brandName={brandName} disabled={disabled} busy={disconnecting===a.id} onDisconnect={()=>void disconnect(a)}/>)}
+    {ig&&<section className={"social-card "+(ig.connected?"social-active":"social-start")}>
+      <header><NetworkIcon channel="instagram"/><div className="social-identity">
+        <span>Instagram ანგარიში</span><h2>@{ig.username}</h2></div>
+        {ig.connected&&<span className="social-success"><Icon name="check"/>დაკავშირებულია</span>}
+      </header>
+      <p>{ig.connected?<>ბრენდს „{brandName}“ ეს ანგარიში პირდაპირ უკავშირდება.</>:
+        <>ბრენდისთვის „{brandName}“ დააკავშირე @{ig.username}. Meta-ში აირჩიე მხოლოდ ამ ბრენდის Facebook-გვერდი და Instagram-ანგარიში.</>}</p>
+      <div className="social-actions"><a href={ig.href}>{ig.connected?"Instagram-ის კავშირის მართვა":"Instagram-ის დაკავშირება"} →</a></div>
+    </section>}
     {!available&&<p className="social-alert" role="status">კავშირების მართვა დროებით მიუწვდომელია. სცადე მოგვიანებით.</p>}
     {canStart&&choices.length>0&&<>
-      {!active.length&&<p className="social-intro">აირჩიე, რომელი ქსელით დაიწყებ. სხვა ქსელების დამატება მოგვიანებითაც შეგიძლია.</p>}
+      {!active.length&&!ig&&<p className="social-intro">აირჩიე, რომელი ქსელით დაიწყებ. სხვა ქსელების დამატება მოგვიანებითაც შეგიძლია.</p>}
       <div className="social-grid">
         {choices.map(channel=><StartCard key={channel} channel={channel} disabled={disabled} busy={starting===channel} onStart={()=>void start(channel)}/>)}
       </div>

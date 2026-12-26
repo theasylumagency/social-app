@@ -49,6 +49,8 @@ import { PostgresSocialConnectionsStore } from "../../infrastructure/postgres/so
 import { readConnectionAccounts } from "../../application/social-connections/view"
 import { currentWeek } from "../../application/dashboard/model"
 import { metaPilot, metaPilotForBrand } from "../../infrastructure/meta/pilot"
+import { instagramConfig } from "../../infrastructure/meta/channel-config"
+import { ChannelStore } from "../../infrastructure/postgres/channel-store"
 import { ConnectionsClient } from "../workspace/connections-client"
 import { BrandForm } from "./brand-form"
 import "../workspace/connections.css"
@@ -138,6 +140,15 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
   const accounts=brand&&["connections","overview","results"].includes(tab)?
     await readConnectionAccounts(new PostgresSocialConnectionsStore(pool),{ownerId:user.id,brandId:brand.id}):[]
   const connected=accounts.filter(a=>a.connected)
+  const igPilot=direct&&pilot&&instagramConfig(pilot)&&!connected.some(a=>a.channel==="instagram")?pilot:null
+  const igSession=igPilot&&(tab==="connections"||dashboard)?await currentSession():null
+  const directIg=igPilot&&igSession?.user.id===user.id?await new ChannelStore(pool,igPilot.key,{
+    ownerId:user.id,brandId:igPilot.brandId,sessionId:igSession.session.id,review:false
+  }).connection():null
+  const username=igPilot?.instagram?.username??"unda_pro"
+  const igConnected=!!directIg&&!!igPilot&&directIg.account.pageId===igPilot.pageId&&
+    directIg.account.username.toLowerCase()===username.toLowerCase()&&(!igPilot.instagram||directIg.account.id===igPilot.instagram.id)
+  const instagram=igPilot?{username,connected:igConnected,href:channelsPath+"#instagram"}:null
   const notes=brand&&Object.hasOwn(prompts,tab)?(await pool.query<{period:string;body:string;visuals:string[]}>(`SELECT n.period,n.body,n.visuals FROM brand_work_notes n JOIN brands b ON b.id=n.brand_id JOIN workspaces w ON w.id=b.workspace_id
     WHERE w.owner_user_id=$1 AND n.brand_id=$2 AND n.section=$3 ORDER BY n.period DESC LIMIT 14`,[user.id,brand.id,tab])).rows:[]
   const now=new Date(),week=currentWeek(now),period=week
@@ -157,7 +168,7 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
     {tab==="usage"?<Usage userId={user.id} pool={pool} credit={typeof query.credit==="string"?query.credit:""}/>:
      tab==="subscription"?personalOffer?null:<Subscription pilotActor={isPilotUser(user.email)?user.id:""} hasStudy={!!study} canStartStudy={eligible} readAt={readAt} current={m} last={last} pending={pending} first={await store.first(user.id)} count={list.length} query={query} pick={pick}/>:
      dashboard?<Overview gaHost={ga.link?.host??""} key={[brand?.id,tab,range.from,range.to].join("/")} brandId={brand?.id??""} brandName={brand?.name??""}
-       accounts={connected.map(a=>a.channel)} last={lastDay} initial={range} details={tab==="results"}>
+       accounts={igConnected?[...connected.map(a=>a.channel),"instagram"]:connected.map(a=>a.channel)} last={lastDay} initial={range} details={tab==="results"}>
        {select}
        {direct&&tab==="results"&&<div className="cab-actions"><a className="cab-button" href={facebookPath("results")}>Facebook-ზე გამოქვეყნებული პოსტების შედეგები →</a><a className="cab-button" href={channelsPath}>Instagram-ისა და რილსების შედეგები →</a></div>}
        {tab==="overview"&&brand&&<CurrentActions owner={user.id} brand={brand.id} week={week}
@@ -207,8 +218,8 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
         {archived.map(b=><div className="cab-row" key={b.id}><span>{b.name} · არქივი</span>{list.length<limit&&<Command id={b.id} action="restore" label="აღდგენა"/>}</div>)}
         <Link href={manage}>ტარიფის მართვა →</Link></section></details>}
     </>:tab==="connections"&&brand&&(m||connected.length>0||ga.link)?<>
-      {direct&&!choosingPage&&<div className="cab-actions"><a className="cab-button" href={facebookPath()}>Facebook-თან პირდაპირი კავშირი →</a><a className="cab-button" href={channelsPath}>Instagram-ის დაკავშირება →</a></div>}
-      <ConnectionsClient key={brand.id+query.intent+query.connection} brandId={brand.id} brandName={brand.name} home={connectLink} accounts={connected} available={ready} canStart={!!m} intentId={m&&typeof query.intent==="string"?query.intent:""} outcome={typeof query.connection==="string"?query.connection:""}/>
+      {direct&&!choosingPage&&<div className="cab-actions"><a className="cab-button" href={facebookPath()}>Facebook-თან პირდაპირი კავშირი →</a></div>}
+      <ConnectionsClient directInstagram={instagram} key={brand.id+query.intent+query.connection} brandId={brand.id} brandName={brand.name} home={connectLink} accounts={connected} available={ready} canStart={!!m} intentId={m&&typeof query.intent==="string"?query.intent:""} outcome={typeof query.connection==="string"?query.connection:""}/>
       {!choosingPage&&(m||ga.link)&&<Website pool={pool} owner={user.id} brand={brand} m={m} access={ga}
         result={typeof query.ga==="string"?query.ga:""} siteError={query.issue==="site"} last={lastDay}/>}
       {!m&&subscribe}

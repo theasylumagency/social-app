@@ -67,7 +67,7 @@ test("starting and connected states never mix history, authorisation and disconn
   const {doc,render,posts}=await setup(t)
   await render(base)
   assert.match(doc.body.textContent,/Facebook-ის ავტორიზაციის გვერდზე/)
-  assert.match(doc.body.textContent,/მონიშნე შენი ბრენდის გვერდი/)
+  assert.match(doc.body.textContent,/მონიშნე ბრენდის გვერდი\. თუ გვერდი Meta-ს ბიზნესპორტფელშია, აირჩიე შესაბამისი ბიზნესიც/)
   assert.doesNotMatch(doc.querySelector(".social-grid")!.textContent,/Zernio/)
   const provider=doc.querySelector<HTMLDetailsElement>(".social-provider")!
   assert.equal(provider.open,false)
@@ -142,4 +142,22 @@ test("LinkedIn distinguishes an organization from a member and never chooses on 
   await act(async()=>doc.querySelector<HTMLInputElement>('[value="company"]')!.click())
   await act(async()=>confirm.click())
   assert.deepEqual(posts,[{intentId:"li",pageId:"company"}])
+})
+
+test("a direct IG pilot shows one account and never offers duplicate Zernio authorization",async t=>{
+  const {doc,render,posts}=await setup(t)
+  const directInstagram={username:"sample",connected:false,href:"/api/meta/trial?panel=channels&brand=b#instagram"}
+  await render({...base,directInstagram})
+  const action=()=>doc.querySelector<HTMLAnchorElement>('a[href$="#instagram"]')
+  assert.equal(action()?.getAttribute("href"),directInstagram.href)
+  assert.match(action()!.textContent,/დაკავშირება/)
+  assert.doesNotMatch(doc.body.textContent,/Instagram-ზე გადასვლა/)
+  await render({...base,directInstagram:{...directInstagram,connected:true}})
+  assert.match(doc.querySelector(".social-active h2")!.textContent,/@sample/)
+  assert.match(action()!.textContent,/მართვა/)
+  assert.doesNotMatch(doc.body.textContent,/Instagram-ზე გადასვლა|Instagram-ის დაკავშირება/)
+  assert.equal(posts.length,0)
+  await render(base)
+  assert.equal(action(),null)
+  assert.match(doc.body.textContent,/Instagram-ზე გადასვლა/)
 })
