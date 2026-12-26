@@ -47,6 +47,9 @@ export async function editWorkspace(pool:Pool,owner:string,form:FormData){
     if(["strategy","week","content"].includes(action)&&brand){
       const body=field("body")
       if(!body||body.length>8000)return null
+      const reason=field("revision_reason")
+      if(reason.length>500||reason.includes("\0"))return null
+      if(reason)await c.query("SELECT set_config('unda.editorial_reason',$1,true)",[reason])
       if(action==="content" && form.get("includeVisuals")==="yes"){
         // A missing includeVisuals flag is a text-only client. An explicit
         // empty selection removes images without forgetting their first use.

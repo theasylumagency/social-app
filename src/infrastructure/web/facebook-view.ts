@@ -166,14 +166,17 @@ footer a{font-size:.875rem;color:var(--muted)}
 export function facebookHtml(view: FBScreen): string {
   const { tab, review, page, post } = view
   const path = review ? "/api/meta/review" : "/api/meta/trial"
-  const canAct = view.path === path && Boolean(view.csrf)
+  const canAct = view.path === path && Boolean(view.csrf) && !(review && view.brandRoute)
+  const brandParam = !review && view.brandRoute ? "brand=" + encodeURIComponent(view.brandRoute) : ""
+  const appendBrand = brandParam ? "&amp;" + brandParam : ""
+  const actionPath = path + (brandParam ? "?" + brandParam : "")
   const formats = !review && view.canPublish
   const t = (ka: string, en: string) => review ? en : ka
-  const url = (tab: FBScreen["tab"], id?: string) => path + "?tab=" + tab + (id ? "&amp;id=" + encodeURIComponent(id) : "")
+  const url = (tab: FBScreen["tab"], id?: string) => path + "?tab=" + tab + (id ? "&amp;id=" + encodeURIComponent(id) : "") + appendBrand
   const link = (to: FBScreen["tab"], label: string, cls = "", id?: string) =>
     `<a class="${cls}" href="${url(to, id)}">${label}</a>`
   const submit = (action: string, label: string, fields = "", cls = "primary") => canAct
-    ? `<form method="post" action="${path}">${hidden("csrf", view.csrf)}${fields}<button class="${cls}" name="action" value="${action}">${label}</button></form>`
+    ? `<form method="post" action="${actionPath}">${hidden("csrf", view.csrf)}${fields}<button class="${cls}" name="action" value="${action}">${label}</button></form>`
     : ""
   const connected = (p: FBPost) => page && page.id === p.page.id && page.businessId === p.page.businessId
   const datetime = (value: string) => {
@@ -204,9 +207,9 @@ export function facebookHtml(view: FBScreen): string {
     <bdi>${esc(p.name)}</bdi> <small>ID ${esc(p.id)}</small></div>
     <div><small>${t("ბიზნესპორტფელი", "Business portfolio")}</small><bdi>${esc(p.businessName)}</bdi></div></div>`
   const image = (p: FBPost, thumb = false) => p.photo
-    ? `<img src="${path}?photo=${encodeURIComponent(p.id)}" alt="${p.story ? "ფოტო Story" : t("პოსტზე დართული ფოტო", "Photo attached to this post")}"${thumb ? ' class="thumb"' : ""}>` : ""
+    ? `<img src="${path}?photo=${encodeURIComponent(p.id)}${appendBrand}" alt="${p.story ? "ფოტო Story" : t("პოსტზე დართული ფოტო", "Photo attached to this post")}"${thumb ? ' class="thumb"' : ""}>` : ""
   const cardImage = (card: FBCard, number: number, thumb = false) =>
-    `<img src="${path}?card=${encodeURIComponent(card.image)}" alt="ბარათი ${number} · ${esc(card.title)}"${thumb ? ' class="thumb"' : ""}>`
+    `<img src="${path}?card=${encodeURIComponent(card.image)}${appendBrand}" alt="ბარათი ${number} · ${esc(card.title)}"${thumb ? ' class="thumb"' : ""}>`
   const cards = (p: FBPost) => !review && p.cards?.length ?
     `<div class="cards">${p.cards.map((card, i) =>
       `<figure>${cardImage(card,i+1)}<figcaption><small>${i+1} / ${p.cards!.length}</small><bdi>${esc(card.title)}</bdi>
@@ -216,7 +219,9 @@ export function facebookHtml(view: FBScreen): string {
   const privacy = t("კონფიდენციალურობა", "Privacy")
   const saveNote = review
     ? "Use your own test business and Page. This workspace is isolated from customer accounts."
-    : "აირჩიე მხოლოდ The asylum Agency და UNDA-ს გვერდი. პირდაპირი კავშირის დამყარება არსებულ კავშირებს არ ცვლის."
+    : view.brandRoute
+      ? "აირჩიე მხოლოდ ამ ბრენდის Facebook-გვერდი და მისი მფლობელი ბიზნესპორტფელი. პირდაპირი კავშირის დამყარება არსებულ კავშირებს არ ცვლის."
+      : "აირჩიე მხოლოდ The asylum Agency და UNDA-ს გვერდი. პირდაპირი კავშირის დამყარება არსებულ კავშირებს არ ცვლის."
   const details = [
     t("ბიზნესის მართვის ნებართვით მხოლოდ პორტფელსა და მის გვერდებს ვკითხულობთ. პოსტების მართვის ნებართვა მოიცავს შექმნას, რედაქტირებასა და წაშლას. UNDA მხოლოდ შენი დადასტურებით აქვეყნებს ახალ პოსტს.",
       "Business management permission allows changes. UNDA uses it only to read your portfolio and its Pages. Post permissions allow creation, editing and deletion. UNDA only creates posts you explicitly approve."),
@@ -240,7 +245,7 @@ export function facebookHtml(view: FBScreen): string {
     return `<details open><summary>შენი ვიზუალები · ${view.visuals.length}</summary>
       <p class="note">დაიმახსოვრე სასურველი ვიზუალის ნომერი და აირჩიე ქვემოთ, სიაში.</p>
       <div class="gallery">${view.visuals.map((v,i) => `<figure>
-      <img loading="lazy" src="/cabinet/brand?visual=asset&amp;id=${encodeURIComponent(v.id)}" alt="${esc(v.label)}">
+      <img loading="lazy" src="/cabinet/brand?visual=asset&amp;id=${encodeURIComponent(v.id)}${appendBrand}" alt="${esc(v.label)}">
       <figcaption><strong>№${i+1}</strong> · ${esc(v.ratio)}</figcaption></figure>`).join("")}</div></details>`
   }
 
@@ -297,7 +302,7 @@ export function facebookHtml(view: FBScreen): string {
         დატოვე ეს ფოტო, თუ ახალს არ ავირჩევ</label></div>` : ""}
       ${visuals.length ? `<fieldset><legend>შენი ვიზუალები</legend>
         <div class="story-choice">${visuals.map((v,i) => `<label>
-          <img loading="lazy" src="/cabinet/brand?visual=asset&amp;id=${encodeURIComponent(v.id)}" alt="${esc(v.label)}">
+          <img loading="lazy" src="/cabinet/brand?visual=asset&amp;id=${encodeURIComponent(v.id)}${appendBrand}" alt="${esc(v.label)}">
           <span><input type="radio" name="asset" value="${esc(v.id)}">№${i+1} · ${esc(v.ratio)}</span>
         </label>`).join("")}</div>
         <label class="keep"><input type="radio" name="asset" value="" checked>არ ავირჩიო ბიბლიოთეკიდან</label>
@@ -312,16 +317,17 @@ export function facebookHtml(view: FBScreen): string {
   function composer(previous?: FBPost) {
     if (!page || !canAct) return expired
     if (!formats && (previous?.cards || previous?.scheduledAt || previous?.story)) return expired
-    const carousel = formats && (previous ? Boolean(previous.cards) : view.carousel)
+    if (view.brandRoute && previous?.cards) return expired
+    const carousel = formats && !view.brandRoute && (previous ? Boolean(previous.cards) : view.carousel)
     const story = formats && (previous ? Boolean(previous.story) : view.story)
     if (story && (carousel || previous?.scheduledAt)) return expired
     const body = view.seed ?? previous?.message ?? ""
     return `${account(page)}
       ${formats && !previous ? `<div class="formats" role="group" aria-label="პოსტის ფორმატი">
       <a href="${url("posts")}"${carousel || story ? "" : ' aria-current="page"'}>ტექსტი ან ფოტო</a>
-      <a href="${url("posts")}&amp;format=carousel"${carousel ? ' aria-current="page"' : ""}>კარუსელი</a>
+      ${view.brandRoute ? "" : `<a href="${url("posts")}&amp;format=carousel"${carousel ? ' aria-current="page"' : ""}>კარუსელი</a>`}
       <a href="${url("posts")}&amp;format=story"${story ? ' aria-current="page"' : ""}>ფოტო Story</a></div>` : ""}
-      <form method="post" enctype="multipart/form-data" action="${path}">
+      <form method="post" enctype="multipart/form-data" action="${actionPath}">
       ${hidden("csrf", view.csrf)}${previous ? hidden("sourceId", previous.id) : ""}
       ${story ? storyFields(previous) : `
       ${carousel ? hidden("format","carousel") : ""}
@@ -342,7 +348,7 @@ ${esc(body)}</textarea>
 
   function preview(p: FBPost) {
     if (p.status !== "draft") return record(p, true)
-    if (!connected(p) || (review && (p.cards || p.scheduledAt || p.story))) return expired
+    if (!connected(p) || (review && (p.cards || p.scheduledAt || p.story)) || (view.brandRoute && p.cards)) return expired
     if (p.story) {
       if (!p.photo || p.scheduledAt || p.cards || p.message) return expired
       const confirmation = `<label class="keep"><input type="checkbox" name="confirmStory" value="1" required>
@@ -500,7 +506,7 @@ ${esc(body)}</textarea>
   const [title,body] = render()
   const headerAction = review
     ? '<form method="post" action="/beta/logout"><button type="submit">Sign out</button></form>'
-    : '<a href="/cabinet?tab=connections">კაბინეტში დაბრუნება</a>'
+    : `<a href="/cabinet?tab=connections${appendBrand}">კაბინეტში დაბრუნება</a>`
   return `<!doctype html><html lang="${review?"en":"ka"}"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="referrer" content="same-origin"><meta name="robots" content="noindex,nofollow">

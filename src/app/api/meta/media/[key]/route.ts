@@ -1,4 +1,7 @@
+import { movieResponse } from "../../../../../infrastructure/web/reel-video"
 import { metaPilot } from "../../../../../infrastructure/meta/pilot"
+import { shareInstagram } from "../../../../../infrastructure/meta/channel-config"
+import { publicChannelFile } from "../../../../../infrastructure/postgres/channel-store"
 import { FacebookStore } from "../../../../../infrastructure/postgres/facebook-store"
 import { getDatabasePool } from "../../../../_server/database"
 
@@ -15,8 +18,15 @@ export async function GET(request:Request){
     if(!key||url.search||process.env.UNDA_ACCESS_MODE!=="closed-beta")return missing()
     const pilot=metaPilot()
     if(!pilot?.graph.businessId)return missing()
-    const photo=await new FacebookStore(getDatabasePool(),pilot.key).publicPhoto(key)
-    if(!photo||!["image/jpeg","image/png"].includes(photo.mime))return missing()
+    const pool=getDatabasePool()
+    const card=await new FacebookStore(pool,pilot.key).publicPhoto(key)
+    const photo=card??(shareInstagram()?await publicChannelFile(pool,key):null)
+    if(!photo||!["image/jpeg","image/png","video/mp4"].includes(photo.mime))return missing()
+    if(photo.mime==="video/mp4"){
+      const response=movieResponse(request,Buffer.from(photo.bytes))
+      headers.forEach((value,key)=>response.headers.set(key,value))
+      return response
+    }
     headers.set("Content-Type",photo.mime)
     headers.set("Content-Length",String(photo.bytes.length))
     return new Response(request.method==="HEAD"?null:Uint8Array.from(photo.bytes),{headers})

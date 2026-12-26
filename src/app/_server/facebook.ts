@@ -1,7 +1,10 @@
 import "server-only"
 import { createFacebook } from "../../infrastructure/meta/facebook"
 import type { FBScope, FBVisual } from "../../infrastructure/meta/facebook-types"
-import { metaPilot, metaOrigin } from "../../infrastructure/meta/pilot"
+import { metaPilots, metaOrigin, callbackPath } from "../../infrastructure/meta/pilot"
+import { ChannelStore } from "../../infrastructure/postgres/channel-store"
+import { channelFlow } from "../../infrastructure/web/channel-flow"
+import { instagramConfig, requestPilot, shareInstagram } from "../../infrastructure/meta/channel-config"
 import { FacebookStore } from "../../infrastructure/postgres/facebook-store"
 import { facebookFlow, fbReviewerCallback } from "../../infrastructure/web/facebook-flow"
 import { betaEligible } from "../../lib/auth/beta"
@@ -13,10 +16,15 @@ import { betaResponse, reviewerSession } from "./beta"
 
 export async function handleFacebook(request:Request,review:boolean){
   if(request.method==="POST"&&request.headers.get("origin")!==metaOrigin)return betaResponse(null,403)
-  const pilot=metaPilot()
-  if(!pilot?.graph.businessId||process.env.UNDA_ACCESS_MODE!=="closed-beta")return betaResponse(null,404)
+  const pilots=metaPilots()
+  const primary=pilots[0]
+  if(!primary?.graph.businessId||process.env.UNDA_ACCESS_MODE!=="closed-beta")return betaResponse(null,404)
   try {
     const pool=getDatabasePool()
+    const url=new URL(request.url), q=url.searchParams
+    const channels=url.pathname===callbackPath?q.get("state")?.startsWith("ig_"):q.get("panel")==="channels"
+    if(review&&(channels||q.has("panel")||q.has("brand")))return betaResponse(null,404)
+    let selected=primary
     let scope:FBScope
     if(review){
       const active=await reviewerSession(request)
@@ -24,9 +32,14 @@ export async function handleFacebook(request:Request,review:boolean){
       scope={ownerId:"review",brandId:"review",sessionId:active.id,review:true}
     }else{
       const active=await getAuth().api.getSession({headers:request.headers})
-      if(!active||active.user.id!==pilot.ownerId||!betaEligible(active.user))return betaResponse(null,403)
-      scope={ownerId:pilot.ownerId,brandId:pilot.brandId,sessionId:active.session.id,review:false}
+      if(!active||active.user.id!==primary.ownerId||!betaEligible(active.user))return betaResponse(null,403)
+      const chosen=await requestPilot(url,pilots,pool,active.session.id)
+      if(!chosen||chosen.ownerId!==primary.ownerId)return betaResponse(null,403)
+      selected=chosen
+      scope={ownerId:chosen.ownerId,brandId:chosen.brandId,sessionId:active.session.id,review:false}
     }
+    const pilot=selected
+    if(!pilot.graph.businessId)return betaResponse(null,404)
     const store=new FacebookStore(pool,pilot.key)
     const assets={businessId:pilot.graph.businessId,pageId:pilot.pageId,review}
     const canPublish=review||await subscribed(pool,pilot.ownerId)
@@ -37,7 +50,7 @@ export async function handleFacebook(request:Request,review:boolean){
       AND NOT EXISTS(SELECT 1 FROM brand_profiles bp WHERE bp.brand_id=b.id AND bp.archived)`
     const gallery=review||!canPublish?{}:{
       visuals:async()=>(await pool.query<FBVisual>(`SELECT g.id,g.aspect_ratio AS ratio,
-        coalesce(nullif(left(g.metadata->>'project',80),''),'UNDA') AS label`+visualFilter+
+        coalesce(nullif(left(g.metadata->>'project',80),''),'ვიზუალი') AS label`+visualFilter+
         " ORDER BY g.created_at DESC,g.id DESC LIMIT 24",[pilot.ownerId,pilot.brandId])).rows,
       asset:async(id:string)=>{
         const found=await pool.query<{content:Buffer}>("SELECT a.content"+visualFilter+" AND g.id=$3::uuid",
@@ -45,7 +58,18 @@ export async function handleFacebook(request:Request,review:boolean){
         return found.rows[0]?{bytes:found.rows[0].content,mime:"image/webp"}:null
       }
     }
-    return await facebookFlow(request,{scope,assets,store,graph,key:pilot.key,canPublish,...gallery,seed:async()=>{
+    if(channels){
+      if(review||!canPublish||!gallery.visuals||!gallery.asset)return betaResponse(null,403)
+      return await channelFlow(request,{db:new ChannelStore(pool,pilot.key,scope),scope,store,pilot,
+        configId:instagramConfig(),sharing:shareInstagram(),asset:gallery.asset,visuals:gallery.visuals,
+        reels:async()=>(await pool.query<{id:string;label:string}>(`SELECT r.id,
+          to_char(r.created_at AT TIME ZONE 'Asia/Tbilisi','DD.MM.YYYY HH24:MI')||' · '||left(r.concept,90) AS label
+          FROM reel_jobs r JOIN reel_movies m ON m.job_id=r.id WHERE r.owner_id=$1 AND r.brand_id=$2 AND r.state='ready'
+          ORDER BY r.created_at DESC LIMIT 24`,[pilot.ownerId,pilot.brandId])).rows})
+    }
+    const routing=pilot.brandId===primary.brandId?{}:{brandRoute:pilot.brandId}
+    const excluded=pilots.map(p=>({businessId:p.graph.businessId!,pageId:p.pageId}))
+    return await facebookFlow(request,{scope,assets,store,graph,key:pilot.key,canPublish,...routing,excluded,...gallery,seed:async()=>{
       if(review)return "A sample post from the UNDA Social review workspace."
       const result=await pool.query<{body:string}>("SELECT n.body FROM brand_work_notes n JOIN brands b ON b.id=n.brand_id JOIN workspaces w ON w.id=b.workspace_id WHERE w.owner_user_id=$1 AND n.brand_id=$2 AND n.period=$3 AND n.section='content' LIMIT 1",
         [pilot.ownerId,pilot.brandId,currentWeek(new Date())])
@@ -57,9 +81,9 @@ export async function handleFacebook(request:Request,review:boolean){
   }
 }
 export async function facebookCallback(request:Request){
-  return handleFacebook(request,fbReviewerCallback(request))
+  return handleFacebook(request,!new URL(request.url).searchParams.get("state")?.startsWith("ig_")&&fbReviewerCallback(request))
 }
 export async function clearFacebookReview(id:string){
-  const pilot=metaPilot()
+  const pilot=metaPilots()[0]
   if(pilot)await new FacebookStore(getDatabasePool(),pilot.key).clearReview(id)
 }

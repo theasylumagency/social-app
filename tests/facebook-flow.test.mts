@@ -177,17 +177,19 @@ function fields(html: string, action: string) {
   return params
 }
 
-function fixture(review = false) {
+function fixture(review = false, brandRoute?: string) {
   const scope = review ? { ownerId:"review",brandId:"review",sessionId:"a".repeat(64),review } :
-    { ownerId:"owner-1",brandId:"brand-1",sessionId:"session-1",review }
+    { ownerId:"owner-1",brandId:brandRoute ?? "brand-1",sessionId:"session-1",review }
   const assets = { businessId:owner.businessId, pageId:owner.id, review }
-  const path = review ? "/api/meta/review" : "/api/meta/trial"
+  const path = review ? "/api/meta/review" : "/api/meta/trial" + (brandRoute ? "?brand="+encodeURIComponent(brandRoute) : "")
+  const tab = path + (brandRoute ? "&" : "?") + "tab="
   const page = review ? reviewer : owner
   const db = memory(scope)
   const api = stubGraph(page)
   const library = new Map<string,FBPhoto>()
   const reads:string[] = []
   const deps = { scope, assets, store:db.store, graph:api.graph, canPublish:true, key:randomBytes(32).toString("base64"),
+    ...(brandRoute ? {brandRoute} : {}), excluded:[] as {businessId:string;pageId:string}[],
     async seed() { return "" },
     async visuals() { return [...library.keys()].map((id,i)=>({id,label:"Visual "+(i+1),ratio:"1:1"})) },
     async asset(id:string) { reads.push(id); return library.get(id) ?? null }
@@ -248,12 +250,12 @@ function fixture(review = false) {
   }
   async function compose(carousel = false) {
     const body = new FormData()
-    const form = await html(path + "?tab=posts" + (carousel ? "&format=carousel" : ""))
+    const form = await html(tab + "posts" + (carousel ? "&format=carousel" : ""))
     fields(form,"draft").forEach((v,k)=>body.set(k,v))
     return body
   }
   async function edit(id:string) {
-    const form = await html(path + "?tab=edit&id=" + id)
+    const form = await html(tab + "edit&id=" + id)
     const body = new FormData()
     fields(form,"draft").forEach((v,k)=>body.set(k,v))
     const $ = load(form)
@@ -280,6 +282,99 @@ function fixture(review = false) {
   }
   return { path, page, scope, deps, cookies, request, html, start, select, connect, compose, edit, save, draft, library, reads, ...db, ...api }
 }
+
+test("secondary pages keep the brand across OAuth, every local link, asset, form and redirect", async () => {
+  const brand = "rodo:1"
+  const f = fixture(false, brand)
+  const scoped = (url:string) => {
+    assert.deepEqual(new URL(url,origin).searchParams.getAll("brand"), [brand], url)
+  }
+  const check = (html:string) => {
+    const $ = load(html)
+    for(const [selector,attr] of [["a[href]", "href"], ["form", "action"], ["img", "src"]] as const) {
+      $(selector).each((_,el)=>{
+        const value = $(el).attr(attr)!
+        if(value.startsWith("/")) scoped(value)
+        else assert.ok(!value.includes("brand="))
+      })
+    }
+    assert.ok(!html.includes("The asylum Agency"))
+  }
+  check(await f.html(f.path))
+  const {choice} = await f.select()
+  check(choice)
+  const binding = await f.request(f.path,fields(choice,"select"))
+  scoped(binding.headers.get("location")!)
+  const asset = randomUUID()
+  f.library.set(asset, await sampleVisual())
+  const composer = await f.html(f.path+"&tab=posts")
+  check(composer)
+  assert.ok(!composer.includes("format=carousel"))
+  assert.equal((await f.request(f.path+"&tab=posts&format=carousel")).status,404)
+  const forged = await f.compose()
+  forged.set("format","carousel")
+  assert.equal((await f.request(f.path,forged)).status,403)
+  check(await f.html(f.path+"&tab=posts&format=story"))
+  const body = await f.compose()
+  body.set("message","ერთი ფოტო")
+  body.set("asset",asset)
+  const {preview,id,url} = await f.save(body)
+  check(preview)
+  scoped(url)
+  const image = load(preview)("img").attr("src")!
+  assert.equal((await f.request(image)).status,200)
+  check(await f.html(f.path+"&tab=edit&id="+id))
+  const published = await f.request(f.path,fields(preview,"publish"))
+  const destination = published.headers.get("location")!
+  scoped(destination)
+  assert.equal(new URL(destination).searchParams.get("tab"), "results")
+  check(await f.html(destination))
+  const disconnect = await f.html(f.path+"&tab=disconnect")
+  check(disconnect)
+  const removal = await f.request(f.path, fields(disconnect,"disconnect"))
+  scoped(removal.headers.get("location")!)
+})
+
+test("missing, duplicate, mismatched and injected brand selectors cannot switch scope", async () => {
+  const f = fixture(false, "valiko")
+  const path = "/api/meta/trial"
+  const start = fields(await f.html(f.path),"start")
+  for(const url of [path, path+"?brand=", f.path+"&brand=valiko", path+"?brand=other"]) {
+    assert.equal((await f.request(url)).status,400)
+    assert.equal((await f.request(url,start)).status,400)
+  }
+  const cb = await f.start()
+  assert.equal((await f.request(cb+"&brand=valiko")).status,400)
+  assert.equal(f.calls.length,0)
+  assert.equal((await f.request(cb)).status,303)
+  for(const other of [fixture(), fixture(true)]) {
+    assert.equal((await other.request(other.path+"?brand=valiko")).status,400)
+    assert.equal(other.calls.length,0)
+  }
+  f.deps.scope = {...f.scope,brandId:"other"}
+  assert.equal((await f.request(f.path)).status,404)
+})
+
+test("reviewer cannot choose, read or reconnect a page or portfolio pinned to any owner brand", async () => {
+  for (const excluded of [{businessId:"11",pageId:reviewer.id},{businessId:reviewer.businessId,pageId:"22"}]) {
+    const f = fixture(true)
+    const {choice} = await f.select()
+    f.deps.excluded.push(excluded)
+    assert.equal((await f.request(f.path,fields(choice,"select"))).status,409)
+    assert.equal(await f.store.connection(f.scope), null)
+    const cb = await f.request(await f.start())
+    const pages = await f.request(cb.headers.get("location")!)
+    assert.equal(pages.status,403)
+    assert.ok(!(await pages.text()).includes(reviewer.name))
+    await f.store.bind(f.scope,{page:reviewer,token:pageToken})
+    assert.equal((await f.request(f.path)).status,403)
+    const draft = await f.store.draft(f.scope,reviewer.id,"private message",await sampleVisual())
+    await f.store.disconnect(f.scope, reviewer.id)
+    assert.ok(!(await f.html(f.path+"?tab=posts")).includes("private message"))
+    assert.equal((await f.request(f.path+"?photo="+draft.id)).status,404)
+    assert.equal(f.writes.length,0)
+  }
+})
 
 test("owner does not get an already posted seed with different line endings, reviewer seed stays available", async () => {
   const message = "ერთი ხაზი\n\nმეორე ხაზი"

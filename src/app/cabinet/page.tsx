@@ -1,6 +1,7 @@
 import {isPilotUser} from "../../lib/billing/orders"
 import { Usage } from "./usage"
 import { DraftVisuals } from "./draft-visuals"
+import { EditorialHistory } from "./editorial-history"
 import { ReelDirector } from "./reel-director"
 import "./usage.css"
 import "./reel.css"
@@ -47,7 +48,7 @@ import { socialConnectionsAvailable } from "../_server/social-connections"
 import { PostgresSocialConnectionsStore } from "../../infrastructure/postgres/social-connections-store"
 import { readConnectionAccounts } from "../../application/social-connections/view"
 import { currentWeek } from "../../application/dashboard/model"
-import { metaPilot } from "../../infrastructure/meta/pilot"
+import { metaPilot, metaPilotForBrand } from "../../infrastructure/meta/pilot"
 import { ConnectionsClient } from "../workspace/connections-client"
 import { BrandForm } from "./brand-form"
 import "../workspace/connections.css"
@@ -108,7 +109,10 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
   const lastDay=shift(utcDate(readAt),-1)
   const range=typeof query.from==="string"&&typeof query.to==="string"&&validPeriod(query.from,query.to,lastDay)
     ?{from:query.from,to:query.to}:{from:shift(lastDay,-6),to:lastDay}
-  const pilot=process.env.UNDA_ACCESS_MODE==="closed-beta"&&m?metaPilot():null
+  const pilot=process.env.UNDA_ACCESS_MODE==="closed-beta"&&m&&brand?metaPilotForBrand(brand.id):null
+  const fbQuery=pilot&&pilot.brandId!==metaPilot()?.brandId?"brand="+encodeURIComponent(pilot.brandId):""
+  const facebookPath=(tab?:string)=>"/api/meta/trial"+(tab||fbQuery?"?"+[tab?"tab="+tab:"",fbQuery].filter(Boolean).join("&"):"")
+  const channelsPath="/api/meta/trial?panel=channels&brand="+encodeURIComponent(pilot?.brandId??"")
   const direct=!!pilot&&pilot.ownerId===user.id&&pilot.brandId===brand?.id
   const choosingPage=tab==="connections"&&!!m&&!!brand&&typeof query.intent==="string"&&!!query.intent
   const headingName=!m&&study?study.name:brand?.name
@@ -155,7 +159,7 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
      dashboard?<Overview gaHost={ga.link?.host??""} key={[brand?.id,tab,range.from,range.to].join("/")} brandId={brand?.id??""} brandName={brand?.name??""}
        accounts={connected.map(a=>a.channel)} last={lastDay} initial={range} details={tab==="results"}>
        {select}
-       {direct&&tab==="results"&&<div className="cab-actions"><a className="cab-button" href="/api/meta/trial?tab=results">Facebook-ზე გამოქვეყნებული პოსტების შედეგები →</a></div>}
+       {direct&&tab==="results"&&<div className="cab-actions"><a className="cab-button" href={facebookPath("results")}>Facebook-ზე გამოქვეყნებული პოსტების შედეგები →</a><a className="cab-button" href={channelsPath}>Instagram-ისა და რილსების შედეგები →</a></div>}
        {tab==="overview"&&brand&&<CurrentActions owner={user.id} brand={brand.id} week={week}
          study={study?.brandId===brand.id?study:null} brandName={brand.name} notes={brand.notes??""} website={brand.website??""}/>}
      </Overview>:
@@ -203,7 +207,7 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
         {archived.map(b=><div className="cab-row" key={b.id}><span>{b.name} · არქივი</span>{list.length<limit&&<Command id={b.id} action="restore" label="აღდგენა"/>}</div>)}
         <Link href={manage}>ტარიფის მართვა →</Link></section></details>}
     </>:tab==="connections"&&brand&&(m||connected.length>0||ga.link)?<>
-      {direct&&!choosingPage&&<div className="cab-actions"><a className="cab-button" href="/api/meta/trial">Facebook-თან პირდაპირი კავშირი →</a></div>}
+      {direct&&!choosingPage&&<div className="cab-actions"><a className="cab-button" href={facebookPath()}>Facebook-თან პირდაპირი კავშირი →</a><a className="cab-button" href={channelsPath}>Instagram-ის დაკავშირება →</a></div>}
       <ConnectionsClient key={brand.id+query.intent+query.connection} brandId={brand.id} brandName={brand.name} home={connectLink} accounts={connected} available={ready} canStart={!!m} intentId={m&&typeof query.intent==="string"?query.intent:""} outcome={typeof query.connection==="string"?query.connection:""}/>
       {!choosingPage&&(m||ga.link)&&<Website pool={pool} owner={user.id} brand={brand} m={m} access={ga}
         result={typeof query.ga==="string"?query.ga:""} siteError={query.issue==="site"} last={lastDay}/>}
@@ -211,16 +215,20 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
     </>:!m?subscribe:!brand?create:tab==="strategy"?<Strategy key={brand.id} brandId={brand.id} name={brand.name}/>:
      tab==="week"?<WeekBoard key={brand.id+start} brandId={brand.id} name={brand.name} start={start} note={notes.find(n=>n.period===week)?.body??""}/>:
      tab==="content"?<section className="cab-panel">
-      {direct&&<div className="cab-actions"><a className="cab-button" href="/api/meta/trial?tab=posts">Facebook-ის პოსტის მომზადება →</a></div>}
+      {direct&&<div className="cab-actions"><a className="cab-button" href={facebookPath("posts")}>Facebook-ის პოსტის მომზადება →</a><a className="cab-button" href={channelsPath}>Instagram-ის პოსტი ან Facebook Reel →</a></div>}
       {query.week===week&&typeof query.item==="string"&&/^[0-9]$/.test(query.item)&&<WeekBoard key={brand.id+week+query.item} revision={typeof query.revision==="string"?query.revision:""} brandId={brand.id} name={brand.name} start={week} item={Number(query.item)}/>}
       <h2>კვირის დასაწყისი · {week}</h2>
       <form key={brand.id+tab} className="cab-editor" method="post" action="/cabinet/brand">
         <input type="hidden" name="id" value={brand.id}/><input type="hidden" name="action" value={tab}/>
         <label>{prompts[tab]}<textarea id="weekly-copy" rows={8} name="body" maxLength={8000} required defaultValue={notes.find(n=>n.period===period)?.body??""}/></label>
         <DraftVisuals key={brand.id} brand={brand.id} name={brand.name} attached={notes.find(n=>n.period===period)?.visuals??[]}/>
+        <details><summary>ცვლილების მიზეზი · სურვილისამებრ</summary>
+          <label>რას ცვლი და რატომ?<textarea name="revision_reason" maxLength={500} rows={2} placeholder="მაგალითად, პირველივე წინადადებაში პასუხი ჩანდა და მოულოდნელობა იკარგებოდა."/></label>
+        </details>
         <div><button className="cab-button">შენახვა</button></div>
       </form>
       <ReelDirector key={brand.id} brand={brand.id} concept={notes.find(n=>n.period===period)?.body??""} attached={notes.find(n=>n.period===period)?.visuals??[]}/>
+      {m&&<EditorialHistory pool={pool} owner={user.id} brand={brand.id}/>}
       {notes.filter(n=>n.period!==period).map(n=><details key={n.period}><summary>{n.period}</summary><p style={{whiteSpace:"pre-wrap"}}>{n.body}</p>{n.visuals.map((id,i)=><a key={id} href={"/cabinet/brand?visual=asset&id="+id} target="_blank" rel="noopener noreferrer">ვიზუალი {i+1} ↗ </a>)}</details>)}
     </section>:null}
     {m&&brand&&(tab==="strategy"||tab==="brand"&&!!editing||tab==="week"&&start===week||tab==="content")&&

@@ -7,6 +7,7 @@ import { facebookHtml } from "./facebook-view"
 
 type Deps = {
   scope:FBScope; assets:FacebookScope; store:FBStorage; graph:ReturnType<typeof createFacebook>
+  brandRoute?:string; excluded?:{businessId:string;pageId:string}[]
   key:string; canPublish:boolean; seed?:()=>Promise<string>
   visuals?:()=>Promise<FBVisual[]>; asset?:(id:string)=>Promise<FBPhoto|null>
 }
@@ -86,19 +87,33 @@ const equal=(a:string,b:string)=>a.length===b.length&&/^[\w-]{43}$/.test(a)&&tim
 const kind=(error:unknown)=>error instanceof FacebookError?error.kind:"internal"
 
 export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
-  const {scope,store,graph,assets,key,canPublish}=deps
+  const {scope,store,graph,assets,key,canPublish,brandRoute}=deps
   const {review}=scope, path=review?"/api/meta/review":trialPath
   const formats=!review&&canPublish
+  // Carousel cards currently require a verified link on unda.pro.
+  const undaCards=!review&&!brandRoute
   const gallery=async()=>formats&&deps.visuals?await deps.visuals():[]
   const {pathname,searchParams:q}=new URL(request.url)
   const callback=pathname===callbackPath
   if(review!==assets.review||(!callback&&pathname!==path))return response(null,404)
+  // The server chooses scope from the allowlist (or the stored OAuth state).
+  // Never allow a query parameter to change that selection.
+  if(brandRoute!==undefined&&(review||!brandRoute||brandRoute!==scope.brandId))return response(null,404)
+  if(callback||brandRoute===undefined){
+    if(q.has("brand"))return response(null,400)
+  }else{
+    if(q.getAll("brand").length!==1||q.get("brand")!==brandRoute)return response(null,400)
+    q.delete("brand")
+  }
   const t=(ka:string,en:string)=>review?en:ka
   const csrf=(...purpose:string[])=>createHmac("sha256",Buffer.from(key,"base64"))
     .update(JSON.stringify(["fb.form.v1",scope.sessionId,scope.ownerId,scope.brandId,review,...purpose])).digest("base64url")
-  const redirect=(suffix="")=>response(null,303,undefined,path+suffix)
-  const allowed=(p:FacebookPage)=>review?p.businessId!==assets.businessId&&p.id!==assets.pageId:
+  const redirect=(suffix="")=>response(null,303,undefined,path+suffix+
+    (brandRoute?(suffix?"&":"?")+"brand="+encodeURIComponent(brandRoute):""))
+  const allowed=(p:FacebookPage)=>review?p.businessId!==assets.businessId&&p.id!==assets.pageId&&
+    !deps.excluded?.some(asset=>p.businessId===asset.businessId||p.id===asset.pageId):
     p.businessId===assets.businessId&&p.id===assets.pageId
+  const postsForScope=async()=>(await store.list(scope)).filter(post=>allowed(post.page))
   const notices:Record<string,string>={
     renewed:t("კავშირი განახლდა. პოსტები და მონახაზები შენარჩუნებულია.","Access renewed. Your posts and drafts are unchanged."),
     cancelled:t("დაკავშირება გააუქმე.","Connection cancelled."),
@@ -127,7 +142,7 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
   let page:FacebookPage|null=null
   function render(tab:FBScreen["tab"],extra:Partial<FBScreen>={},status=200){
     const notice=q.get("notice")??""
-    return response(facebookHtml({review,path,tab,csrf:csrf(),page,posts:[],canPublish,
+    return response(facebookHtml({review,path,tab,csrf:csrf(),page,posts:[],canPublish,...(brandRoute?{brandRoute}:{}),
       ...(Object.hasOwn(notices,notice)
         ? (notice==="storyRejected"||notice==="storyUncertain")?{error:notices[notice]!}:{notice:notices[notice]!}
         :{}),...extra}),status)
@@ -180,11 +195,13 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
     page=c?.page??null
     if(request.method==="GET"){
       if(q.has("card")){
-        if(review||q.size!==1||!/^[\w-]{43}$/.test(q.get("card")!))return response(null,404)
+        if(!undaCards||q.size!==1||!/^[\w-]{43}$/.test(q.get("card")!))return response(null,404)
         const card=await store.cardPhoto(scope,q.get("card")!)
         return card?response(Uint8Array.from(card.bytes).buffer,200,card.mime):response(null,404)
       }
       if(q.has("photo")){
+        const post=await store.post(scope,q.get("photo")!)
+        if(!post||!allowed(post.page))return response(null,404)
         const photo=await store.photo(scope,q.get("photo")!)
         return photo?response(Uint8Array.from(photo.bytes).buffer,200,photo.mime):response(null,404)
       }
@@ -200,7 +217,8 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
         return render("select",{pages,key:choice})
       }
       if(tab==="posts"||tab==="results"){
-        const posts=await store.list(scope)
+        const posts=await postsForScope()
+        if(brandRoute&&q.get("format")==="carousel")return response(null,404)
         const carousel=formats&&q.get("format")==="carousel"
         const story=formats&&q.get("format")==="story"
         const seed=tab==="posts"&&page&&!carousel&&!story&&deps.seed?await deps.seed():""
@@ -210,7 +228,7 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
       }
       if(tab==="preview"||tab==="edit"){
         const post=await store.post(scope,q.get("id")??"")
-        if(!post||!allowed(post.page)||(review&&post.story))return stale()
+        if(!post||!allowed(post.page)||(review&&post.story)||(!undaCards&&post.cards))return stale()
         const preview=tab==="preview"&&post.status==="draft"
         const error=preview&&c&&formats?await checkDraft(c,post):undefined
         return render(tab,{post,story:!!post.story,...(error?{error}:{}),...(tab==="edit"?{visuals:await gallery(),carousel:!!post.cards}:{}),
@@ -265,7 +283,7 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
       const message=field("message").replace(/\r\n?/g,"\n").trim()
       const carousel=field("format")==="carousel"
       const story=field("format")==="story"
-      if(story&&!formats)return response(null,403)
+      if((story&&!formats)||(brandRoute&&carousel))return response(null,403)
       const when=field("schedule")
       const invalid=async(error:string,status=400)=>render("posts",{seed:message,error,when,carousel,story,visuals:await gallery()},status)
       if(!story&&(!message||message.includes("\0")||Array.from(message).length>5000))
@@ -352,7 +370,7 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
         field("confirmStory")!=="1"||[...form.keys()].some(k=>!["action","id","csrf","pageId","confirmStory"].includes(k)))
         return response(null,403)
     }else if(form.has("confirmStory")||form.has("format"))return response(null,403)
-    if(review&&(post.cards||post.scheduledAt))return response(null,403)
+    if((!undaCards&&post.cards)||(review&&post.scheduledAt))return response(null,403)
     const error=await checkDraft(c,post)
     if(error)return render("preview",{post,error},409)
     const photo=post.photo?await store.photo(scope,id):null
@@ -399,7 +417,7 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
     if(kind(e)==="permissions"||kind(e)==="empty"||kind(e)==="mismatch"||kind(e)==="expired")
       return problem(t("წვდომა ვერ დავადასტურეთ. აირჩიე გვერდის მფლობელი ბიზნესი და გვერდი, რომელზეც გამოქვეყნება შეგიძლია. შეამოწმე ნებართვები.",
         "We could not verify access. Choose the business that owns your Page and a Page you can publish to. Check the permissions."),403)
-    if(stage==="metrics")return render("results",{posts:await store.list(scope).catch(()=>[]),
+    if(stage==="metrics")return render("results",{posts:await postsForScope().catch(()=>[]),
       error:t("შედეგების განახლება ვერ მოხერხდა. სცადე მოგვიანებით.","Results unavailable. Please try again later.")},503)
     return problem(t("მოქმედება ვერ დასრულდა. შეამოწმე კავშირი და მოგვიანებით სცადე.","Could not complete the action. Check your connection and try again later."),503)
   }
