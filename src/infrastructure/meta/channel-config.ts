@@ -4,8 +4,14 @@ import { callbackPath, type Pilot } from "./pilot"
 
 // A configuration is a permission template. It never selects an account.
 // The IG media fetch path is separate and disabled unless explicitly enabled.
-export const instagramConfig=(env:NodeJS.ProcessEnv=process.env)=>env.META_INSTAGRAM_CONFIG_ID??""
-export const shareInstagram=(env:NodeJS.ProcessEnv=process.env)=>env.META_INSTAGRAM_TRANSFER==="true"&&/^[1-9]\d{0,31}$/.test(instagramConfig(env))
+// The login template ID is public. Only this closed-beta UNDA Page uses it
+// by default. Other Pages require a separate, deliberate deployment decision.
+export function instagramConfig(pilot:Pilot,env:NodeJS.ProcessEnv=process.env){
+  const unda=pilot.graph.appId==="1717116366864383"&&pilot.graph.businessId==="4568349533377368"&&
+    pilot.pageId==="1549294398259662"&&(!pilot.instagram||pilot.instagram.username.toLowerCase()==="unda_pro")
+  return env.META_INSTAGRAM_CONFIG_ID??(unda?"2994863217553205":"")
+}
+export const shareInstagram=(env:NodeJS.ProcessEnv=process.env)=>env.META_INSTAGRAM_TRANSFER==="true"&&/^[1-9]\d{0,31}$/.test(env.META_INSTAGRAM_CONFIG_ID??"")
 const hash=(text:string)=>createHash("sha256").update(text).digest()
 
 export async function requestPilot(url:URL,pilots:Pilot[],pool:Pool,sessionId:string){

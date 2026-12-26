@@ -129,7 +129,7 @@ export function channelView(input: ChannelScreen): string {
     const manage = hasIg
       ? `<details><summary>კავშირის მართვა</summary><p>გათიშვისას UNDA აღარ გამოიყენებს Instagram-ის ამ კავშირს. Meta-ში წვდომის გაუქმება ცალკე შეგიძლია.</p>
         ${v.available ? permissionNote : ""}
-        <div class="actions">${v.available ? endpoint("connect", "კავშირის განახლება") : ""}${endpoint("disconnect", "Instagram-ის გათიშვა")}</div></details>`
+        <div class="actions">${endpoint("verify","კავშირის შემოწმება")}${v.available ? endpoint("connect", "კავშირის განახლება") : ""}${endpoint("disconnect", "Instagram-ის გათიშვა")}</div></details>`
       : v.available && hasFb && v.expected
         ? `<p>გააგრძელე გვერდთან <bdi>${esc(v.pageName)}</bdi> დაკავშირებული ანგარიშით <bdi>${target}</bdi>.</p>${permissionNote}
           ${endpoint("connect", "Instagram-ის დაკავშირება")}`

@@ -114,6 +114,9 @@ test("Instagram OAuth, frozen private preview, one-shot publishing and independe
   const connected=await (await run(get())).text()
   assert.doesNotMatch(connected,/instagram-story|private-page-token|private-user-token/)
   const next=formkey(connected)
+  const beforeCheck=calls.length
+  assert.equal(url(await run(post("verify",next))).searchParams.get("notice"),"verified")
+  assert.deepEqual(calls.slice(beforeCheck),["GET me"])
   const fbState=await fb.start(scope)
   const fbUrl=new URL(pilot.graph.redirectUri+"?state="+fbState)
   assert.equal(await requestPilot(fbUrl,pilots,pool,"session"),pilot)

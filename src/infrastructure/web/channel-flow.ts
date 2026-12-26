@@ -21,6 +21,9 @@ const messages={
   unavailable:"მონაცემები ვერ მივიღეთ. გადაამოწმე ანგარიშის წვდომა და ჩანაწერის სტატუსი.",
   disabled:"Instagram-ზე მასალის გადაცემა ჯერ არ არის ჩართული. მონახაზი პირადია.",
   connected:"Instagram-ის ანგარიში დადასტურდა. არაფერი გამოქვეყნებულა.",
+  verified:"Meta-მ დაადასტურა ამ Facebook-გვერდისა და Instagram-ის ანგარიშის კავშირი.",
+  empty:"არჩეულ გვერდს დაკავშირებული პროფესიული Instagram-ანგარიში არ უჩანს. გადაამოწმე არჩევანი და წვდომა Meta-ში.",
+  expired:"Instagram-ის ავტორიზაციის ვადა ამოიწურა. განაახლე კავშირი.",
   removed:"Instagram-ის გასაღები ამ ბრენდისთვის წაიშალა. Meta-ში ნებართვა ცალკე გაუქმდება.",
   mismatch:"არჩეული გვერდი ან Instagram-ის ანგარიში ამ ბრენდს არ ემთხვევა. კავშირი არ შეცვლილა.",
   permissions:"Meta-სგან ყველა საჭირო უფლება ვერ მივიღეთ. კავშირი არ შეცვლილა.",
@@ -146,6 +149,10 @@ export async function channelFlow(request:Request,deps:Deps):Promise<Response>{
     if((confirmation&&!job)||!/^[-\w]{43}$/.test(token)||!timingSafeEqual(Buffer.from(token),Buffer.from(csrf(confirmation&&job?job:undefined))))return response(null,403)
     if(action==="disconnect"){await db.disconnect();return back("removed")}
     if(!fb)return response(null,403)
+    if(action==="verify"&&ig){
+      await instagram.identity(ig.token,pilot.pageId,expected,ig.account.id)
+      return back("verified")
+    }
     if(action==="connect"&&login){
       const url=login.loginUrl(await db.start(pilot.pageId))
       if(new URL(url).origin!=="https://www.facebook.com")return response(null,403)
@@ -161,7 +168,7 @@ export async function channelFlow(request:Request,deps:Deps):Promise<Response>{
       facebook:facebookReelProvider(version,transport,appSecret)},job,action)
     return back(result,id)
   }catch(e){
-    if(e instanceof InstagramError&&(e.kind==="permissions"||e.kind==="mismatch"))return back(e.kind)
+    if(e instanceof InstagramError&&(e.kind==="permissions"||e.kind==="mismatch"||e.kind==="empty"||e.kind==="expired"))return back(e.kind)
     if(request.method==="GET"&&!callback)return response(null,503)
     return back("unavailable")
   }

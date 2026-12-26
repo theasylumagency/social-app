@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { randomBytes } from "node:crypto"
 import test from "node:test"
+import { instagramConfig, shareInstagram } from "../src/infrastructure/meta/channel-config"
 import { metaOrigin, metaPilot, metaPilotForBrand, metaPilots } from "../src/infrastructure/meta/pilot"
 
 const env = {
@@ -71,4 +72,16 @@ test("Invalid or ambiguous scopes reject the whole allowlist without fallback to
     assert.equal(metaPilot(config), null)
     assert.equal(metaPilotForBrand("valiko", config), null)
   }
+})
+
+test("UNDA-only Instagram login never grants other brands or opens file transfers",()=>{
+  const exact={...env,META_TRIAL_PAGE_ID:"1549294398259662",META_TRIAL_BRANDS:JSON.stringify([rodo,valiko])}
+  const [unda,second,third]=metaPilots(exact)
+  assert.equal(instagramConfig(unda!,exact),"2994863217553205")
+  assert.equal(instagramConfig(second!,exact),"")
+  assert.equal(instagramConfig(third!,exact),"")
+  assert.equal(instagramConfig(metaPilot(env)!,env),"")
+  assert.equal(instagramConfig(unda!,{...exact,META_INSTAGRAM_CONFIG_ID:""}),"")
+  assert.equal(shareInstagram(exact),false)
+  assert.equal(shareInstagram({...exact,META_INSTAGRAM_TRANSFER:"true"}),false)
 })
