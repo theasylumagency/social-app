@@ -1,0 +1,14 @@
+#!/bin/bash
+# Aggregate inventory only. Never select payment lines, credentials or customer details.
+set -euo pipefail
+printf 'release '
+systemctl show --value -p WorkingDirectory unda-accounts
+git rev-parse --short HEAD
+git ls-files 'db/migrations/*' | tail -n 4
+sudo -Hu unda psql -XqAt -d unda -v ON_ERROR_STOP=1 <<'SQL'
+BEGIN READ ONLY;
+SELECT 'PostgreSQL ' || current_setting('server_version_num');
+SELECT name FROM schema_migrations ORDER BY name DESC LIMIT 3;
+ROLLBACK;
+SQL
+git grep -lE 'capacity\(|visualCredits|SUBSCRIPTION_PLANS' -- src | sed -n '1,25p'
