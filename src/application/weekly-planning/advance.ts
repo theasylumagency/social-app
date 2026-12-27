@@ -87,7 +87,7 @@ export async function advanceWeeklyPlanning(run: PlanningRun, reason: BrandReaso
   const runModel: BrandReasoner = (call) => reason({ ...call, validate: (value) => [...(call.validate?.(value) ?? []), ...validatePlanningProse(value, proseKeys)] })
   if (run.step === "ready") return { payload: p, step: "ready" }
   // Old in-flight stage names resume through one complete weekly proposal. No serial sub-planners.
-  const s = await runModel<CompactStrategy>({ step: "weekly_strategy", version: "current-week-v9", prompt: COMPACT_STRATEGY_PROMPT + (p.production ? PRODUCTION_GUIDANCE : "") + "\n" + ACCOUNT_RULES + "\n" + CONTRAST_RULE + "\n" + CALENDAR_INSTRUCTIONS, input: context, schema: COMPACT_STRATEGY_SCHEMA, validate: (v) => validateCompactStrategy(v as CompactStrategy, audienceKeys) })
+  const s = await runModel<CompactStrategy>({ step: "weekly_strategy", version: "current-week-v10", prompt: COMPACT_STRATEGY_PROMPT + (p.production ? PRODUCTION_GUIDANCE : "") + "\n" + ACCOUNT_RULES + "\n" + CONTRAST_RULE + "\n" + CALENDAR_INSTRUCTIONS, input: context, schema: COMPACT_STRATEGY_SCHEMA, validate: (v) => validateCompactStrategy(v as CompactStrategy, audienceKeys) })
   p.objective = s.weeklyObjective; p.focus = s.focus; p.directions = s.directions; p.adaptation = s.audienceDirections; p.experiment = s.experimentDecision
   // Structural checks ran on the proposal. Factual/voice/editorial review belongs to the actual copy.
   const progressSignals = context.socialStrategy?.measurement.map(m => m.signal) ?? []

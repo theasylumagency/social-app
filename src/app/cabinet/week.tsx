@@ -6,7 +6,7 @@ import {useEffect,useState,type FormEvent} from "react"
 import {shift} from "../../application/analytics/brand-overview"
 import {displayDate,weekLabel} from "../../application/dashboard/model"
 import {fmt,measures,networks,shortDate} from "../../lib/brand/strategy"
-import {formats,supportsFormat,stages,type Placement,type Outline,type WeekScreen,type WeekEdit} from "../../lib/brand/week"
+import {formatLabel,formatOptions,supportsFormat,stages,type Placement,type Outline,type WeekScreen,type WeekEdit} from "../../lib/brand/week"
 import {DiscussionPanel,ConversationHistory} from "./discussion"
 import type {ConversationEntry} from "../../lib/brand/discussion"
 import {Icon} from "../workspace/icons"
@@ -61,7 +61,7 @@ function Calendar({view,plan,bind}:{view:WeekScreen;plan:Outline;bind:Binding}){
     })}</div>
     {visible.map(({p,i})=><div key={view.discussion?.targets[i]??i} className="dc-placement"><details className="wk-event">
       <summary><span className="wk-net" data-net={p.channel}><Icon name={p.channel}/></span>
-        <span><small>{shortDate(p.date)} · {networks[p.channel]} · {formats[p.format]}</small><strong>{p.title}</strong></span>
+        <span><small>{shortDate(p.date)} · {networks[p.channel]} · {formatLabel(p.format,[p.channel])}</small><strong>{p.title}</strong></span>
         <span className="wk-why">რატომ ახლა? <Icon name="down"/></span>
       </summary>
       <div><p>{p.why}</p>
@@ -102,11 +102,12 @@ function Editor({view,brandId,mode,onClose,onSave}:{view:WeekScreen;brandId:stri
                 {dates(start).filter(d=>d>=today).map(d=><option key={d} value={d}>{shortDate(d)}</option>)}</select></label>
               <label>არხი<select value={p.channel} onChange={e=>{
                 const channel=e.target.value as Placement["channel"]
-                change(i,{channel,format:supportsFormat(channel,p.format)?p.format:"image"})
+                const format=channel==="linkedin" && p.format==="reel" ? "video" : p.format
+                change(i,{channel,format:supportsFormat(channel,format)?format:"image"})
               }}>
                 {available.map(ch=><option key={ch} value={ch}>{networks[ch]}</option>)}</select></label>
               <label>ფორმატი<select value={p.format} onChange={e=>change(i,{format:e.target.value as Placement["format"]})}>
-                {Object.entries(formats).filter(([key])=>supportsFormat(p.channel,key)).map(([key,value])=><option key={key} value={key}>{value}</option>)}</select></label>
+                {formatOptions(p.channel,p.format).map(({key,label})=><option key={key} value={key}>{label}</option>)}</select></label>
             </div>
             {view.motion && isVideoFormat(p.format) && <label>ვიდეოს წყარო
               <select value={p.videoSource??"illustrative"} onChange={e=>change(i,{videoSource:e.target.value==="original"?"original":"illustrative"})}>
@@ -174,7 +175,7 @@ export function WeekBoard({brandId,name,start,note,item,revision}:Props){
     const p=revision===view?.version.slice(0,16)?plan?.items[item]:null
     return <div id="unda-week">{!view?pending:<div className="wk-sub">
       <a href={link(start)}>← კვირის გეგმა</a>
-      {p?<><h3>{p.title}</h3><small>{shortDate(p.date)} · {networks[p.channel]} · {formats[p.format]}</small><p>{p.why}</p></>:<p>მონაცემები განახლდა. ხელახლა აირჩიე პუბლიკაცია.</p>}
+      {p?<><h3>{p.title}</h3><small>{shortDate(p.date)} · {networks[p.channel]} · {formatLabel(p.format,[p.channel])}</small><p>{p.why}</p></>:<p>მონაცემები განახლდა. ხელახლა აირჩიე პუბლიკაცია.</p>}
     </div>}</div>
   }
   const edit=(m:Mode)=>{setSaved(false);announce("");setMode(m)}

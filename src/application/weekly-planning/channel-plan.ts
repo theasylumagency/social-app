@@ -1,10 +1,11 @@
+import { planningDays } from "./idea-bank"
 import { planningProduction, PRODUCTION_GUIDANCE } from "./production"
 import { ACCOUNT_RULES, modelWeeks, planningModes } from "../../blueprints/social/strategy/small-account"
 import { currentProposal } from "../../blueprints/social/strategy/language"
 import type { PlanningRun } from "../../blueprints/social/weekly-planning/model"
 import { countPostChannels, type PostsPayload } from "../../blueprints/social/weekly-planning/posts"
 import { operatingChannels } from "../../blueprints/social/strategy/model"
-import { CHANNEL_PLAN_PROMPT, CHANNEL_PLAN_SCHEMA, POST_CHANNELS, validateChannelPlan, type WeeklyChannelPlan } from "../../blueprints/social/weekly-planning/channel-plan"
+import { CHANNEL_PLAN_PROMPT, EDITORIAL_PLAN_SCHEMA, editorialIssues, POST_CHANNELS, validateChannelPlan, type WeeklyChannelPlan } from "../../blueprints/social/weekly-planning/channel-plan"
 import { validatePlanningProse } from "../../blueprints/social/weekly-planning/validation"
 import type { BrandReasoner } from "../../infrastructure/models/brand-reasoning"
 
@@ -21,8 +22,12 @@ export function channelPlanningContext(run: PlanningRun, existing?: PostsPayload
   return {
     ...planningProduction(run.payload.production, existing?.outline?.posts),
     business: run.payload.basis.payload.understanding!.summary, audiences,
+    offers: run.payload.basis.payload.understanding!.offers.map(({name, description}) => ({name, description})),
+    editorialDays: planningDays(run.week),
+    weeklyFocus: run.payload.focus && [run.payload.focus.primaryAudienceKey, ...run.payload.focus.secondaryAudienceKeys].map(key => audiences[Number(key.slice(1))-1]),
+    directions: run.payload.directions,
     strategy: strategy ? { objective: strategy.objective, horizon: strategy.horizon, audienceChange: strategy.plan.audienceChange,
-      journey: strategy.plan.journey, barriers: strategy.plan.barriers, proofNeeds: strategy.plan.proofNeeds,
+      commercialBridge: strategy.plan.commercialBridge, journey: strategy.plan.journey, barriers: strategy.plan.barriers, proofNeeds: strategy.plan.proofNeeds,
       contentRoles: strategy.plan.contentRoles, mustNotClaim: strategy.plan.mustNotClaim, measurement: strategy.measurement } : null,
     weeklyObjective: run.payload.objective?.objective ?? null, priority: run.payload.priority,
     week: run.week, plannedOn: run.payload.plannedOn, remainingDays,
@@ -56,5 +61,5 @@ export async function createChannelPlan(run: PlanningRun, reason: BrandReasoner,
     return fixed
   }
   const referenceKeys = [...run.payload.basis.payload.landscape!.entries.map((_, i) => `a${i + 1}`), ...run.payload.directions.map((_, i) => `d${i + 1}`)]
-  return reason<WeeklyChannelPlan>({ step: "post_channel_plan", version: "post-channel-plan-v6", prompt: CHANNEL_PLAN_PROMPT + (run.payload.production ? PRODUCTION_GUIDANCE : "") + "\n" + ACCOUNT_RULES, input, schema: CHANNEL_PLAN_SCHEMA, validate: value => [...validateChannelPlan(value as WeeklyChannelPlan, constraints), ...validatePlanningProse(value, referenceKeys)] })
+  return reason<WeeklyChannelPlan>({ step: "post_channel_plan", version: "post-channel-plan-v7", prompt: CHANNEL_PLAN_PROMPT + (run.payload.production ? PRODUCTION_GUIDANCE : "") + "\n" + ACCOUNT_RULES, input, schema: EDITORIAL_PLAN_SCHEMA, validate: value => [...editorialIssues(value as WeeklyChannelPlan), ...validateChannelPlan(value as WeeklyChannelPlan, constraints), ...validatePlanningProse(value, referenceKeys)] })
 }

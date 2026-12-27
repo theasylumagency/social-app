@@ -105,14 +105,11 @@ export async function advancePostSchedule(run: PlanningRun, reason: BrandReasone
   }
   const target = { channels: channelPlan.channels.map(c => ({ ...c, count: (committed[c.channel] ?? 0) + batchAdditions[c.channel] })) }
   const combine = (v: PostSchedule): PostSchedule => {
-    const posts = spreadPostDays([...kept, ...v.posts], run.week, run.payload.plannedOn)
-    // Never move a completed post (or invalidate an asset receipt) on a held-only retry.
-    if (existing?.retainedReview) {
-      const locked = existing.outline!.posts
-      const lastDay = locked.at(-1)?.dayOffset ?? 0
-      return { ...v, posts: [...locked, ...posts.slice(locked.length).map(p => ({ ...p, dayOffset: Math.max(lastDay, p.dayOffset) }))] }
-    }
-    return { ...v, posts }
+    // On held-only retries, preserve completed work and its asset receipts.
+    // A new post may be scheduled before the last retained one.
+    const locked = existing.retainedReview ? existing.outline!.posts : []
+    const posts = spreadPostDays([...kept.slice(locked.length), ...v.posts], run.week, run.payload.plannedOn)
+    return { ...v, posts: [...locked, ...posts] }
   }
   const { available: reviewed, candidates } = existing
     ? planningExploration(existing, new Date().toISOString(), run.brandId)
@@ -146,7 +143,7 @@ export async function advancePostSchedule(run: PlanningRun, reason: BrandReasone
   if (directed && available?.directions.length !== batchSize) throw Error("Commission channel mismatch")
   const selected = new Set(available?.directions.map(d => d.key))
   const retainedPosts = kept.length <= SCHEDULE_BATCH ? kept : kept.slice(-36).map(p => ({
-    title: p.title, channel: p.channels.map(c => c.channel), job: p.brief.job, takeaway: p.brief.takeaway,
+    title: p.title, dayOffset: p.dayOffset, channel: p.channels.map(c => c.channel), job: p.brief.job, takeaway: p.brief.takeaway,
     purchaseStep: p.consideration?.purchaseStep, creativeDirectionKey: p.creativeDirectionKey,
   }))
   // Match scores only to the reviewed pitch. Adaptations must stand on their own.
@@ -160,7 +157,7 @@ export async function advancePostSchedule(run: PlanningRun, reason: BrandReasone
     family: families.indexOf(ideaFamily(row, bank)) + 1, preparation: planningConditions(row),
   }))
   const result = await reason<PostSchedule>({
-    step: "post_schedule", version: directed ? "directed-schedule-v2" : f1 ? "founder-post-schedule-f1-v2" : "founder-post-schedule-v15",
+    step: "post_schedule", version: directed ? "directed-schedule-v3" : f1 ? "founder-post-schedule-f1-v2" : "founder-post-schedule-v15",
     prompt: (directed ? DIRECTED_SCHEDULE_PROMPT : POST_SCHEDULE_PROMPT) + (run.payload.production ? PRODUCTION_GUIDANCE : "") + "\n" + ACCOUNT_RULES + "\n" + SCHEDULE_CONTRAST_RULE + "\n" + CALENDAR_INSTRUCTIONS + (!directed && candidates.length ? PROVISIONAL_SCHEDULE : "") + (f1 ? "\n" + F1_SCHEDULE_PROMPT : ""),
     input: { ...postsContext(run, kept), channelPlan, requestedCadence: cadence, retainedPosts,
       ...(batched ? { batchAdditions, alreadyPlanned: committed } : {}),

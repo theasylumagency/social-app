@@ -65,6 +65,36 @@ test("cadence edits retain exact channel copy, remap assets and never duplicate 
   assert.equal(isPostCadence({ facebook: 0, instagram: 0 }), true)
 })
 
+test("the editor can skip New Year's Eve, choose a single date or schedule multiple posts on the same day", async () => {
+  const run = await completePlanningFixture(await planningFixture())
+  run.week = "2026-12-28"
+  run.payload.plannedOn = "2026-12-27"
+  for (const days of [[0, 2, 6], [5], [1, 1, 5]]) {
+    run.payload.cadence = { facebook: days.length, instagram: 0 }
+    const result = await createPostSchedule(run, async <T,>(call: import("../src/infrastructure/models/brand-reasoning").BrandModelCall) => {
+      const value = scheduleFixture()
+      value.posts = days.map((dayOffset, i) => {
+        const post = value.posts[i]!
+        return { ...post, dayOffset, channels: [post.channels[0]!] }
+      })
+      assert.deepEqual(validateSchema(value, call.schema), [])
+      assert.deepEqual(call.validate!(value), [])
+      return value as T
+    })
+    assert.deepEqual(result.posts.map(p => p.dayOffset), days)
+  }
+})
+
+test("date fallback handles elapsed and invalid days without moving usable dates", () => {
+  const post = scheduleFixture().posts[0]!
+  const days = [1, 4, 4, 3.5, 8, 5, NaN]
+  const posts = days.map(dayOffset => ({ ...post, dayOffset }))
+  const fallback = spreadPostDays(posts, "2026-09-07", "2026-09-10")
+  assert.deepEqual(fallback.map(p => p.dayOffset), [3, 4, 4, 5, 5, 5, 6])
+  assert.deepEqual(posts.map(p => p.dayOffset), days)
+  assert.deepEqual(spreadPostDays(posts, "2026-09-07", "2026-09-20").map(p => p.dayOffset), days.map(() => 6))
+})
+
 test("schedule additions enforce exact counts and preserve retained post positions and copy keys", async () => {
   const run = await completePlanningFixture(await planningFixture())
   run.payload.cadence = { facebook: 4, instagram: 2 }
@@ -84,6 +114,5 @@ test("schedule additions enforce exact counts and preserve retained post positio
   assert.equal(calls, 1)
   assert.deepEqual(validateCadence(result.posts, run.payload.cadence), [])
   assert.deepEqual(result.posts.slice(0, 3).map((p) => p.title), seed.outline!.posts.map((p) => p.title))
-  assert.deepEqual(spreadPostDays(result.posts, "2026-09-07", "2026-09-10").map((p) => p.dayOffset), [3, 4, 5, 6])
-  assert.deepEqual(spreadPostDays(result.posts, "2026-09-07", "2026-09-20").map((p) => p.dayOffset), [6, 6, 6, 6])
+  assert.deepEqual(result.posts.map(p => p.dayOffset), [0, 2, 4, 0])
 })

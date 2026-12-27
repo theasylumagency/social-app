@@ -257,3 +257,15 @@ test("dialog dismissal and clipboard stay local across progressive repair update
   await render()
   assert.ok(container.querySelector("dialog[open]"))
 })
+
+test("a planned Meta clip is one Reel on the agenda and post card, and cannot start publishing from that preview", () => {
+  const batch = batchFixture()
+  const post = batch.payload.outline!.posts[0]!
+  batch.payload.outline!.posts = [{ ...post, format: "video", visual: { kind: "video", source: "illustrative",
+    aspectRatio: "9:16", description: "მოძრაობა", frames: ["კადრი"] } }]
+  const doc = new JSDOM(renderToStaticMarkup(posts(batch))).window.document
+  assert.match(doc.querySelector(".fp-agenda")!.textContent, /რილსი/)
+  assert.equal(doc.querySelector(".fp-format")!.textContent, "რილსი")
+  assert.doesNotMatch(doc.body.textContent, /გამოსახულება დასამატებელია|ვიდეოპოსტი|გამოქვეყნების ზუსტი დრო შენახულია/)
+  assert.equal(doc.querySelector("input[type=datetime-local]"), null)
+})

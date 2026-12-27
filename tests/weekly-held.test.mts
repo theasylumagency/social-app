@@ -115,6 +115,7 @@ test("one exhausted correction among eight keeps the exact seven, including the 
 test("owner recovery reuses the original brief and every completed copy, key, day and receipt", async () => {
   const f = await fixture(["c6"])
   const p = await ready(f)
+  p.outline!.posts.at(-1)!.dayOffset = 6
   p.preparationEvidence = { a: { text: "შემოწმებულია", at: "2026-12-26", revision: "accepted", by: "owner" } }
   const before = structuredClone(p)
   reopenHeldConcepts(p)
@@ -126,6 +127,7 @@ test("owner recovery reuses the original brief and every completed copy, key, da
   p.outline = await createPostSchedule(f.plan, planAdditions(["c6"]), p)
   assert.deepEqual(p.outline.posts.slice(0, 7), before.outline!.posts)
   assert.equal(p.outline.posts[7]?.creativeDirectionKey, "c6")
+  assert.equal(p.outline.posts[7]?.dayOffset, 0)
   assert.deepEqual(p.copies, before.copies)
   assert.deepEqual(p.preparationEvidence, before.preparationEvidence)
   assert.equal(p.ideaBank?.length, 8)

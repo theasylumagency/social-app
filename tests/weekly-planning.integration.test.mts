@@ -1,3 +1,4 @@
+import { weekDecisionFixture } from "./week-editorial-fixture"
 import { creativeSituations } from "../src/blueprints/social/creative/model"
 import { preparationFixture } from "./weekly-preparation-fixture"
 import { IDEA_CHECKS } from "../src/blueprints/social/ideas"
@@ -294,7 +295,7 @@ test("weekly planning is owner-scoped, durable, revisioned, foundation-bound and
         boost:{decision:"observe",signal:"ფასის კითხვები",reason:"ვნახოთ რეაქცია",study:null},series:null,
       }})
     }
-    const channelPlan = { channels: [{ channel: "facebook", count: 2, role: "სამუშაო პროცესის ამბები", reason: "ორი განსხვავებული საკითხი", omissionReason: null }, { channel: "instagram", count: 1, role: "თვალსაჩინო მაგალითი", reason: "ერთი ვიზუალური კითხვა", omissionReason: null }, { channel: "linkedin", count: 0, role: "საქმიანი გამოცდილება", reason: "მეტი ინფორმაცია გვჭირდება", omissionReason: "ამ კვირაში შესაბამისი მაგალითი არ გვაქვს" }] }
+    const channelPlan = { editorial: weekDecisionFixture(), channels: [{ channel: "facebook", count: 2, role: "სამუშაო პროცესის ამბები", reason: "ორი განსხვავებული საკითხი", omissionReason: null }, { channel: "instagram", count: 1, role: "თვალსაჩინო მაგალითი", reason: "ერთი ვიზუალური კითხვა", omissionReason: null }, { channel: "linkedin", count: 0, role: "საქმიანი გამოცდილება", reason: "მეტი ინფორმაცია გვჭირდება", omissionReason: "ამ კვირაში შესაბამისი მაგალითი არ გვაქვს" }] }
     const critic = creativeReviewFixture(); critic.posts = critic.posts.filter(p => schedule.posts[Number(p.postKey.slice(1)) - 1]!.channels.some(c => c.channel === p.channel))
     const result = step === "idea_shortlist" ? {
       selected: ["c1","c2","c3"].map(key => ({ key, reason: "ასახავს მყიდველის საჭიროებას" })),
@@ -302,7 +303,7 @@ test("weekly planning is owner-scoped, durable, revisioned, foundation-bound and
       key,components:{insight:null,product:null,moment:null,audience:null,frame:null,claims:[],cta:null,measurement:"მოთხოვნები ერთ კვირაში"},
       strategy:{priority:"use",purpose:"გაცნობა",rationale:"ასახავს მომსახურებას"},insightBasis:null,measurementScope:"campaign",
       checks:IDEA_CHECKS,findings:[],signals:[],revisitOn:null,
-    })) } : step === "post_channel_plan" ? pauseChannels ? { channels: channelPlan.channels.map(c => ({ ...c, count: 0, omissionReason: "თქვენი მითითებით ამ კვირაში მასალების მომზადებას ვუთმობთ დროს." })) } : channelPlan : step === "creative_exploration" ? { ideas: creativeProposal().directions.slice(0, 2).map(d => JSON.parse(body.input).situation.name + " — " + d.coreThought) } : step === "creative_critic" ? critic : step === "post_schedule" ? schedule : step === "post_review" ? { summary: "ტექსტები შემოწმებულია", issues: [] } : step === "post_editorial" ? editorialFixture() : copyFixture()
+    })) } : step === "post_channel_plan" ? pauseChannels ? { editorial: weekDecisionFixture(), channels: channelPlan.channels.map(c => ({ ...c, count: 0, omissionReason: "თქვენი მითითებით ამ კვირაში მასალების მომზადებას ვუთმობთ დროს." })) } : channelPlan : step === "creative_exploration" ? { ideas: creativeProposal().directions.slice(0, 2).map(d => JSON.parse(body.input).situation.name + " — " + d.coreThought) } : step === "creative_critic" ? critic : step === "post_schedule" ? schedule : step === "post_review" ? { summary: "ტექსტები შემოწმებულია", issues: [] } : step === "post_editorial" ? editorialFixture() : copyFixture()
     if (step.startsWith("post_writer_") && "variants" in result) {
       const input = JSON.parse(body.input)
       result.variants = result.variants.filter(v => input.task.channels.includes(v.channel))

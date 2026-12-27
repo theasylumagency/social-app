@@ -4,7 +4,7 @@ import type { BriefingData } from "../../infrastructure/postgres/cabinet-briefin
 import type { FreeStudy } from "../../lib/brand/free-study"
 import type { StudyPlacement } from "../../lib/brand/initial-study"
 import { networks, shortDate } from "../../lib/brand/strategy"
-import { formats } from "../../lib/brand/week"
+import { formatLabel } from "../../lib/brand/week"
 
 function dates(start:string){
   const end=shift(start,6)
@@ -14,7 +14,7 @@ function dates(start:string){
 function Idea({item}:{item:StudyPlacement}){
   return <>
     <h3>{item.title}</h3>
-    <p><time dateTime={item.date}>{shortDate(item.date)}</time> · {(item.channels?.length?item.channels:[item.channel]).map(c=>networks[c]).join(" / ")} · {formats[item.format]}</p>
+    <p><time dateTime={item.date}>{shortDate(item.date)}</time> · {(item.channels?.length?item.channels:[item.channel]).map(c=>networks[c]).join(" / ")} · {formatLabel(item.format,item.channels?.length ? item.channels : [item.channel])}</p>
   </>
 }
 

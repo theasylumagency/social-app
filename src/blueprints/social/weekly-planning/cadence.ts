@@ -67,7 +67,13 @@ export function resizePostSchedule(previous: PostsPayload, cadence: PostCadence)
 export function spreadPostDays(posts: PostOutline[], week: string, plannedOn: string): PostOutline[] {
   const delta = Math.round((Date.parse(`${plannedOn}T12:00:00Z`) - Date.parse(`${week}T12:00:00Z`)) / 86400000)
   const first = Math.max(0, Math.min(6, Number.isFinite(delta) ? delta : 0))
-  return posts.map((p, i) => ({ ...p, dayOffset: posts.length === 1 ? first : first + Math.round(i * (6 - first) / (posts.length - 1)) }))
+  // Spacing is a fallback for a missing, invalid or elapsed day. Preserve the
+  // editor's choices, including multiple posts on a day and intentional gaps.
+  return posts.map((p, i) => {
+    if (Number.isInteger(p.dayOffset) && p.dayOffset >= first && p.dayOffset <= 6) return p
+    const dayOffset = posts.length === 1 ? first : first + Math.round(i * (6 - first) / (posts.length - 1))
+    return { ...p, dayOffset }
+  })
 }
 
 export function validateCadence(posts: PostOutline[], target: PostCadence): string[] {

@@ -10,7 +10,7 @@ import type { StudyBuyer,StudyPlacement } from "../../lib/brand/initial-study"
 import type { FreeStudy } from "../../lib/brand/free-study"
 import { shift } from "../../application/analytics/brand-overview"
 import { priorities, networks, measures, shortDate } from "../../lib/brand/strategy"
-import { formats } from "../../lib/brand/week"
+import { formatLabel } from "../../lib/brand/week"
 import { Invite, PrintReport, Retry, Waiting } from "./controls"
 
 const prefix="/cabinet?tab=subscription"
@@ -178,7 +178,7 @@ export function StudyView({study,paid=false,invite=false,archived=false,section}
       </Fold>
       {week.items.length>0&&<p className="cab-help">თარიღები და არხები ჩვენი რეკომენდაციაა. კვლევა პოსტებს არ აქვეყნებს და რეკლამას არ უშვებს.</p>}
       {week.items.map((item,i)=><section key={i} className="fs-item" id={reader?"topic-"+(i+1):undefined} tabIndex={reader?-1:undefined}>
-        <div><time dateTime={item.date}>{day(item.date)}</time><span>{(item.channels??[item.channel]).map(c=>networks[c]).join(" · ")} · {formats[item.format]}</span></div>
+        <div><time dateTime={item.date}>{day(item.date)}</time><span>{(item.channels??[item.channel]).map(c=>networks[c]).join(" · ")} · {formatLabel(item.format,item.channels?.length ? item.channels : [item.channel])}</span></div>
         <div><h3>{item.title}</h3><p>{item.why}</p><Guidance item={item}/></div>
       </section>)}
       {week.preparation&&<p>{week.preparation}</p>}

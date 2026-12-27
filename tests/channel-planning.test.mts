@@ -1,8 +1,9 @@
+import { weekDecisionFixture } from "./week-editorial-fixture"
 import assert from "node:assert/strict"
 import test from "node:test"
 import { createChannelPlan, channelPlanningContext } from "../src/application/weekly-planning/channel-plan"
 import { createPostSchedule, writePost } from "../src/application/weekly-planning/posts"
-import { CHANNEL_PLAN_SCHEMA, validateChannelPlan, validateChannelExecutions, type WeeklyChannelPlan } from "../src/blueprints/social/weekly-planning/channel-plan"
+import { EDITORIAL_PLAN_SCHEMA, editorialIssues, executableChannelPlan, CHANNEL_PLAN_SCHEMA, validateChannelPlan, validateChannelExecutions, type WeeklyChannelPlan } from "../src/blueprints/social/weekly-planning/channel-plan"
 import { emptyPosts, independentPostScheduleSchema, POST_SCHEDULE_SCHEMA, validatePostCopy, validatePostSchedule } from "../src/blueprints/social/weekly-planning/posts"
 import { resizePostSchedule } from "../src/blueprints/social/weekly-planning/cadence"
 import { validateSchema } from "../src/blueprints/social/brand-discovery/validation"
@@ -64,9 +65,9 @@ test("channel planning accounts for remaining dates and respects explicit counts
     assert.deepEqual(input.channels.map(c => c.channel), ["facebook", "instagram", "linkedin"])
     assert.equal(input.remainingDays, 3)
     assert.equal(input.weeklyObjective, run.payload.objective!.objective)
-    return channelPlan()
+    return { ...channelPlan(), editorial: weekDecisionFixture() }
   }))
-  assert.deepEqual(planned, channelPlan())
+  assert.deepEqual(planned, { ...channelPlan(), editorial: weekDecisionFixture() })
   run.payload.cadence = { facebook: 2, instagram: 0 }
   const fixed = await createChannelPlan(run, noModel)
   assert.deepEqual(fixed.channels.map(c => c.count), [2, 0, 0])
@@ -138,4 +139,22 @@ test("a LinkedIn-only week respects the chosen destination, caption limit and fo
   assert.ok(validatePostCopy(copy, post).some(error => error.includes("3000")))
   post.format = "story"
   assert.ok(validatePostSchedule(scheduled, ["d1"]).some(error => error.includes("LinkedIn")))
+})
+
+test("editor gives a commercial decision and an independent distribution recommendation without another review", () => {
+  const plan = { ...channelPlan(), editorial: weekDecisionFixture() }
+  assert.deepEqual(validateSchema(plan, EDITORIAL_PLAN_SCHEMA), [])
+  assert.ok(validateSchema(channelPlan(), EDITORIAL_PLAN_SCHEMA).length)
+  assert.deepEqual(editorialIssues(plan), [])
+  plan.editorial.commercial = {channel:"facebook", offerOrReason:"მეორადი ავეჯის შეფასება", nextStepOrReview:"ფოტოს გამოგზავნა"}
+  plan.editorial.promotion.channel = "instagram"
+  assert.ok(editorialIssues(plan).length)
+  plan.editorial.promotion.budgetGel = 35
+  assert.deepEqual(editorialIssues(plan), [])
+  plan.editorial.commercial.channel = "linkedin"
+  assert.ok(editorialIssues(plan).length)
+  plan.editorial.commercial.channel = "facebook"
+  assert.deepEqual(executableChannelPlan(plan, [{channel:"facebook",key:"c1"} as never]).editorial, plan.editorial)
+  plan.editorial.promotion.budgetGel = -1
+  assert.ok(editorialIssues(plan).length)
 })

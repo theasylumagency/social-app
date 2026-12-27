@@ -2,7 +2,7 @@ import Link from "next/link"
 import { Icon as ChannelIcon } from "../workspace/icons"
 import type { FreeStudy, StudyResult } from "../../lib/brand/free-study"
 import { networks, shortDate } from "../../lib/brand/strategy"
-import { formats } from "../../lib/brand/week"
+import { formatLabel } from "../../lib/brand/week"
 import { shift } from "../../application/analytics/brand-overview"
 import { PrintReport } from "./controls"
 
@@ -82,7 +82,7 @@ export function ReportBrief({ study, result }: {study: FreeStudy; result: StudyR
             <li key={i}><a href={"#topic-"+(i+1)}>
               <time dateTime={item.date}><b>{Number(item.date.slice(-2))}</b>{shortDate(item.date).split(" ")[1]}</time>
               <span>
-                <small><ChannelIcon name={item.channel} className={"fs-"+item.channel}/>{(item.channels?.length ? item.channels : [item.channel]).map(c => networks[c]).join(" · ")} · {formats[item.format]}</small>
+                <small><ChannelIcon name={item.channel} className={"fs-"+item.channel}/>{(item.channels?.length ? item.channels : [item.channel]).map(c => networks[c]).join(" · ")} · {formatLabel(item.format,item.channels?.length ? item.channels : [item.channel])}</small>
                 <strong>{item.title}</strong>
               </span>
               <Icon name="next"/>

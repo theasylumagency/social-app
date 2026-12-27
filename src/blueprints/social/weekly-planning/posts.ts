@@ -180,6 +180,8 @@ export function validatePostConsiderations(kept: readonly PostOutline[], additio
     }
     if (post.channels.length !== 1 || post.channels[0]?.channel !== job.channel || post.directionKey !== job.directionKey)
       errors.push("Use the assigned channel and strategic direction for each commission")
+    if (job.purpose === "sale" && !consideration?.purchaseStep?.trim())
+      errors.push("Give the buyer step for the assigned offer")
     if (job.purpose !== "sale" && consideration?.purchaseStep !== null)
       errors.push("Only a sales commission may have a purchaseStep")
     if (consideration?.boost?.signal !== job.signal)
@@ -227,7 +229,8 @@ export function validatePostSchedule(value: PostSchedule, directions: string[]):
   value.posts.forEach((p, i) => {
     if (!directions.includes(p.directionKey)) errors.push(`posts[${i}]: unknown direction`)
     if (new Set(p.channels.map((c) => c.channel)).size !== p.channels.length) errors.push(`posts[${i}]: duplicate channels`)
-    if (i && p.dayOffset < value.posts[i - 1]!.dayOffset) errors.push("Posts must follow the proposed week order")
+    // Position is a stable copy/asset key. A later batch may add an earlier date.
+    if (!Number.isInteger(p.dayOffset) || p.dayOffset < 0 || p.dayOffset > 6) errors.push(`posts[${i}]: invalid day of the week`)
     if (p.format === "text" && (p.channels.some((c) => c.channel === "instagram") || p.visual.kind !== "none" || p.visual.frames.length || p.visual.aspectRatio !== "none")) errors.push("Text-only posts require Facebook or LinkedIn and no visual")
     if (p.channels.some(c => c.channel === "linkedin") && (p.format === "story" || p.format === "reel")) errors.push("LinkedIn does not support stories or reels")
     if (p.format === "image" && (!["graphic", "photo"].includes(p.visual.kind) || p.visual.frames.length !== 1 || p.visual.aspectRatio === "none")) errors.push("Image post requires one graphic/photo brief and an aspect ratio")

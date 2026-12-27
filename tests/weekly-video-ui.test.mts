@@ -4,7 +4,7 @@ import {createElement} from "react"
 import {renderToStaticMarkup} from "react-dom/server"
 import {WeeklyVideoStatus} from "../src/app/weekly-video-status"
 import {cabinetVideo, type VideoOverview, type VideoTask} from "../src/application/weekly-video"
-import {parseWeek, supportsFormat, type Placement} from "../src/lib/brand/week"
+import {formatLabel, formatOptions, parseWeek, supportsFormat, type Placement} from "../src/lib/brand/week"
 
 const cap:VideoOverview["production"]={aiVideo:true,instagramVideoStory:true,availableCredits:29,videoCredits:30,
   renewalConfirmed:false,renewalAt:"2026-12-31T20:00:00.000Z"}
@@ -55,4 +55,21 @@ test("weekly editor retains genuine footage and uses compatible placements",()=>
   assert.equal(parse({...item,format:"video_story"}),null)
   assert.equal(supportsFormat("instagram","video_story"),true)
   assert.equal(cabinetVideo({...item,channel:"instagram",format:"video_story",videoSource:"illustrative"},{...cap,instagramVideoStory:false}),false)
+})
+
+test("placement labels merge Meta video and reel without changing stored keys or story destinations",()=>{
+  for(const channel of ["instagram","facebook"] as const) {
+    for(const key of ["video","reel"] as const) {
+      assert.equal(formatLabel(key,[channel]),"რილსი")
+      assert.deepEqual(formatOptions(channel,key).filter(option=>option.label==="რილსი"),[{key,label:"რილსი"}])
+    }
+    const options=formatOptions(channel,"image")
+    assert.equal(options.filter(option=>option.label==="რილსი").length,1)
+    assert.equal(options.some(option=>option.label==="ვიდეოსთორი"),channel==="instagram")
+  }
+  assert.equal(formatLabel("video_story",["instagram"]),"ვიდეოსთორი")
+  assert.equal(formatLabel("video",["facebook","instagram"]),"რილსი")
+  assert.equal(formatLabel("video",["linkedin"]),"ვიდეო")
+  assert.equal(formatLabel("video",["linkedin","facebook"]),"რილსი / ვიდეო (LinkedIn)")
+  assert.deepEqual(formatOptions("linkedin","video").filter(({key})=>key==="reel"||key==="video"),[{key:"video",label:"ვიდეო"}])
 })

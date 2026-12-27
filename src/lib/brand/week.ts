@@ -8,12 +8,28 @@ export const stages={
   dialogue:["საუბრის დაწყება","პასუხების მოსმენა","დიალოგის გაგრძელება"],
   demand:["საჭიროების ამოცნობა","შეთავაზების შეფასება","შემდეგი ნაბიჯი"]
 }
-export const formats={text:"ტექსტი",image:"ფოტო და ტექსტი",carousel:"კარუსელი",story:"სთორი",reel:"რილსი",video:"ვიდეოპოსტი",video_story:"ვიდეოსთორი"}
+export const formats={text:"ტექსტი",image:"ფოტო და ტექსტი",carousel:"კარუსელი",story:"სთორი",reel:"რილსი",video:"ვიდეო",video_story:"ვიდეოსთორი"}
 export function supportsFormat(channel:Channel,format:string) {
   if(format==="video_story")return channel==="instagram"
   if(channel==="linkedin")return ["text","image","carousel","video"].includes(format)
   return channel!=="instagram"||format!=="text"
 }
+type Format=keyof typeof formats
+
+/** Project saved production formats into public placements without changing job or credit keys. */
+export function formatLabel(format:Format,channels:readonly Channel[],labels=formats) {
+  if(format!=="video" || !channels.some(c=>c==="facebook" || c==="instagram"))return labels[format]
+  return channels.includes("linkedin") ? labels.reel+" / "+labels.video+" (LinkedIn)" : labels.reel
+}
+
+/** One choice per placement. Retain the exact stored key when editing an existing plan. */
+export function formatOptions(channel:Channel,current:Format) {
+  const duplicate=channel==="linkedin"||current==="video" ? "reel" : "video"
+  return (Object.keys(formats) as Format[])
+    .filter(key=>key!==duplicate && supportsFormat(channel,key))
+    .map(key=>({key,label:formatLabel(key,[channel])}))
+}
+
 export type Placement={videoSource?:"original"|"illustrative";thread?:string;title:string;channel:Channel;date:string;format:keyof typeof formats;why:string}
 export type Outline={
   strategy:string|null;goal:string;priority:Plan["priority"];signal:Plan["signal"];brief:string

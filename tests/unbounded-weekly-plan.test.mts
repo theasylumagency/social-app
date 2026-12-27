@@ -1,3 +1,4 @@
+import { weekDecisionFixture } from "./week-editorial-fixture"
 import test from "node:test"
 import assert from "node:assert/strict"
 import { createChannelPlan } from "../src/application/weekly-planning/channel-plan"
@@ -35,7 +36,7 @@ test("the strategist can choose 100 posts on one network and the whole week surv
   state.channelPlan = await createChannelPlan(run, checked(call => {
     assert.equal(call.step, "post_channel_plan")
     assert.doesNotMatch(call.prompt, /0–5|up to 15/)
-    return { channels: ["facebook", "instagram", "linkedin"].map((channel, i) => ({
+    return { editorial: weekDecisionFixture(), channels: ["facebook", "instagram", "linkedin"].map((channel, i) => ({
       channel, count: i ? 0 : 100, role: "გაცნობა", reason: "სხვადასხვა დეტალის ჩვენება",
       omissionReason: i ? "ამ კვირაში აქ დამატებითი ამოცანა არ გვაქვს." : null,
     })) }
@@ -50,14 +51,18 @@ test("the strategist can choose 100 posts on one network and the whole week surv
   })) }
   state.ideaBank = state.creative.directions.map(d => ({ ...row, key: d.key, id: creative.id + "/" + d.key, raw: d.coreThought }))
   const seen: string[] = []
+  const chosenDays: number[] = []
   const scheduler = checked(call => {
     assert.equal(call.step, "post_schedule")
-    const input = call.input as { creativeDirections: {key: string}[]; batchAdditions: { facebook: number } }
+    const input = call.input as { creativeDirections: {key: string}[]; batchAdditions: { facebook: number }; retainedPosts: {dayOffset: number}[] }
     assert.equal(input.batchAdditions.facebook, input.creativeDirections.length)
     assert.ok(input.creativeDirections.length < keys.length)
-    const posts = input.creativeDirections.map(({key}) => {
+    assert.ok(input.retainedPosts.every(p => Number.isInteger(p.dayOffset)))
+    const posts = input.creativeDirections.map(({key}, i) => {
       seen.push(key)
       const p = post(Number(key.slice(1)))
+      p.dayOffset = Math.min(i, 6)
+      chosenDays.push(p.dayOffset)
       p.creativeDirectionKey = key
       p.preparationFallback = "გადავდოთ გამოქვეყნება."
       p.consideration = { readerInterest: "ნივთის ისტორია", purchaseStep: null, series: null,
@@ -74,6 +79,7 @@ test("the strategist can choose 100 posts on one network and the whole week surv
   }
   assert.deepEqual(seen, keys)
   assert.equal(state.scheduleProgress, undefined)
+  assert.deepEqual(state.outline!.posts.map(p => p.dayOffset), chosenDays)
   assert.deepEqual(countPostChannels(state.outline!.posts), { facebook: 100, instagram: 0, linkedin: 0 })
   const reviewed: string[] = []
   const postKeys = keys.map(key => "p" + key.slice(1))

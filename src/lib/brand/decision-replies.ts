@@ -1,6 +1,6 @@
 import {shift} from "../../application/analytics/brand-overview"
 import {displayDate} from "../../application/dashboard/model"
-import {formats,type Outline,type Placement} from "./week"
+import {formatLabel,type Outline,type Placement} from "./week"
 import {historyFact,measures,networks,priorities,rule,type Frame,type Plan,type Priority} from "./strategy"
 import type {ConversationEntry} from "./discussion"
 
@@ -67,7 +67,7 @@ export function selectChoice(ctx:Context,choice:Choice):Answer{
     return {outcome:"moved",change:action,choices:[],reply:"კვირის გეგმაში თარიღი შევცვალე. "+(items.length===1?items[0]!.title:"არჩეული პუბლიკაციები")+" · "+displayDate(action.date)+"."}
   }
   return {outcome:"updated",change:action,choices:[],reply:action.kind==="omit"?
-    "არჩეული პუბლიკაცია ამ კვირის გეგმიდან ამოვიღე. სტრატეგია უცვლელია.":"ფორმატი შევცვალე. ახალი ფორმატია „"+formats[action.format]+"“."}
+    "არჩეული პუბლიკაცია ამ კვირის გეგმიდან ამოვიღე. სტრატეგია უცვლელია.":"ფორმატი შევცვალე. ახალი ფორმატია „"+formatLabel(action.format,items.map(p=>p!.channel))+"“."}
 }
 function strategyPreview(plan:Plan,priority:Priority,format:Plan["format"]):Answer{
   if(priority===plan.priority&&format===plan.format)return answer("ეს მიმართულება უკვე გათვალისწინებულია. "+plan.objective+" "+plan.rationale)
@@ -138,11 +138,11 @@ function weeklyAnswer(ctx:WeekContext,raw:string,s:string):Answer{
   const format:Placement["format"]|null=/ვიდეო\s*სთორ/.test(s)?"video_story":/ვიდეო\s*პოსტ/.test(s)?"video":/ვიდეო|რილს/.test(s)?"reel":/კარუსელ/.test(s)?"carousel":/ფოტო/.test(s)?"image":/სთორ/.test(s)?"story":/მხოლოდ ტექსტ/.test(s)?"text":null
   if(omit||format){
     const option=(i:number):Change=>omit?{kind:"omit",indexes:[i]}:{kind:"format",indexes:[i],format:format!}
-    if(!singled)return clarify(omit?"რომელი პუბლიკაცია ამოვიღოთ მხოლოდ ამ კვირის გეგმიდან?":"რომელი პუბლიკაციის ფორმატი შევცვალოთ? ფორმატი — "+formats[format!]+".",
+    if(!singled)return clarify(omit?"რომელი პუბლიკაცია ამოვიღოთ მხოლოდ ამ კვირის გეგმიდან?":"რომელი პუბლიკაციის ფორმატი შევცვალოთ? ფორმატი — "+formatLabel(format!,list.map(({p})=>p.channel))+".",
       [...list.map(({p,i})=>({label:itemName(p),do:option(i)})),keep])
-    if(!omit&&format===singled.p.format)return answer("ეს ფორმატი უკვე შერჩეულია. "+singled.p.why)
+    if(!omit&&formatLabel(format!,[singled.p.channel])===formatLabel(singled.p.format,[singled.p.channel]))return answer("ეს ფორმატი უკვე შერჩეულია. "+singled.p.why)
     return suggest(omit?"თუ ამ კვირაში ამ თემას გამოვტოვებთ, გეგმაში "+(plan.items.length-1)+" პუბლიკაცია დარჩება. სტრატეგია უცვლელი იქნება.":
-      "შევცვალოთ მხოლოდ ამ პუბლიკაციის ფორმატი — "+formats[singled.p.format]+" → "+formats[format!]+". თარიღი უცვლელი დარჩება.",
+      "შევცვალოთ მხოლოდ ამ პუბლიკაციის ფორმატი — "+formatLabel(singled.p.format,[singled.p.channel])+" → "+formatLabel(format!,[singled.p.channel])+". თარიღი უცვლელი დარჩება.",
       option(singled.i),omit?"ამ კვირიდან ამოვიღოთ":"ფორმატი შევცვალოთ")
   }
   if(/ცოტა|ბევრი|სიხშირ|დამატებ/.test(s))return answer(plan.focus+" "+plan.items.map(p=>p.why).join(" ")+" დამატებით რა უნდა გაიგოს მკითხველმა ან რომელი სათქმელი მეორდება?")

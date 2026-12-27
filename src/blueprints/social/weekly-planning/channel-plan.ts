@@ -5,7 +5,15 @@ import { countPostChannels, isPostCadence, type PostCadence, type PostChannel, t
 import { SOCIAL_CHANNELS } from "../../../core/domain/operating-policy"
 
 export const POST_CHANNELS = SOCIAL_CHANNELS
+export type WeeklyEditorialDecision = {
+  audience: string
+  reach: string
+  commercial: { channel: PostChannel | null; offerOrReason: string; nextStepOrReview: string }
+  promotion: { channel: PostChannel | null; budgetGel: number; rationale: string; timingAndReview: string }
+}
 export type WeeklyChannelPlan = {
+  /** Earlier saved plans and explicit owner counts have no strategist response. */
+  editorial?: WeeklyEditorialDecision
   channels: { channel: PostChannel; count: number; role: string; reason: string; omissionReason: string | null }[]
 }
 export type ChannelPlanConstraints = {
@@ -24,6 +32,31 @@ export const CHANNEL_PLAN_SCHEMA: JsonSchema = {
     } },
   },
 }
+const chosenChannel = { type: ["string", "null"], enum: [...POST_CHANNELS, null] }
+const fields = (properties: Record<string, JsonSchema>) => ({
+  type: "object", additionalProperties: false, required: Object.keys(properties), properties,
+})
+// Keep the persisted shape readable. New recommendations require a weekly decision.
+export const EDITORIAL_PLAN_SCHEMA: JsonSchema = fields({
+  ...CHANNEL_PLAN_SCHEMA.properties as Record<string, JsonSchema>,
+  editorial: fields({
+    audience: text, reach: text,
+    commercial: fields({ channel: chosenChannel, offerOrReason: text, nextStepOrReview: text }),
+    promotion: fields({ channel: chosenChannel, budgetGel: {type:"number",minimum:0}, rationale: text, timingAndReview: text }),
+  }),
+})
+
+export function editorialIssues(plan: WeeklyChannelPlan) {
+  if (!plan.editorial) return []
+  const { commercial, promotion } = plan.editorial
+  const errors: string[] = []
+  if ([commercial, promotion].some(row => row.channel !== null && !plan.channels.some(c => c.channel === row.channel && c.count > 0)))
+    errors.push("Choose a planned channel or justify a deferral with null")
+  if (!Number.isFinite(promotion.budgetGel) || promotion.budgetGel < 0 || ((promotion.channel === null) !== (promotion.budgetGel === 0)))
+    errors.push("Use zero GEL only for a deferred paid test and a positive proposed amount otherwise")
+  return errors
+}
+
 export function channelPlanCadence(plan: WeeklyChannelPlan): PostCadence {
   return { facebook: plan.channels.find(c => c.channel === "facebook")?.count ?? 0, instagram: plan.channels.find(c => c.channel === "instagram")?.count ?? 0, linkedin: plan.channels.find(c => c.channel === "linkedin")?.count ?? 0 }
 }
@@ -33,7 +66,7 @@ export function executableChannelPlan(plan: WeeklyChannelPlan, held: PostsPayloa
   if (!held?.length) return plan
   if (new Set(held.map(h => h.key)).size !== held.length ||
       held.some(h => !plan.channels.some(c => c.channel === h.channel))) throw Error("Invalid held slots")
-  return { channels: plan.channels.map(item => {
+  return { ...plan, channels: plan.channels.map(item => {
     const n = held.filter(h => h.channel === item.channel).length
     if (!n) return item
     const count = item.count - n
@@ -64,7 +97,7 @@ export function validateChannelExecutions(additions: PostOutline[], allPosts: Po
 export function savedChannelPlan(plan: WeeklyChannelPlan): WeeklyChannelPlan {
   if (plan.channels.length !== 2 || !plan.channels.some(c => c.channel === "facebook")
     || !plan.channels.some(c => c.channel === "instagram")) return plan
-  return { channels: [...plan.channels, { channel: "linkedin", count: 0, role: "პროფესიული აუდიტორია",
+  return { ...plan, channels: [...plan.channels, { channel: "linkedin", count: 0, role: "პროფესიული აუდიტორია",
     reason: "გეგმა LinkedIn-ის დამატებამდე შეიქმნა.", omissionReason: "ამ გეგმაში LinkedIn-ზე პუბლიკაცია არ დაგეგმილა." }] }
 }
 
@@ -72,6 +105,9 @@ export function resizeChannelPlan(plan: WeeklyChannelPlan, cadence: PostCadence)
   return { channels: savedChannelPlan(plan).channels.map(item => ({ ...item, count: cadence[item.channel] ?? 0, reason: "პოსტების რაოდენობა თქვენი არჩევანით განახლდა.", omissionReason: !cadence[item.channel] ? "ამ კვირაში არხზე პოსტები თქვენი არჩევანით შეჩერებულია." : null })) }
 }
 export const CHANNEL_PLAN_PROMPT = `Plan the role and publishing cadence of EACH supported social channel before choosing post formats or creative executions. Return exactly one decision each for Facebook, Instagram and LinkedIn, including channels that will receive zero posts.
+As weekly editor decide whom this week will reach and how. In editorial.audience identify the concrete people from weeklyFocus. In reach explain the discovery route, including where first visitors might come from, what will be there for them and a feasible organic alternative. Posting alone is not evidence of distribution. Distinguish proposals, permissions and active channels. Consider the audience's real life on editorialDays. Leave exact post dates to the final schedule. Do not prescribe creative concepts.
+Normally choose a commercial placement on an active planned channel. Give its actual offer and a concrete buyer next step, consistent with business readiness. A specific pre-launch enquiry can qualify. If commerce would be misplaced or fulfilment impossible, give commercial.channel=null, the reason in offerOrReason and when to revisit in nextStepOrReview. Unapproved ad spend alone does not prevent an offer.
+Independently decide on paid reach. For a test recommend a channel, one estimated total budgetGel in GEL, what to promote to whom and why, timing, signal, when to stop or reduce the spend and what success would mean. The owner decides. No approval yet is not a zero budget. When a test is not useful set promotion.channel=null and budgetGel=0, justify and specify a reconsideration trigger. Never invent reach or a guaranteed return.
 Start with the strategic objective, horizon and intended change for the audience. Connect this week's contribution to that journey, approved channel roles, supplied results and remaining dates. An objective can span weeks. Avoid inferring a change of strategy from one good or bad week. Separate unknown evidence from a confirmed zero.
 Choose the communication jobs, sequence and timing required to help this audience take the next step. Explain why the placements belong now and what merging, deferring or omitting them would cost. Summarize repeated series together. Count those placements per channel last. No default count, minimum, equal split or quota. Neither unused slots, available assets nor a generic platform norm justify volume. Identify missing evidence or material to prepare. Never invent proof, performance, audience exposure or an optimal cadence. A shared idea needs an independent reason on each channel. Assess LinkedIn for a specific professional decision, audience or opportunity. Do not assume every brand benefits from LinkedIn. Include all three channels even when a count is zero. Missing analytics alone cannot justify dropping a channel.
 There is no weekly or daily ceiling. Choose as many posts as the objective warrants, including zero. Consider remainingDays, time-sensitive opportunities, the value of each additional post and the risk of audience fatigue. Multiple posts on one day are possible. Do not compress a full week into the last days just to fill a schedule. Include the signal to watch and any important limits on interpretation.

@@ -69,7 +69,7 @@ export function startTeam(input: CreativeInput, payload: PostsPayload, style: Di
   // Keep the earlier voice on a resumed or expanded week, including pre-style snapshots.
   const directorStyle = payload.team ? (payload.team.directorStyle ?? "original") : style
   const previous = payload.team?.pilot
-  const work: TeamWork = {version:1, directorStyle, id:payload.creative?.id ?? randomUUID(), input, records, slots: [], remaining,
+  const work: TeamWork = {version:1, ...(payload.channelPlan.editorial ? {editorial: payload.channelPlan.editorial} : {}), directorStyle, id:payload.creative?.id ?? randomUUID(), input, records, slots: [], remaining,
     ...(previous ? { pilot: previous } : {}),
     ...(payload.team?.previousPairs ? { previousPairs: payload.team.previousPairs } : {}),
     ...(payload.team?.previousRepairs ? { previousRepairs: payload.team.previousRepairs } : {}) }
@@ -171,10 +171,14 @@ export async function performTeamTask(work:TeamWork, task:TeamTask, ctx:TeamCont
     const situations=Object.fromEntries(creativeSituations(input).map((s,i)=>["s"+(i+1),s]))
     const directions=Object.fromEntries(ctx.directions.map((d,i)=>["d"+(i+1),d]))
     if (!ctx.directions.length) throw Error("Missing weekly direction")
+    const weeklyIntent = work.editorial && {
+      audience: work.editorial.audience, commercial: work.editorial.commercial,
+      alreadyCovered: Object.values(assigned).some(a => a.purpose === "sale"),
+    }
     const job=object({subject:one(Object.keys(situations).length?Object.keys(situations):["brand"]),
       directionKey:one(Object.keys(directions)),purpose:one(PURPOSES),reaction:text(280,4),signal:text(280,4)})
-    return checked<Record<string,Assignment>>(reason,{step:"creative_brief",version:"team-strategist-v1",prompt:strategistPrompt,
-      input:{business:input.business,...creativeProduction(input.production),objective:ctx.objective,directions,situations,slots,retained:[...retained.slice(-36), ...earlier]},
+    return checked<Record<string,Assignment>>(reason,{step:"creative_brief",version:"team-strategist-v2",prompt:strategistPrompt,
+      input:{business:input.business,...(weeklyIntent ? {weeklyIntent,calendar:creativeBackground(input).calendar} : {}),...creativeProduction(input.production),objective:ctx.objective,directions,situations,slots,retained:[...retained.slice(-36), ...earlier]},
       schema:object(Object.fromEntries(slots.map(slot=>[slot.key,job])))})
   }
   const {commission,situation}=assignment(work,key)
