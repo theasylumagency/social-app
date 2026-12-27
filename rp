@@ -1,0 +1,16 @@
+#!/bin/bash
+# Read-only release inventory. No customer rows or configuration secrets are printed.
+set -euo pipefail
+dir=$(systemctl show --value -p WorkingDirectory unda-accounts)
+site=$(awk '/^ *root \/var\/www\/unda-public\/cabinet-/{gsub(/;/,"",$2);print $2}' /etc/nginx/sites-enabled/unda-public)
+printf 'app %s site %s\n' "$dir" "$site"
+sudo -Hu unda psql -XqAt -d unda -v ON_ERROR_STOP=1 <<'SQL'
+BEGIN READ ONLY;
+SELECT 'upgrades|scheduled|switched|pending = '||count(*) FILTER (WHERE replaces IS NOT NULL), count(*) FILTER (WHERE next_plan IS NOT NULL), count(*) FILTER (WHERE access_plan IS NOT NULL AND access_plan <> plan), count(*) FILTER (WHERE state IN ('processing','created')) FROM sandbox_checkouts WHERE state IN ('created','processing','approved') AND demo_expired_at IS NULL AND demo_refund_at IS NULL;
+ROLLBACK;
+SQL
+echo 'price references'
+git grep -lE '(^|[^0-9])(249|599|1590|1[[:space:]]590)(0{0,3})([^0-9]|$)' HEAD -- src scripts tests | sed -e 's/HEAD://'
+echo 'live asset'
+sudo sha256sum "$site/assets/main.js"
+sudo tail -n 24 "$site/assets/main.js" | grep -E 'checkout|trial|custom|^( +const rates)' | LC_ALL=C sed 's/[^ -~]/./g'| cut -c1-120
