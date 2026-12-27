@@ -9,21 +9,21 @@ import { refillTerms } from "../src/lib/billing/credit-payments"
 
 const common = { unit: CREDIT_UNIT_TETRI, max: CREDIT_LIMIT, canSave: true }
 const requestId = "11111111-1111-4111-8111-111111111111"
-const settings: Options = { enabled: false, threshold: 10, quantity: 20, limit: 3200, spent: 0, pending: 0 }
+const settings: Options = { enabled: false, threshold: 10, quantity: 20, limit: 800, spent: 0, pending: 0 }
 function refill(overrides: Partial<ComponentProps<typeof RefillSettings>> = {}) {
   return createElement(RefillSettings, { ...common, settings, remaining: 11, hasCard: true, ...overrides })
 }
 
 test("manual purchases use the sandbox, a stable request ID and a separately optional card consent", () => {
-  assert.equal(CREDIT_UNIT_TETRI, 80)
+  assert.equal(CREDIT_UNIT_TETRI, 20)
   const view = JSDOM.fragment(renderToStaticMarkup(createElement(BuyCredits, { ...common, requestId })))
   const form = view.querySelector("form")!
   assert.equal(form.getAttribute("action"), "/sandbox/manage?section=credits")
   assert.equal(form.method, "post")
   assert.equal(form.querySelector<HTMLInputElement>('[name="requestId"]')!.value, requestId)
   assert.equal(form.querySelector<HTMLInputElement>('[name="action"]')!.value, "buy")
-  assert.equal(form.querySelector<HTMLInputElement>('[name="amount"]')!.value, "1600")
-  assert.match(form.textContent, /16\.00 ₾/)
+  assert.equal(form.querySelector<HTMLInputElement>('[name="amount"]')!.value, "400")
+  assert.match(form.textContent, /4\.00 ₾/)
   assert.equal(form.querySelector<HTMLInputElement>('[name="save"]')!.checked, false)
   assert.equal(form.querySelector('[name="enabled"],[name="renew"]'), null)
   assert.match(form.textContent, /30-დღიანი/)
@@ -38,13 +38,13 @@ test("refill availability, spent and reserved budget, and threshold warnings use
     assert.equal(view.querySelector("button")!.disabled, false, "terms can be saved without activation")
   }
   const limited = JSDOM.fragment(renderToStaticMarkup(refill({
-    remaining: 10, settings: { ...settings, enabled: true, spent: 800, pending: 800 },
+    remaining: 10, settings: { ...settings, enabled: true, spent: 200, pending: 200 },
   })))
   assert.match(limited.textContent!, /კიდევ 1 შევსება/)
   assert.match(limited.textContent!, /უკვე ზღვარზეა/)
   assert.equal(limited.querySelector<HTMLInputElement>('[name="enabled"]')!.checked, true)
   assert.equal(limited.querySelector('[name="renew"],[name="save"]'), null)
-  const exhausted = JSDOM.fragment(renderToStaticMarkup(refill({ settings: { ...settings, spent: 1600, pending: 1600 } })))
+  const exhausted = JSDOM.fragment(renderToStaticMarkup(refill({ settings: { ...settings, spent: 400, pending: 400 } })))
   assert.match(exhausted.textContent!, /კიდევ 0 შევსება/)
 })
 
@@ -81,7 +81,7 @@ test("editing quantities and thresholds recalculates quotes, validates forms and
       new dom.window.FormData(auto).forEach((v, k) => values.append(k, String(v)))
       return refillTerms(values)
     }
-    assert.deepEqual(terms(), { threshold: 10, quantity: 20, limit: 3200, enabled: false })
+    assert.deepEqual(terms(), { threshold: 10, quantity: 20, limit: 800, enabled: false })
     assert.match(auto.textContent, /10-მდე/)
     assert.match(auto.textContent, /კიდევ 2 შევსება/)
     await act(async () => input(buy, "save").click())
@@ -91,12 +91,12 @@ test("editing quantities and thresholds recalculates quotes, validates forms and
     await act(async () => input(buy, "save").click())
     assert.equal(terms()?.enabled, true)
     await change(buy, "quantity", "1")
-    assert.equal(input(buy, "amount").value, "80")
-    assert.match(buy.textContent, /0\.80 ₾/)
+    assert.equal(input(buy, "amount").value, "20")
+    assert.match(buy.textContent, /0\.20 ₾/)
     await change(buy, "quantity", "10")
-    assert.equal(input(buy, "amount").value, "800")
-    assert.match(buy.textContent, /8\.00 ₾/)
-    assert.match(auto.textContent, /16\.00 ₾/)
+    assert.equal(input(buy, "amount").value, "200")
+    assert.match(buy.textContent, /2\.00 ₾/)
+    assert.match(auto.textContent, /4\.00 ₾/)
     for (const invalid of ["", "0", "-1", "1.5", String(CREDIT_LIMIT + 1)]) {
       await change(buy, "quantity", invalid)
       assert.equal(buy.querySelector("button")!.disabled, true)
@@ -107,7 +107,7 @@ test("editing quantities and thresholds recalculates quotes, validates forms and
     assert.match(auto.textContent, /ბალანსი 0-მდე/)
     for (const [key, invalid, valid] of [
       ["threshold", "-1", "10"], ["threshold", "1.5", "0"], ["quantity", "0", "20"],
-      ["limit", "15.99", "16,00"], ["limit", "32.001", "32.00"], ["limit", "", "32"],
+      ["limit", "3.99", "4,00"], ["limit", "8.001", "8.00"], ["limit", "", "8"],
     ] as const) {
       await change(auto, key, invalid)
       assert.equal(auto.querySelector("button")!.disabled, true)
@@ -118,9 +118,9 @@ test("editing quantities and thresholds recalculates quotes, validates forms and
       assert.ok(terms())
     }
     await change(auto, "quantity", "10")
-    assert.match(auto.textContent, /8\.00 ₾/)
+    assert.match(auto.textContent, /2\.00 ₾/)
     assert.match(auto.textContent, /კიდევ 4 შევსება/)
-    assert.deepEqual(terms(), { threshold: 0, quantity: 10, limit: 3200, enabled: true })
+    assert.deepEqual(terms(), { threshold: 0, quantity: 10, limit: 800, enabled: true })
     await act(async () => input(auto, "enabled").click())
     assert.equal(terms()?.enabled, false)
     assert.equal(input(buy, "save").checked, false)

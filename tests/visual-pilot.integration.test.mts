@@ -54,7 +54,7 @@ test("production sandbox atomically caps concurrent jobs and rolling attempts ev
     const claim = (await claimVisualGeneration(pool,id))!
     await markVisualGenerationFailed(pool,id,claim.token,"failed")
   }
-  assert.equal((await readVisualWallet(pool,a)).availableCredits,20)
+  assert.equal((await readVisualWallet(pool,a)).availableCredits,300)
   const failures = async (access:WorkspaceAccess,n:number) => {
     await pool.query(`INSERT INTO visual_generations(id,workspace_id,request_id,request_fingerprint,prompt,model,quality,
         aspect_ratio,request_kind,status,created_at,completed_at)
@@ -63,7 +63,7 @@ test("production sandbox atomically caps concurrent jobs and rolling attempts ev
   }
   await failures(a,26)
   await race([a,a,a,a],1,"pilot_workspace_limit")
-  assert.equal((await readVisualWallet(pool,a)).availableCredits,19)
+  assert.equal((await readVisualWallet(pool,a)).availableCredits,299)
   await failures(b,29)
   await failures(c,29)
   // Two slots left globally, across independent workspaces and connections.

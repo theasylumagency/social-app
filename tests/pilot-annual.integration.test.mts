@@ -69,7 +69,7 @@ test("Manager monthly becomes annual today once, without a second allowance, car
   assert.equal(+finalDay.finish, Date.parse("2025-02-28T00:30:00+04:00"))
 
   const data = new FormData()
-  for (const [key, value] of Object.entries({ action: "buy", quantity: "5", amount: "400", requestId: randomUUID() })) data.set(key, value)
+  for (const [key, value] of Object.entries({ action: "buy", quantity: "5", amount: "100", requestId: randomUUID() })) data.set(key, value)
   assert.deepEqual(await creditAction(pool, owner, data), { status: "result" })
   const pending = await createPendingVisualGeneration(pool, owner, {
     requestId: randomUUID(), brandId: null, aspectRatio: "1:1", requestKind: "generate", target: null, prompt: "Test"
@@ -79,7 +79,7 @@ test("Manager monthly becomes annual today once, without a second allowance, car
   assert.equal(await markVisualGenerationSucceeded(pool, owner, claim.id, claim.token, {
     content: Buffer.from([1]), width: 1, height: 1, metadata: {}, providerCostUsd: null, providerAssetId: null, providerRequestId: null
   }), true)
-  assert.equal((await wallet()).availableCredits, 54)
+  assert.equal((await wallet()).availableCredits, 604)
   const expected = confirm(m)
   const before = Date.now()
   const results = await Promise.all(Array.from({ length: 4 }, () => convertPilotAnnual(pool, owner.userId, expected)))
@@ -114,10 +114,10 @@ test("Manager monthly becomes annual today once, without a second allowance, car
   const balance = await wallet()
   assert.equal(balance.period?.start.getTime(), +m.cycle_start)
   assert.equal(balance.period?.end.getTime(), +receipt.next_month)
-  assert.equal(balance.includedCredits, 49)
+  assert.equal(balance.includedCredits, 599)
   assert.equal(balance.purchasedCredits, 5)
-  assert.equal(balance.availableCredits, 54)
-  assert.equal((await wallet()).availableCredits, 54)
+  assert.equal(balance.availableCredits, 604)
+  assert.equal((await wallet()).availableCredits, 604)
   assert.equal((await pool.query("SELECT 1 FROM workspace_subscriptions")).rowCount, 0)
   assert.equal((await pool.query("SELECT 1 FROM flitt_test_events")).rowCount, 0)
   const other = (await store.account("other")).current!
@@ -135,10 +135,10 @@ test("Manager monthly becomes annual today once, without a second allowance, car
   await pool.query(`UPDATE visual_credit_ledger SET allowance_start=allowance_start-interval '35 days'
     WHERE workspace_id=$1 AND fund='allowance'`, [owner.workspaceId])
   const next = await wallet()
-  assert.equal(next.includedCredits, 50)
+  assert.equal(next.includedCredits, 600)
   assert.equal(next.purchasedCredits, 5)
-  assert.equal(next.availableCredits, 55)
-  assert.equal((await wallet()).availableCredits, 55)
+  assert.equal(next.availableCredits, 605)
+  assert.equal((await wallet()).availableCredits, 605)
   assert.equal(await store.manage(owner.userId, m.id, "refund"), false)
 })
 

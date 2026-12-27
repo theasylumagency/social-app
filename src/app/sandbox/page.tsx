@@ -48,7 +48,7 @@ export default async function Checkout({searchParams}:{searchParams:Promise<Reco
       order?.demo_refund_at?<p>წინა გამოწერა გაუქმებულია. თანხა არ ჩამოგჭრია.</p>:failed?<p role="alert">{order.state==="declined"?"გადახდა უარყოფილია.":"წინა შეკვეთა გაუქმდა ან ვადა გაუვიდა."} შეგიძლია ხელახლა სცადო.</p>:null}
     <div className="order-plan"><div><strong>{q.name}</strong><small>{q.brands}</small></div>
       <div><strong>{q.price.toLocaleString("fr-FR")} ₾</strong><small>{q.period==="year"?"წელიწადში":"თვეში"}</small></div></div>
-    {q.extra>0&&<p>Manager · {q.extra} დამატებითი ადგილი · სულ {q.credits} გრაფიკული კრედიტი თვეში.</p>}
+    {q.extra>0&&<p>Manager · {q.extra} დამატებითი ადგილი · სულ {q.credits} კრედიტი თვეში.</p>}
     {!(failed&&current&&args.result==="1")&&<SiteBenefit period={q.period} checkoutPlan={q.plan}/>}
     {approved?<><p>თანხა არ ჩამოგეჭრა. არჩეული ტარიფი უკვე მოქმედებს შენს სამუშაო სივრცეში.</p>
       {current.save_card&&!current.token_box&&<p role="alert">ავტომატური განახლება ვერ ჩაირთო. შენს გადახდას ერთჯერადად ვთვლით.</p>}

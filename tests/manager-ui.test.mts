@@ -26,7 +26,7 @@ test("Manager starts at three and ends at nine. Single, Agency and personal gran
   for(const n of [0,1,2,3,4,5,6])for(const period of ["month","year"]){
     const q=selection("studio",period,n)!
     assert.equal(q.price,(699+200*n)*(period==="month"?1:10))
-    assert.equal(q.credits,50+n*15)
+    assert.equal(q.credits,600+n*200)
     assert.equal(checkout(q),"/sandbox?plan=studio&period="+period+(n?"&extra="+n:""))
   }
   for(const invalid of [-1,7,1.1,"+1","01","1e0",true,{},["1"]])assert.equal(selection("studio","year",invalid),null)
@@ -36,6 +36,25 @@ test("Manager starts at three and ends at nine. Single, Agency and personal gran
     assert.equal(changeQuote(m,selection("studio","month",1)!,at),null)
     assert.doesNotMatch(view(m,4),/id="manager-seats"/)
   }
+})
+
+test("subscription distinguishes post cadence and shared media credits, including the pilot video rate",()=>{
+  for (const period of ["month","year"]) {
+    const html=renderToStaticMarkup(createElement(Subscription,{
+      current:null,readAt:at,last:null,first:null,pending:null,count:0,pick:null,query:{period},pilotActor:""
+    }))
+    assert.match(html,/პაკეტი პოსტების რაოდენობას არ ზღუდავს/)
+    assert.match(html,/1 ილუსტრაცია — 1 კრედიტი · 10-წამიანი ვიდეო — 30 კრედიტი/)
+    assert.match(html,/300 კრედიტი 8 ათწამიან ვიდეოსა და 60 ილუსტრაციას/)
+    assert.match(html,/ვიდეოსთვის კრედიტები ავტომატურად არ ჩამოიჭრება/)
+    assert.match(html,/კრედიტები ყველა ბრენდისთვის საერთოა/)
+    assert.match(html,/დამატებითი კრედიტის სატესტო ფასი — 0,20 ₾/)
+    assert.doesNotMatch(html,/გრაფიკული კრედიტ|0[,.]80 ₾/)
+    for (const n of [300,600,1800]) assert.ok(html.includes("<strong>"+n+"</strong> კრედიტი თვეში"))
+  }
+  const expanded=view(make(),4)
+  assert.match(expanded,/200 საერთო კრედიტს თვეში/)
+  assert.match(expanded,/საერთო კრედიტები თვეში<\/span><strong>800<\/strong>/)
 })
 
 test("Manager shows the confirmed charge, never automatically enables pilot renewal and keeps real checkout separate",()=>{

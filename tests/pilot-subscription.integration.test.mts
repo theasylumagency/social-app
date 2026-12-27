@@ -65,7 +65,7 @@ test("local pilot requires explicit verified opt-in, never overlaps checkout, an
   assert.equal(m.demo_renew,false)
   assert.equal(m.save_card,false)
   assert.equal(m.token_box,null)
-  assert.equal((await readVisualWallet(pool,owner)).availableCredits,50)
+  assert.equal((await readVisualWallet(pool,owner)).availableCredits,600)
   await assert.rejects(pool.query("UPDATE sandbox_checkouts SET token_box='x' WHERE id=$1",[m.id]),/check constraint/i)
   assert.equal(await store.begin("pilot",{plan:"agency",period:"month"},{id:m.id,amount:140000}),null)
   assert.equal(await store.manage("admin",m.id,"stop"),false)
@@ -83,7 +83,7 @@ test("local pilot requires explicit verified opt-in, never overlaps checkout, an
   assert.equal(renewed.access_plan,"solo")
   assert.equal(renewed.access_period,"year")
   assert.equal(renewed.demo_renew,true)
-  assert.equal((await readVisualWallet(pool,owner)).availableCredits,20)
+  assert.equal((await readVisualWallet(pool,owner)).availableCredits,300)
   assert.equal(await startPilot(pool,"admin","agency","year",true),true)
   const first=(await store.first("admin"))!
   assert.equal(first.demo_renew,true)

@@ -1,0 +1,8 @@
+#!/bin/bash
+# Run from a dedicated checkout on unda-prod-01. See ut27.py for the modes.
+set -euo pipefail
+cd -- "$(dirname -- "$0")"
+if [[ "${1:-check}" == manifest ]]; then
+  exec python3 -I -B ut27.py "$@"
+fi
+exec sudo python3 -I -B ut27.py "$@"

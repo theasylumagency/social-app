@@ -1,3 +1,4 @@
+import {CreditGuide,creditPrice} from "../credit-guide"
 import {CopyTestCard} from "../sandbox/_parts/controls"
 import Link from "next/link"
 import {randomUUID} from "node:crypto"
@@ -34,7 +35,7 @@ export async function Usage({pool,userId,credit}:{pool:Pool;userId:string;credit
   const name=period&&Object.hasOwn(SUBSCRIPTION_PLANS,period.plan)?SUBSCRIPTION_PLANS[period.plan as keyof typeof SUBSCRIPTION_PLANS].name:"ტარიფი"
   const scale=Math.max(w.remainingCredits,(period?.quota??0)+w.purchasedCredits,1)
   return <div className="vc-stack vc-page">
-    <header><span className="cab-tag">გამოყენება · ყველა ბრენდი</span><h1>გრაფიკული კრედიტები</h1></header>
+    <header><span className="cab-tag">გამოყენება · ყველა ბრენდი</span><h1>კრედიტები</h1></header>
     {message&&<p role="status" className={["saved","disabled"].includes(message)?"cab-notice":"cab-alert"}>{messages[message]}</p>}
     {!message&&credit==="result"&&latest&&<p role="status" className="cab-notice">{p.local?"პილოტი · ბარათის გარეშე":"სატესტო გადახდა"} · {status[latest.state]??"მოწმდება"} · {latest.quantity} კრედიტი</p>}
     <div className="vc-grid">
@@ -45,12 +46,14 @@ export async function Usage({pool,userId,credit}:{pool:Pool;userId:string;credit
         <div className="vc-row"><span>შეძენილი · სატესტო</span><strong>{w.purchasedCredits}</strong></div>
         {!!w.reservedCredits&&<div className="vc-row"><span>ჯავშანი · მუშავდება</span><strong>{w.reservedCredits}</strong></div>}
         <p className="cab-help">{period?"პერიოდის ბოლო · "+date(period.end)+". ჯერ ტარიფის კრედიტები იხარჯება. თვის გამოუყენებელი კვოტა არ დაგროვდება.":
-          w.purchasedCredits?"შეძენილ კრედიტებს გამოწერის აღდგენისთანავე გამოიყენებ.":"გრაფიკული კრედიტები ფასიან ტარიფებში შედის."}</p>
+          w.purchasedCredits?"შეძენილ კრედიტებს გამოწერის აღდგენისთანავე გამოიყენებ.":"კრედიტები ფასიან ტარიფებში შედის."}</p>
+        <p className="cab-help">ყველა ბრენდი ერთ ბალანსს იყენებს. პოსტის ტექსტის მომზადება და საკუთარი მასალის ატვირთვა კრედიტებს არ ხარჯავს.</p>
         <div><Link href={plans}>{period?"გამოწერის მართვა":"ტარიფების ნახვა"} →</Link></div>
       </section>
       <section className="vc-stack cab-panel" id="purchase">
         <h2>კრედიტების შეძენა</h2>
-        <p>ერთი კრედიტი · {gel(CREDIT_UNIT_TETRI)}. ერთი ახალი გამოსახულების წარმატებით შექმნა ერთ კრედიტს მოითხოვს.</p>
+        <p>დამატებითი კრედიტის სატესტო ფასი — {creditPrice}.</p>
+        <p className="cab-help"><CreditGuide/></p>
         {p.local&&<p className="cab-help">შიდა პილოტი · კრედიტები პირდაპირ დაგემატება. Flitt არ გაიხსნება და თანხა არ ჩამოგეჭრება. სატესტო ნაშთი მომდევნო თვეში გადადის და რეალურ შენაძენებად არ ჩაითვლება.</p>}
         {p.ready&&period&&!p.local&&<details><summary>სატესტო ბარათის მონაცემები</summary><div className="vc-row"><b>4444 5555 1111 6666</b><CopyTestCard/></div><small>ვადა 12/30 · CVV 123</small>
           <small>სატესტო ნაშთი თვიდან თვეში გადადის. რეალურ გადახდებზე გადასვლისას ის ცალკე დარჩება.</small></details>}

@@ -1,6 +1,7 @@
 import Link from "next/link"
+import { CreditGuide, creditPrice, postFrequency } from "../credit-guide"
 import { PlanLink } from "../measurement"
-import { SUBSCRIPTION_PLANS, MANAGER_EXTRA_MONTHLY_GEL, MANAGER_EXTRA_ANNUAL_GEL } from "../../application/subscriptions/catalog.mjs"
+import { SUBSCRIPTION_PLANS, MANAGER_EXTRA_MONTHLY_GEL, MANAGER_EXTRA_ANNUAL_GEL, MANAGER_EXTRA_CREDITS } from "../../application/subscriptions/catalog.mjs"
 import { BrandSlots } from "./brand-slots"
 import { ManagerSeats } from "./manager-seats"
 import { selection, capacity, nextExtra, personal, contractSelection, pilotAnnualQuote, tbilisiDayKey, upgradeAmount, type Membership, type Order, type Choice } from "../../lib/billing/orders"
@@ -103,7 +104,7 @@ export function Subscription({pilotActor="",readAt,current:m,pending,last,first,
     {m&&active?<section className="cab-focus">
       <span>{pilot?"პილოტი · ბარათის გარეშე":"მიმდინარე ტარიფი"} · {active.brands}</span>
       <h2>{active.name} · {active.price} ₾ {fee(active.period)}</h2>
-      <p>{active.credits} გრაფიკული კრედიტი თვეში · <Link href="/cabinet?tab=usage" prefetch={false}>გამოყენება და შეძენა →</Link></p>
+      <p>{active.credits} კრედიტი თვეში · <Link href="/cabinet?tab=usage" prefetch={false}>გამოყენება და შეძენა →</Link></p>
       <p>{m.demo_renew?"შემდეგი განახლება":"წვდომის ბოლო დღე"} · {when(m.cycle_end)}</p>
       {next&&!manager&&<p>შემდეგი პერიოდიდან იმოქმედებს <b>{next.name} · {next.price} ₾ {fee(next.period)}</b></p>}
       {annual&&<AnnualPilot m={m} actor={pilotActor} quote={annual} open={period==="year"}/>}
@@ -123,9 +124,10 @@ export function Subscription({pilotActor="",readAt,current:m,pending,last,first,
         {(["month","year"] as const).map(t=><Link key={t} aria-current={t===period?"true":undefined} href={manage+"&period="+t+preserve+"#plans"}>{t==="month"?"თვიური":"წლიური"}</Link>)}
       </nav></div>
       <p className="cab-help">{period==="year"?"წლიური ტარიფით 12 თვეს 10 თვის ფასად იღებ.":"ფასი მითითებულია ერთი თვისთვის."}{compareFree&&" უფასო ტარიფს ვადა არ აქვს."}</p>
-      <p className="cab-help">პოსტების რაოდენობას ტარიფით არ ვზღუდავთ. გამოქვეყნების სიხშირეს შენი ბრენდის მიზნებისა და აუდიტორიის მიხედვით ვარჩევთ.</p>
-      <p className="cab-help">ახალი გამოსახულების შექმნა 1 კრედიტი ღირს. პილოტის განმავლობაში დამატებითი კრედიტის სატესტო ფასი 0.80 ₾-ია. კვოტა ყოველთვიურად ახლდება, ნაყიდი ნაშთი შენარჩუნდება. <Link href="/cabinet?tab=usage" prefetch={false}>გამოყენება →</Link></p>
-      {!manager&&<p className="cab-help">Manager მოიცავს 3 ბრენდს. 4–9 ბრენდისთვის ყოველი დამატებითი ადგილი ღირს {MANAGER_EXTRA_MONTHLY_GEL} ₾ თვეში ან {MANAGER_EXTRA_ANNUAL_GEL} ₾ წელიწადში.</p>}
+      <p className="cab-help">{postFrequency} პოსტის ტექსტის მომზადებაზე კრედიტები არ იხარჯება.</p>
+      <p className="cab-help"><CreditGuide/></p>
+      <p className="cab-help">კრედიტები ყველა ბრენდისთვის საერთოა. პაკეტის კრედიტები ყოველთვიურად ახლდება და არ გროვდება. ცალკე შეძენილი კრედიტები ინახება. დამატებითი კრედიტის სატესტო ფასი — {creditPrice}. <Link href="/cabinet?tab=usage" prefetch={false}>გამოყენება →</Link></p>
+      {!manager&&<p className="cab-help">Manager მოიცავს 3 ბრენდს. 4–9 ბრენდისთვის ყოველი დამატებითი ადგილი ღირს {MANAGER_EXTRA_MONTHLY_GEL} ₾ თვეში ან {MANAGER_EXTRA_ANNUAL_GEL} ₾ წელიწადში. ყოველ დამატებით ადგილზე თვეში {MANAGER_EXTRA_CREDITS} კრედიტს მიიღებ.</p>}
       {!compareFree&&<SiteBenefit period={period}/>}
       <div className={compareFree?"plan-options plan-choice":"plan-options"}>
         {compareFree&&<article data-plan="free" className={"cab-panel"+(hasStudy?" is-selected":"")}>
@@ -143,7 +145,7 @@ export function Subscription({pilotActor="",readAt,current:m,pending,last,first,
         const diff=m?upgradeAmount(m,q,readAt):null
         return <article key={plan} data-plan={plan} className={"cab-panel"+(same||(!m&&pick?.plan===plan)?" is-selected":"")}>
           <h3>{q.name}</h3><span>{q.brands}</span><div><strong>{q.price} ₾</strong><p className="cab-help">{fee(period)}</p></div>
-          <p className="cab-help"><strong>{q.credits}</strong> გრაფიკული კრედიტი თვეში</p>
+          <p className="cab-help"><strong>{q.credits}</strong> კრედიტი თვეში</p>
           {plan==="studio"&&!manager&&<form action="/cabinet#plans" method="get" className="vc-stack">
             <input type="hidden" name="tab" value="subscription"/><input type="hidden" name="plan" value="studio"/><input type="hidden" name="period" value={period}/>
             <label>ბრენდების რაოდენობა<select key={extra} name="extra" className="vc-pilot" defaultValue={String(extra)}>

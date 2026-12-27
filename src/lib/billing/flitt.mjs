@@ -160,7 +160,7 @@ export async function recur(order,source,willSubmit=()=>{}) {
   // A failed preflight has not sent a payment. After this boundary, poll only.
   willSubmit();
   const result=await call('/api/recurring',{
-    order_id:order.id,order_desc:order.id.startsWith('unda-vc-')?'UNDA Social / visual credits / TEST refill':'UNDA Social / '+order.plan+' / '+order.period+' / TEST renewal',
+    order_id:order.id,order_desc:order.id.startsWith('unda-vc-')?'UNDA Social / credits / TEST refill':'UNDA Social / '+order.plan+' / '+order.period+' / TEST renewal',
     amount:order.amount,currency:'GEL',rectoken,
     server_callback_url:links.subscription,version:'1.0.1'
   });

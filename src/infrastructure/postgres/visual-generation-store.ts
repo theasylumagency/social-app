@@ -71,7 +71,7 @@ export async function createPendingVisualGeneration(pool: Pool, access: Workspac
     await seedDemoCreditsIfNeeded(c, access, policy)
     const wallet = await lockedVisualWallet(c, access)
     if (!wallet.period && process.env.BILLING_MODE === "flitt-sandbox") throw new VisualError("subscription_required", "გამოწერა არ არის აქტიური.", 402)
-    if (!wallet.next || wallet.availableCredits < 1) throw new VisualError("no_credits", "თავისუფალი ვიზუალური კრედიტები ამოიწურა.", 402)
+    if (!wallet.next || wallet.availableCredits < creditCostForSuccessfulGeneration()) throw new VisualError("no_credits", "თავისუფალი კრედიტები ამოიწურა.", 402)
     await checkPilotLimits(c, access.workspaceId)
     const row = await c.query<Row>(`INSERT INTO visual_generations(id,workspace_id,brand_id,request_id,request_fingerprint,prompt,model,quality,aspect_ratio,request_kind,target,status,credit_fund,allowance_start,sandbox_order,created_at,metadata)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'pending',$12,$13,$14,statement_timestamp(),$15::jsonb) RETURNING *`,

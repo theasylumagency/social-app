@@ -91,7 +91,7 @@ export function VisualGenerationPanel({ runId, brandId, postKey, post, disabled,
       <label htmlFor={`${fieldId}-prompt`}>სურათის აღწერა</label>
       <textarea id={`${fieldId}-prompt`} value={prompt} maxLength={4000} rows={5} disabled={disabled || busy || pending} onChange={(e) => setPrompt(e.target.value)} />
       <div className="fp-visual-generate-actions"><button type="button" className="wp-button" disabled={disabled || busy || pending || !snapshot?.enabled || snapshot.availableCredits < 1 || !prompt.trim()} onClick={() => void generate()}>{busy ? "ინახება…" : pending ? "სურათი იქმნება…" : history.some((g) => g.status === "succeeded") ? "ახალი ვერსია · 1 კრედიტი" : "სურათის შექმნა · 1 კრედიტი"}</button><button type="button" className="fp-copy-button" onClick={() => void refresh()}>სტატუსის განახლება</button></div>
-      {snapshot && !snapshot.enabled ? <p role="status">{snapshot.message}</p> : snapshot && snapshot.availableCredits < 1 ? <p role="status">{snapshot.reservedCredits ? "თავისუფალი კრედიტები არ არის. დაელოდეთ მიმდინარე გენერაციას." : "ვიზუალური კრედიტები ამოიწურა."}</p> : null}
+      {snapshot && !snapshot.enabled ? <p role="status">{snapshot.message}</p> : snapshot && snapshot.availableCredits < 1 ? <p role="status">{snapshot.reservedCredits ? "თავისუფალი კრედიტები არ არის. დაელოდეთ მიმდინარე გენერაციას." : "კრედიტები ამოიწურა."}</p> : null}
       {pending ? <p role="status" className="fp-copy-pending"><span className="fp-pulse" />სურათი იქმნება. გვერდის დატოვების შემთხვევაშიც შედეგი აქ შეინახება.</p> : null}
       {error || context.error ? <p className="wp-error" role="alert">{error || context.error}</p> : null}
       {notice && !pending ? <p role="status">{notice}</p> : null}

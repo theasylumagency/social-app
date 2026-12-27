@@ -3,13 +3,13 @@
 import { useRouter } from "next/navigation"
 import { useRef, useState } from "react"
 import Link from "next/link"
+import { CreditGuide, creditPrice, postFrequency } from "../credit-guide"
 import { displayDate } from "../../application/dashboard/model"
 import {
   SUBSCRIPTION_PLANS,
   subscriptionActive,
   type BillingPeriod,
   type Subscription,
-  type SubscriptionPlan,
 } from "../../application/subscriptions/policy"
 
 const PLAN_IDS = ["solo", "studio", "agency"] as const
@@ -156,7 +156,7 @@ export function SubscriptionClient({
               <span className="plan-details">
                 <span>UNDA Social</span>
                 <span>{plan.brandLimit === 1 ? "1 brand workspace" : `${plan.brandLimit}-მდე brand workspace`}</span>
-                <span>{plan.visualCredits} გრაფიკული კრედიტი / თვე</span>
+                <span>{plan.visualCredits} კრედიტი თვეში</span>
               </span>
             </button>
           )
@@ -164,7 +164,11 @@ export function SubscriptionClient({
       </div>
 
       <p className="visual-credit-note">
-        დამატებითი გრაფიკული კრედიტების შეძენა შესაძლებელია ნებისმიერ დროს.
+        {postFrequency} პოსტის ტექსტის მომზადებაზე კრედიტები არ იხარჯება.
+      </p>
+      <p className="visual-credit-note">
+        <CreditGuide/>
+        <br/>კრედიტები ყველა ბრენდისთვის საერთოა. დამატებითი კრედიტის სატესტო ფასი — {creditPrice}.
       </p>
 
       <section className="money-back-guarantee">
@@ -179,7 +183,7 @@ export function SubscriptionClient({
             <summary>პირობები</summary>
             <p>
               გარანტია ვრცელდება ახალი ანგარიშის პირველ გამოწერაზე. ცალკე შეძენილი
-              გრაფიკული კრედიტები თანხის დაბრუნების გარანტიაში არ შედის.
+              კრედიტები თანხის დაბრუნების გარანტიაში არ შედის.
             </p>
           </details>
         </div>

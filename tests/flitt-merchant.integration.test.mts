@@ -172,18 +172,18 @@ test("Mock Flitt Manager extended online with explicit renewal, reduction and ne
   await pool.query("UPDATE sandbox_checkouts SET cycle_start=now()-interval '15 days 5 hours',cycle_end=now()+interval '14 days 19 hours' WHERE id=$1",[m.id])
   const owner={userId:"a",workspaceId:m.workspace_id}
   const lower=(await store.account("a")).current!
-  assert.equal((await readVisualWallet(pool,owner)).availableCredits,65)
+  assert.equal((await readVisualWallet(pool,owner)).availableCredits,800)
   const higher=await pay(6,lower)
   assert.equal(higher.amount,50000)
-  assert.equal((await readVisualWallet(pool,owner)).availableCredits,140)
+  assert.equal((await readVisualWallet(pool,owner)).availableCredits,1800)
   const reduce={plan:"studio",period:"month",extra:4,previous:6,end:higher.cycle_end.toISOString()}
   assert.ok(await store.manage("a",higher.id,"reduce",reduce))
-  assert.equal((await readVisualWallet(pool,owner)).availableCredits,140)
+  assert.equal((await readVisualWallet(pool,owner)).availableCredits,1800)
   await pool.query("UPDATE sandbox_checkouts SET cycle_end=now()-interval '1 second' WHERE id=$1",[higher.id])
   assert.ok(await store.renewDue(m.workspace_id))
   const renewal=(await store.account("a")).current!
   assert.equal(renewal.manager_extra,4)
   assert.equal(renewal.amount,149900)
-  assert.equal((await readVisualWallet(pool,owner)).availableCredits,110)
+  assert.equal((await readVisualWallet(pool,owner)).availableCredits,1400)
   assert.equal(requests.filter(r=>r.url.endsWith("/recurring")).length,1)
 })

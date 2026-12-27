@@ -1,8 +1,10 @@
+import { IMAGE_CREDITS } from "../subscriptions/catalog.mjs"
+
 export const VISUAL_MODEL_DEFAULT = "gpt-image-2.5-sunburst"
 export const VISUAL_DEMO_SEED_CREDITS = 20
 export const VISUAL_PROVIDER_TIMEOUT_MS = 240_000
 export const VISUAL_LEASE_SECONDS = 600
-export const creditCostForSuccessfulGeneration = () => 1 as const
+export const creditCostForSuccessfulGeneration = () => IMAGE_CREDITS
 export type VisualMode = "development" | "demo" | "test" | "production" | "disabled"
 export type VisualPolicy = { mode: VisualMode; model: string; quality: "low" | "medium" | "high"; seedCredits: number; enabled: boolean }
 

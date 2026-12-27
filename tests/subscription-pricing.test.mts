@@ -2,14 +2,15 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
+import { CREDIT_UNIT_TETRI, IMAGE_CREDITS, MANAGER_EXTRA_CREDITS, VIDEO_10S_CREDITS } from "../src/application/subscriptions/catalog.mjs"
 import { Subscription } from "../src/app/cabinet/subscription"
 import { SUBSCRIPTION_PLANS, MANAGER_EXTRA_MONTHLY_GEL } from "../src/application/subscriptions/policy"
 import { capacity, contractSelection, personal, pilotAnnualQuote, selection, upgradeAmount, type Membership } from "../src/lib/billing/orders"
 
 const plans=[
-  ["solo",1,20,249,349],
-  ["studio",3,50,599,699],
-  ["agency",10,150,1590,2099],
+  ["solo",1,300,249,349],
+  ["studio",3,600,599,699],
+  ["agency",10,1800,1590,2099],
 ] as const
 const start = Date.parse("2027-04-01T12:00:00+04:00")
 const day = 86_400_000
@@ -23,7 +24,14 @@ const order = (plan:string, amount:number, period="month"):Membership=>({
   renewal_of:null,refund_requested_at:null,refund_sent_at:null,
 })
 
-test("all six public prices use GEL, checkout uses tetri and monthly allowances do not change",()=>{
+test("published credit prices and Manager allowance increments share a catalog",()=>{
+  assert.equal(CREDIT_UNIT_TETRI,20)
+  assert.equal(IMAGE_CREDITS,1)
+  assert.equal(VIDEO_10S_CREDITS,30)
+  assert.equal(MANAGER_EXTRA_CREDITS,200)
+})
+
+test("all six public prices use GEL, checkout uses tetri and both terms share the monthly allowances",()=>{
   for(const [plan,limit,credits,,monthly] of plans){
     assert.equal(capacity(plan),limit)
     assert.equal(SUBSCRIPTION_PLANS[plan].visualCredits,credits)

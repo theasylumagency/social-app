@@ -16,6 +16,9 @@ type Source = {
 }
 type Result = { status: "saved" | "disabled" | "invalid" | "rate" | "unavailable" | "pending" | "gateway" | "card" | "result" } | { url: string }
 type Db = Pool | PoolClient
+// A new, disabled refill form suggests two purchases per month. Existing
+// limits and orders always retain the agreed amount in tetri.
+const defaultQuantity = 20
 const pending = "state IN ('queued','created','processing')"
 const key = (n: FormDataEntryValue | null) => typeof n === "string" ? n : ""
 const integer = (s: string, min: number) => /^\d{1,6}$/.test(s) && +s >= min && +s <= CREDIT_LIMIT ? +s : null
@@ -140,7 +143,7 @@ export async function creditAction(pool: Pool, access: WorkspaceAccess, data: Fo
       return { status: "result" }
     }
     const id = "unda-vc-" + randomUUID(), amount = quantity * CREDIT_UNIT_TETRI
-    const checkout = await flitt.checkout(id, { amount, name: quantity + " visual credits", period: "one-time" },
+    const checkout = await flitt.checkout(id, { amount, name: quantity + " credits", period: "one-time" },
       { save, returnUrl: flitt.origin + "/payment/result?section=credits" })
     const url = flitt.checkedUrl(checkout.url)
     await c.query(`INSERT INTO sandbox_credit_orders(id,workspace_id,merchant_id,request_id,automatic,quantity,unit_price,
@@ -207,7 +210,7 @@ async function dispatch(pool: Pool, item: CreditOrder) {
   if (!task) return
   let sent = false
   try {
-    await flitt.recur({ ...task.order, renewal_of: task.card.id, plan: "visual credits", period: "auto" },
+    await flitt.recur({ ...task.order, renewal_of: task.card.id, plan: "credits", period: "auto" },
       task.card, () => { sent = true })
   } catch (error) {
     if (!sent) await serialized(pool, workspace, async c => {
@@ -262,10 +265,10 @@ export async function readCreditPayments(pool: Pool, access: WorkspaceAccess, fo
       WHERE workspace_id=$1 AND merchant_id=$2 ORDER BY created_at DESC LIMIT 15`, [workspace, mid])
     return {
       ready, local, canSave, hasCard,
-      settings: { enabled: active && samePrice && (local || (hasCard && canSave)), threshold: cfg?.threshold ?? 10, quantity: cfg?.quantity ?? 20,
-        limit: cfg?.monthly_limit ?? 3200, ...spend },
+      settings: { enabled: active && samePrice && (local || (hasCard && canSave)), threshold: cfg?.threshold ?? 10, quantity: cfg?.quantity ?? defaultQuantity,
+        limit: cfg?.monthly_limit ?? 2 * defaultQuantity * CREDIT_UNIT_TETRI, ...spend },
       orders: rows.map(o => ({ id: o.id, quantity: o.quantity, amount: o.amount, automatic: o.automatic,
-        createdAt: o.created_at.toISOString(), state: o.state, resume: !o.automatic && o.state === "created" && !!o.url })),
+        createdAt: o.created_at.toISOString(), state: o.state, resume: !o.automatic && o.state === "created" && !!o.url && o.unit_price === CREDIT_UNIT_TETRI })),
       issue: serviceIssue ?? (!samePrice ? "price" : cfg?.enabled && !active ? "inactive" : issue),
     }
   })

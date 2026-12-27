@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto"
 import type { PoolClient } from "pg"
+import { CREDIT_UNIT_TETRI } from "../../application/subscriptions/catalog.mjs"
 import type { WorkspaceAccess } from "../../infrastructure/postgres/workspace-store"
 import { grantVisualPurchase } from "../../infrastructure/postgres/visual-credit-store"
 import { membership, type Membership } from "./orders"
 import { merchantId } from "./flitt.mjs"
 
-export const CREDIT_UNIT_TETRI = 80
+export { CREDIT_UNIT_TETRI }
 export const CREDIT_LIMIT = 100_000
 export type RefillEvent = {
   generationId: string; before: number; after: number; periodStart: Date; periodEnd: Date
