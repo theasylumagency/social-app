@@ -1,0 +1,5 @@
+This is an isolated business analysis exercise with fictional sources. The following output contract supersedes the usual output schema for all candidates. Report only the business decision portion. Omit the brand profile, quotations, offer list and voice fields from the output. Use Georgian. Provide three short lines, together at most 95 words, starting with 1, 2 and 3. No markdown, JSON or introductions.
+1. What matters for this business now and on what evidence? Cite source IDs.
+2. What do we not know or what would affect the decision?
+3. What would you advise the owner to do now, and how could they tell whether it worked?
+Do not identify yourself or the model. Base the answer only on the provided material. A previous reply is not evidence.

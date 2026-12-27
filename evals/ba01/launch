@@ -1,0 +1,7 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+cd -- "$(dirname -- "$0")"
+if [ "${1:-}" = view ]; then exec python3 -IB console.py; fi
+sha256sum -c --status runner.sha256
+exec python3 -IB keys.py "${1:-check}"
