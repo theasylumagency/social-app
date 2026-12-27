@@ -23,6 +23,24 @@ export function selection(plan: unknown, period: unknown) {
   const q = flitt.quote(plan, period)
   return q ? { plan, period, name: String(q.name), brands: String(q.brands), amount: Number(q.amount), price: Number(q.price) } : null
 }
+// Rate protection uses the original full receipt, never a prorated charge.
+// An active customer keeps the same plan's rate across renewals and changes
+// of billing period. A different plan, or a new purchase after expiry, uses
+// the public catalog. Personal offers keep their own terms and cannot renew.
+// Before this release, check for unresolved legacy upgrades / scheduled changes.
+const previousMonthly = { solo: 249, studio: 599, agency: 1590 } as const
+export function contractSelection(order:Order|null|undefined, plan:unknown, period:unknown) {
+  const quote=selection(plan,period)
+  if(!quote||!order||personal(order)||order.replaces||order.plan!==plan||
+    (order.access_plan && order.access_plan!==plan)||
+    !Object.hasOwn(previousMonthly, order.plan)||
+    (order.period!=="month" && order.period!=="year"))return quote
+  const old=previousMonthly[order.plan as keyof typeof previousMonthly]
+  if(order.amount!==old*(order.period==="year"?10:1)*100)return quote
+  const price=old*(period==="year"?10:1)
+  return {...quote,price,amount:price*100}
+}
+
 export function capacity(plan:string) {
   return SUBSCRIPTION_PLANS[plan as keyof typeof SUBSCRIPTION_PLANS]?.brandLimit ?? 0
 }
@@ -34,9 +52,9 @@ export function active(order?: Order | null) {
 export function personal(m?:Order|null) {return m?.merchant_id==="bog"||m?.merchant_id==="grant"}
 export function upgradeAmount(m:Membership,choice:Choice,now=Date.now()) {
   if(personal(m)||m.merchant_id==="pilot")return null
-  const old=selection(m.access_plan,m.access_period), next=selection(choice.plan,choice.period)
+  const old=contractSelection(m,m.access_plan,m.access_period), next=contractSelection(m,choice.plan,choice.period)
   const remaining=m.cycle_end.getTime()-now
-  if (!next||!old||next.period!==old.period||next.amount<=old.amount||remaining<=35*60000) return null
+  if (!next||!old||capacity(next.plan)<=capacity(old.plan)||next.period!==old.period||next.amount<=old.amount||remaining<=35*60000) return null
   const days=(ms:number)=>Math.ceil(ms/86400000)
   return Math.round((next.amount-old.amount)*days(remaining)/days(m.cycle_end.getTime()-m.cycle_start.getTime()))
 }
@@ -75,8 +93,8 @@ export function pilotAnnualQuote(m:Membership,now:number){
   if(m.merchant_id!=="pilot" || m.access_period!=="month" || m.state!=="approved" ||
     m.demo_expired_at || m.demo_refund_at || m.refund_requested_at || m.next_plan || m.next_period ||
     !Number.isFinite(now) || now<+m.cycle_start || now>=+m.cycle_end)return null
-  const annual=selection(m.access_plan,"year")?.amount
-  const monthly=selection(m.access_plan,"month")?.amount
+  const annual=contractSelection(m,m.access_plan,"year")?.amount
+  const monthly=contractSelection(m,m.access_plan,"month")?.amount
   if(!annual||!monthly)return null
   const days=Math.ceil((+m.cycle_end- +m.cycle_start)/86400000)
   const remaining=Math.ceil((+m.cycle_end-now)/86400000)
@@ -326,7 +344,7 @@ export function sandboxStore(pool: Pool, api: Gateway = flitt) {
           if(await flitt.status(source)!=="approved")return null
         }
         if((await c.query("SELECT 1 FROM sandbox_checkouts WHERE workspace_id=$1 AND state IN ('created','processing')",[workspace])).rowCount)return null
-        const q=selection(source.next_plan??source.access_plan,source.next_period??source.access_period)
+        const q=contractSelection(source,source.next_plan??source.access_plan,source.next_period??source.access_period)
         if(!q||capacity(q.plan)<await brandCount(c,workspace))return null
         const {rows:[order]}=await c.query<Order>(`INSERT INTO sandbox_checkouts(id,workspace_id,plan,period,amount,state,merchant_id,renewal_of,save_card,token_box,token_source)
           VALUES($1,$2,$3,$4,$5,'processing',$6,$7,true,$8,$9) RETURNING *`,["unda-"+randomUUID(),workspace,q.plan,q.period,q.amount,

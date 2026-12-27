@@ -1,26 +1,5 @@
-export const SUBSCRIPTION_PLANS = {
-  solo: {
-    name: "Single",
-    brandLimit: 1,
-    monthlyPriceGel: 249,
-    annualPriceGel: 2490,
-    visualCredits: 20,
-  },
-  studio: {
-    name: "Manager",
-    brandLimit: 3,
-    monthlyPriceGel: 599,
-    annualPriceGel: 5990,
-    visualCredits: 50,
-  },
-  agency: {
-    name: "Agency",
-    brandLimit: 10,
-    monthlyPriceGel: 1590,
-    annualPriceGel: 15900,
-    visualCredits: 150,
-  },
-} as const
+import { SUBSCRIPTION_PLANS } from "./catalog.mjs"
+export { SUBSCRIPTION_PLANS, MANAGER_EXTRA_MONTHLY_GEL } from "./catalog.mjs"
 
 export type SubscriptionPlan = keyof typeof SUBSCRIPTION_PLANS | "custom"
 export type BillingPeriod = "monthly" | "annual"

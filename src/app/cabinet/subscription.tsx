@@ -1,7 +1,7 @@
 import Link from "next/link"
 import { PlanLink } from "../measurement"
-import { SUBSCRIPTION_PLANS } from "../../application/subscriptions/policy"
-import { selection, pilotAnnualQuote, tbilisiDayKey, upgradeAmount, type Membership, type Order, type Choice } from "../../lib/billing/orders"
+import { SUBSCRIPTION_PLANS, MANAGER_EXTRA_MONTHLY_GEL } from "../../application/subscriptions/policy"
+import { selection, contractSelection, pilotAnnualQuote, tbilisiDayKey, upgradeAmount, type Membership, type Order, type Choice } from "../../lib/billing/orders"
 import { SiteBenefit } from "./site-benefit"
 
 const when=(d:Date)=>d.toLocaleDateString("ka-GE",{day:"numeric",month:"long",year:"numeric",timeZone:"Asia/Tbilisi"})
@@ -49,8 +49,8 @@ export function Subscription({pilotActor="",readAt,current:m,pending,last,first,
   const pilot=m?.merchant_id==="pilot"
   const canRenew=pilot||legacy||!!m?.token_box
   const refundPending=!!m?.refund_requested_at&&!m?.demo_refund_at
-  const active=m&&selection(m.access_plan,m.access_period)
-  const next=m&&selection(m.next_plan,m.next_period)
+  const active=m&&contractSelection(m,m.access_plan,m.access_period)
+  const next=m&&contractSelection(m,m.next_plan,m.next_period)
   const annual=pilotActor&&m&&!pending?pilotAnnualQuote(m,readAt):null
   const deadline=first?.checked_at?new Date(first.checked_at.getTime()+30*86400000):null
   // Free never creates a checkout or replaces a paid contract. Expired subscribers
@@ -61,7 +61,7 @@ export function Subscription({pilotActor="",readAt,current:m,pending,last,first,
       <p>{compareFree
         ? hasStudy?"ფასიან ტარიფზე გადასვლისას იმავე ბრენდზე გავაგრძელებთ მუშაობას."
           :"უფასოდ მიიღებ ერთი ბრენდის კვლევას, სტრატეგიას და ერთი პოსტის ტექსტს ვიზუალის იდეით. კვირის გეგმა და დანარჩენი პოსტები ფასიან ტარიფებში შედის."
-        :"გადახდა სატესტოა. თანხა არ ჩამოგეჭრება. ტარიფის ცვლილება შენს სამუშაო სივრცეზე აისახება."}</p></div>
+        :"Flitt-ის სატესტო ბარათით თანხა არ ჩამოგეჭრება. ტარიფის ცვლილება შენს სამუშაო სივრცეზე აისახება."}</p></div>
     {query.issue==="stale"&&<p role="alert" className="cab-alert">ცვლილება ვერ შესრულდა. შეამოწმე მიმდინარე ტარიფი და შეკვეთის სტატუსი.</p>}
     {query.saved==="year"&&pilot&&active?.period==="year"&&<p role="status" className="cab-notice">წლიური გამოწერა ჩაირთო. დარჩენილი დღეების ღირებულება ჩაგეთვალა. ბარათიდან თანხა არ ჩამოგჭრია.</p>}
     {query.saved==="1"&&<p role="status" className="cab-notice">გამოწერა განახლდა. შენახული მონაცემები შენთან რჩება.</p>}
@@ -110,21 +110,22 @@ export function Subscription({pilotActor="",readAt,current:m,pending,last,first,
       </nav></div>
       <p className="cab-help">{period==="year"?"წლიური ტარიფით 12 თვეს 10 თვის ფასად იღებ.":"ფასი მითითებულია ერთი თვისთვის."}{compareFree&&" უფასო ტარიფს ვადა არ აქვს."}</p>
       <p className="cab-help">პოსტების რაოდენობას ტარიფით არ ვზღუდავთ. გამოქვეყნების სიხშირეს შენი ბრენდის მიზნებისა და აუდიტორიის მიხედვით ვარჩევთ.</p>
-      <p className="cab-help">ახალი გამოსახულების შექმნა 1 კრედიტი ღირს. დამატებითი კრედიტი · 0.80 ₾. კვოტა ყოველთვიურად ახლდება, ნაყიდი ნაშთი შენარჩუნდება. <Link href="/cabinet?tab=usage" prefetch={false}>გამოყენება →</Link></p>
+      <p className="cab-help">ახალი გამოსახულების შექმნა 1 კრედიტი ღირს. პილოტის განმავლობაში დამატებითი კრედიტის სატესტო ფასი 0.80 ₾-ია. კვოტა ყოველთვიურად ახლდება, ნაყიდი ნაშთი შენარჩუნდება. <Link href="/cabinet?tab=usage" prefetch={false}>გამოყენება →</Link></p>
+      <p className="cab-help">თუ 4–9 ბრენდს მართავ, Manager-ის თვიურ ტარიფს მეოთხე ბრენდიდან თითოეულზე {MANAGER_EXTRA_MONTHLY_GEL} ₾ ემატება. დამატებითი ბრენდების შესათანხმებლად მოგვწერე <a href="mailto:hello@unda.pro">hello@unda.pro</a>-ზე. წლიურ პირობებს ცალკე შევათანხმებთ.</p>
       {!compareFree&&<SiteBenefit period={period}/>}
       <div className={compareFree?"plan-options plan-choice":"plan-options"}>
         {compareFree&&<article data-plan="free" className={"cab-panel"+(hasStudy?" is-selected":"")}>
           <h3>უფასო</h3><span>1 ბრენდი</span>
           <div><strong>0 ₾</strong><p className="cab-help">{hasStudy?"მიმდინარე ტარიფი":"ბარათის გარეშე"}</p></div>
-          <p className="cab-help">{hasStudy?"ერთი ბრენდის კვლევა და სტრატეგია შენს კაბინეტში რჩება.":"ერთი კვლევა, სტრატეგია და პოსტის ნიმუში."}</p>
+          <p className="cab-help">{hasStudy?"ერთი ბრენდის კვლევა და სტრატეგია შენს კაბინეტში რჩება.":"ერთი კვლევა, სტრატეგია და ერთი პოსტის ტექსტი ვიზუალის იდეით."}</p>
           {hasStudy?<Link className="cab-button" href="/research" prefetch={false}>ჩემი კვლევა →</Link>:
             <PlanLink href="/research" plan="free">დაიწყე უფასოდ →</PlanLink>}
         </article>}
         {Object.entries(SUBSCRIPTION_PLANS).map(([plan,details])=>{
-        const q=selection(plan,period)!
+        const q=contractSelection(m,plan,period)!
         const same=active?.plan===plan&&active.period===period
         const scheduled=next?.plan===plan&&next.period===period
-        const higher=active&&details.monthlyPriceGel>selection(active.plan,"month")!.price
+        const higher=active&&details.brandLimit>SUBSCRIPTION_PLANS[active.plan as keyof typeof SUBSCRIPTION_PLANS].brandLimit
         const diff=m?upgradeAmount(m,q,readAt):null
         return <article key={plan} data-plan={plan} className={"cab-panel"+(same||(!m&&pick?.plan===plan)?" is-selected":"")}>
           <h3>{q.name}</h3><span>{q.brands}</span><div><strong>{q.price} ₾</strong><p className="cab-help">{fee(period)}</p></div>
@@ -144,7 +145,7 @@ export function Subscription({pilotActor="",readAt,current:m,pending,last,first,
                 <Change order={m} action="schedule" label="დაგეგმვა" choice={q}/></details>}
         </article>
       })}</div>
-      {compareFree&&<><p className="cab-help">ფასიანი ტარიფების გადახდა ამჟამად სატესტოა. თანხა არ ჩამოგეჭრება.</p>
+      {compareFree&&<><p className="cab-help">Flitt-ის სატესტო ბარათით თანხა არ ჩამოგეჭრება. პერსონალური შეთავაზების საფასურს საქართველოს ბანკის გვერდზე ერთჯერადად იხდი.</p>
         <SiteBenefit period={period}/></>}
       {m&&pilot&&<p className="cab-help plan-foot">თვიურიდან იმავე ტარიფის წლიურ გამოწერაზე გადასვლა შეგიძლია დღესვე. ტარიფის სხვა ცვლილებები მომდევნო პერიოდიდან იმოქმედებს.</p>}
       {m&&!pilot&&<p className="cab-help plan-foot">გაზარდე ტარიფი გადახდის დადასტურებისთანავე. შემცირება და პერიოდის შეცვლა შემდეგი განახლებიდან იმოქმედებს. ბრენდები და მათი მონაცემები შენარჩუნდება.</p>}

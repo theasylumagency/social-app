@@ -57,15 +57,15 @@ test("Manager monthly becomes annual today once, without a second allowance, car
   const quote = pilotAnnualQuote(m, Date.now())!
   assert.equal(quote.days, 30)
   assert.equal(quote.remaining, 19)
-  assert.equal(quote.annual, 599000)
-  assert.equal(quote.credit, Math.round(59900 * 19 / 30))
-  assert.equal(quote.amount, 599000 - quote.credit)
+  assert.equal(quote.annual, 699000)
+  assert.equal(quote.credit, Math.round(69900 * 19 / 30))
+  assert.equal(quote.amount, 699000 - quote.credit)
   assert.equal(pilotAnnualQuote(m, +m.cycle_end), null)
   const leap = { ...m, cycle_start: new Date("2024-02-01T00:00:00+04:00"), cycle_end: new Date("2024-03-01T00:00:00+04:00") }
   const finalDay = pilotAnnualQuote(leap, Date.parse("2024-02-29T00:30:00+04:00"))!
   assert.equal(finalDay.days, 29)
   assert.equal(finalDay.remaining, 1)
-  assert.equal(finalDay.credit, Math.round(59900 / 29))
+  assert.equal(finalDay.credit, Math.round(69900 / 29))
   assert.equal(+finalDay.finish, Date.parse("2025-02-28T00:30:00+04:00"))
 
   const data = new FormData()

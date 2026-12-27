@@ -1,4 +1,5 @@
 import {createHash, timingSafeEqual, createCipheriv, createDecipheriv, randomBytes, randomUUID} from 'node:crypto';
+import { SUBSCRIPTION_PLANS } from '../../application/subscriptions/catalog.mjs';
 
 // Server only. Keep old public-sandbox orders readable, never use its key for new checkouts.
 export const origin = 'https://app.unda.pro';
@@ -37,15 +38,11 @@ function unseal(id, text) {
   cipher.setAuthTag(b.subarray(-16));
   return Buffer.concat([cipher.update(b.subarray(12,-16)),cipher.final()]).toString('utf8');
 }
-const plans = {
-  solo: ['Single', '1 ბრენდი', 249, 2490],
-  studio: ['Manager', '3 ბრენდამდე', 599, 5990],
-  agency: ['Agency', '10 ბრენდამდე', 1590, 15900]
-};
 export function quote(plan, period) {
-  if (!Object.hasOwn(plans, plan) || !['month','year'].includes(period)) return null;
-  const [name, brands, monthly, annual] = plans[plan];
-  const price = period === 'month' ? monthly : annual;
+  if (!Object.hasOwn(SUBSCRIPTION_PLANS, plan) || !['month','year'].includes(period)) return null;
+  const { name, brandLimit, monthlyPriceGel, annualPriceGel } = SUBSCRIPTION_PLANS[plan];
+  const brands = brandLimit === 1 ? '1 ბრენდი' : brandLimit + ' ბრენდამდე';
+  const price = period === 'month' ? monthlyPriceGel : annualPriceGel;
   return {plan,period,name,brands,price,amount:price*100};
 }
 export function sign(fields, id=legacyId) {

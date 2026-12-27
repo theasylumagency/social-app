@@ -1,7 +1,7 @@
 import Link from "next/link"
 import { redirect } from "next/navigation"
 import { orders,verified } from "../_server/sandbox"
-import { selection,upgradeAmount,personal } from "../../lib/billing/orders"
+import { selection,contractSelection,upgradeAmount,personal } from "../../lib/billing/orders"
 import { CheckStatus,CopyTestCard } from "./_parts/controls"
 import { Shell } from "./_parts/shell"
 import { SiteBenefit } from "../cabinet/site-benefit"
@@ -18,7 +18,7 @@ export default async function Checkout({searchParams}:{searchParams:Promise<Reco
   const approved=current&&order?.id===current.id&&args.result==="1"
   const failed=order&&["declined","expired","reversed"].includes(order.state)
   if(!open&&!approved&&current&&!diff&&!(failed&&args.result==="1"))redirect("/cabinet?tab=subscription")
-  const saved=order&&selection(order.plan,order.period)
+  const saved=order&&contractSelection(open||approved?order:current,order.plan,order.period)
   const q=((open||args.result==="1")?saved:chosen??saved)??selection("solo","month")!
   const pending=open?.state==="processing",resume=open?.state==="created"
   const canRenew=await orders().renewalReady()

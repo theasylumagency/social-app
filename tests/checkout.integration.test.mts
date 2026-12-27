@@ -143,7 +143,8 @@ test("status, idempotency, signed-in ownership, private drafts and no paid entit
   await pool.query("UPDATE sandbox_checkouts SET cycle_end=now()-interval '1 second' WHERE id=$1",[id])
   assert.equal((await store.account("b")).current,null)
   assert.equal(await update("b",{...add,id:brand}),null)
-  assert.equal(await store.begin("b",lower,{id:"",amount:249000})!==null,true)
+  assert.equal(await store.begin("b",lower,{id:"",amount:249000}),null) // stale price
+  assert.equal(await store.begin("b",lower,{id:"",amount:349000})!==null,true)
   await store.notify(id)
   assert.equal(await store.manage("b",m.id,"refund"),false)
 })
