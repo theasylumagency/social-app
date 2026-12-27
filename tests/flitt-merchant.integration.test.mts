@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import {randomUUID,randomBytes} from "node:crypto"
-import {readFile} from "node:fs/promises"
+import {readdir,readFile} from "node:fs/promises"
 import test from "node:test"
 import {Pool} from "pg"
 import * as gateway from "../src/lib/billing/flitt.mjs"
@@ -60,11 +60,16 @@ test("merchant switch, signed callbacks, consent, disputes, renewal race and ref
   await db.query("CREATE SCHEMA "+schema)
   const pool=new Pool({connectionString:process.env.DATABASE_URL,options:"-c search_path="+schema})
   t.after(async()=>{await pool.end();await db.query("DROP SCHEMA "+schema+" CASCADE");await db.end()})
-  await pool.query("CREATE TABLE auth_user(id text primary key); CREATE TABLE workspaces(id text primary key,owner_user_id text unique);CREATE TABLE brands(id text primary key,workspace_id text)")
-  for(const file of ["0020_authenticated_sandbox","0021_account_previews","0022_workspace_access","0023_flitt_test_merchant","0037_personal_offers"])await pool.query(await readFile(new URL("../db/migrations/"+file+".sql",import.meta.url),"utf8"))
+  const dir=new URL("../db/migrations/",import.meta.url)
+  for(const file of (await readdir(dir)).filter(f=>f.endsWith(".sql")).sort()){
+    await pool.query(await readFile(new URL(file,dir),"utf8"))
+  }
+  for(const id of ["a","b","c"]){
+    await pool.query('INSERT INTO auth_user(id,name,email,"emailVerified") VALUES($1,$1,$2,true)',[id,id+"@example.test"])
+  }
   const store=sandboxStore(pool)
   const pay=async(owner:string,save:boolean)=>{
-    const url=await store.begin(owner,{plan:"solo",period:"month"},{id:"",amount:24900,save})
+    const url=await store.begin(owner,{plan:"solo",period:"month"},{id:"",amount:34900,save})
     assert.ok(url)
     const order=(await store.account(owner)).pending!
     assert.equal(order.merchant_id,mid)
@@ -103,7 +108,7 @@ test("merchant switch, signed callbacks, consent, disputes, renewal race and ref
   // Token issuance alone is insufficient. A verified QA cycle unlocks consent.
   assert.equal(await store.renewalReady(),false)
   const before=requests.length
-  assert.equal(await store.begin("b",{plan:"solo",period:"month"},{id:"",amount:24900,save:true}),null)
+  assert.equal(await store.begin("b",{plan:"solo",period:"month"},{id:"",amount:34900,save:true}),null)
   assert.equal(requests.length,before)
   const qa="unda-qa-"+randomUUID()
   await pool.query(`INSERT INTO flitt_test_checks(id,merchant_id,amount,scenario,receipt,callback_seen,batch_id)

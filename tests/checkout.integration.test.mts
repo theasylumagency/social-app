@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import {randomUUID} from "node:crypto"
-import {readFile} from "node:fs/promises"
+import {readdir,readFile} from "node:fs/promises"
 import test from "node:test"
 import {Pool} from "pg"
 import {editWorkspace,profiles} from "../src/lib/billing/workspace"
@@ -32,16 +32,13 @@ test("status, idempotency, signed-in ownership, private drafts and no paid entit
   await admin.query('CREATE SCHEMA "' + schema + '"')
   const pool=new Pool({connectionString:process.env.DATABASE_URL,options:"-c search_path="+schema})
   t.after(async()=>{await pool.end();await admin.query('DROP SCHEMA "'+schema+'" CASCADE');await admin.end()})
-  await pool.query(`CREATE TABLE auth_user (id text primary key);
-    CREATE TABLE workspaces (id text primary key, owner_user_id text unique references auth_user(id));
-    CREATE TABLE brands (id text primary key,workspace_id text,created_at timestamptz default now());
-    INSERT INTO auth_user VALUES ('a'),('b')`)
-  await pool.query(await readFile(new URL("../db/migrations/0020_authenticated_sandbox.sql",import.meta.url),"utf8"))
-  await pool.query(await readFile(new URL("../db/migrations/0021_account_previews.sql",import.meta.url),"utf8"))
-  await pool.query(await readFile(new URL("../db/migrations/0022_workspace_access.sql",import.meta.url),"utf8"))
-  await pool.query(await readFile(new URL("../db/migrations/0023_flitt_test_merchant.sql",import.meta.url),"utf8"))
-  await pool.query(await readFile(new URL("../db/migrations/0030_site_state.sql",import.meta.url),"utf8"))
-  await pool.query(await readFile(new URL("../db/migrations/0037_personal_offers.sql",import.meta.url),"utf8"))
+  const dir=new URL("../db/migrations/",import.meta.url)
+  for(const file of (await readdir(dir)).filter(f=>f.endsWith(".sql")).sort()){
+    await pool.query(await readFile(new URL(file,dir),"utf8"))
+  }
+  for(const id of ["a","b"]){
+    await pool.query('INSERT INTO auth_user(id,name,email,"emailVerified") VALUES($1,$1,$2,true)',[id,id+"@example.test"])
+  }
   const update=async(owner:string,fields:Record<string,string>)=>{
     const form=new FormData()
     for(const [k,v] of Object.entries(fields))form.set(k,v)
@@ -126,7 +123,6 @@ test("status, idempotency, signed-in ownership, private drafts and no paid entit
   const second=await update("b",{...add,name:"Lake"})
   assert.ok(second)
   assert.equal(await store.manage("b",id,"schedule",lower),false)
-  await pool.query("CREATE TABLE social_provider_account_bindings(brand_id text,binding_status text,connection_status text);CREATE TABLE social_connection_intents(brand_id text,consumed_at timestamptz,expires_at timestamptz)")
   assert.equal(await update("b",{action:"archive",id:second}),second)
   assert.equal(await store.manage("b",id,"schedule",lower),true)
   assert.equal(await update("b",add),null)

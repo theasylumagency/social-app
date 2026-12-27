@@ -72,7 +72,7 @@ test("a change of plan uses the current price less remaining old entitlement, no
   }
 })
 
-test("cabinet quotes both periods and routes Manager add-ons to an individual agreement",()=>{
+test("cabinet quotes both periods and lets Manager choose extra brand slots",()=>{
   const screen=(period:string,current:Membership|null=null)=>renderToStaticMarkup(createElement(Subscription,{
     readAt:start,current,last:current,pending:null,first:current,count:0,pick:null,query:{period},canStartStudy:true,
   }))
@@ -81,7 +81,8 @@ test("cabinet quotes both periods and routes Manager add-ons to an individual ag
     assert.match(month,new RegExp(price+" ₾"))
     assert.match(year,new RegExp(price*10+" ₾"))
   }
-  assert.match(month,/mailto:hello@unda\.pro/)
+  assert.match(month,/name="extra"/)
+  assert.doesNotMatch(month,/mailto:hello/)
   assert.match(month,/4–9/)
   assert.match(month,/200 ₾/)
   assert.doesNotMatch(month,/plan=custom/)

@@ -1,3 +1,3 @@
 #!/bin/bash
-set -eu
-exec sudo python3 -I scripts/meta-env.py "${1:-check}"
+set -euo pipefail
+exec sudo python3 -I -B ms.py "$@"
