@@ -1,7 +1,7 @@
 import type { Pool } from "pg"
 import { randomUUID } from "node:crypto"
 import { brandWebsite, siteState, type SiteState } from "../brand/website"
-import { brandCount, capacity, membership, serialized } from "./orders"
+import { brandCount, brandLimit, membership, serialized } from "./orders"
 import { ensurePersonalWorkspace } from "../../infrastructure/postgres/workspace-store"
 import { currentWeek } from "../../application/dashboard/model"
 import { visualUuid } from "../../application/visuals/input"
@@ -36,7 +36,7 @@ export async function editWorkspace(pool:Pool,owner:string,form:FormData){
       return (await c.query("UPDATE brand_profiles SET archived=true WHERE brand_id=$1",[id])).rowCount?id:null
     }
     if(!m)return null
-    const max=Math.min(capacity(m.access_plan),capacity(m.next_plan??m.access_plan))
+    const max=brandLimit(m)
     if((!brand||action==="restore")&&(await c.query("SELECT 1 FROM personal_offers WHERE workspace_id=$1 AND status='processing'",[workspaceId])).rowCount)return null
     if((!brand||action==="restore")&&await brandCount(c,workspaceId)>=max)return null
     if(action==="restore"&&brand?.archived){

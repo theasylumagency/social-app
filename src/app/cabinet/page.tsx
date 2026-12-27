@@ -35,7 +35,7 @@ import { cookies } from "next/headers"
 import { verified,orders } from "../_server/sandbox"
 import { getDatabasePool } from "../_server/database"
 import { visitor } from "../_server/visitor"
-import { capacity,selection } from "../../lib/billing/orders"
+import { brandLimit,personal,selection } from "../../lib/billing/orders"
 import { profiles } from "../../lib/billing/workspace"
 import { getPending,homeState } from "../../lib/preview/store"
 import { Frame } from "./frame"
@@ -76,11 +76,11 @@ function Command({id,action,label,next="brand"}:{id:string;action:string;label:s
   return <form action="/cabinet/brand" method="post"><input type="hidden" name="id" value={id}/>
     <input type="hidden" name="next" value={next}/><button name="action" value={action} className="cab-tool">{label}</button></form>
 }
-type Query={credit?:string;edit?:string;ga?:string;revision?:string;week?:string;item?:string;library?:string;tab?:string;from?:string;to?:string;plan?:string;period?:string;issue?:string;use?:string;intent?:string;connection?:string;add?:string;saved?:string}
+type Query={slots?:string;extra?:string;credit?:string;edit?:string;ga?:string;revision?:string;week?:string;item?:string;library?:string;tab?:string;from?:string;to?:string;plan?:string;period?:string;issue?:string;use?:string;intent?:string;connection?:string;add?:string;saved?:string}
 export default async function Cabinet({searchParams}:{searchParams:Promise<Query>}){
   const query=await searchParams
-  const pick=selection(query.plan,query.period)
-  const choice=pick?"&plan="+pick.plan+"&period="+pick.period:""
+  const pick=selection(query.plan,query.period,query.extra)
+  const choice=pick?"&plan="+pick.plan+"&period="+pick.period+(pick.extra?"&extra="+pick.extra:""):""
   const research=choice?"/research?"+choice.slice(1):"/research"
   const tab=typeof query.tab==="string"&&Object.hasOwn(titles,query.tab)?query.tab as keyof typeof titles:"overview"
   const user=await verified("/cabinet?tab="+tab+choice+(tab==="connections"?"#website":""))
@@ -106,7 +106,9 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
   const former=!m&&!!all.length&&(!study||!!await store.first(user.id))
   const list=all.filter(b=>!b.archived), archived=all.filter(b=>b.archived)
   const brand=list.find(b=>b.id===jar.get(ACTIVE_BRAND_COOKIE)?.value)??list[0]
-  const limit=m?Math.min(capacity(m.access_plan),capacity(m.next_plan??m.access_plan)):0
+  const limit=m?brandLimit(m):0
+  const manager=m?.access_plan==="studio"&&!personal(m)&&!m.refund_requested_at
+  const seatsLink=manage+(!m?.next_plan&&!pending?"&slots="+(limit+1):"")+"#manager-seats"
   const dashboard=!!m&&(tab==="overview"||(tab==="results"&&!!brand))
   const lastDay=shift(utcDate(readAt),-1)
   const range=typeof query.from==="string"&&typeof query.to==="string"&&validPeriod(query.from,query.to,lastDay)
@@ -186,6 +188,10 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
           <Link href="/cabinet?tab=subscription&period=year#plans">წლიური ტარიფის პირობები →</Link>
         </details>}
     </>:freeSection&&freeSection!=="brand"&&sectionView?sectionView:tab==="brand"?<>
+      {manager&&list.length>=limit&&<div className="cab-panel cab-actions">
+        <span>Manager · {list.length} / {limit} ბრენდი</span>
+        <Link className="cab-button" prefetch={false} href={seatsLink}>{pending?"გადახდის ნახვა":m?.next_plan?"დაგეგმილი ცვლილების ნახვა":"+ ბრენდის დამატება"}</Link>
+      </div>}
       {sectionView}
       {m&&study?.result&&study.brandId===editing?.id&&<Link href="/research?view=initial" prefetch={false}>ბრენდის პირველი კვლევა →</Link>}
       {report&&editing&&<Portrait key={editing.id+report.evidence.observed} brandId={editing.id} siteState={editing.site_state} name={editing.name} notes={editing.notes}
@@ -212,8 +218,9 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
       </section></details>}
       {m&&state&&<ResearchArchive list={state.list} guest={guest??undefined} open={query.library==="1"} add={!editing} error={query.issue==="claim"}/>}
       {!m&&!sectionView&&subscribe}
-      {!!all.length&&(m||former)&&<details className="portrait-fold" open={!m}><summary>ჩემი ბრენდები · {list.length}{m?" / "+limit:""}</summary><section className="cab-panel">
+      {!!all.length&&(m||former)&&<details id="my-brands" className="portrait-fold" open={!m||query.saved==="1"}><summary>ჩემი ბრენდები · {list.length}{m?" / "+limit:""}</summary><section className="cab-panel">
         {m&&list.length<limit&&<Link href={brandLink+"&add=1"}>+ ბრენდის დამატება</Link>}
+        {manager&&<p>არქივში გადატანა ადგილს ათავისუფლებს და ისტორია შენარჩუნდება. საფასურის შესამცირებლად <Link href={manage+"#manager-seats"}>მართე დამატებითი ადგილები</Link>.</p>}
         {list.map(b=><div className="cab-row" key={b.id}><strong>{b.name}</strong><details><summary>არქივში გადატანა</summary><p>მონაცემები შენარჩუნდება. აღდგენას თავისუფალი ადგილის შემთხვევაში შეძლებ.</p><Command id={b.id} action="archive" label="დადასტურება"/></details></div>)}
         {archived.map(b=><div className="cab-row" key={b.id}><span>{b.name} · არქივი</span>{list.length<limit&&<Command id={b.id} action="restore" label="აღდგენა"/>}</div>)}
         <Link href={manage}>ტარიფის მართვა →</Link></section></details>}

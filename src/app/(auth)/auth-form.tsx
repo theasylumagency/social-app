@@ -5,9 +5,8 @@ import { Policies } from "../policy-links"
 import { useRouter } from "next/navigation"
 import { useRef, useState, type FormEvent } from "react"
 import { measure } from "../measurement"
-import { SUBSCRIPTION_PLANS } from "../../application/subscriptions/policy"
 import { authClient } from "../../lib/auth/client"
-import { verificationReturn } from "../../lib/auth/entry"
+import { checkoutFields, verificationReturn } from "../../lib/auth/entry"
 import { authErrorMessage, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "../../lib/auth/policy"
 
 type Mode = "login" | "register" | "forgot" | "reset"
@@ -38,9 +37,7 @@ function formError(code: string | undefined, closedBeta: boolean) {
 
 export function AuthForm({ mode, closedBeta = false, next = "/", newUserNext = next, google = false, github = false, token, initialError }: Props) {
   const destination = new URL(next, "https://app.unda.pro")
-  const plan = destination.searchParams.get("plan")
-  const yearly = destination.searchParams.get("period") === "year"
-  const picked = ["/cabinet","/sandbox"].includes(destination.pathname) && (plan === "solo" || plan === "studio" || plan === "agency") ? SUBSCRIPTION_PLANS[plan] : null
+  const picked = ["/cabinet","/sandbox","/sandbox/start"].includes(destination.pathname) ? checkoutFields(destination.searchParams) : null
   const router = useRouter()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(initialError ? formError(initialError, closedBeta) : "")
@@ -133,9 +130,9 @@ export function AuthForm({ mode, closedBeta = false, next = "/", newUserNext = n
       <p className="auth-intro">{closedBeta && mode === "login"
         ? "შესვლა მხოლოდ მოწვეულ მომხმარებლებს შეუძლიათ. რეგისტრაცია 15 იანვარს გაიხსნება."
         : research || (mode==="register"&&newUserNext==="/research")
-        ? "შესვლის შემდეგ ბრენდის უფასო კვლევას გააგრძელებ. მიიღებ შეფასებას, სტრატეგიას და ერთ მზა პოსტს. ბარათი არ გჭირდება."
+        ? "შესვლის შემდეგ ბრენდის უფასო კვლევას გააგრძელებ. მიიღებ შეფასებას, სტრატეგიას და ერთი პოსტის ტექსტს ვიზუალის იდეით. ბარათი არ გჭირდება."
         : picked && isEntry ? "შესვლის შემდეგ გადაამოწმებ არჩეულ ტარიფს და გადახდის პირობებს." : details.intro}</p>
-      {picked && isEntry ? <p className="auth-selection">UNDA Social · {picked.name} · {yearly ? picked.annualPriceGel : picked.monthlyPriceGel} ₾ {yearly ? "წელიწადში" : "თვეში"}</p> : null}
+      {picked && isEntry ? <p className="auth-selection">UNDA Social · {picked.name}{picked.extra>0?" · "+picked.brands+" ბრენდი":""} · სტანდარტული ფასი {picked.standardPrice} ₾ {picked.period==="year" ? "წელიწადში" : "თვეში"}</p> : null}
       {research && destination.searchParams.get("website") && <p className="auth-selection">{destination.searchParams.get("website")}</p>}
       {error ? <p className="auth-message error" role="alert">{error}</p> : null}
       {success ? <p className="auth-message success" role="status">{success}</p> : null}

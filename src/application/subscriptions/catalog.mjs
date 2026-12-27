@@ -6,5 +6,7 @@ export const SUBSCRIPTION_PLANS = /** @type {const} */ ({
   agency: { name: "Agency",  brandLimit: 10, monthlyPriceGel: 2099, annualPriceGel: 20990, visualCredits: 150 },
 })
 
-// Individually arranged for 4–9 brands. Never increases self-service access.
+// Manager covers 3 brands plus 0–6 paid slots. The tenth brand uses Agency.
 export const MANAGER_EXTRA_MONTHLY_GEL = 200
+export const MANAGER_EXTRA_ANNUAL_GEL = 2000
+export const MANAGER_EXTRA_CREDITS = 15

@@ -5,7 +5,9 @@ import { SUBSCRIPTION_PLANS } from "../../application/subscriptions/policy"
 import { internalAdminEmails, isInternalAdminEmail } from "../auth/internal-admin"
 import * as flitt from "./flitt.mjs"
 
-export type Choice = { plan: string; period: string }
+import { MANAGER_EXTRA_MONTHLY_GEL, MANAGER_EXTRA_ANNUAL_GEL, MANAGER_EXTRA_CREDITS } from "../../application/subscriptions/catalog.mjs"
+
+export type Choice = { plan: string; period: string; extra?:number }
 export type Order = Choice & {
   id: string; workspace_id: string; amount: number; pid: string; url: string | null
   state: "created" | "processing" | "approved" | "declined" | "expired" | "reversed"
@@ -13,36 +15,51 @@ export type Order = Choice & {
   demo_expired_at: Date|null; demo_refund_at: Date|null; demo_renew: boolean
   cycle_start: Date|null; cycle_end: Date|null; access_plan: string|null; access_period: string|null
   next_plan: string|null; next_period: string|null
+  manager_extra?:number; next_manager_extra?:number|null; manager_base?:number|null
   merchant_id:string; save_card:boolean; token_box:string|null; token_source:string|null
   renewal_of:string|null; refund_requested_at:Date|null; refund_sent_at:Date|null
 }
 export type Membership = Order & {cycle_start: Date; cycle_end: Date; access_plan:string; access_period:string}
 
-export function selection(plan: unknown, period: unknown) {
-  if (typeof plan !== "string" || typeof period !== "string") return null
-  const q = flitt.quote(plan, period)
-  return q ? { plan, period, name: String(q.name), brands: String(q.brands), amount: Number(q.amount), price: Number(q.price) } : null
+// Only the server catalog determines a charge. A slot is pooled capacity,
+// never a separately renewable subscription or a specific brand.
+export function selection(plan:unknown,period:unknown,raw?:unknown) {
+  if(typeof plan!=="string"||typeof period!=="string")return null
+  if(raw!=null && typeof raw!=="number" && (typeof raw!=="string"||!/^[0-6]$/.test(raw)))return null
+  const extra=Number(raw??0)
+  if(!Number.isInteger(extra)||extra<0||extra>6||(extra!==0&&plan!=="studio"))return null
+  const q=flitt.quote(plan,period)
+  if(!q)return null
+  const details=SUBSCRIPTION_PLANS[plan as keyof typeof SUBSCRIPTION_PLANS]
+  const price=Number(q.price)+extra*(period==="year"?MANAGER_EXTRA_ANNUAL_GEL:MANAGER_EXTRA_MONTHLY_GEL)
+  return {plan,period,extra,name:String(q.name),brands:extra?(3+extra)+" ბრენდამდე":String(q.brands),
+    amount:price*100,price,base:plan==="studio"?Number(details.monthlyPriceGel):null,
+    credits:details.visualCredits+extra*MANAGER_EXTRA_CREDITS}
 }
-// Rate protection uses the original full receipt, never a prorated charge.
-// An active customer keeps the same plan's rate across renewals and changes
-// of billing period. A different plan, or a new purchase after expiry, uses
-// the public catalog. Personal offers keep their own terms and cannot renew.
-// Before this release, check for unresolved legacy upgrades / scheduled changes.
-const previousMonthly = { solo: 249, studio: 599, agency: 1590 } as const
-export function contractSelection(order:Order|null|undefined, plan:unknown, period:unknown) {
-  const quote=selection(plan,period)
-  if(!quote||!order||personal(order)||order.replaces||order.plan!==plan||
-    (order.access_plan && order.access_plan!==plan)||
-    !Object.hasOwn(previousMonthly, order.plan)||
-    (order.period!=="month" && order.period!=="year"))return quote
-  const old=previousMonthly[order.plan as keyof typeof previousMonthly]
-  if(order.amount!==old*(order.period==="year"?10:1)*100)return quote
-  const price=old*(period==="year"?10:1)
-  return {...quote,price,amount:price*100}
+const previousMonthly={solo:249,studio:599,agency:1590} as const
+export function contractSelection(order:Order|null|undefined,plan:unknown,period:unknown,raw?:unknown){
+  const match=!!order && (order.access_plan??order.plan)===plan
+  const quote=selection(plan,period,raw??(match&&plan==="studio"?order?.manager_extra:0))
+  if(!quote||!order||!match||personal(order))return quote
+  // An add-on payment is a prorated difference. Carry the contracted base
+  // forward separately so a legacy Manager never loses its protected rate.
+  const old=previousMonthly[quote.plan as keyof typeof previousMonthly]
+  const legacy=!order.replaces&&order.plan===plan&&["month","year"].includes(order.period)&&
+    order.amount===old*(order.period==="year"?10:1)*100
+  const base=plan==="studio"?order.manager_base??(legacy?old:quote.base):legacy?old:null
+  if(base==null)return quote
+  const price=base*(period==="year"?10:1)+quote.extra*(period==="year"?MANAGER_EXTRA_ANNUAL_GEL:MANAGER_EXTRA_MONTHLY_GEL)
+  return {...quote,price,amount:price*100,base:plan==="studio"?base:null}
 }
-
-export function capacity(plan:string) {
-  return SUBSCRIPTION_PLANS[plan as keyof typeof SUBSCRIPTION_PLANS]?.brandLimit ?? 0
+export function capacity(plan:string,extra=0){
+  const limit=SUBSCRIPTION_PLANS[plan as keyof typeof SUBSCRIPTION_PLANS]?.brandLimit??0
+  return limit+(plan==="studio"&&Number.isInteger(extra)&&extra>0&&extra<=6?extra:0)
+}
+export function nextExtra(m:Order){
+  return (m.next_plan??m.access_plan)==="studio" ? m.next_manager_extra??m.manager_extra??0 : 0
+}
+export function brandLimit(m:Membership){
+  return Math.min(capacity(m.access_plan,m.manager_extra),capacity(m.next_plan??m.access_plan,nextExtra(m)))
 }
 export function active(order?: Order | null) {
   return !!order && !order.demo_refund_at && !order.demo_expired_at && ["created","processing","approved"].includes(order.state)
@@ -50,13 +67,22 @@ export function active(order?: Order | null) {
 // Calculate in tetri, in whole remaining days, so the preview and checkout agree.
 // Never start a payment that might straddle a scheduled renewal.
 export function personal(m?:Order|null) {return m?.merchant_id==="bog"||m?.merchant_id==="grant"}
+export function changeQuote(m:Membership,choice:Choice,now=Date.now()){
+  if(personal(m)||m.state!=="approved"||m.demo_expired_at||m.demo_refund_at||m.refund_requested_at||
+    !Number.isFinite(now)||now<+m.cycle_start||now>=+m.cycle_end)return null
+  const old=contractSelection(m,m.access_plan,m.access_period)
+  const next=contractSelection(m,choice.plan,choice.period,choice.extra??0)
+  if(!old||!next||next.period!==old.period||next.amount<=old.amount||
+    capacity(next.plan,next.extra)<=capacity(old.plan,old.extra))return null
+  if(m.access_plan==="studio"&&(m.next_plan||m.next_period))return null
+  const days=Math.ceil((+m.cycle_end- +m.cycle_start)/86400000)
+  const remaining=Math.ceil((+m.cycle_end-now)/86400000)
+  if(days<1||days>366||remaining<1||remaining>days)return null
+  return {old,next,remaining,days,amount:Math.round((next.amount-old.amount)*remaining/days)}
+}
 export function upgradeAmount(m:Membership,choice:Choice,now=Date.now()) {
-  if(personal(m)||m.merchant_id==="pilot")return null
-  const old=contractSelection(m,m.access_plan,m.access_period), next=contractSelection(m,choice.plan,choice.period)
-  const remaining=m.cycle_end.getTime()-now
-  if (!next||!old||capacity(next.plan)<=capacity(old.plan)||next.period!==old.period||next.amount<=old.amount||remaining<=35*60000) return null
-  const days=(ms:number)=>Math.ceil(ms/86400000)
-  return Math.round((next.amount-old.amount)*days(remaining)/days(m.cycle_end.getTime()-m.cycle_start.getTime()))
+  if(m.merchant_id==="pilot"||+m.cycle_end-now<=35*60000)return null
+  return changeQuote(m,choice,now)?.amount??null
 }
 
 export async function serialized<T>(pool: Pool, workspace: string, fn: (db: PoolClient) => Promise<T>) {
@@ -120,7 +146,7 @@ export async function convertPilotAnnual(pool:Pool,owner:string,expected:AnnualC
       AND merchant_id='pilot' AND state='approved' AND demo_expired_at IS NULL AND demo_refund_at IS NULL
       AND cycle_start<=now() AND cycle_end>now() FOR UPDATE`,[expected.id,workspaceId])).rows[0]
     if(!m||m.access_plan!==expected.plan||m.cycle_start.toISOString()!==expected.start||
-      m.cycle_end.toISOString()!==expected.end||capacity(m.access_plan)<await brandCount(c,workspaceId))return false
+      m.cycle_end.toISOString()!==expected.end||brandLimit(m)<await brandCount(c,workspaceId))return false
     const conflict=await c.query(`SELECT 1 FROM sandbox_checkouts WHERE workspace_id=$1 AND state IN ('created','processing')
       UNION ALL SELECT 1 FROM personal_offers WHERE workspace_id=$1 AND
       (status IN ('processing','refund_pending','review') OR (status='active' AND ends_at>now()))
@@ -142,12 +168,12 @@ export async function convertPilotAnnual(pool:Pool,owner:string,expected:AnnualC
 
 // Explicit local opt-in only. Do not inspect a pending gateway order, even
 // when the merchant is unreachable. The user must resolve that order first.
-export async function startPilot(pool:Pool,userId:string,plan:string,period:string,renew=false):Promise<boolean>{
-  const q=selection(plan,period)
+export async function startPilot(pool:Pool,userId:string,plan:string,period:string,renew=false,extra:unknown=0):Promise<boolean>{
+  const q=selection(plan,period,extra)
   if(!q||typeof renew!=="boolean"||process.env.BILLING_MODE!=="flitt-sandbox")return false
   const {workspaceId}=await ensurePersonalWorkspace(pool,userId)
   return serialized(pool,workspaceId,async c=>{
-    if(!await pilotAllowed(c,workspaceId,userId)||capacity(plan)<await brandCount(c,workspaceId))return false
+    if(!await pilotAllowed(c,workspaceId,userId)||capacity(plan,q.extra)<await brandCount(c,workspaceId))return false
     const blocked=await c.query(`SELECT 1 FROM sandbox_checkouts WHERE workspace_id=$1 AND (
         state IN ('created','processing') OR (refund_requested_at IS NOT NULL AND demo_refund_at IS NULL)
         OR (state='approved' AND demo_expired_at IS NULL AND demo_refund_at IS NULL AND (cycle_end>now() OR demo_renew)))
@@ -159,10 +185,10 @@ export async function startPilot(pool:Pool,userId:string,plan:string,period:stri
     await c.query(`UPDATE sandbox_checkouts SET demo_expired_at=now(),token_box=NULL WHERE workspace_id=$1
       AND state='approved' AND demo_refund_at IS NULL AND demo_expired_at IS NULL AND cycle_end<=now() AND NOT demo_renew`,[workspaceId])
     await c.query(`INSERT INTO sandbox_checkouts(id,workspace_id,plan,period,amount,state,merchant_id,checked_at,
-      cycle_start,cycle_end,access_plan,access_period,demo_renew)
+      cycle_start,cycle_end,access_plan,access_period,demo_renew,manager_extra,manager_base)
       VALUES($1,$2,$3,$4,$5,'approved','pilot',now(),now(),
         ((now() AT TIME ZONE 'Asia/Tbilisi')+CASE WHEN $4='year' THEN interval '1 year' ELSE interval '1 month' END)
-          AT TIME ZONE 'Asia/Tbilisi',$3,$4,$6)`,["pilot-"+randomUUID(),workspaceId,plan,period,q.amount,renew])
+          AT TIME ZONE 'Asia/Tbilisi',$3,$4,$6,$7,$8)`,["pilot-"+randomUUID(),workspaceId,plan,period,q.amount,renew,q.extra,q.base])
     return true
   })
 }
@@ -189,7 +215,10 @@ export async function membership(c:PoolClient,workspace:string):Promise<Membersh
     access_plan=coalesce(next_plan,access_plan),access_period=coalesce(next_period,access_period),
     cycle_start=cycle_end,cycle_end=((cycle_end AT TIME ZONE 'Asia/Tbilisi')+
       CASE WHEN coalesce(next_period,access_period)='year' THEN interval '1 year' ELSE interval '1 month' END) AT TIME ZONE 'Asia/Tbilisi',
-    next_plan=NULL,next_period=NULL,previous_renew=NULL WHERE id=$1 RETURNING *`,[m.id])
+    manager_extra=CASE WHEN coalesce(next_plan,access_plan)='studio' THEN coalesce(next_manager_extra,manager_extra) ELSE 0 END,
+    manager_base=CASE WHEN coalesce(next_plan,access_plan)='studio' THEN $2::integer ELSE NULL END,
+    next_plan=NULL,next_period=NULL,next_manager_extra=NULL,previous_renew=NULL WHERE id=$1 RETURNING *`,
+    [m.id,contractSelection(m,m.next_plan??m.access_plan,"month",0)?.base??null])
   return renewed && renewed.cycle_end.getTime()>Date.now()?renewed:membership(c,workspace)
 }
 
@@ -247,7 +276,7 @@ export function sandboxStore(pool: Pool, api: Gateway = flitt) {
       }
       const legacy=last.merchant_id===flitt.legacyId
       const saved=last?.renewal_of||!last.replaces||current?.id===last.replaces?token??(last.renewal_of?last.token_box:null):null
-      const renew=state==="approved"&&(legacy?!!current?.demo_renew:!!(last.save_card&&saved))
+      const renew=state==="approved"&&(legacy?false:!!(last.save_card&&saved))
       last=(await c.query<Order>(`UPDATE sandbox_checkouts SET state=$1,checked_at=now(),url=CASE WHEN $1 IN ('created','processing') THEN url END,
         cycle_start=CASE WHEN $1='approved' THEN coalesce($3::timestamptz,now()) END,
         cycle_end=CASE WHEN $1='approved' THEN coalesce($4::timestamptz,now()+CASE WHEN period='year' THEN interval '1 year' ELSE interval '1 month' END) END,
@@ -279,7 +308,7 @@ export function sandboxStore(pool: Pool, api: Gateway = flitt) {
         s.checked_at,s.id LIMIT 1`,[owner])
       return rows[0]??null
     },
-    async manage(owner:string,id:string,action:string,choice?:Choice){
+    async manage(owner:string,id:string,action:string,choice?:Choice & {previous?:number;end?:string}){
       const {workspaceId}=await ensurePersonalWorkspace(pool,owner)
       return serialized(pool,workspaceId,async c=>{
         const {current,pending}=await inspect(c,workspaceId,false)
@@ -291,7 +320,7 @@ export function sandboxStore(pool: Pool, api: Gateway = flitt) {
           const result=await c.query(`WITH RECURSIVE chain AS (
             SELECT id,replaces FROM sandbox_checkouts WHERE id=$2 AND workspace_id=$3
             UNION ALL SELECT s.id,s.replaces FROM sandbox_checkouts s JOIN chain p ON s.id=p.replaces WHERE s.workspace_id=$3)
-            UPDATE sandbox_checkouts SET refund_requested_at=now(),demo_renew=false,next_plan=NULL,next_period=NULL,
+            UPDATE sandbox_checkouts SET refund_requested_at=now(),demo_renew=false,next_plan=NULL,next_period=NULL,next_manager_extra=NULL,
               token_box=NULL,demo_refund_at=CASE WHEN merchant_id IN ('1549901','pilot') THEN now() END
             WHERE id IN (SELECT id FROM chain) AND $1 IN (SELECT id FROM chain) AND $1=(
               SELECT id FROM sandbox_checkouts WHERE workspace_id=$3 AND cycle_start IS NOT NULL
@@ -301,15 +330,29 @@ export function sandboxStore(pool: Pool, api: Gateway = flitt) {
           return !!result.rowCount
         }
         if(current.id!==id || (current.next_plan&&action==="renew"))return false
+        if(action==="reduce"&&choice){
+          const q=contractSelection(current,choice.plan,choice.period,choice.extra)
+          if(!q||current.access_plan!=="studio"||q.plan!=="studio"||q.period!==current.access_period||
+             current.next_plan||current.next_period||q.extra>=(current.manager_extra??0)||
+             choice.previous!==current.manager_extra||choice.end!==current.cycle_end.toISOString()||
+             capacity(q.plan,q.extra)<await brandCount(c,workspaceId))return false
+          // Cancellation never opts the user into recurring billing.
+          await c.query(`UPDATE sandbox_checkouts SET previous_renew=demo_renew,
+            next_plan='studio',next_period=access_period,next_manager_extra=$2 WHERE id=$1`,[id,q.extra])
+          return true
+        }
         if(action==="schedule" && choice){
-          const q=selection(choice.plan,choice.period)
-          if(!q||capacity(q.plan)<await brandCount(c,workspaceId)||(current.merchant_id!=="pilot"&&capacity(q.plan)>capacity(current.access_plan))
-            ||(q.plan===current.access_plan&&q.period===current.access_period))return false
-          await c.query("UPDATE sandbox_checkouts SET previous_renew=coalesce(previous_renew,demo_renew),next_plan=$2,next_period=$3,demo_renew=true WHERE id=$1",[id,q.plan,q.period])
+          const q=contractSelection(current,choice.plan,choice.period,choice.extra)
+          if(!q||capacity(q.plan,q.extra)<await brandCount(c,workspaceId)||
+            (current.merchant_id!=="pilot"&&capacity(q.plan,q.extra)>capacity(current.access_plan,current.manager_extra))||
+            (q.plan===current.access_plan&&(q.period===current.access_period||q.extra!==(current.manager_extra??0)))||
+            (current.access_plan==="studio"&&current.next_plan))return false
+          await c.query("UPDATE sandbox_checkouts SET previous_renew=coalesce(previous_renew,demo_renew),next_plan=$2,next_period=$3,next_manager_extra=$4,demo_renew=true WHERE id=$1",
+            [id,q.plan,q.period,q.plan==="studio"?q.extra:null])
           return true
         }
         if(!["renew","stop","undo"].includes(action))return false
-        await c.query(`UPDATE sandbox_checkouts SET demo_renew=CASE WHEN $2='undo' THEN coalesce(previous_renew,demo_renew) ELSE $2='renew' END,previous_renew=NULL,next_plan=NULL,next_period=NULL WHERE id=$1`,[id,action])
+        await c.query(`UPDATE sandbox_checkouts SET demo_renew=CASE WHEN $2='undo' THEN coalesce(previous_renew,demo_renew) ELSE $2='renew' END,previous_renew=NULL,next_plan=NULL,next_period=NULL,next_manager_extra=NULL WHERE id=$1`,[id,action])
         return true
       })
     },
@@ -344,11 +387,11 @@ export function sandboxStore(pool: Pool, api: Gateway = flitt) {
           if(await flitt.status(source)!=="approved")return null
         }
         if((await c.query("SELECT 1 FROM sandbox_checkouts WHERE workspace_id=$1 AND state IN ('created','processing')",[workspace])).rowCount)return null
-        const q=contractSelection(source,source.next_plan??source.access_plan,source.next_period??source.access_period)
-        if(!q||capacity(q.plan)<await brandCount(c,workspace))return null
-        const {rows:[order]}=await c.query<Order>(`INSERT INTO sandbox_checkouts(id,workspace_id,plan,period,amount,state,merchant_id,renewal_of,save_card,token_box,token_source)
-          VALUES($1,$2,$3,$4,$5,'processing',$6,$7,true,$8,$9) RETURNING *`,["unda-"+randomUUID(),workspace,q.plan,q.period,q.amount,
-          source.merchant_id,source.id,source.token_box,source.token_source??source.id])
+        const q=contractSelection(source,source.next_plan??source.access_plan,source.next_period??source.access_period,nextExtra(source))
+        if(!q||capacity(q.plan,q.extra)<await brandCount(c,workspace))return null
+        const {rows:[order]}=await c.query<Order>(`INSERT INTO sandbox_checkouts(id,workspace_id,plan,period,amount,state,merchant_id,renewal_of,save_card,token_box,token_source,manager_extra,manager_base)
+          VALUES($1,$2,$3,$4,$5,'processing',$6,$7,true,$8,$9,$10,$11) RETURNING *`,["unda-"+randomUUID(),workspace,q.plan,q.period,q.amount,
+          source.merchant_id,source.id,source.token_box,source.token_source??source.id,q.extra,q.base])
         await c.query("UPDATE sandbox_checkouts SET demo_expired_at=now(),demo_renew=false,token_box=NULL WHERE id=$1",[source.id])
         return {source,order:order!}
       })
@@ -364,18 +407,19 @@ export function sandboxStore(pool: Pool, api: Gateway = flitt) {
       if(found)await serialized(pool,found.workspace_id,c=>inspect(c,found.workspace_id,true))
     },
     async begin(owner:string,choice:Choice,expected?:{id:string;amount:number;save?:boolean}){
-      const q=selection(choice.plan,choice.period)
-      if(!q)throw Error("Invalid plan")
+      if(!selection(choice.plan,choice.period,choice.extra))throw Error("Invalid plan")
       const {workspaceId}=await ensurePersonalWorkspace(pool,owner)
       return serialized(pool,workspaceId,async c=>{
         if((await c.query("SELECT 1 FROM personal_offers WHERE workspace_id=$1 AND status='processing'",[workspaceId])).rowCount)return null
         if(expected?.save&&!await renewalReady(c))return null
         const {pending,current}=await inspect(c,workspaceId,true)
+        const q=contractSelection(current,choice.plan,choice.period,choice.extra??0)
+        if(!q||personal(current))return null
         if((await c.query(`SELECT 1 FROM sandbox_checkouts WHERE workspace_id=$1 AND merchant_id='pilot'
           AND demo_refund_at IS NULL AND demo_expired_at IS NULL AND cycle_end>now()`,[workspaceId])).rowCount)return null
         if(pending){
           if(pending.save_card&&(!expected?.save||!await renewalReady(c)))return null
-          if(pending.state==="created"&&pending.url&&pending.plan===q.plan&&pending.period===q.period&&(!expected||(pending.amount===expected.amount&&(pending.replaces??"")===expected.id)))return flitt.checkedUrl(pending.url)
+          if(pending.state==="created"&&pending.url&&pending.plan===q.plan&&pending.period===q.period&&(pending.manager_extra??0)===q.extra&&(!expected||(pending.amount===expected.amount&&(pending.replaces??"")===expected.id)))return flitt.checkedUrl(pending.url)
           return null
         }
         if(current?.refund_requested_at||(await c.query(`SELECT 1 FROM sandbox_checkouts WHERE workspace_id=$1 AND
@@ -383,7 +427,7 @@ export function sandboxStore(pool: Pool, api: Gateway = flitt) {
            (demo_renew AND cycle_end<=now() AND demo_expired_at IS NULL AND demo_refund_at IS NULL))`,[workspaceId])).rowCount)return null
         const amount=current?upgradeAmount(current,q):q.amount
         if(!amount || (current&&!expected)|| (expected&&(expected.id!==(current?.id??"")||expected.amount!==amount)))return null
-        if(capacity(q.plan)<await brandCount(c,workspaceId))return null
+        if(capacity(q.plan,q.extra)<await brandCount(c,workspaceId))return null
         const {rowCount}=await c.query("SELECT 1 FROM sandbox_checkouts WHERE workspace_id=$1 AND created_at>now()-interval '1 hour' LIMIT 5",[workspaceId])
         if(rowCount===5)return "limit"
         const id="unda-"+randomUUID()
@@ -391,8 +435,8 @@ export function sandboxStore(pool: Pool, api: Gateway = flitt) {
         const save=!!expected?.save
         const {url,pid}=await api.checkout(id,{...q,amount},{save})
         const target=flitt.checkedUrl(url)
-        await c.query(`INSERT INTO sandbox_checkouts(id,workspace_id,plan,period,amount,pid,url,state,replaces,merchant_id,save_card)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,'created',$8,$9,$10)`,[id,workspaceId,q.plan,q.period,amount,pid,target,current?.id,mid,save])
+        await c.query(`INSERT INTO sandbox_checkouts(id,workspace_id,plan,period,amount,pid,url,state,replaces,merchant_id,save_card,manager_extra,manager_base)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,'created',$8,$9,$10,$11,$12)`,[id,workspaceId,q.plan,q.period,amount,pid,target,current?.id,mid,save,q.extra,q.base])
         return target
       })
     },
@@ -417,4 +461,43 @@ export function validWebsite(website:string){
   if(!website)return true
   try { const u=new URL(website); return ["http:","https:"].includes(u.protocol)&&!u.username&&!u.password }
   catch {return false}
+}
+
+type SlotConfirmation={
+  id:string;plan:string;period:string;extra:number;previous:number;amount:number
+  start:string;end:string;renew:boolean
+}
+// Cardless pilot only. Preserve the original receipt and cycle anchor. An
+// increase needs its own confirmation including the new renewal amount.
+export async function addPilotSlots(pool:Pool,owner:string,expected:SlotConfirmation) {
+  if(process.env.BILLING_MODE!=="flitt-sandbox"||!expected.id.startsWith("pilot-")||
+     typeof expected.renew!=="boolean"||!Number.isSafeInteger(expected.amount))return false
+  const {workspaceId}=await ensurePersonalWorkspace(pool,owner)
+  return serialized(pool,workspaceId,async c=>{
+    if(!await pilotAllowed(c,workspaceId,owner))return false
+    const m=(await c.query<Membership>(`SELECT * FROM sandbox_checkouts WHERE id=$1 AND workspace_id=$2
+      AND merchant_id='pilot' AND state='approved' AND access_plan='studio'
+      AND demo_expired_at IS NULL AND demo_refund_at IS NULL AND refund_requested_at IS NULL
+      AND cycle_start<=now() AND cycle_end>now() FOR UPDATE`,[expected.id,workspaceId])).rows[0]
+    if(!m||m.manager_extra!==expected.previous||m.cycle_start.toISOString()!==expected.start||
+      m.cycle_end.toISOString()!==expected.end||m.next_plan||m.next_period)return false
+    const conflict=await c.query(`SELECT 1 FROM sandbox_checkouts WHERE workspace_id=$1 AND state IN ('created','processing')
+      UNION ALL SELECT 1 FROM personal_offers WHERE workspace_id=$1 AND
+      (status IN ('processing','refund_pending','review') OR (status='active' AND ends_at>now()))
+      UNION ALL SELECT 1 FROM workspace_subscriptions WHERE workspace_id=$1 AND expires_at>now()`,[workspaceId])
+    if(conflict.rowCount)return false
+    const quote=changeQuote(m,expected)
+    if(!quote||quote.amount!==expected.amount||!["studio","agency"].includes(quote.next.plan))return false
+    const {old,next,days,remaining,amount}=quote
+    const limit=capacity(next.plan,next.extra)
+    if(limit<await brandCount(c,workspaceId))return false
+    const receipt=await c.query(`INSERT INTO sandbox_manager_changes
+      (checkout_id,cycle_start,cycle_end,old_limit,new_limit,days,remaining,amount,renew)
+      SELECT id,cycle_start,cycle_end,$2,$3,$4,$5,$6,$7 FROM sandbox_checkouts WHERE id=$1
+      ON CONFLICT DO NOTHING`,[m.id,capacity(old.plan,old.extra),limit,days,remaining,amount,expected.renew])
+    if(receipt.rowCount!==1)return false
+    await c.query(`UPDATE sandbox_checkouts SET manager_extra=$2,manager_base=$3,access_plan=$4,
+      demo_renew=$5,previous_renew=NULL WHERE id=$1`,[m.id,next.extra,next.base,next.plan,expected.renew])
+    return true
+  })
 }
