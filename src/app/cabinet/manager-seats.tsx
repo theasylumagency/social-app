@@ -38,9 +38,9 @@ export function ManagerSeats({m,count,readAt,actor,requested}:{
         <button className="cab-button" name="action" value="undo">დაგეგმილი ცვლილების გაუქმება</button>
       </form>
     </div>:<>
-      <nav className="cab-actions" aria-label="რამდენი ბრენდის მართვა გსურს?">
+      <nav className="cab-actions" style={{display:"flex",flexWrap:"wrap",gap:"0.5rem"}} aria-label="რამდენი ბრენდის მართვა გსურს?">
         {Array.from({length:8},(_,i)=>i+3).map(n=>
-          <Link key={n} className={selected===n?"cab-button":""} href={target(n)} prefetch={false}
+          <Link key={n} className={selected===n?"cab-button":""} style={{display:"inline-flex",minWidth:42,minHeight:42,padding:8,justifyContent:"center",alignItems:"center",border:"1px solid currentColor",borderRadius:10}} href={target(n)} prefetch={false}
             aria-label={n+" ბრენდი"+(n===10?" · Agency":"")} aria-current={selected===n?"true":undefined}>{n}</Link>)}
       </nav>
       {current===selected?<div className="cab-actions">
@@ -66,13 +66,13 @@ export function ManagerSeats({m,count,readAt,actor,requested}:{
         :<form method="post" action="/sandbox/manage" className="vc-stack">
           {fields}
           <input type="hidden" name="action" value="reduce"/>
-          <p>გაუქმდება {current-selected} დამატებითი ადგილი მიმდინარე პერიოდის ბოლოს ({end}). დღევანდელი გადახდა და კრედიტები უცვლელია. {m.demo_renew?"შემდეგი განახლებისას გადაიხდი "+price(q.amount)+".":"ავტომატური განახლება გამორთული დარჩება."}</p>
+          <p>გაუქმდება {current-selected} დამატებითი ადგილი მიმდინარე პერიოდის ბოლოს ({end}). მიმდინარე პერიოდის საფასური და კრედიტები უცვლელია. {m.demo_renew?"შემდეგი განახლებისას გადაიხდი "+price(q.amount)+".":"ავტომატური განახლება გამორთული დარჩება."}</p>
           <div><button className="cab-button" name="confirm" value="reduce">გაუქმების დაგეგმვა</button></div>
         </form>}
         <Link href={target(current)}>უკან</Link>
       </div>}
     </>}
     {count<current&&(!next||count<capacity(next.plan,next.extra))&&<Link href={brand+"&add=1#profile"}>ბრენდის დამატება თავისუფალ ადგილზე →</Link>}
-    <small>კლიენტის შესაცვლელად გადაიტანე მისი ბრენდი <Link href={brand+"#my-brands"}>არქივში</Link>. ადგილი გათავისუფლდება და ახალი ბრენდის დამატება ხელახლა არ დაგერიცხება.</small>
+    <small>კლიენტის შესაცვლელად გადაიტანე მისი ბრენდი <Link href={brand+"#my-brands"}>არქივში</Link>. ადგილი გათავისუფლდება და ახალი ბრენდის დამატება უფასო იქნება.</small>
   </section>
 }

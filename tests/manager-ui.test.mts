@@ -72,3 +72,13 @@ test("a protected base survives a prorated charge, cancellation and conversion. 
   assert.equal(changeQuote(m,choice,+m.cycle_end),null)
   assert.equal(upgradeAmount(m,choice,+m.cycle_end-10*60000),null)
 })
+
+test("a pilot who selects six brands keeps that price through the final activation form",()=>{
+  const pick=selection("studio","month",3)!
+  const html=renderToStaticMarkup(createElement(Subscription,{
+    current:null,readAt:at,last:null,first:null,pending:null,count:0,pick,query:{period:"month"},pilotActor:"operator"
+  }))
+  assert.match(html,/name="extra" value="3"/)
+  assert.match(html,/1299 ₾/)
+  assert.match(html,/plan=studio&amp;period=month&amp;extra=3#pilot/)
+})

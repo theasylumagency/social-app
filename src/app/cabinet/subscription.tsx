@@ -45,7 +45,7 @@ function AnnualPilot({m,actor,quote,open}:{m:Membership;actor:string;quote:NonNu
 type Props={pilotActor?:string;readAt:number;current:Membership|null;pending:Order|null;last:Order|null;first:Order|null;count:number;hasStudy?:boolean;canStartStudy?:boolean;
   pick:ReturnType<typeof selection>;query:{slots?:string;period?:string;issue?:string;saved?:string}}
 export function Subscription({pilotActor="",readAt,current:m,pending,last,first,count,pick,query,hasStudy=false,canStartStudy=false}:Props){
-  const period=["month","year"].includes(query.period??"")?query.period!:m?.access_period??"month"
+  const period=query.period==="year"||query.period==="month"?query.period:m?.access_period??"month"
   const legacy=m?.merchant_id==="1549901"
   const pilot=m?.merchant_id==="pilot"
   const canRenew=pilot||legacy||!!m?.token_box
@@ -56,8 +56,8 @@ export function Subscription({pilotActor="",readAt,current:m,pending,last,first,
   const manager=m?.access_plan==="studio"&&!personal(m)
   const requested=typeof query.slots==="string"&&/^(?:[3-9]|10)$/.test(query.slots)?Number(query.slots):
     pick?.plan==="studio"&&pick.extra?3+pick.extra:0
-  const extra=manager?m.manager_extra??0:pick?.plan==="studio"?pick.extra:Math.max(0,Math.min(count-3,6))
-  const selected=selection("studio",period,extra)!
+  const extra=manager?m.manager_extra??0:pick?pick.extra:Math.max(0,Math.min(count-3,6))
+  const selected=selection("studio",period,extra)??selection("studio","month",0)!
   const preserve=extra?"&plan=studio&extra="+extra:""
   const deadline=first?.checked_at?new Date(first.checked_at.getTime()+30*86400000):null
   // Free never creates a checkout or replaces a paid contract. Expired subscribers
@@ -70,7 +70,7 @@ export function Subscription({pilotActor="",readAt,current:m,pending,last,first,
           :"უფასოდ მიიღებ ერთი ბრენდის კვლევას, სტრატეგიას და ერთი პოსტის ტექსტს ვიზუალის იდეით. კვირის გეგმა და დანარჩენი პოსტები ფასიან ტარიფებში შედის."
         :"Flitt-ის სატესტო ბარათით თანხა არ ჩამოგეჭრება. ტარიფის ცვლილება შენს სამუშაო სივრცეზე აისახება."}</p></div>
     {query.issue==="stale"&&<p role="alert" className="cab-alert">ცვლილება ვერ შესრულდა. შეამოწმე მიმდინარე ტარიფი და შეკვეთის სტატუსი.</p>}
-    {query.saved==="slots"&&<p role="status" className="cab-notice">ადგილები დაემატა. <Link href="/cabinet?tab=brand&add=1#profile">დაამატე ბრენდი →</Link></p>}
+    {m&&query.saved==="slots"&&<p role="status" className="cab-notice">ადგილები დაემატა. <Link href="/cabinet?tab=brand&add=1#profile">დაამატე ბრენდი →</Link></p>}
     {query.saved==="reduced"&&next&&<p role="status" className="cab-notice">შემცირება დაგეგმილია. მიმდინარე პერიოდის საფასური უცვლელია.</p>}
     {query.saved==="year"&&pilot&&active?.period==="year"&&<p role="status" className="cab-notice">წლიური გამოწერა ჩაირთო. დარჩენილი დღეების ღირებულება ჩაგეთვალა. ბარათიდან თანხა არ ჩამოგჭრია.</p>}
     {query.saved==="1"&&<p role="status" className="cab-notice">გამოწერა განახლდა. შენახული მონაცემები შენთან რჩება.</p>}
@@ -154,7 +154,7 @@ export function Subscription({pilotActor="",readAt,current:m,pending,last,first,
             manager&&next?<Link href="#manager-seats">დაგეგმილი ცვლილება</Link>:
             count>capacity(plan,q.extra)?<p className="cab-help">აქტიურია {count} ბრენდი. ჯერ გადაიტანე ზედმეტი ბრენდები <Link href="/cabinet?tab=brand">არქივში</Link>.</p>:
             annual&&active?.plan===plan&&period==="year"?<Link className="cab-button" href={manage+"&period=year#annual"}>დღესვე გადასვლა · {money(annual.amount)} →</Link>:
-            !m&&pilotActor?<Link className="cab-button" href={manage+"&plan="+q.plan+"&period="+period+"#pilot"}>პილოტში არჩევა →</Link>:
+            !m&&pilotActor?<Link className="cab-button" href={manage+"&plan="+q.plan+"&period="+period+(q.extra?"&extra="+q.extra:"")+"#pilot"}>პილოტში არჩევა →</Link>:
             !m?<PlanLink href={checkout(q)} plan={plan} label={q.name+" · "+q.price+" ₾ "+fee(period)+" · არჩევა"}>არჩევა →</PlanLink>:higher&&!pilot?
               diff?<><p className="cab-help">დარჩენილი პერიოდის სხვაობა <b>{(diff/100).toFixed(2)} ₾</b></p><PlanLink href={checkout(q)} plan={plan}>გაზრდა →</PlanLink></>:
               <p className="cab-help">{m.access_period!==period?"ჯერ გაზარდე ტარიფი მიმდინარე პერიოდით, შემდეგ შეცვალე პერიოდი.":"გაზრდა შესაძლებელი იქნება განახლების შემდეგ."}</p>:
@@ -166,7 +166,7 @@ export function Subscription({pilotActor="",readAt,current:m,pending,last,first,
       })}</div>
       {compareFree&&<><p className="cab-help">Flitt-ის სატესტო ბარათით თანხა არ ჩამოგეჭრება. პერსონალური შეთავაზების საფასურს საქართველოს ბანკის გვერდზე ერთჯერადად იხდი.</p>
         <SiteBenefit period={period}/></>}
-      {m&&pilot&&<p className="cab-help plan-foot">თვიურიდან იმავე ტარიფის წლიურ გამოწერაზე გადასვლა შეგიძლია დღესვე. ტარიფის სხვა ცვლილებები მომდევნო პერიოდიდან იმოქმედებს.</p>}
+      {m&&pilot&&<p className="cab-help plan-foot">თვიურიდან იმავე ტარიფის წლიურ გამოწერაზე გადასვლა შეგიძლია დღესვე. დამატებითი ადგილები დადასტურებისთანავე ჩაირთვება. დაგეგმილი შემცირება მომდევნო პერიოდიდან იმოქმედებს.</p>}
       {m&&!pilot&&<p className="cab-help plan-foot">გაზარდე ტარიფი გადახდის დადასტურებისთანავე. შემცირება და პერიოდის შეცვლა შემდეგი განახლებიდან იმოქმედებს. ბრენდები და მათი მონაცემები შენარჩუნდება.</p>}
     </section>
     {m&&!pending&&!refundPending&&<section className="cab-panel"><h2>ავტომატური განახლება</h2>

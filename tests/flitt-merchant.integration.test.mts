@@ -4,7 +4,8 @@ import {readdir,readFile} from "node:fs/promises"
 import test from "node:test"
 import {Pool} from "pg"
 import * as gateway from "../src/lib/billing/flitt.mjs"
-import {sandboxStore} from "../src/lib/billing/orders"
+import {changeQuote,sandboxStore,type Membership} from "../src/lib/billing/orders"
+import {readVisualWallet} from "../src/infrastructure/postgres/visual-credit-store"
 import {receive} from "../src/lib/billing/events"
 const mid="9000097"
 process.env.FLITT_TEST_ID=mid
@@ -53,8 +54,7 @@ test("a signed LIVE or ambiguous response cannot expose checkout, renew, or acti
   try{await assert.rejects(gateway.testModeProbe(),/configuration/)}finally{process.env.BILLING_MODE="flitt-sandbox"}
   assert.equal(api.requests.filter(x=>x.url.endsWith("/recurring")).length,0)
 })
-test("merchant switch, signed callbacks, consent, disputes, renewal race and refund", {skip:!process.env.DATABASE_URL},async t=>{
-  const {requests,orders}=provider(t)
+async function isolated(t:import("node:test").TestContext){
   const db=new Pool({connectionString:process.env.DATABASE_URL})
   const schema="flitt_test_"+randomUUID().replaceAll("-","")
   await db.query("CREATE SCHEMA "+schema)
@@ -67,6 +67,11 @@ test("merchant switch, signed callbacks, consent, disputes, renewal race and ref
   for(const id of ["a","b","c"]){
     await pool.query('INSERT INTO auth_user(id,name,email,"emailVerified") VALUES($1,$1,$2,true)',[id,id+"@example.test"])
   }
+  return pool
+}
+test("merchant switch, signed callbacks, consent, disputes, renewal race and refund", {skip:!process.env.DATABASE_URL},async t=>{
+  const {requests,orders}=provider(t)
+  const pool=await isolated(t)
   const store=sandboxStore(pool)
   const pay=async(owner:string,save:boolean)=>{
     const url=await store.begin(owner,{plan:"solo",period:"month"},{id:"",amount:34900,save})
@@ -135,4 +140,50 @@ test("merchant switch, signed callbacks, consent, disputes, renewal race and ref
   await pool.query("UPDATE sandbox_checkouts SET cycle_end=now()-interval '1 second' WHERE id=$1",[c.id])
   assert.equal(await store.renewDue(c.workspace_id),false)
   assert.equal((await store.account("c")).current,null)
+})
+
+test("Mock Flitt Manager extended online with explicit renewal, reduction and next bill", {skip:!process.env.DATABASE_URL},async t=>{
+  const {orders,requests}=provider(t)
+  const pool=await isolated(t)
+  const qa="unda-qa-"+randomUUID()
+  await pool.query(`INSERT INTO flitt_test_checks(id,merchant_id,amount,scenario,receipt,callback_seen,batch_id)
+    VALUES ($1,$2,100,'rebill','reversed',true,$3)`,[qa,mid,randomUUID()])
+  await pool.query(`INSERT INTO flitt_test_events(event_digest,category,merchant_id,order_id,event_status,processed_at)
+    VALUES ('test','subscription',$1,$2,'approved',now())`,[mid,qa])
+  const store=sandboxStore(pool)
+  async function pay(extra:number,previous:Membership|null=null){
+    const plan={plan:"studio",period:"month",extra}
+    const amount=previous ? changeQuote(previous,plan)!.amount : 69900+extra*20000
+    const url=await store.begin("a",plan,{id:previous?.id??"",amount,save:true})
+    assert.ok(url)
+    const order=(await store.account("a")).pending!
+    assert.equal(order.amount,amount)
+    const remote=orders.get(order.id)
+    assert.ok(remote)
+    remote.order_status="approved"
+    remote.rectoken="a-test-only-mocked-recurring-token"
+    await store.notify(order.id)
+    const current=(await store.account("a")).current!
+    assert.equal(current.manager_extra,extra)
+    assert.equal(current.demo_renew,true)
+    return current
+  }
+  const m=await pay(1)
+  await pool.query("UPDATE sandbox_checkouts SET cycle_start=now()-interval '15 days 5 hours',cycle_end=now()+interval '14 days 19 hours' WHERE id=$1",[m.id])
+  const owner={userId:"a",workspaceId:m.workspace_id}
+  const lower=(await store.account("a")).current!
+  assert.equal((await readVisualWallet(pool,owner)).availableCredits,65)
+  const higher=await pay(6,lower)
+  assert.equal(higher.amount,50000)
+  assert.equal((await readVisualWallet(pool,owner)).availableCredits,140)
+  const reduce={plan:"studio",period:"month",extra:4,previous:6,end:higher.cycle_end.toISOString()}
+  assert.ok(await store.manage("a",higher.id,"reduce",reduce))
+  assert.equal((await readVisualWallet(pool,owner)).availableCredits,140)
+  await pool.query("UPDATE sandbox_checkouts SET cycle_end=now()-interval '1 second' WHERE id=$1",[higher.id])
+  assert.ok(await store.renewDue(m.workspace_id))
+  const renewal=(await store.account("a")).current!
+  assert.equal(renewal.manager_extra,4)
+  assert.equal(renewal.amount,149900)
+  assert.equal((await readVisualWallet(pool,owner)).availableCredits,110)
+  assert.equal(requests.filter(r=>r.url.endsWith("/recurring")).length,1)
 })
