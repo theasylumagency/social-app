@@ -13,12 +13,12 @@ export type PostCadence = { facebook: number; instagram: number; linkedin?: numb
 export function cadenceTotal(counts: PostCadence) {
   return SOCIAL_CHANNELS.reduce((sum, channel) => sum + (counts[channel] ?? 0), 0)
 }
-export const MAX_POSTS_PER_CHANNEL = 5
 export function isPostCadence(value: unknown): value is PostCadence {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false
   const v = value as Record<string, unknown>
   return Object.keys(v).every(key => SOCIAL_CHANNELS.some(channel => channel === key))
-    && [v.facebook, v.instagram, ...("linkedin" in v ? [v.linkedin] : [])].every((n) => typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= MAX_POSTS_PER_CHANNEL)
+    && [v.facebook, v.instagram, ...("linkedin" in v ? [v.linkedin] : [])].every((n) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0)
+    && Number.isSafeInteger(cadenceTotal(v as PostCadence))
 }
 export function countPostChannels(posts: PostOutline[]): PostCadence {
   return posts.reduce<Record<PostChannel, number>>((n, p) => { for (const c of p.channels) n[c.channel]++; return n }, { facebook: 0, instagram: 0, linkedin: 0 })
@@ -53,7 +53,9 @@ export type PostSchedule = { summary: string; cadenceReason: string; channelReas
 export type PostsReview = { summary: string; issues: { postKey: string; severity: "blocking" | "advisory"; message: string }[]; editorial?: PostEditorialReview; creative?: CreativeReview }
 export type PostRepairFeedback = { issues: PostsReview["issues"]; instructions: string[] }
 export type PostsPayload = { outline: PostSchedule | null; copies: Record<string, PostCopy>; repairDrafts?: Record<string, PostCopy>; review: PostsReview | null; repairs: number; cadence?: PostCadence
-  /** A durable channel decision, made before formats and individual post briefs. */
+  /** Private checkpoints. Neither is an executable schedule or a completed review. */
+  scheduleProgress?: PostSchedule
+  reviewProgress?: { completed: number; review: PostsReview }
   /** Creative selection and schedule finished. Explicit paid action required before writing. */
   outlineOnly?: boolean
   channelPlan?: WeeklyChannelPlan
@@ -117,12 +119,12 @@ const str = (maxLength = 1000, minLength = 1) => ({ type: "string", minLength, m
 const list = (items: JsonSchema, minItems = 0, maxItems = 6) => ({ type: "array", items, minItems, maxItems })
 const obj = (properties: Record<string, JsonSchema>): JsonSchema => ({ type: "object", additionalProperties: false, properties, required: Object.keys(properties) })
 const enumeration = (...values: string[]) => ({ type: "string", enum: values })
-export const POST_SCHEDULE_SCHEMA = obj({ summary: str(250), cadenceReason: str(650), channelReason: str(650), posts: list(obj({
+export const POST_SCHEDULE_SCHEMA = obj({ summary: str(250), cadenceReason: str(650), channelReason: str(650), posts: { type: "array", minItems: 1, items: obj({
   contrast: PRODUCT_CONTRAST_SCHEMA, directionKey: str(10), dayOffset: { type: "integer", minimum: 0, maximum: 6 }, title: str(130), why: str(500), format: enumeration("text", "image", "carousel", "story", "reel"),
   channels: list(obj({ channel: enumeration(...SOCIAL_CHANNELS), reason: str(350) }), 1, 3),
   brief: obj({ job: str(400), takeaway: str(400), points: list(str(400), 2, 5), mustNotSay: list(str(350), 1, 6) }),
   visual: obj({ source: enumeration("none", "client_original", "illustrative"), kind: enumeration("none", "graphic", "photo", "slides", "video"), description: str(900), aspectRatio: enumeration("none", "1:1", "4:5", "9:16"), frames: list(str(400), 0, 6) }),
-}), 1, MAX_POSTS_PER_CHANNEL * SOCIAL_CHANNELS.length) })
+}) } })
 export const POST_COPY_SCHEMA = obj({ variants: list(obj({ channel: enumeration(...SOCIAL_CHANNELS), caption: str(3000, 0), frames: list(obj({ heading: str(160, 0), body: str(500) }), 0, 6), script: str(1800, 0), onScreenText: list(str(180), 0, 6) }), 1, 3) })
 
 /** A planner may set aside every new idea. Preserve existing selection contracts. */
@@ -190,7 +192,7 @@ export function validatePostConsiderations(kept: readonly PostOutline[], additio
   return errors
 }
 
-export function independentPostScheduleSchema(creative?: CreativeExploration | null, hasConditions = false, f1 = false): JsonSchema {
+export function independentPostScheduleSchema(creative?: CreativeExploration | null, hasConditions = false, f1 = false, additions?: number): JsonSchema {
   const schema = creative ? creativePostScheduleSchema(creative.directions, creative.mode === "open") : structuredClone(POST_SCHEDULE_SCHEMA)
   const properties = schema.properties as Record<string, JsonSchema>
   const post = properties.posts!.items as { properties: Record<string, JsonSchema>; required: string[] }
@@ -202,10 +204,11 @@ export function independentPostScheduleSchema(creative?: CreativeExploration | n
     post.properties.preparationFallback = { type: ["string", "null"], maxLength: 650 }
     post.required.push("preparationFallback")
   }
+  if (additions !== undefined) Object.assign(properties.posts!, { minItems: additions, maxItems: additions })
   post.properties.channels = { ...post.properties.channels, minItems: 1, maxItems: 1 }
   return schema
 }
-export const POSTS_REVIEW_SCHEMA = obj({ summary: str(600), issues: list(obj({ postKey: str(10), severity: enumeration("blocking", "advisory"), message: str(650) }), 0, 10) })
+export const POSTS_REVIEW_SCHEMA = obj({ summary: str(600), issues: list(obj({ postKey: str(17), severity: enumeration("blocking", "advisory"), message: str(650) }), 0, 10) })
 
 export function validatePostSchedule(value: PostSchedule, directions: string[]): string[] {
   const errors: string[] = []

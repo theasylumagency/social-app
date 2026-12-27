@@ -82,9 +82,13 @@ export async function readPlanningView(pool: Pool, ownerId: string, brandId: str
   const previousId = approved.rows[0]?.id
   const [approvedPosts, approvedAssets] = previousId && previousId !== run?.id ? await Promise.all([readWeeklyPosts(pool, ownerId, previousId), listPostAssets(pool, ownerId, previousId)]) : [null, []]
   const preparation = run && posts ? preparationView(run, posts.payload, assets) : []
-  // The raw creative notebook stays server-side, including on an in-flight retry.
-  if (posts) delete posts.payload.team
-  if (approvedPosts) delete approvedPosts.payload.team
+  // A partly planned or reviewed week is not a client-facing result.
+  for (const batch of [posts, approvedPosts]) {
+    if (!batch) continue
+    delete batch.payload.team
+    delete batch.payload.scheduleProgress
+    delete batch.payload.reviewProgress
+  }
   return { run, posts, assets, preparation, approvedPosts, approvedAssets, approved: approved.rows[0] ? fromRow(approved.rows[0]) : null, history: history.rows.map((r) => ({ id: r.id, version: r.version, status: r.status, updatedAt: r.updated_at.toISOString(), objective: r.objective })), basis: foundation, stale: !!run && (run.payload.socialStrategy?.id !== strategy.active?.id || !run.payload.socialStrategy || run.payload.basis.sessionId !== foundation?.sessionId || run.payload.basis.revision !== foundation.revision) }
 }
 
@@ -176,7 +180,7 @@ export async function revertContextualPlanningRevision(c: PoolClient, ownerId: s
 
 /** A cadence edit versions the plan but never re-runs brand discovery or strategy. */
 export async function changeWeeklyCadence(pool: Pool, ownerId: string, id: string, parentId: string, version: number, cadence: PostCadence): Promise<PlanningRun> {
-  if (!isDiscoveryId(id) || !isDiscoveryId(parentId) || !isPostCadence(cadence)) throw Error("თითოეულ არხზე აირჩიეთ 0–5 პოსტი.")
+  if (!isDiscoveryId(id) || !isDiscoveryId(parentId) || !isPostCadence(cadence)) throw Error("თითოეული არხისთვის მიუთითეთ ნული ან დადებითი მთელი რიცხვი.")
   const preview = await readPlanningRun(pool, ownerId, parentId)
   if (!preview) throw Error("გეგმა ვერ მოიძებნა.")
   return transaction(pool, async (c) => {

@@ -1,3 +1,4 @@
+import { isWeeklyPostKey } from "../../blueprints/social/weekly-planning/post-key"
 import { VisualError } from "./policy"
 import type { VisualInput } from "./types"
 
@@ -18,7 +19,7 @@ export function parseVisualInput(value: unknown): VisualInput {
   if (v.target !== undefined) {
     if (!v.target || typeof v.target !== "object" || Array.isArray(v.target)) throw invalid()
     const t = v.target as Record<string, unknown>
-    if (!visualUuid(t.runId) || typeof t.postKey !== "string" || !/^p([1-9]|1[0-5])$/.test(t.postKey) || typeof t.slot !== "number" || !Number.isInteger(t.slot) || t.slot < 0 || t.slot > 5) throw invalid()
+    if (!visualUuid(t.runId) || !isWeeklyPostKey(t.postKey) || typeof t.slot !== "number" || !Number.isInteger(t.slot) || t.slot < 0 || t.slot > 5) throw invalid()
     target = { runId: t.runId, postKey: t.postKey, slot: t.slot }
   }
   return { requestId: v.requestId, ...(project ? { project } : {}), prompt: v.prompt.trim(), brandId: typeof v.brandId === "string" ? v.brandId : null,

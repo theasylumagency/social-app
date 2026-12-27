@@ -29,9 +29,21 @@ test("visual policy seeds only explicit non-production environments; models and 
 test("input validation rejects malformed targets, oversized prompts and unsupported edit requests", async () => {
   const valid = { requestId: randomUUID(), prompt: "  A warm studio photograph  " }
   assert.equal(parseVisualInput(valid).prompt, "A warm studio photograph")
-  for (const value of [null, [], {}, { ...valid, prompt: " " }, { ...valid, prompt: "x".repeat(4001) }, { ...valid, requestId: "bad" }, { ...valid, brandId: "" }, { ...valid, requestKind: "edit" }, { ...valid, target: { runId: randomUUID(), postKey: "p1", slot: -1 } }, { ...valid, target: { runId: randomUUID(), postKey: "p99", slot: 0 } }]) assert.throws(() => parseVisualInput(value))
+  for (const value of [null, [], {}, { ...valid, prompt: " " }, { ...valid, prompt: "x".repeat(4001) }, { ...valid, requestId: "bad" }, { ...valid, brandId: "" }, { ...valid, requestKind: "edit" }, { ...valid, target: { runId: randomUUID(), postKey: "p1", slot: -1 } }, { ...valid, target: { runId: randomUUID(), postKey: "p099", slot: 0 } }]) assert.throws(() => parseVisualInput(value))
   await assert.rejects(readVisualJson(new Request("https://example.test", { method: "POST", body: "x".repeat(24_001) })), /დიდია/)
   await assert.rejects(readVisualJson(new Request("https://example.test", { method: "POST", body: "{" })), /ფორმატი/)
+})
+
+test("visual targets use canonical, lossless weekly ordinals independent of batch size", () => {
+  const request = { requestId: randomUUID(), prompt: "A warm studio photograph" }
+  const parse = (postKey: unknown) => parseVisualInput({ ...request, target: { runId: randomUUID(), postKey, slot: 0 } })
+  for (const key of ["p1", "p15", "p16", "p99", "p100", "p1001", "p9007199254740991"]) {
+    assert.equal(parse(key).target?.postKey, key)
+  }
+  for (const key of [1, ["p1"], null, "p", "p0", "p01", "p+1", "p-1", "p1.0", "p1e2", "q100", "p100 ", "p1\n",
+    "p9007199254740992", "p9007199254740993", "p" + "1".repeat(100)]) {
+    assert.throws(() => parse(key))
+  }
 })
 
 const request = { prompt: "A blue ceramic bowl", model: VISUAL_MODEL_DEFAULT, quality: "medium" as const, aspectRatio: "4:5" as const }

@@ -34,7 +34,8 @@ export async function POST(request: Request) {
   try {
     let run
     if (body.action === "cadence") {
-      if (!isDiscoveryId(body.parentId) || !Number.isSafeInteger(body.parentVersion) || !isPostCadence(body.cadence)) throw Error("თითოეულ არხზე აირჩიეთ 0–5 პოსტი.")
+      if (!isDiscoveryId(body.parentId) || !Number.isSafeInteger(body.parentVersion) || Number(body.parentVersion) < 1) throw Error("გეგმის ვერსია არასწორია.")
+      if (!isPostCadence(body.cadence)) throw Error("თითოეული არხისთვის ჩაწერეთ 0 ან დადებითი მთელი რიცხვი.")
       run = await changeWeeklyCadence(pool, ownerId, body.id, body.parentId, Number(body.parentVersion), body.cadence)
     } else if (body.action === "start" || body.action === "revise") {
       if (typeof body.brandId !== "string" || !isWeek(body.week) || typeof body.priority !== "string") throw new Error("შეამოწმეთ კვირა და პრიორიტეტი.")

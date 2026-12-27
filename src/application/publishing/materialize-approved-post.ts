@@ -1,3 +1,4 @@
+import { weeklyPostIndex } from "../../blueprints/social/weekly-planning/post-key"
 import { requirePostPreparation } from "../weekly-planning/preparation"
 import { createHash } from "node:crypto"
 import type { PlanningRun } from "../../blueprints/social/weekly-planning/model"
@@ -20,18 +21,18 @@ const format = (value: "text" | "image" | "carousel" | "story" | "reel") => valu
 export function materializeApprovedPost(input: { readonly run: PlanningRun; readonly posts: PostsBatch; readonly assets?: readonly PostAsset[]; readonly postKey: string;
   readonly channel: PostChannel; readonly contentMode: SocialContentMode }) {
   const { run, posts, postKey, channel, contentMode } = input
-  if (run.status !== "approved" || !run.payload.plan || run.payload.plan.state !== "approved" || posts.status !== "ready"
+  if (posts.runId !== run.id || run.status !== "approved" || !run.payload.plan || run.payload.plan.state !== "approved" || posts.status !== "ready"
     || !posts.approvedAt || !posts.approvedByUserId || posts.payload.review?.issues.some((issue) => issue.severity === "blocking")) {
     throw new Error("Only an approved weekly post may be materialized")
   }
+  const post = posts.payload.outline?.posts[weeklyPostIndex(postKey)]
+  if (!post) throw new Error("Approved weekly post not found")
   requirePostPreparation(run, posts.payload, input.assets ?? [], postKey)
-  const index = Number(postKey.slice(1)) - 1
-  const post = /^p([1-9]|1[0-5])$/u.test(postKey) ? posts.payload.outline?.posts[index] : undefined
   const copy = posts.payload.copies[postKey]
   const variant = copy?.variants.find((candidate) => candidate.channel === channel)
-  const directionIndex = post ? Number(post.directionKey.slice(1)) - 1 : -1
+  const directionIndex = Number(post.directionKey.slice(1)) - 1
   const direction = run.payload.plan.contentDirections[directionIndex]
-  if (!post || !variant || !direction || !post.channels.some((candidate) => candidate.channel === channel)) throw new Error("Approved post channel is incomplete")
+  if (!variant || !direction || !post.channels.some((candidate) => candidate.channel === channel)) throw new Error("Approved post channel is incomplete")
   const createdAt = posts.approvedAt as IsoDateTime
   const contentId = stable("content", run.id, postKey, channel) as ContentId
   const brief = assembleContentBrief({ id: stable("brief", run.id, postKey, channel) as ContentBrief["id"], weeklyPlanId: run.payload.plan.id,

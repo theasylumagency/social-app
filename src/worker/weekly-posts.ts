@@ -4,7 +4,7 @@ import { advanceIdeaQueue, startIdeaQueue } from "../application/weekly-planning
 import { freeGrant, hasDraftSubscription as hasSubscription } from "../infrastructure/postgres/studio-access"
 import { MODEL_STAGE_RESERVE_MS, OPERATOR_WORKER_BUDGET_MS, modelFailure, postStageModel, creativeTeamEnabled, creativeDirectorStyle, teamModel, creativeExplorationEnabled, creativeStageModel } from "../infrastructure/models/runtime-policy"
 import type { Pool } from "pg"
-import { createPostSchedule, writePost, reviewPosts, postChannels } from "../application/weekly-planning/posts"
+import { advancePostSchedule, writePost, advancePostReview, postChannels } from "../application/weekly-planning/posts"
 import { completeSituations, exploreCreativeDirections, exploreSituation, nextSituations, researchAudienceSituations } from "../application/weekly-planning/creative"
 import { compileCreativeInput } from "../blueprints/social/creative/context"
 import { createChannelPlan } from "../application/weekly-planning/channel-plan"
@@ -166,7 +166,12 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
           if (!await saveWeeklyPosts(pool,id,claim.token,payload,"outline")) throw Error("MODEL_LOST_LEASE")
           continue
         }
-        payload.outline = await createPostSchedule(run, reason, payload)
+        const schedule = await advancePostSchedule(run, reason, payload)
+        if (!schedule) {
+          if (!await saveWeeklyPosts(pool, id, claim.token, payload, step)) throw Error("MODEL_LOST_LEASE")
+          continue
+        }
+        payload.outline = schedule
         delete payload.sequenceReview
         step = payload.outline.posts.length ? "writing" : "ready"
         if (grant && step==="writing" && (!payload.f1 || payload.f1.plannerAudit)) payload.outlineOnly=true
@@ -188,7 +193,8 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
       } else if (step === "review") {
         const critic = payload.creative?.mode === "directed" ? undefined :
           createBrandReasoner((r) => recordPlanningModelRun(pool, id, r), { model: creativeStageModel("critic"), reasoningEffort: "low" })
-        step = applyPostReview(payload, await reviewPosts(run, payload, reason, critic))
+        const review = await advancePostReview(run, payload, reason, critic)
+        if (review) step = applyPostReview(payload, review)
         if (step === "ready") delete payload.retainedReview
       }
       if (!await saveWeeklyPosts(pool, id, claim.token, payload, step)) throw Error("MODEL_LOST_LEASE")

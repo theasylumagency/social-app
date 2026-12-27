@@ -1,3 +1,4 @@
+import { weeklyPostIndex } from "../../blueprints/social/weekly-planning/post-key"
 import { requireCalendarReview, selectedCommunityEvents } from "./calendar-review"
 import { createHash } from "node:crypto"
 import type { PlanningRun } from "../../blueprints/social/weekly-planning/model"
@@ -39,7 +40,7 @@ export async function scheduleApprovedPost(input: {
     unique.add(key)
     const publication = materializeApprovedPost({ run: input.run, posts: input.posts, assets: input.assets, postKey: input.postKey,
       channel: destination.channel, contentMode: destination.contentMode })
-    const post = input.posts.payload.outline!.posts[Number(input.postKey.slice(1)) - 1]!
+    const post = input.posts.payload.outline!.posts[weeklyPostIndex(input.postKey)]!
     const required = expectedAssets(post.format, post.visual.frames.length)
     const found = input.assets.filter((asset) => asset.postKey === input.postKey).sort((a, b) => a.slot - b.slot)
     if (found.length !== required || found.some((asset, ordinal) => asset.slot !== ordinal)) throw new Error("mediaManifestIncomplete")

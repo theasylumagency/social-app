@@ -117,16 +117,17 @@ export function parseWeek(form:FormData,start:string,now:Date):WeekAction|null{
   if(start<currentWeek(now))return null
   if(action==="weekly.refresh")return {action:"refresh",version,reason}
   const body=form.get("edit")
-  if(action!=="weekly.edit"||typeof body!=="string"||body.length>32000)return null
+  if(action!=="weekly.edit"||typeof body!=="string")return null
   try{
     const {focus,items,stage}=JSON.parse(body)
-    if(!bounded(focus,500)||!Array.isArray(items)||items.length>15||![0,1,2].includes(stage))return null
+    if(!bounded(focus,500)||!Array.isArray(items)||![0,1,2].includes(stage))return null
+    const dates=new Set(Array.from({length:7},(_,i)=>shift(start,i)))
     const placements:Placement[]=[]
     for(const item of items){
       const {title,why,date,channel,format}=item
       if(!bounded(title,240)||!bounded(why,600)||!Object.hasOwn(networks,channel)||!Object.hasOwn(formats,format)||
         typeof channel!=="string"||typeof format!=="string"||!supportsFormat(channel as Channel,format)||typeof date!=="string"||
-        !Array.from({length:7},(_,i)=>shift(start,i)).includes(date))return null
+        !dates.has(date))return null
       placements.push({title:title.trim(),why:why.trim(),date,channel:channel as Channel,format:format as Placement["format"]})
     }
     return {action:"edit",version,reason,edit:{focus:focus.trim(),stage,items:placements.sort((a,b)=>a.date.localeCompare(b.date))}}

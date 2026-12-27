@@ -233,7 +233,7 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
      tab==="week"?<WeekBoard key={brand.id+start} brandId={brand.id} name={brand.name} start={start} note={notes.find(n=>n.period===week)?.body??""}/>:
      tab==="content"?<section className="cab-panel">
       {direct&&<div className="cab-actions"><a className="cab-button" href={facebookPath("posts")}>Facebook-ის პოსტის მომზადება →</a><a className="cab-button" href={channelsPath}>Instagram-ის პოსტი ან Facebook Reel →</a></div>}
-      {query.week===week&&typeof query.item==="string"&&/^[0-9]$/.test(query.item)&&<WeekBoard key={brand.id+week+query.item} revision={typeof query.revision==="string"?query.revision:""} brandId={brand.id} name={brand.name} start={week} item={Number(query.item)}/>}
+      {query.week===week&&typeof query.item==="string"&&/^(0|[1-9][0-9]*)$/.test(query.item)&&Number.isSafeInteger(Number(query.item))&&<WeekBoard key={brand.id+week+query.item} revision={typeof query.revision==="string"?query.revision:""} brandId={brand.id} name={brand.name} start={week} item={Number(query.item)}/>}
       <h2>კვირის დასაწყისი · {week}</h2>
       <form key={brand.id+tab} className="cab-editor" method="post" action="/cabinet/brand">
         <input type="hidden" name="id" value={brand.id}/><input type="hidden" name="action" value={tab}/>

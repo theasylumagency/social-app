@@ -7,7 +7,8 @@ import { PURPOSES, creativeJob, detailPrompts, directorPrompt, boldDirection, cu
   candidatePrompt, candidatePrompts, selectionPrompt, pairRepairPrompt, type Candidate, type Selection, type PilotArm,
   type TeamTask, type TeamWork } from "../../blueprints/social/creative/team"
 import type { PlanningRun } from "../../blueprints/social/weekly-planning/model"
-import { countPostChannels, type PostsPayload } from "../../blueprints/social/weekly-planning/posts"
+import { countPostChannels, isPostCadence, type PostsPayload } from "../../blueprints/social/weekly-planning/posts"
+import { channelPlanCadence } from "../../blueprints/social/weekly-planning/channel-plan"
 import type { BrandModelCall, BrandReasoner } from "../../infrastructure/models/brand-reasoning"
 import type { BankIdea } from "../../blueprints/social/ideas"
 import { creativeBackground } from "./creative"
@@ -36,25 +37,44 @@ function allocatePilot({ brandId, week }: PilotContext, slots: TeamWork["slots"]
   return plan
 }
 
+// Bound a single strategist response, never a week's volume. Only allocate
+// slots that can be briefed now, even for a very large owner-supplied number.
+function allocateBrief(work: TeamWork, offset: number, trial?: PilotContext) {
+  const slots: TeamWork["slots"] = []
+  for (const row of work.remaining ?? []) {
+    while (row.count > 0 && slots.length < 12) {
+      if (!Number.isSafeInteger(++offset)) throw Error("Invalid commission index")
+      slots.push({ key: "c" + offset, channel: row.channel })
+      row.count--
+    }
+  }
+  if (!work.remaining?.some(row => row.count)) delete work.remaining
+  work.slots.push(...slots)
+  if (trial) work.pilot = allocatePilot(trial, slots, work.pilot)
+}
+
 /** A new cadence allocates only missing jobs. Prior notes remain private and cannot be overwritten. */
 export function startTeam(input: CreativeInput, payload: PostsPayload, style: DirectorStyle = "original", trial?: PilotContext): TeamWork {
   if (!payload.channelPlan || payload.f1 || payload.situationWork || (payload.creative && payload.creative.mode !== "directed"))
     throw Error("Incompatible team protocol")
   const kept = countPostChannels(payload.outline?.posts ?? [])
   const records = payload.team?.records ?? {}
-  let n = Math.max(0, ...Object.keys(records).map(id=>Number(id.split(":c")[1]) || 0),
-    ...(payload.creative?.directions ?? []).map(d=>Number(d.key.slice(1)) || 0))
-  const slots = payload.channelPlan.channels.flatMap(({channel,count}) =>
-    Array.from({length: count - (kept[channel] ?? 0)}, () => ({key:"c"+(++n),channel})))
-  if (!slots.length || slots.length > 15) throw Error("Missing or excessive commissions")
+  if (!isPostCadence(channelPlanCadence(payload.channelPlan))) throw Error("Invalid channel counts")
+  let n = 0
+  for (const id of Object.keys(records)) n = Math.max(n, Number(id.split(":c")[1]) || 0)
+  for (const d of payload.creative?.directions ?? []) n = Math.max(n, Number(d.key.slice(1)) || 0)
+  const remaining = payload.channelPlan.channels.map(({channel,count}) => ({channel,count: count - (kept[channel] ?? 0)}))
+  if (remaining.some(r => !Number.isSafeInteger(r.count) || r.count < 0)) throw Error("Invalid commission counts")
   // Keep the earlier voice on a resumed or expanded week, including pre-style snapshots.
   const directorStyle = payload.team ? (payload.team.directorStyle ?? "original") : style
   const previous = payload.team?.pilot
-  const pilot = trial && (previous || (!payload.team && !payload.creative)) ? allocatePilot(trial, slots, previous) : previous
-  return {version:1, directorStyle, id:payload.creative?.id ?? randomUUID(), input, records, slots,
-    ...(pilot ? { pilot } : {}),
+  const work: TeamWork = {version:1, directorStyle, id:payload.creative?.id ?? randomUUID(), input, records, slots: [], remaining,
+    ...(previous ? { pilot: previous } : {}),
     ...(payload.team?.previousPairs ? { previousPairs: payload.team.previousPairs } : {}),
     ...(payload.team?.previousRepairs ? { previousRepairs: payload.team.previousRepairs } : {}) }
+  allocateBrief(work, n, previous || (!payload.team && !payload.creative) ? trial : undefined)
+  if (!work.slots.length) throw Error("Missing commissions")
+  return work
 }
 
 export function declinedByDirector(work: TeamWork, key: string) {
@@ -74,13 +94,21 @@ export function resetDeclinedPair(work: TeamWork, key: string) {
   return true
 }
 
-const sheet = (work:TeamWork) => get<Record<string,Assignment>>(work, "brief", work.briefKey ?? work.slots[0]!.key)
+function sheet(work: TeamWork) {
+  const rows: Record<string, Assignment> = {}
+  for (const [id, record] of Object.entries(work.records)) {
+    if (id.startsWith("brief:")) Object.assign(rows, record)
+  }
+  return rows
+}
 const finalTake = (work:TeamWork,key:string) => get<Take>(work,"repair",key) ?? get<Take>(work,"finish",key) ?? get<Take>(work,"director",key)
 const accepted = (work:TeamWork,key:string) => get<BankIdea>(work,"recheck",key) ?? get<BankIdea>(work,"check",key)
 const blocked = (check:BankIdea) => check.verdict.state === "blocked" || check.verdict.state === "in_review"
 
 export function pendingTeamTasks(work:TeamWork): TeamTask[] {
-  if (!sheet(work)) return [{stage:"brief",key:work.slots[0]!.key}]
+  const assignments = sheet(work)
+  const pendingBrief = work.slots.find(slot => !assignments[slot.key])
+  if (pendingBrief) return [{stage:"brief",key:pendingBrief.key}]
   const tasks: TeamTask[] = []
   for (const {key} of work.slots) {
     if (declinedByDirector(work, key)) continue
@@ -134,15 +162,18 @@ export function detailCall(input:CreativeInput,situation:unknown,role:DetailRole
 export async function performTeamTask(work:TeamWork, task:TeamTask, ctx:TeamContext, reason:BrandReasoner, retained:string[]=[]):Promise<RecordValue> {
   const {stage,key} = task
   if (!pendingTeamTasks(work).some(t=>taskId(t)===taskId(task))) throw Error("Out-of-order team call")
-  const {input,slots}=work
+  const {input}=work
   if (stage==="brief") {
+    const assigned = sheet(work)
+    const slots = work.slots.filter(slot => !assigned[slot.key])
+    const earlier = work.slots.flatMap(slot => assigned[slot.key] ? [assigned[slot.key]!.reaction] : []).slice(-36)
     const situations=Object.fromEntries(creativeSituations(input).map((s,i)=>["s"+(i+1),s]))
     const directions=Object.fromEntries(ctx.directions.map((d,i)=>["d"+(i+1),d]))
     if (!ctx.directions.length) throw Error("Missing weekly direction")
     const job=object({subject:one(Object.keys(situations).length?Object.keys(situations):["brand"]),
       directionKey:one(Object.keys(directions)),purpose:one(PURPOSES),reaction:text(280,4),signal:text(280,4)})
     return checked<Record<string,Assignment>>(reason,{step:"creative_brief",version:"team-strategist-v1",prompt:strategistPrompt,
-      input:{business:input.business,objective:ctx.objective,directions,situations,slots,retained},
+      input:{business:input.business,objective:ctx.objective,directions,situations,slots,retained:[...retained.slice(-36), ...earlier]},
       schema:object(Object.fromEntries(slots.map(slot=>[slot.key,job])))})
   }
   const {commission,situation}=assignment(work,key)
@@ -204,6 +235,10 @@ export async function performTeamTask(work:TeamWork, task:TeamTask, ctx:TeamCont
 /** Save siblings under the same lease independently. A failed call cannot erase another role. */
 export async function advanceTeam(work:TeamWork,ctx:TeamContext,reasonFor:(stage:TeamStage)=>BrandReasoner,
   save:(id:string,value:RecordValue)=>Promise<boolean>, retained:string[] = []) {
+  // A saved brief can survive lease expiry before the next slots are checkpointed.
+  if (work.remaining && !pendingTeamTasks(work).some(t => t.stage === "brief")) {
+    allocateBrief(work, Number(work.slots.at(-1)!.key.slice(1)), work.pilot ? ctx : undefined)
+  }
   const wave = pendingTeamTasks(work).slice(0,3)
   const results=await Promise.allSettled(wave.map(async task=>{
     const value=await performTeamTask(work,task,ctx,reasonFor(task.stage),retained)
@@ -212,6 +247,8 @@ export async function advanceTeam(work:TeamWork,ctx:TeamContext,reasonFor:(stage
     work.records[id]=value
   }))
   for (const result of results) if(result.status==="rejected") throw result.reason
+  if (work.remaining && wave[0]?.stage === "brief")
+    allocateBrief(work, Number(work.slots.at(-1)!.key.slice(1)), work.pilot ? ctx : undefined)
   return !pendingTeamTasks(work).length
 }
 
@@ -238,7 +275,7 @@ export function finishTeam(work:TeamWork,payload:PostsPayload, isolate = false) 
   const held: NonNullable<PostsPayload["heldConcepts"]> = []
   if (new Set(work.slots.map(s => s.key)).size !== work.slots.length || work.complete)
     throw Error("Duplicate or completed commission")
-  if (pendingTeamTasks(work).length) throw Error("Incomplete creative work")
+  if (work.remaining || pendingTeamTasks(work).length) throw Error("Incomplete creative work")
   const bank=[...(payload.ideaBank ?? [])]
   const directions:CreativeDirection[]=[...(payload.creative?.directions ?? [])]
   for (const {key,channel} of work.slots) {

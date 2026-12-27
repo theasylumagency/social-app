@@ -82,10 +82,10 @@ export const CREATIVE_EXPLORATION_SCHEMA = obj({
   ideas: { type: "array", items: { type: "string" } },
 })
 export const CREATIVE_REVIEW_SCHEMA = obj({ posts: list(obj({
-  postKey: text(10), channel,
+  postKey: text(17), channel,
   assessment: { type: "string", enum: ["strong", "acceptable", "diluted", "lost"] },
   reason: text(), repairDirection: text(650, 0),
-}), 1, 20) })
+}), 1, 24) })
 
 export function selectedCreativeDirection(payload: PostsPayload, post: PostOutline): CreativeDirection | null {
   if (!post.creativeDirectionKey) return null // Backward-compatible saved posts.

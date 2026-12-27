@@ -1,3 +1,4 @@
+import { weeklyPostIndex } from "../../blueprints/social/weekly-planning/post-key"
 import { createHash, randomUUID } from "node:crypto"
 import type { Pool, PoolClient } from "pg"
 import { needsClientOriginal, ORIGINAL_REQUIRED, type VisualBrand } from "../../blueprints/social/weekly-planning/visual-source"
@@ -24,8 +25,8 @@ async function validateTarget(c: PoolClient, access: WorkspaceAccess, input: Vis
     JOIN brands b ON b.id=r.brand_id JOIN weekly_post_batches p ON p.run_id=r.id
     WHERE r.id=$1 AND r.owner_user_id=$2 AND b.workspace_id=$3 AND r.status IN ('ready','approved')
     AND NOT EXISTS(SELECT 1 FROM weekly_planning_runs n WHERE n.brand_id=r.brand_id AND n.week_start=r.week_start AND n.version>r.version)`, [t.runId, access.userId, access.workspaceId])
-  const row = found.rows[0]; const post = row?.payload.outline?.posts[Number(t.postKey.slice(1)) - 1]
-  if (!row || !post || !["image", "carousel", "story"].includes(post.format) || t.slot >= post.visual.frames.length || (input.brandId && row.brand_id !== input.brandId)) throw new VisualError("invalid_target", "ამ პოსტისთვის გამოსახულების შექმნა ვერ მოხერხდა. განაახლეთ გვერდი.", 409)
+  const row = found.rows[0]; const post = row?.payload.outline?.posts[weeklyPostIndex(t.postKey)]
+  if (!row || !post || !["image", "carousel", "story"].includes(post.format) || !Number.isInteger(t.slot) || t.slot < 0 || t.slot >= post.visual.frames.length || (input.brandId && row.brand_id !== input.brandId)) throw new VisualError("invalid_target", "ამ პოსტისთვის გამოსახულების შექმნა ვერ მოხერხდა. განაახლეთ გვერდი.", 409)
   if (needsClientOriginal(post, row.visual_brand)) throw new VisualError("original_required", ORIGINAL_REQUIRED, 409)
   return row.brand_id
 }

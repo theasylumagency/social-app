@@ -45,7 +45,7 @@ test("channel decisions cannot silently omit Facebook, duplicate channels or lea
   }
   zero.channels[0]!.omissionReason = "თქვენი მითითებით ამ კვირის კამპანია მხოლოდ Instagram-ზე ტარდება."
   assert.deepEqual(validateChannelPlan(zero, constraints), [])
-  for (const count of [-1, 1.5, 6, NaN]) {
+  for (const count of [-1, 1.5, Number.MAX_SAFE_INTEGER + 1, NaN]) {
     const bad = channelPlan(); bad.channels[0]!.count = count
     assert.ok(validateChannelPlan(bad, constraints).length)
   }

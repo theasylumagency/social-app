@@ -1,3 +1,4 @@
+import { isWeeklyPostKey } from "../../../blueprints/social/weekly-planning/post-key"
 import { isSocialChannel } from "../../../core/domain/operating-policy"
 import { DASHBOARD_SECTIONS, isWeek, type DashboardSection } from "../../../application/dashboard/model"
 import type { NoteContext, NoteTarget } from "../../../application/contextual-notes/model"
@@ -15,7 +16,7 @@ function parseContext(value: unknown): NoteContext {
   const v = value as Record<string, unknown>
   if (typeof v.brandId !== "string" || !v.brandId || v.brandId.length > 160 || !DASHBOARD_SECTIONS.includes(v.section as DashboardSection) || !isWeek(v.week)) throw Error("ბრენდი, გვერდი ან კვირა არასწორია.")
   const postKey = v.postKey ?? null, channel = v.channel ?? null, runId = v.runId ?? null
-  if (postKey !== null && (typeof postKey !== "string" || !/^p([1-9]|1[0-5])$/.test(postKey))) throw Error("არჩეული პოსტი არასწორია.")
+  if (postKey !== null && !isWeeklyPostKey(postKey)) throw Error("არჩეული პოსტი არასწორია.")
   if (channel !== null && !isSocialChannel(channel)) throw Error("არჩეული არხი არასწორია.")
   if (runId !== null && !isDiscoveryId(runId)) throw Error("გეგმის მისამართი არასწორია.")
   if (postKey && (v.section !== "content" || !channel || !runId)) throw Error("ჯერ აირჩიეთ პოსტი და არხი.")

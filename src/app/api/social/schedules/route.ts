@@ -1,3 +1,4 @@
+import { isWeeklyPostKey } from "../../../../blueprints/social/weekly-planning/post-key"
 import { isSocialChannel } from "../../../../core/domain/operating-policy"
 import { randomUUID } from "node:crypto"
 import { authenticateWorkRequest } from "../../../_server/auth"
@@ -61,8 +62,8 @@ export async function POST(request: Request) {
     const input = await body(request)
     const brandId = typeof input.brandId === "string" ? input.brandId : ""
     const runId = typeof input.runId === "string" ? input.runId : ""
-    const postKey = typeof input.postKey === "string" ? input.postKey : ""
-    if (!brandId || !runId || !/^p([1-9]|1[0-5])$/u.test(postKey) || !Array.isArray(input.destinations)) throw new Error("Invalid schedule request")
+    const postKey = input.postKey
+    if (!brandId || !runId || !isWeeklyPostKey(postKey) || !Array.isArray(input.destinations)) throw new Error("Invalid schedule request")
     const destinations = input.destinations.map((raw) => {
       if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Invalid publishing destination")
       const value = raw as Record<string, unknown>

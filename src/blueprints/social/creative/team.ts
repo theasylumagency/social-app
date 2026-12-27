@@ -33,6 +33,8 @@ export type TeamWork = {
   id: string
   input: CreativeInput
   slots: Slot[]
+  /** Unallocated commissions, expanded one strategist call at a time. */
+  remaining?: { channel: PostChannel; count: number }[]
   briefKey?: string
   /** Private allocation saved before the brief. Absent on existing weeks. */
   pilot?: Record<string, PilotArm>

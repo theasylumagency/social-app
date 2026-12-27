@@ -1,3 +1,4 @@
+import { weeklyPostIndex } from "../../blueprints/social/weekly-planning/post-key"
 import { needsClientOriginal, visualProductBrand, type VisualBrand } from "../../blueprints/social/weekly-planning/visual-source"
 import type { PostAsset, PostsPayload } from "../../blueprints/social/weekly-planning/posts"
 import { preparationView } from "../weekly-planning/preparation"
@@ -16,7 +17,7 @@ const hold = "გაგზავნა შეჩერებულია. კო
 export function scheduledVisualHold(snapshot: VisualReviewSnapshot | null, ids: readonly string[], at: string) {
   if (!snapshot) return null
   const { key, payload, run, assets } = snapshot
-  const post = payload?.outline?.posts[Number(key.slice(1)) - 1]
+  const post = payload?.outline?.posts[weeklyPostIndex(key)]
   if (!post || !payload) return ids.length && visualProductBrand(run.visualBrand) ? hold : null
   if (!needsClientOriginal(post, run.visualBrand)) return null
   if (!ids.length || ids.length !== assets.length || new Set(ids).size !== ids.length ||

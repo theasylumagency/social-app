@@ -124,7 +124,7 @@
 .wp-cadence-heading > a { flex-shrink: 0; }
 .wp-cadence-channels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 22px 0 12px; }
 .wp-cadence-channels label { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; background: white; border: 1px solid #d9e3dc; padding: 18px; border-radius: 14px; }
-.wp-cadence-channels select { width: 100%; padding: 12px; border: 1px solid #acbdae; border-radius: 8px; background: white; color: #203c2c; font: inherit; }
+.wp-cadence-channels input { width: 100%; min-width: 0; box-sizing: border-box; padding: 12px; border: 1px solid #acbdae; border-radius: 8px; background: white; color: #203c2c; font: inherit; }
 .wp-cadence-pending { width: 100%; color: #53695c; font-size: 13px; }
 .wp-cadence-save { border-top: 1px solid #d9e3dc; padding: 15px 0; }
 .wp-cadence-save p { line-height: 1.8; }

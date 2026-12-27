@@ -26,7 +26,7 @@ function message(e:unknown){
   const code=e instanceof Error?e.message:""
   return code==="409"?"გეგმა ან საწყისი მონაცემები შეიცვალა. შენახვამდე განაახლე გვერდი.":
     code==="403"?"შეამოწმე ბრენდი და გამოწერის სტატუსი.":
-    code==="400"?"შეამოწმე თარიღები, არხები და შევსებული ველები. ერთ არხზე კვირაში მაქსიმუმ 5 პუბლიკაცია ინახება.":
+    code==="400"?"შეამოწმე თარიღები, არხები და შევსებული ველები.":
     "მონაცემების მიღება ვერ მოხერხდა. სცადე ხელახლა."
 }
 function Count({items}:{items:Placement[]}){
@@ -75,8 +75,6 @@ function Editor({view,brandId,mode,onClose,onSave}:{view:WeekScreen;brandId:stri
   const [items,setItems]=useState(plan!.items)
   const [busy,setBusy]=useState(false),[error,setError]=useState("")
   const change=(i:number,patch:Partial<Placement>)=>setItems(items.map((p,k)=>k===i?{...p,...patch}:p))
-  const slots=available.filter(ch=>items.filter(p=>p.channel===ch).length<5)
-  const excess=available.some(ch=>items.filter(p=>p.channel===ch).length>5)
   async function submit(event:FormEvent<HTMLFormElement>){
     event.preventDefault()
     const form=new FormData(event.currentTarget)
@@ -109,16 +107,15 @@ function Editor({view,brandId,mode,onClose,onSave}:{view:WeekScreen;brandId:stri
             </div>
             <label>რატომ გვჭირდება ეს პუბლიკაცია ახლა?<textarea required rows={2} maxLength={600} value={p.why} onChange={e=>change(i,{why:e.target.value})}/></label>
           </div>)}
-        <div className="wk-line"><button type="button" className="wk-btn" disabled={!slots.length}
-          onClick={()=>setItems([...items,{title:"",channel:slots[0]!,date:start<today?today:start,format:"image",why:""}])}>
+        <div className="wk-line"><button type="button" className="wk-btn" disabled={!available.length}
+          onClick={()=>setItems([...items,{title:"",channel:available[0]!,date:start<today?today:start,format:"image",why:""}])}>
           <Icon name="plus"/>პუბლიკაციის დამატება</button><Count items={items}/></div>
-        <small>{excess?"გადაანაწილე პუბლიკაციები. ":""}თითო არხზე მაქსიმუმ 5 პუბლიკაციის შენახვა შეგიძლია.</small>
       </>}
       {mode==="refresh"&&proposal&&<><h3>ახალი რეკომენდაცია</h3><OutlineList plan={proposal}/>
         <p>დღეიდან დაგეგმილ პუბლიკაციებს ეს ვარიანტი ჩაანაცვლებს. წინა ვერსია ისტორიაში დარჩება.</p></>}
       <label>{mode==="review"?"რა გაიგეთ ამ კვირაში და რას გაითვალისწინებთ მომავალში?":"რატომ ვცვლით გეგმას და რა გავლენა ექნება ცვლილებას?"}
         <textarea required name="reason" maxLength={1200} rows={3} defaultValue={mode==="review"?view.conclusion:""}/></label>
-      <div className="wk-actions"><button className="cab-button" disabled={excess&&mode==="edit"}>{busy?"ინახება…":mode==="review"?"დასკვნის შენახვა":"გეგმის შენახვა"}</button>
+      <div className="wk-actions"><button className="cab-button">{busy?"ინახება…":mode==="review"?"დასკვნის შენახვა":"გეგმის შენახვა"}</button>
         <button type="button" className="wk-link" onClick={onClose}>გაუქმება</button></div>
     </fieldset>
     {error&&<div role="alert">{error} <a href={link(start)}>განახლება</a></div>}

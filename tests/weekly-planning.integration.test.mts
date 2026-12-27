@@ -172,7 +172,7 @@ test("weekly planning is owner-scoped, durable, revisioned, foundation-bound and
   await mutatePostAsset(pool, "owner", cadenceBase.id, "p1", 0, { content, width: 20, height: 25, name: "kept.webp" })
   await approvePlanningRun(pool, "owner", cadenceBase.id, 1)
   await assert.rejects(() => changeWeeklyCadence(pool, "other", randomUUID(), cadenceBase.id, 1, { facebook: 1, instagram: 0 }))
-  await assert.rejects(() => changeWeeklyCadence(pool, "owner", randomUUID(), cadenceBase.id, 1, { facebook: 9, instagram: 0 }))
+  await assert.rejects(() => changeWeeklyCadence(pool, "owner", randomUUID(), cadenceBase.id, 1, { facebook: -1, instagram: 0 }))
   assert.equal((await changeWeeklyCadence(pool, "owner", randomUUID(), cadenceBase.id, 1, { facebook: 3, instagram: 3 })).id, cadenceBase.id)
   const reducedId = randomUUID()
   const reductions = await Promise.all([changeWeeklyCadence(pool, "owner", reducedId, cadenceBase.id, 1, { facebook: 1, instagram: 0 }), changeWeeklyCadence(pool, "owner", reducedId, cadenceBase.id, 1, { facebook: 1, instagram: 0 })])
@@ -192,7 +192,7 @@ test("weekly planning is owner-scoped, durable, revisioned, foundation-bound and
   assert.equal((await readPlanningView(pool, "owner", cadenceBrand, cadenceBase.week)).approved?.id, cadenceBase.id)
   await assert.rejects(() => approvePlanningRun(pool, "owner", reduced.id, reduced.version))
   const oldLease = (await claimWeeklyPosts(pool, "owner", reduced.id))!
-  const grown = await changeWeeklyCadence(pool, "owner", randomUUID(), reduced.id, 2, { facebook: 4, instagram: 2 })
+  const grown = await changeWeeklyCadence(pool, "owner", randomUUID(), reduced.id, 2, { facebook: 100, instagram: 2 })
   assert.equal((await readWeeklyPosts(pool, "owner", grown.id))?.step, "outline")
   assert.equal(await savePostCopy(pool, reduced.id, oldLease.token, "p1", copyFixture()), false)
   assert.equal(await claimWeeklyPosts(pool, "owner", reduced.id), null)
@@ -224,9 +224,10 @@ test("weekly planning is owner-scoped, durable, revisioned, foundation-bound and
   assert.equal((await readWeeklyPosts(pool, "owner", runtime.id))?.status, "queued", "insufficient execution budget must not claim")
   const runtimePosts = (await claimWeeklyPosts(pool, "owner", runtime.id))!
   await saveWeeklyPosts(pool, runtime.id, runtimePosts.token, { ...runtimePosts.batch.payload, outline: scheduleFixture(), copies: { p1: copyFixture() } }, "writing")
-  const envKeys = ["OPENAI_API_KEY", "OPENAI_POST_WRITER_MODEL", "OPENAI_POST_REVIEW_MODEL", "OPENAI_CREATIVE_MODEL", "OPENAI_CREATIVE_CRITIC_MODEL", "SOCIAL_CREATIVE_ENABLED", "SOCIAL_F1_ENABLED"]
+  const envKeys = ["OPENAI_API_KEY", "OPENAI_POST_WRITER_MODEL", "OPENAI_POST_REVIEW_MODEL", "OPENAI_CREATIVE_MODEL", "OPENAI_CREATIVE_CRITIC_MODEL", "SOCIAL_CREATIVE_TEAM_ENABLED", "SOCIAL_CREATIVE_ENABLED", "SOCIAL_F1_ENABLED"]
   const savedEnv = envKeys.map((key) => process.env[key])
   t.after(() => { envKeys.forEach((key, i) => { if (savedEnv[i] === undefined) delete process.env[key]; else process.env[key] = savedEnv[i] }) })
+  process.env.SOCIAL_CREATIVE_TEAM_ENABLED = "false" // This provider fixture implements the legacy and F1 protocols.
   process.env.SOCIAL_F1_ENABLED = "false" // legacy queue compatibility
   process.env.OPENAI_API_KEY = "test-only"
   process.env.OPENAI_POST_WRITER_MODEL = "test-writer"

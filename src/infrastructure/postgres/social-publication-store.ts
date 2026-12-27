@@ -1,3 +1,4 @@
+import { weeklyPostIndex } from "../../blueprints/social/weekly-planning/post-key"
 import { scheduledVisualHold, type VisualReviewSnapshot } from "../../application/publishing/visual-review"
 import { needsClientOriginal, type VisualBrand } from "../../blueprints/social/weekly-planning/visual-source"
 import type { PostsPayload } from "../../blueprints/social/weekly-planning/posts"
@@ -139,6 +140,11 @@ export class PostgresSocialPublicationStore implements SocialPublicationStore {
         const p = item.publication
         if (p.brandId !== input.brandId || p.sourceWeeklyRunId !== input.sourceRunId || p.channel !== item.schedule.channel) {
           throw new Error("Publication input lineage mismatch")
+        }
+        const post = batch.payload.outline?.posts[weeklyPostIndex(p.postKey)]
+        if (!post?.channels.some(c => c.channel === p.channel)
+          || !batch.payload.copies[p.postKey]?.variants.some(v => v.channel === p.channel)) {
+          throw new Error("Approved weekly post not found")
         }
         const account = await client.query(`SELECT a.id FROM social_publishing_accounts a JOIN social_provider_account_bindings b
           ON b.publishing_account_id=a.id AND b.channel=a.channel AND b.binding_status='active'

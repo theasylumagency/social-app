@@ -14,8 +14,8 @@ export type PostEditorialReview = { posts: PostEditorialAssessment[] }
 const text = { type: "string", minLength: 1, maxLength: 650 }
 const dimension = { type: "string", enum: POST_EDITORIAL_DIMENSIONS }
 const obj = (properties: Record<string, JsonSchema>): JsonSchema => ({ type: "object", additionalProperties: false, properties, required: Object.keys(properties) })
-export const POST_EDITORIAL_SCHEMA = obj({ posts: { type: "array", minItems: 1, maxItems: 15, items: obj({
-  postKey: { ...text, maxLength: 10 },
+export const POST_EDITORIAL_SCHEMA = obj({ posts: { type: "array", minItems: 1, items: obj({
+  postKey: { ...text, maxLength: 17 },
   dimensions: { type: "array", minItems: 5, maxItems: 5, items: obj({ dimension, rating: { type: "string", enum: ["strong", "acceptable", "weak"] }, note: text }) },
   issues: { type: "array", minItems: 0, maxItems: 8, items: obj({ dimension, observedText: text, basis: text, repairInstruction: text }) },
 }) } })
@@ -31,8 +31,8 @@ export type DirectedPostReview = {
 }
 export const DIRECTED_POST_REVIEW_SCHEMA = obj({
   summary: { ...text, maxLength: 600 },
-  posts: { type: "array", minItems: 1, maxItems: 15, items: obj({
-    postKey: { ...text, maxLength: 10 },
+  posts: { type: "array", minItems: 1, items: obj({
+    postKey: { ...text, maxLength: 17 },
     issues: { type: "array", minItems: 0, maxItems: 8, items: obj({
       kind: { type: "string", enum: DIRECTED_DEFECTS }, observedText: text, basis: text, repairInstruction: text,
     }) },

@@ -61,7 +61,7 @@ test("cadence edits retain exact channel copy, remap assets and never duplicate 
   assert.equal(repaired.copies.p1, undefined)
   assert.equal(repaired.repairDrafts?.p1?.variants.length, 1)
   assert.equal(previous.copies.p1!.variants.length, 2)
-  for (const value of [null, {}, { facebook: -1, instagram: 2 }, { facebook: 1.5, instagram: 0 }, { facebook: 6, instagram: 0 }, { facebook: "2", instagram: 1 }, { facebook: 1, instagram: 1, extra: true }]) assert.equal(isPostCadence(value), false)
+  for (const value of [null, {}, { facebook: -1, instagram: 2 }, { facebook: 1.5, instagram: 0 }, { facebook: Number.MAX_SAFE_INTEGER, instagram: 1 }, { facebook: "2", instagram: 1 }, { facebook: 1, instagram: 1, extra: true }]) assert.equal(isPostCadence(value), false)
   assert.equal(isPostCadence({ facebook: 0, instagram: 0 }), true)
 })
 

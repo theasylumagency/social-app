@@ -10,7 +10,7 @@ import { duplicateCopyIssues } from "../../blueprints/social/weekly-planning/dup
 import type { PlanningRun } from "../../blueprints/social/weekly-planning/model"
 import { compilePlanningContext } from "./advance"
 import type { BrandReasoner } from "../../infrastructure/models/brand-reasoning"
-import { cadenceTotal, POST_COPY_SCHEMA, POSTS_REVIEW_SCHEMA, independentPostScheduleSchema, minimumPurchaseSteps, validatePostConsiderations, validatePostSchedule, validatePostCopy, type PostSchedule, type PostCopy, type PostsPayload, type PostsReview } from "../../blueprints/social/weekly-planning/posts"
+import { cadenceTotal, countPostChannels, emptyPosts, POST_COPY_SCHEMA, POSTS_REVIEW_SCHEMA, independentPostScheduleSchema, minimumPurchaseSteps, validatePostConsiderations, validatePostSchedule, validatePostCopy, type PostSchedule, type PostCopy, type PostsPayload, type PostsReview } from "../../blueprints/social/weekly-planning/posts"
 import { DIRECTED_REVIEW_LIMITS, DIRECTED_SCHEDULE_PROMPT, DIRECTED_WRITER_PROMPT, F1_SCHEDULE_PROMPT, POST_SCHEDULE_PROMPT, POST_WRITER_PROMPT, POSTS_REVIEW_PROMPT } from "../../blueprints/social/weekly-planning/prompts/posts"
 import { validatePlanningProse } from "../../blueprints/social/weekly-planning/validation"
 import { spreadPostDays } from "../../blueprints/social/weekly-planning/cadence"
@@ -40,7 +40,7 @@ export function postsContext(run: PlanningRun) {
 }
 function keys(run: PlanningRun) {
   const c = compilePlanningContext(run)
-  return [...c.audiences.map((a) => a.audienceKey), ...c.selectedBrandGoals.map((g) => g.goalKey), ...c.contentDirections.map((d) => d.contentDirectionKey), ...Array.from({ length: 10 }, (_, i) => `p${i + 1}`)]
+  return [...c.audiences.map((a) => a.audienceKey), ...c.selectedBrandGoals.map((g) => g.goalKey), ...c.contentDirections.map((d) => d.contentDirectionKey), "p[1-9][0-9]*"]
 }
 const PROVISIONAL_SCHEDULE = `
 Both approved and conditional directions can serve the plan. Pick by strategic and creative value. Give the original and adaptations equal consideration, selecting only one version per family across the week. A conditional choice creates private preparation tasks before publication. Keep its key, including for each channel adaptation. Use null only for genuinely independent ideas. Preserve the mechanism without asserting unverified claims in any brief, visual or public wording. For conditional choices give a specific preparationFallback in Georgian for a separate review if verification fails, or say which post to defer and why. When requested for other choices set preparationFallback to null.`
@@ -68,6 +68,17 @@ function draftPreparation(run: PlanningRun, payload: PostsPayload, selection?: s
 }
 
 export async function createPostSchedule(run: PlanningRun, reason: BrandReasoner, existing?: PostsPayload) {
+  const state = { ...(existing ?? emptyPosts()) }
+  while (true) {
+    const schedule = await advancePostSchedule(run, reason, state)
+    if (schedule) return schedule
+  }
+}
+
+// A single response covers a tractable set of detailed visual and copy briefs.
+// The worker persists this private prefix before starting the next request.
+const SCHEDULE_BATCH = 8
+export async function advancePostSchedule(run: PlanningRun, reason: BrandReasoner, existing: PostsPayload): Promise<PostSchedule | null> {
   const requestedPlan = existing?.channelPlan ? savedChannelPlan(existing.channelPlan) : fixedChannelPlan(run)
   if (!requestedPlan) throw Error("Plan channel roles and counts before creating posts")
   const context = channelPlanningContext(run, existing)
@@ -76,13 +87,29 @@ export async function createPostSchedule(run: PlanningRun, reason: BrandReasoner
   const channelPlan = executableChannelPlan(requestedPlan, existing?.heldConcepts)
   const cadence = channelPlanCadence(channelPlan)
   if (cadenceTotal(cadence) === 0) return { summary: "ამ კვირაში პოსტების მომზადება შეჩერებულია.", cadenceReason: channelPlan.channels.map(c => c.omissionReason).join(" "), channelReason: channelPlan.channels.map(c => `${SOCIAL_CHANNEL_NAMES[c.channel]}: ${c.omissionReason}`).join(" "), posts: [] }
-  const kept = existing?.outline?.posts ?? []
+  const kept = existing.scheduleProgress?.posts ?? existing.outline?.posts ?? []
+  const committed = countPostChannels(kept)
+  const openings = cadenceTotal(cadence) - cadenceTotal(committed)
+  if (channelPlan.channels.some(c => c.count < (committed[c.channel] ?? 0))) throw Error("Invalid schedule progress")
+  const batchSize = Math.min(SCHEDULE_BATCH, openings)
+  const batched = !!existing.scheduleProgress || openings > batchSize
+  // Interleave channels in proportion to the outstanding decisions. Never
+  // allocate an array based on an untrusted count.
+  const batchAdditions = { facebook: 0, instagram: 0, linkedin: 0 }
+  const channels = channelPlan.channels.map(({ channel, count }) => ({ channel, count: count - (committed[channel] ?? 0) }))
+  for (let i = 0; i < batchSize; i++) {
+    const score = (row: typeof channels[number]) => row.count / (batchAdditions[row.channel] + 1)
+    const chosen = channels.filter(c => batchAdditions[c.channel] < c.count).reduce((a, b) => score(a) >= score(b) ? a : b)
+    batchAdditions[chosen.channel]++
+  }
+  const target = { channels: channelPlan.channels.map(c => ({ ...c, count: (committed[c.channel] ?? 0) + batchAdditions[c.channel] })) }
   const combine = (v: PostSchedule): PostSchedule => {
     const posts = spreadPostDays([...kept, ...v.posts], run.week, run.payload.plannedOn)
     // Never move a completed post (or invalidate an asset receipt) on a held-only retry.
     if (existing?.retainedReview) {
-      const lastDay = kept.at(-1)?.dayOffset ?? 0
-      return { ...v, posts: [...kept, ...posts.slice(kept.length).map(p => ({ ...p, dayOffset: Math.max(lastDay, p.dayOffset) }))] }
+      const locked = existing.outline!.posts
+      const lastDay = locked.at(-1)?.dayOffset ?? 0
+      return { ...v, posts: [...locked, ...posts.slice(locked.length).map(p => ({ ...p, dayOffset: Math.max(lastDay, p.dayOffset) }))] }
     }
     return { ...v, posts }
   }
@@ -92,28 +119,40 @@ export async function createPostSchedule(run: PlanningRun, reason: BrandReasoner
   const bank = existing?.ideaBank ?? []
   const hasConditions = candidates.some(r => r.verdict.state === "conditional")
   const families = [...new Set(candidates.map(r => ideaFamily(r, bank)))]
-  const openings = cadenceTotal(cadence) - cadenceTotal(context.retainedCounts)
   const directed = existing?.creative?.mode === "directed"
   const f1 = !directed && existing?.f1?.strategyAudit !== undefined ? existing.f1 : undefined
   // The schedule is an execution step. The director's decisions cannot be
   // substituted by null or silently swapped out after a missing safety review.
   const retained = new Set(kept.map(post => post.creativeDirectionKey))
-  const available = directed && reviewed
+  const outstanding = directed && reviewed
     ? { ...reviewed, directions: reviewed.directions.filter(row => !retained.has(row.key)) }
     : reviewed
-  if (directed && (!available || existing.needsCommissions || available.directions.length !== openings
+  if (directed && (!outstanding || existing.needsCommissions || outstanding.directions.length !== openings
     || reviewed?.directions.length !== existing.creative?.directions.length
-    || available.directions.some(d => !d.commission || !candidates.some(c => c.key === d.key))))
+    || outstanding.directions.some(d => !d.commission || !candidates.some(c => c.key === d.key))))
     throw Error("Incomplete or unreviewed creative commissions")
   if (directed && !openings && existing.heldConcepts?.length && existing.outline) {
     if (validateChannelExecutions([], kept, channelPlan).length) throw Error("Invalid retained schedule")
     return existing.outline
   }
+  const room = { ...batchAdditions }
+  const available = directed && outstanding ? { ...outstanding, directions: outstanding.directions.filter(d => {
+    const channel = d.commission!.channel
+    if (!room[channel]) return false
+    room[channel]--
+    return true
+  }) } : outstanding
+  if (directed && available?.directions.length !== batchSize) throw Error("Commission channel mismatch")
+  const selected = new Set(available?.directions.map(d => d.key))
+  const retainedPosts = kept.length <= SCHEDULE_BATCH ? kept : kept.slice(-36).map(p => ({
+    title: p.title, channel: p.channels.map(c => c.channel), job: p.brief.job, takeaway: p.brief.takeaway,
+    purchaseStep: p.consideration?.purchaseStep, creativeDirectionKey: p.creativeDirectionKey,
+  }))
   // Match scores only to the reviewed pitch. Adaptations must stand on their own.
   // Never expose the jury, omissions, rejected alternatives or unrelated pitches.
   const scores = new Map(f1?.scores?.map(({ key, human, commercial, anchor, strength, series }) =>
     [key, { human, commercial, anchor, strength, series }] as const))
-  const strategicReasons = candidates.map(row => ({
+  const strategicReasons = candidates.filter(r => !directed || selected.has(r.key)).map(row => ({
     ...(scores.has(row.key) ? { assessment: scores.get(row.key) } : {}),
     key: row.key, ...row.strategy, shortlistRationale: existing?.ideaShortlist?.find(s => s.key === row.key)?.reason,
     measurement: row.components.measurement, status: row.verdict.state,
@@ -122,16 +161,17 @@ export async function createPostSchedule(run: PlanningRun, reason: BrandReasoner
   const result = await reason<PostSchedule>({
     step: "post_schedule", version: directed ? "directed-schedule-v1" : f1 ? "founder-post-schedule-f1-v1" : "founder-post-schedule-v14",
     prompt: (directed ? DIRECTED_SCHEDULE_PROMPT : POST_SCHEDULE_PROMPT) + "\n" + ACCOUNT_RULES + "\n" + SCHEDULE_CONTRAST_RULE + "\n" + CALENDAR_INSTRUCTIONS + (!directed && candidates.length ? PROVISIONAL_SCHEDULE : "") + (f1 ? "\n" + F1_SCHEDULE_PROMPT : ""),
-    input: { ...postsContext(run), channelPlan, requestedCadence: cadence, retainedPosts: kept,
-      ...(f1 ? { minimumNewPurchaseSteps: minimumPurchaseSteps(kept, openings) } : {}),
+    input: { ...postsContext(run), channelPlan, requestedCadence: cadence, retainedPosts,
+      ...(batched ? { batchAdditions, alreadyPlanned: committed } : {}),
+      ...(f1 ? { minimumNewPurchaseSteps: minimumPurchaseSteps(kept, batchSize) } : {}),
       ...(available ? { creativeDirections: available.directions.map(d => withBuyer(d, available.input)), strategicReasons } : {}) },
-    schema: independentPostScheduleSchema(available, hasConditions, !!f1),
+    schema: independentPostScheduleSchema(available, hasConditions, !!f1, batchSize),
     validate: (v) => {
       const next = v as PostSchedule
       const value = combine(next)
       return [
         ...validatePostSchedule(value, run.payload.directions.map((_, i) => `d${i + 1}`)),
-        ...validateChannelExecutions(next.posts, value.posts, channelPlan),
+        ...validateChannelExecutions(next.posts, value.posts, target),
         ...validateProductContrasts(next.posts, run.payload.basis.payload),
         ...next.posts.flatMap((p, i) => validateVisualSource(p, run.payload.basis.payload.understanding)
           .map(problem => "posts[" + i + "]: " + problem)),
@@ -142,7 +182,15 @@ export async function createPostSchedule(run: PlanningRun, reason: BrandReasoner
       ]
     },
   })
-  return combine(result)
+  const full = combine(result)
+  if (validateChannelExecutions(result.posts, full.posts, target).length) throw Error("Incomplete schedule batch")
+  if (openings > batchSize) {
+    existing.scheduleProgress = full
+    return null
+  }
+  if (validateChannelExecutions(result.posts, full.posts, channelPlan).length) throw Error("Incomplete weekly schedule")
+  delete existing.scheduleProgress
+  return full
 }
 /** Use the same eligible claim projection for the writer and the final reader.
  * A price observation, client note or another concept's proof is never evidence.
@@ -179,7 +227,8 @@ export async function writePost(run: PlanningRun, payload: PostsPayload, key: st
         ...(concept.commission ? { commission: creativeJob(concept.commission) } : {}),
       }, plannedVisual: post.visual } : {}),
       channelRoles: payload.channelPlan?.channels.filter(c => post.channels.some(p => p.channel === c.channel)) ?? [],
-      siblingJobs: payload.outline!.posts.filter(p => p !== post && p.channels.some(c => post.channels.some(selected => selected.channel === c.channel)))
+      siblingJobs: payload.outline!.posts.slice(Math.max(0, Number(key.slice(1)) - 19), Number(key.slice(1)) + 18)
+        .filter(p => p !== post && p.channels.some(c => post.channels.some(selected => selected.channel === c.channel)))
         .map(p => ({ job: p.brief.job, takeaway: p.brief.takeaway })),
       previousDraft: payload.repairDrafts?.[key] ?? null, reviewFeedback: payload.review?.issues.filter(i => i.postKey === key) ?? [],
       repairInstructions: payload.repairFeedback?.[key]?.instructions ?? [],
@@ -192,8 +241,9 @@ export async function writePost(run: PlanningRun, payload: PostsPayload, key: st
     ],
   })
 }
-export function creativeReviewInput(run: PlanningRun, payload: PostsPayload): CreativeReviewInput[] {
+export function creativeReviewInput(run: PlanningRun, payload: PostsPayload, selected?: string[]): CreativeReviewInput[] {
   return payload.outline!.posts.flatMap((post, i) => {
+    if (selected && !selected.includes("p" + (i + 1))) return []
     const concept = selectedCreativeDirection(payload, post)
     if (!concept) return []
     const postKey = `p${i + 1}`
@@ -203,11 +253,11 @@ export function creativeReviewInput(run: PlanningRun, payload: PostsPayload): Cr
     return draft.variants.map(variant => ({ postKey, platform: variant.channel, concept: withBuyer(concept, payload.creative?.input), audiences, draft: variant, plannedVisual: post.visual }))
   })
 }
-export async function reviewCreativePosts(run: PlanningRun, payload: PostsPayload, reason: BrandReasoner): Promise<CreativeReview> {
+export async function reviewCreativePosts(run: PlanningRun, payload: PostsPayload, reason: BrandReasoner, selected?: string[]): Promise<CreativeReview> {
   if (payload.creative?.mode === "directed") return { posts: [] }
-  const posts = creativeReviewInput(run, payload)
+  const posts = creativeReviewInput(run, payload, selected)
   if (!posts.length) return { posts: [] }
-  const conditions = draftPreparation(run, payload)
+  const conditions = draftPreparation(run, payload, selected)
   return reason<CreativeReview>({
     step: "creative_critic", version: "creative-critic-v4", prompt: CREATIVE_CRITIC_PROMPT + conditions.prompt,
     input: { posts, ...conditions.input }, schema: CREATIVE_REVIEW_SCHEMA,
@@ -215,6 +265,16 @@ export async function reviewCreativePosts(run: PlanningRun, payload: PostsPayloa
   })
 }
 export async function reviewPosts(run: PlanningRun, payload: PostsPayload, reason: BrandReasoner, creativeReason: BrandReasoner = reason) {
+  const state = { ...payload }
+  while (true) {
+    const result = await advancePostReview(run, state, reason, creativeReason)
+    if (result) return result
+  }
+}
+
+// Eight legacy posts can include up to twenty-four distinct channel variants.
+const REVIEW_BATCH = 8
+export async function advancePostReview(run: PlanningRun, payload: PostsPayload, reason: BrandReasoner, creativeReason: BrandReasoner = reason): Promise<PostsReview | null> {
   const executionRun = payload.operatingRules ? { ...run, payload: { ...run.payload, operatingRules: payload.operatingRules } } : run
   const postKeys = payload.outline!.posts.map((_, i) => `p${i + 1}`)
   const directed = payload.creative?.mode === "directed"
@@ -235,27 +295,51 @@ export async function reviewPosts(run: PlanningRun, payload: PostsPayload, reaso
   const incremental = !!prior && repaired.size > 0 && postKeys.every(k =>
     repaired.has(k) || prior.editorial?.posts.some(p => p.postKey === k && !p.issues.length))
   const preserved = incremental ? prior : retained?.review
-  const pending = postKeys.slice(count).filter(k => !incremental || repaired.has(k))
-  const outline = preserved ? { ...payload.outline!,
-    posts: payload.outline!.posts.filter((_, i) => pending.includes(postKeys[i]!)) } : payload.outline!
+  const requested = postKeys.slice(count).filter(k => !incremental || repaired.has(k))
+  const progress = payload.reviewProgress
+  const start = progress?.completed ?? 0
+  if (progress && (start < 1 || start >= requested.length || !Number.isSafeInteger(start))) throw Error("Invalid review progress")
+  const pending = requested.slice(start, start + REVIEW_BATCH)
+  const outline = { ...payload.outline!, posts: pending.map(key => payload.outline!.posts[Number(key.slice(1)) - 1]!) }
   const postContexts = outline.posts.map((post, i) => {
     const commission = directed && selectedCreativeDirection(payload, post)?.commission
     if (directed && !commission) throw Error("Missing creative commission")
     return { postKey: pending[i]!, ...compilePostGenerationContext(executionRun, post, true),
       ...postFacts(executionRun, payload, post), ...(commission ? { commission } : {}) }
   })
-  const conditions = draftPreparation(run, payload, preserved ? pending : undefined)
+  const conditions = draftPreparation(run, payload, pending)
   const input = {
     ...conditions.input, editorialDays: planningDays(run.week),
     internalGuidance: commercialContext(run.payload.basis.payload),
     postContexts, weeklyOutline: outline,
-    drafts: preserved ? Object.fromEntries(pending.map(key => [key, payload.copies[key]])) : payload.copies,
+    drafts: Object.fromEntries(pending.map(key => [key, payload.copies[key]])),
   }
   const checks = "\n" + CALENDAR_INSTRUCTIONS + conditions.prompt +
     (conditions.prompt ? " Block drafts that treat outstanding conditions as confirmed." : "")
-  const finish = (review: PostsReview): PostsReview => {
+  const finish = (part: PostsReview): PostsReview | null => {
+    const earlier = progress?.review
+    const combined = earlier ? {
+      summary: "შემოწმებულია " + (start + pending.length) + " პოსტი.",
+      editorial: { posts: [...(earlier.editorial?.posts ?? []), ...(part.editorial?.posts ?? [])] },
+      issues: [...earlier.issues, ...part.issues],
+      ...(earlier.creative || part.creative ? { creative: { posts: [...(earlier.creative?.posts ?? []), ...(part.creative?.posts ?? [])] } } : {}),
+    } : part
+    if (start + pending.length < requested.length) {
+      payload.reviewProgress = { completed: start + pending.length, review: combined }
+      return null
+    }
+    delete payload.reviewProgress
+    let review: PostsReview = combined
+    if (preserved && requested.length) {
+      const keep = (item: { postKey: string }) => postKeys.includes(item.postKey) && !requested.includes(item.postKey)
+      const assessments = [...(preserved.editorial?.posts.filter(keep) ?? []), ...(combined.editorial?.posts ?? [])]
+      review = {
+        ...combined, issues: [...preserved.issues.filter(keep), ...combined.issues],
+        editorial: { posts: assessments.sort((a, b) => postKeys.indexOf(a.postKey) - postKeys.indexOf(b.postKey)) },
+      }
+    }
     // Compare new copy with every retained draft even when the DB returned copies out of order.
-    const order = [...postKeys.filter(k => !pending.includes(k)), ...pending]
+    const order = [...postKeys.filter(k => !requested.includes(k)), ...requested]
     const ordered = directed ? { ...payload, copies: Object.fromEntries(order.map(key => [key, payload.copies[key]!])) } : payload
     const deterministic = [...calendarIssues(run.week, payload), ...duplicateCopyIssues(ordered, run.payload.priorCopy)]
     const additional = deterministic.filter(i => !preserved || !review.issues.some(
@@ -269,19 +353,12 @@ export async function reviewPosts(run: PlanningRun, payload: PostsPayload, reaso
       step: "post_review", version: "directed-review-v2",
       prompt: DIRECTED_POST_REVIEW_PROMPT + DIRECTED_REVIEW_LIMITS + checks,
       input, schema: DIRECTED_POST_REVIEW_SCHEMA,
-      validate: v => [...validateDirectedPostReview(v as DirectedPostReview, posts), ...validatePlanningProse(v, [...keys(run), ...postKeys])],
+      validate: v => [...validateDirectedPostReview(v as DirectedPostReview, posts), ...validatePlanningProse(v, keys(run))],
     })
-    const current = directedPostReview(review)
-    if (!preserved) return finish(current)
-    const keep = (item: { postKey: string }) => postKeys.includes(item.postKey) && !pending.includes(item.postKey)
-    const assessments = [...(preserved.editorial?.posts.filter(keep) ?? []), ...current.editorial!.posts]
-    return finish({
-      ...current, issues: [...preserved.issues.filter(keep), ...current.issues],
-      editorial: { posts: assessments.sort((a, b) => postKeys.indexOf(a.postKey) - postKeys.indexOf(b.postKey)) },
-    })
+    return finish(directedPostReview(review))
   }
-  const editorialPosts = payload.outline!.posts.map((post, i) => ({
-    postKey: postKeys[i]!, ...compilePostEditorialContext(executionRun, post), draft: payload.copies[postKeys[i]!]!,
+  const editorialPosts = outline.posts.map((post, i) => ({
+    postKey: pending[i]!, ...compilePostEditorialContext(executionRun, post), draft: payload.copies[pending[i]!]!,
   }))
   // Independent calls share the existing worker stage/lease budget and one repair pass.
   const results = await Promise.allSettled([
@@ -290,7 +367,7 @@ export async function reviewPosts(run: PlanningRun, payload: PostsPayload, reaso
       prompt: POSTS_REVIEW_PROMPT + checks, input,
       schema: POSTS_REVIEW_SCHEMA,
       validate: (v) => [
-        ...((v as PostsReview).issues.some(i => !postKeys.includes(i.postKey)) ? ["Unknown post key"] : []),
+        ...((v as PostsReview).issues.some(i => !pending.includes(i.postKey)) ? ["Unknown post key"] : []),
         ...validatePlanningProse(v, keys(run)),
       ],
     }),
@@ -300,7 +377,7 @@ export async function reviewPosts(run: PlanningRun, payload: PostsPayload, reaso
       input: { posts: editorialPosts, ...conditions.input }, schema: POST_EDITORIAL_SCHEMA,
       validate: (v) => [...validatePostEditorialReview(v as PostEditorialReview, editorialPosts), ...validatePlanningProse(v, keys(run))],
     }),
-    reviewCreativePosts(run, payload, creativeReason),
+    reviewCreativePosts(run, payload, creativeReason, pending),
   ])
   const [safety, editorial, creative] = results
   if (safety.status === "rejected") throw safety.reason

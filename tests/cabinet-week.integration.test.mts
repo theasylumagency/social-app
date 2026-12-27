@@ -62,12 +62,14 @@ test("weekly outlines: ownership, versioned edits, archive and review",{skip:!pr
   assert.equal(a!.version,b!.version)
   assert.equal((await run(undefined,"2026-12-21"))!.changes.length,0)
   const item=a!.plan!.items[0]!
-  const edit={action:"edit" as const,version:a!.version,reason:"change",edit:{focus:"new",stage:1,items:[item]}}
-  for(const items of [[{...item,date:start}],[{...item,channel:"instagram" as const}],Array(6).fill(item)])
+  const placements=Array.from({length:100},(_,i)=>({...item,title:"Post "+(i+1)}))
+  const edit={action:"edit" as const,version:a!.version,reason:"change",edit:{focus:"new",stage:1,items:placements}}
+  for(const items of [[{...item,date:start}],[{...item,channel:"instagram" as const}]])
     await assert.rejects(run({...edit,edit:{...edit.edit,items}}),WeekInputError)
   const result=(await run(edit))!
   assert.equal(result.changes.length,2)
   assert.equal(result.plan!.focus,"new")
+  assert.deepEqual(result.plan!.items,placements)
   await assert.rejects(run(edit),StrategyConflict)
   const later=new Date("2026-12-16T10:00Z")
   const frozen=(await run(undefined,start,later))!

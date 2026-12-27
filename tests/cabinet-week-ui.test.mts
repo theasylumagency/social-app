@@ -54,6 +54,17 @@ test("weekly goal, calendar, reasons, draft editor, history and truthful totals"
   await press("fieldset .wk-actions .wk-link")
   assert.equal(doc.querySelectorAll(".wk-event").length,1)
   assert.deepEqual(calls,["weekly.read"])
+  const [first]=outline.items
+  outline.items=Array.from({length:100},(_,i)=>({...first!,title:"თემა "+(i+1)}))
+  await act(async()=>root.render(createElement(WeekBoard,{key:"many",start,name:"სატესტო",brandId:"brand"})))
+  const last=doc.querySelectorAll(".wk-event a")[99]!
+  assert.ok(last.getAttribute("href")!.includes("&item=99&"))
+  await press(".wk-actions .wk-btn")
+  await press("fieldset .wk-line .wk-btn")
+  assert.equal(doc.querySelectorAll("fieldset .wk-sub").length,101)
+  assert.equal(doc.querySelector<HTMLButtonElement>("fieldset .cab-button")!.disabled,false)
+  await act(async()=>root.render(createElement(WeekBoard,{key:"last",start,name:"სატესტო",brandId:"brand",item:99,revision:week.version.slice(0,16)})))
+  assert.equal(doc.querySelector("#unda-week h3")!.textContent,"თემა 100")
   week.start="2026-12-07";week.plan=null;week.proposal=null
   week.measurement={date:"2026-12-13",posts:0,views:null,engagement:13}
   await render()

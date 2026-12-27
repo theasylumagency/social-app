@@ -1,3 +1,4 @@
+import { isWeeklyPostKey } from "../../../../blueprints/social/weekly-planning/post-key"
 import sharp from "sharp"
 import { authenticateWorkRequest, currentSession, subscriptionRequired } from "../../../_server/auth"
 import { getDatabasePool } from "../../../_server/database"
@@ -29,7 +30,7 @@ export async function POST(request: Request) {
     while (true) { const { done, value } = await reader.read(); if (done) break; total += value.length; if (total > maxFileBytes + 12000) { await reader.cancel(); throw Error("ფაილი 8 MB-ზე დიდი არ უნდა იყოს.") } parts.push(value) }
     const form = await new Response(Buffer.concat(parts), { headers: { "content-type": request.headers.get("content-type") ?? "" } }).formData()
     const runId = form.get("runId"); const postKey = form.get("postKey"); const slot = Number(form.get("slot"))
-    if (!isDiscoveryId(runId) || typeof postKey !== "string" || !/^p([1-9]|1[0-5])$/.test(postKey) || !Number.isInteger(slot) || slot < 0 || slot > 5) throw Error("პოსტი ან გამოსახულების ადგილი არასწორია.")
+    if (!isDiscoveryId(runId) || !isWeeklyPostKey(postKey) || !Number.isInteger(slot) || slot < 0 || slot > 5) throw Error("პოსტი ან გამოსახულების ადგილი არასწორია.")
     const pool = getDatabasePool(); const ownerId = access.session.user.id
     if (!await readWeeklyPosts(pool, ownerId, runId)) return Response.json({ message: "პოსტი ვერ მოიძებნა." }, { status: 404 })
     const file = form.get("file")
@@ -48,7 +49,7 @@ export async function DELETE(request: Request) {
   if (access.error) return access.error
   try {
     const q = new URL(request.url).searchParams; const runId = q.get("runId"); const postKey = q.get("postKey"); const slot = Number(q.get("slot"))
-    if (!isDiscoveryId(runId) || !postKey) throw Error("პოსტი ვერ მოიძებნა.")
+    if (!isDiscoveryId(runId) || !isWeeklyPostKey(postKey)) throw Error("პოსტი ვერ მოიძებნა.")
     await mutatePostAsset(getDatabasePool(), access.session.user.id, runId, postKey, slot, null)
     return Response.json({ assets: await listPostAssets(getDatabasePool(), access.session.user.id, runId) })
   } catch { return Response.json({ message: "გამოსახულება ვერ წაიშალა. განაახლეთ გვერდი." }, { status: 409 }) }

@@ -4,7 +4,8 @@ import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import test from "node:test"
 import { socialDeliveryFixture } from "./social-delivery-fixture"
-import { approvedPublicationFixture } from "./publication-bundle-fixture"
+import { approvedPublicationFixture, approvedWeeklyFixture } from "./publication-bundle-fixture"
+import { listPostAssets, mutatePostAsset, readPostAsset } from "../src/infrastructure/postgres/weekly-posts-store"
 import { scheduleApprovedPost } from "../src/application/publishing/schedule-approved-post"
 import { PostgresSocialPublicationStore } from "../src/infrastructure/postgres/social-publication-store"
 import { SOCIAL_CONTENT_MODES } from "../src/blueprints/social/tokens"
@@ -97,4 +98,61 @@ test("scheduling rejects missing media and invalid exact times", async (t) => {
   await assert.rejects(scheduleApprovedPost({ ownerId: "owner", actorId: "owner", run: planning, posts, assets: [], postKey: "p1",
     destinations: [{ channel: "facebook", publishingAccountId: "account", publishAt: "2026-09-09T09:00:00.000Z", contentMode: SOCIAL_CONTENT_MODES.educational }],
     now: "2026-09-09T10:00:00.000Z" }, store))
+})
+
+test("p100 attaches and schedules only for an existing post of the authorized week", async (t) => {
+  const { pool } = await socialDeliveryFixture(t)
+  const { run, posts } = approvedWeeklyFixture()
+  const outline = posts.payload.outline!
+  const copy = posts.payload.copies.p1!
+  outline.posts = Array.from({ length: 100 }, () => outline.posts[0]!)
+  posts.payload.copies = Object.fromEntries(outline.posts.map((_, i) => ["p" + (i + 1), {
+    ...copy, variants: copy.variants.map(v => ({ ...v, caption: "Caption " + (i + 1) })),
+  }]))
+  await pool.query(`INSERT INTO weekly_planning_runs(id,owner_user_id,brand_id,week_start,version,status,step,payload)
+    VALUES($1,'owner','brand',$2,1,'approved','ready',$3::jsonb)`, [run.id, run.week, run.payload])
+  await pool.query(`INSERT INTO weekly_post_batches(run_id,status,step,payload,approved_at,approved_by_user_id)
+    VALUES($1,'ready','ready',$2::jsonb,$3,'owner')`, [run.id, posts.payload, posts.approvedAt])
+
+  const upload = { content: Buffer.from("image"), width: 10, height: 10, name: "image.webp" }
+  await assert.rejects(mutatePostAsset(pool, "other", run.id, "p100", 0, upload))
+  await assert.rejects(mutatePostAsset(pool, "owner", run.id, "p100", 1, upload))
+  await mutatePostAsset(pool, "owner", run.id, "p100", 0, upload)
+  await assert.rejects(mutatePostAsset(pool, "other", run.id, "p100", 0, null))
+  const assets = await listPostAssets(pool, "owner", run.id)
+  assert.deepEqual(assets.map(a => a.postKey), ["p100"])
+  assert.equal(await readPostAsset(pool, "other", assets[0]!.id), null)
+  assert.deepEqual(await readPostAsset(pool, "owner", assets[0]!.id), upload.content)
+
+  const store = new PostgresSocialPublicationStore(pool)
+  const schedule = (postKey: string, ownerId = "owner") => scheduleApprovedPost({
+    ownerId, actorId: ownerId, run, posts, assets, postKey, now: posts.approvedAt!,
+    destinations: [{ channel: "facebook", publishingAccountId: "account", publishAt: "2026-09-09T11:00:00.000Z",
+      contentMode: SOCIAL_CONTENT_MODES.educational }],
+  }, store)
+  await assert.rejects(schedule("p100", "other"), /access denied/i)
+  for (const key of ["p101", "p0100", "p1e2", "q100", "p9007199254740992"]) {
+    await assert.rejects(mutatePostAsset(pool, "owner", run.id, key, 0, upload))
+    await assert.rejects(schedule(key), /Approved weekly post not found/)
+  }
+  // The browser's earlier snapshot still contains p100. Recheck the approved row under the lock.
+  await pool.query("UPDATE weekly_post_batches SET payload=payload #- '{outline,posts,99}' WHERE run_id=$1", [run.id])
+  await assert.rejects(schedule("p100"), /Approved weekly post not found/)
+  assert.equal((await pool.query("SELECT 1 FROM social_publication_inputs")).rowCount, 0)
+  await pool.query("UPDATE weekly_post_batches SET payload=$2 WHERE run_id=$1", [run.id, posts.payload])
+  const scheduled = await schedule("p100")
+  assert.equal(scheduled[0]?.postKey, "p100")
+  const saved = await pool.query(`SELECT i.post_key, i.bundle, a.weekly_post_asset_id FROM social_publication_inputs i
+    JOIN social_publication_input_assets a ON i.id=a.publication_input_id`)
+  assert.equal(saved.rowCount, 1)
+  assert.equal(saved.rows[0].post_key, "p100")
+  assert.equal(saved.rows[0].bundle.draft.text, "Caption 100")
+  assert.equal(saved.rows[0].weekly_post_asset_id, assets[0]!.id)
+
+  for (const table of ["weekly_post_assets", "social_publication_inputs"]) {
+    for (const invalid of ["p0", "p01", "p1e2", "p100\n", "p9007199254740992", "p10000000000000000"]) {
+      await assert.rejects(pool.query(`UPDATE ${table} SET post_key=$1`, [invalid]),
+        { code: "23514", constraint: table + "_post_key_check" })
+    }
+  }
 })

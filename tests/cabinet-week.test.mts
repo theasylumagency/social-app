@@ -54,3 +54,19 @@ test("Tbilisi boundaries, no fabricated past entries, allow explicit pause and r
   form.set("reason"," ")
   assert.equal(parseWeek(form,shift(start,-7),now),null)
 })
+test("a large weekly edit preserves every placement and validates even the last post",()=>{
+  const {items:[first]}=recommend(sample(),start,start,"One")
+  const items=Array.from({length:101},(_,i)=>({...first!,title:"პოსტი "+(i+1),why:"ახალი თემა ".repeat(40)}))
+  const form=new FormData()
+  form.set("action","weekly.edit");form.set("version","1".repeat(64));form.set("reason","launch")
+  const parse=()=>{
+    form.set("edit",JSON.stringify({focus:"Launch",stage:0,items}))
+    return parseWeek(form,start,now)
+  }
+  const cmd=parse()
+  assert.ok(cmd?.action==="edit")
+  assert.equal(cmd.edit.items.length,101)
+  assert.equal(cmd.edit.items[100]!.title,"პოსტი 101")
+  items[100]!.date="2026-12-21"
+  assert.equal(parse(),null)
+})

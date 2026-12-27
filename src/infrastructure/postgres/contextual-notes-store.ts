@@ -1,3 +1,4 @@
+import { weeklyPostIndex } from "../../blueprints/social/weekly-planning/post-key"
 import { SOCIAL_CHANNEL_NAMES } from "../../core/domain/operating-policy"
 import { createHash, randomUUID } from "node:crypto"
 import type { Pool, PoolClient } from "pg"
@@ -103,7 +104,7 @@ function resolveCanonicalTarget(context: NoteContext, planning: PlanningView, do
   const target = context.target
   if (!target) throw Error("არჩეული ობიექტი ვერ მოიძებნა.")
   if (target.type === "post") {
-    const post = context.postKey ? planning.posts?.payload.outline?.posts[Number(context.postKey.slice(1)) - 1] : null
+    const post = context.postKey ? planning.posts?.payload.outline?.posts[weeklyPostIndex(context.postKey)] : null
     if (!post || !context.postKey || !context.channel || !planning.posts || target.id !== `${context.postKey}:${context.channel}` || !post.channels.some(item => item.channel === context.channel)) throw Error("არჩეული პოსტი შეიცვალა. განაახლეთ გვერდი და ხელახლა აირჩიეთ.")
     return { version: planning.posts.updatedAt, label: post.title, data: { postKey: context.postKey, channel: context.channel, title: post.title } }
   }
@@ -173,7 +174,7 @@ export async function submitNote(pool: Pool, ownerId: string, input: { id: strin
     ])
     if (context.runId && context.runId !== planning.run?.id) throw Error("არჩეული პოსტი ძველ გეგმას ეკუთვნის. განაახლეთ გვერდი და ხელახლა აირჩიეთ.")
     if (context.postVersion && context.postVersion !== planning.posts?.updatedAt) throw Error("არჩეული პოსტი შეიცვალა. ხელახლა აირჩიეთ პოსტი და შენიშვნა მიმდინარე ტექსტს მიამაგრეთ.")
-    const post = context.postKey ? planning.posts?.payload.outline?.posts[Number(context.postKey.slice(1)) - 1] : null
+    const post = context.postKey ? planning.posts?.payload.outline?.posts[weeklyPostIndex(context.postKey)] : null
     const copy = context.postKey ? planning.posts?.payload.copies[context.postKey] : null
     if (context.postKey && (!post || !copy || !context.channel || !post.channels.some(c => c.channel === context.channel))) throw Error("არჩეული პოსტის ტექსტი ჯერ არ არის მზად ან შეიცვალა.")
     if (context.target) {
