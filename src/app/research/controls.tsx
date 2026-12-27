@@ -248,8 +248,9 @@ function StudyReview({input,info,back}:{input:IntakeRequest;info:StudyIntake;bac
   const [facts,setFacts]=useState<Facts>({name:info.name,offer:info.offer,audience:info.audience})
   const [editing,setEditing]=useState(false)
   const [answers,setAnswers]=useState<Partial<Record<AnswerId,string>>>({})
+  const [comparisons,setComparisons]=useState("")
   const [siteCard,setSiteCard]=useState<CheckedSite>(info)
-  const [signed,setSigned]=useState({token:info.token,warning:info.warning,name:info.name,notes:""})
+  const [signed,setSigned]=useState({token:info.token,warning:info.warning,name:info.name,notes:"",ownerComparisons:""})
   const [ack,setAck]=useState(false)
   const [error,setError]=useState("")
   const [busy,setBusy]=useState(false)
@@ -294,16 +295,17 @@ function StudyReview({input,info,back}:{input:IntakeRequest;info:StudyIntake;bac
     const controller=new AbortController()
     active.current=controller
     setBusy(true);setError("")
-    const fields={website,name,notes}
+    const ownerComparisons=comparisons.trim()
+    const fields={website,name,notes,...(ownerComparisons?{ownerComparisons}:{})}
     let leaving=false
     try{
       let token=signed.token
-      if(website&&(name!==signed.name||notes!==signed.notes)){
+      if(website&&(name!==signed.name||notes!==signed.notes||ownerComparisons!==signed.ownerComparisons)){
         const checked=await send<CheckedSite>({action:"preview",...fields,intakeToken:info.token,intakeName:info.name},controller)
         if(!checked)return
         if(!checked.token)throw Error("missing preview")
         token=checked.token
-        setSigned({name,notes,token,warning:checked.warning})
+        setSigned({name,notes,ownerComparisons,token,warning:checked.warning})
         if(checked.warning&&!ack)return
       }
       const result=await send<{started:boolean}>({action:"start",confirm:"yes",...fields,
@@ -318,7 +320,7 @@ function StudyReview({input,info,back}:{input:IntakeRequest;info:StudyIntake;bac
           const refreshed=await send<CheckedSite>({action:"preview",...fields},controller)
           if(!refreshed)return
           setSiteCard(refreshed)
-          setSigned({name,notes,token:refreshed.token,warning:refreshed.warning})
+          setSigned({name,notes,ownerComparisons,token:refreshed.token,warning:refreshed.warning})
           setAck(false)
           setError("საიტის წინასწარი შემოწმების ვადა გავიდა. მონაცემები განვაახლეთ. გადაამოწმე და დაადასტურე კვლევა.")
         }catch{setError("ვებსაიტის ხელახლა შემოწმება ვერ მოხერხდა. შენი პასუხები შენარჩუნებულია. სცადე ხელახლა.")}
@@ -365,6 +367,12 @@ function StudyReview({input,info,back}:{input:IntakeRequest;info:StudyIntake;bac
           value={answers[q.id]??""} placeholder={q.required?"ჩაწერე მოკლე პასუხი":"თუ ჯერ არ იცი, შეგიძლია გამოტოვო"}
           onChange={e=>setAnswers({...answers,[q.id]:e.target.value})}/>
       </label>)}
+      <label className="fs-question">
+        ვის გადარებენ მყიდველები?
+        <span className="cab-help">არასავალდებულო · მიუთითე ბრენდის სახელი ან ბმული.</span>
+        <input type="text" name="ownerComparisons" maxLength={500} readOnly={busy}
+          value={comparisons} onChange={e=>setComparisons(e.target.value)}/>
+      </label>
       {warning&&<div className="fs-check-alert cab-alert">
         <p role="alert">{warning}</p>
         <label><input type="checkbox" required name="websiteVerified" value="yes" disabled={busy} checked={ack} onChange={e=>setAck(e.target.checked)}/>

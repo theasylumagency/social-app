@@ -22,6 +22,7 @@ export type StudySample = { ideas: StudyIdea[]; chosen: number; post: StudyPost 
 export type StudyWork = { market?: StudyMarket | null; buyers?: StudyBuyers; sample?: StudySample; edited?: boolean }
 
 export type ShortReport = {
+  conflicts?: { title: string; url: string; excerpts: string[] }[]
   buyers: (Omit<StudyBuyerDraft, "offerKeys" | "priceIds"> & {
     offers: string[]; prices: Pick<PriceRecord, "name" | "kind" | "amount" | "currency">[]
   })[]
@@ -95,8 +96,6 @@ export function validateBuyers(value: StudyBuyers, input: { offerKeys: string[];
   }
   if (new Set(value.buyers.map(b => b.name.trim())).size !== value.buyers.length) errors.push("Describe two different buyers.")
   if (!finished(value.difference)) errors.push("Finish the sentence in difference.")
-  const visible = [value.difference, ...value.buyers.flatMap(b => [b.name, b.moment, b.question, ...b.alternatives, b.hesitation, b.answer])]
-  if (visible.some(hedged)) errors.push("Leave out whatever is not known. Do not tell the owner that something is unknown or unconfirmed.")
   return [...new Set(errors)]
 }
 
@@ -115,29 +114,29 @@ const promise = /გარანტი|თანხ\S*\s+(?:სრულ\S*\s+)?
 const service = /უფასო\S*\s+(?:მიწოდ|მიტან|ტრანსპორტ)|(?:მიწოდ|მიტან)\S*[^\n]*₾|განვადებ|თვითგატან|free (?:delivery|shipping)|instal+ment/iu
 /** What the site itself says about guarantees, refunds, delivery and payment, in its own words. */
 export function siteConditions(texts: readonly string[]): string[] {
-  const lines = [...new Set(texts.flatMap(t => t.split("\n")).map(line => line.trim()).filter(line => line.length >= 20))]
+  const lines = [...new Set(texts.flatMap(t => t.split("\n")).map(line => line.trim()).filter(line => line.length >= 20 || /\d/u.test(line)))]
   // A line with a term or an amount says more than a heading.
   const pick = (pattern: RegExp, limit: number) => lines.filter(line => pattern.test(line))
     .sort((a, b) => Number(/\d/u.test(b)) - Number(/\d/u.test(a))).slice(0, limit)
   return [...new Set([...pick(promise, 4), ...pick(service, 4)])].map(line => line.length > 360 ? line.slice(0, 360).replace(/\s+\S*$/u, "") + "…" : line)
 }
-// Remarks about our own reading of the site. The owner needs the finding, not the method.
-const caveat = /ამონაწერ|არ იკითხება|არ არის მითითებულ|არ მიუთითებ|იმ დღის ფას|მიმდინარე შეთავაზებ|მოცემული (?:გვერდ|წყარო|მასალ)|\d{4} წლის \d{1,2} \p{L}+ს[^.!?]*(?:იყო|მითითებ|ღირ|ფას)/u
+// Avoid descriptions of our extraction process. Keep material gaps in offer terms.
+const processRemark = /ამონაწერ|იმ დღის ფას|მოცემული (?:გვერდ|წყარო|მასალ)|\d{4} წლის \d{1,2} \p{L}+ს[^.!?]*(?:იყო|მითითებ|ღირ|ფას)/u
 export function withoutCaveats(text: string): string {
-  const kept = text.split(/(?<=[.!?…])\s+/u).map(sentence => !caveat.test(sentence) && !hedged(sentence) ? sentence :
-    sentence.replace(/,?\s+(?:თუმცა|მაგრამ)\s[^.!?…]*/u, "")).filter(sentence => !caveat.test(sentence) && !hedged(sentence))
+  const kept = text.split(/(?<=[.!?…])\s+/u).map(sentence => !processRemark.test(sentence) ? sentence :
+    sentence.replace(/,?\s+(?:თუმცა|მაგრამ)\s[^.!?…]*/u, "")).filter(sentence => !processRemark.test(sentence))
   return kept.join(" ") || text
 }
 export function adviseMarket(value: { competitors: Pick<StudyCompetitor, "contrast">[] }): string[] {
-  return value.competitors.some(c => caveat.test(c.contrast) || hedged(c.contrast))
-    ? ["A contrast talks about missing data. Compare only what both sides state, and choose another difference when this business is silent."] : []
+  return value.competitors.some(c => processRemark.test(c.contrast))
+    ? ["Remove process remarks from contrast. Keep prices, scope and what the offer leaves unspecified."] : []
 }
 export function adviseBuyers(value: StudyBuyers, conditions: readonly string[]): string[] {
   const told = [value.difference, ...value.buyers.map(b => b.answer)]
   return [
     ...(conditions.some(line => promise.test(line)) && !told.some(t => promise.test(t))
-      ? ["The site makes a promise in conditions that no answer uses. Give it, with its exact term, to the buyer whose doubt it removes."] : []),
-    ...(told.some(t => caveat.test(t)) ? ["Remove remarks about dates of prices, excerpts and what a page does not show. State the fact alone."] : []),
+      ? ["Consider a relevant documented term only if consistent. Never choose a disputed promise."] : []),
+    ...(told.some(t => processRemark.test(t)) ? ["Remove process remarks about dates of prices and excerpts. Keep actual validity periods and missing terms."] : []),
   ]
 }
 /** A post that names the brand almost always explains the service instead of telling a story. */

@@ -57,12 +57,12 @@ test("searches are limited, counted in the ledger and never repeated for a repai
   assert.equal((usageCost({ ...tokens, searches: 2 })! - usageCost(tokens)!).toFixed(4), "0.0200")
 })
 
-test("the owner never reads what we failed to learn", () => {
+test("owner can see missing terms without losing validation of price IDs or complete sentences", () => {
   const input = { offerKeys: ["o1"], priceIds: ["p1"] }
   assert.deepEqual(validateBuyers(buyers, input), [])
   const bad = structuredClone(buyers)
   bad.buyers[0]!.answer = "რამდენიმე ბრენდის საერთო ფასი უცნობია."
-  assert.match(validateBuyers(bad, input).join(" "), /not known/)
+  assert.deepEqual(validateBuyers(bad, input), [])
   bad.buyers[0]!.answer = "ფოტოს გაგზავნით წინასწარ"
   assert.match(validateBuyers(bad, input).join(" "), /Finish the sentence in answer/)
   bad.buyers[0]!.priceIds = ["p9"]

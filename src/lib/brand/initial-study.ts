@@ -9,7 +9,7 @@ import type { PostConsideration } from "../../blueprints/social/weekly-planning/
 import type { ShortReport } from "../../blueprints/social/study/model"
 import type { Snapshot } from "../preview/website"
 
-export type StudyInput = { name:string; website:string; notes:string; voice?:string; topic?:string }
+export type StudyInput = { name:string; website:string; notes:string; voice?:string; topic?:string; ownerComparisons?:string }
 export type StudyBuyer = Omit<BuyerDecision,"offerKeys"|"priceIds"> & {
   offers:string[]
   prices:Pick<PriceRecord,"name"|"sku"|"kind"|"amount"|"currency"|"capturedAt">[]

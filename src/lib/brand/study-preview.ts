@@ -48,7 +48,8 @@ function sign(owner:string,input:StudyInput,expires:number,warn:boolean){
   const key=process.env.BETTER_AUTH_SECRET
   if(!key||key.length<32)throw Error("missing signer")
   return createHmac("sha256",key).update(JSON.stringify(["study:review:v1",owner,input.website,
-    input.name,input.notes.replace(/\r\n?/g,"\n"),input.topic??"",input.voice??"",expires,warn])).digest("hex")
+    input.name,input.notes.replace(/\r\n?/g,"\n"),input.topic??"",input.voice??"",expires,warn,
+    ...(input.ownerComparisons?[input.ownerComparisons]:[])])).digest("hex")
 }
 
 function signed(owner:string,input:StudyInput,warning:string,expires:number){

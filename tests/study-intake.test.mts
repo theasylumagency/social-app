@@ -176,7 +176,10 @@ test("research POST gates both starts, reserves only on confirmation and keeps e
   const origin="https://app.invalid",url=origin+"/research/action"
   let eligible=true,paid=false,admitted=0,queued=0,verified=true,retry=false,allowed=true
   replace("../src/lib/brand/free-study.ts",{validateStudy,canStartStudy:()=>eligible,getFreeStudy:()=>retry?{status:"failed"}:null})
-  replace("../src/lib/brand/free-research.ts",{queueFreeResearch:()=>{queued++;return {brand:"sample"}}})
+  let queuedInput:ReturnType<typeof validateStudy>=null
+  replace("../src/lib/brand/free-research.ts",{queueFreeResearch:(_pool:Pool,_owner:string,_action:string,input:typeof queuedInput)=>{
+    queuedInput=input;queued++;return {brand:"sample"}
+  }})
   replace("../src/lib/brand/study-metrics.ts",{admitStudy:()=>{admitted++;return allowed}})
   replace("../src/lib/brand/access.ts",{subscribed:()=>paid})
   replace("../src/lib/auth/environment.ts",{authOrigin:()=>origin})
@@ -220,12 +223,16 @@ test("research POST gates both starts, reserves only on confirmation and keeps e
   assert.equal((await submit(start)).status,429)
   assert.equal(queued,0)
   allowed=true
-  const explicit=await submit({...start,noSite:"yes"})
+  const ownerComparisons='ტან ტანი https://example.ge/?a=b&notes=x'
+  const explicit=await submit({...start,noSite:"yes",ownerComparisons})
+  assert.deepEqual(queuedInput,{...manual,ownerComparisons})
   assert.deepEqual(await explicit.json(),{started:true,redirect:"/cabinet?tab=overview&from=no-site"})
   assert.match(explicit.headers.get("set-cookie")??"",/unda_pending_research=research_start/)
   assert.deepEqual(await (await submit(start)).json(),{started:true,redirect:"/cabinet?tab=overview"})
   const info:StudyIntake=await (await studyIntake("owner",input,async()=>proposal,async()=>card)).json()
-  const checked=await submit({...start,name:info.name,notes:"",website:input.website,noSite:"yes",preview:info.token})
+  const siteStart={...start,name:info.name,notes:"",website:input.website,noSite:"yes",preview:info.token}
+  assert.equal((await submit({...siteStart,ownerComparisons})).status,409)
+  const checked=await submit(siteStart)
   assert.deepEqual(await checked.json(),{started:true,redirect:"/cabinet?tab=overview"})
   retry=true
   const retried=await submit({action:"retry",confirm:"yes"},"text/html")

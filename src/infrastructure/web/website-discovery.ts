@@ -633,16 +633,25 @@ function corpusDocument(html: Buffer, url: string): WebsiteCorpusPage {
   const plans = servicePlanPrices($)
   for (const plan of plans) add(plan.evidence)
   const scope = $("main").first().length > 0 ? $("main").first() : $("body")
-  scope.find("h1,h2,h3,h4,h5,li,a[href],p").each((_index, element) => {
+  const spec = /გარანტი|სიმძლავრე|ცხ[./]|დამზადების|გამოშვების|წარმოების|warranty|horsepower/iu
+  scope.find("h1,h2,h3,h4,h5,li,a[href],p,tr").each((_index, element) => {
+    // Keep a specification label together with its value in a table.
+    if (element.tagName === "tr" && !spec.test($(element).text())) return
     // Cheerio's text() joins adjacent nested elements without a separator. That
     // turns visible text such as "2026" + "Bread" into "2026Bread", which is
     // hard for readers and makes otherwise faithful model citations unverifiable.
     const readable = $(element).clone()
+    const hasBreaks = readable.find("br").length > 0
     readable.find("br").replaceWith("\n")
     readable.find("*").each((_childIndex, child) => {
       $(child).before(" ").after(" ")
     })
-    add(readable.text())
+    const block = readable.text()
+    add(block)
+    // A long description may end in a second set of specifications beyond the per-block cap.
+    if (hasBreaks && block.length > 600) {
+      for (const line of block.split("\n")) if (spec.test(line)) add(line)
+    }
   })
 
   return {

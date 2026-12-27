@@ -151,6 +151,7 @@ export async function runFreeResearch(pool:Pool,job:Job,overrides:Partial<typeof
           if(!saved.rowCount)throw Error("Expired study")
         }
         const {strategy,...stages}=await tasks.runShortStudy(pool,{session,topic:input.topic??"",
+          ...(input.ownerComparisons?{ownerComparisons:input.ownerComparisons}:{}),
           voice:input.voice==="formal"||input.voice==="informal"?input.voice:"",work,touch,save,propose:proposed})
         report=site=>shortStudyReport(input,site,session,strategy,stages,new Date())
       }else{

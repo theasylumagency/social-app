@@ -84,3 +84,21 @@ test("a region answer alone never hides the chance to add a description after a 
   const failed=JSDOM.fragment(renderToStaticMarkup(createElement(FreeOverview,{study:{...study,website:"https://river.ge/",notes,result:null,status:"failed",error:"unavailable"},eligible:false})))
   assert.equal(failed.querySelector('textarea[name="notes"]')?.getAttribute("maxlength"),String(1399-notes.length))
 })
+
+test("a short report shows a source conflict and two prices with scope without inventing missing terms",async()=>{
+  const {sample}=await import("./short-study-fixture")
+  const contrast="უცნობია, 1–2 პოსტი ორივე გვერდს ერთად ეხება თუ თითოეულს."
+  const updated:FreeStudy={...study,name:"UNDA",result:{...result,engine:"short",short:{
+    conflicts:[{url:"https://shop.example/product/00680",title:"MQ177-4",excerpts:["გარანტია 3 წელი","გარანტია 12 თვე"]}],
+    buyers:[{name:"კლიენტი",moment:"ეძებს სააგენტოს.",question:"რას მივიღებ?",alternatives:["Mini"],hesitation:"ფასი.",answer:"ნახე პაკეტი.",
+      offers:["Single"],prices:[{name:"Single თვეში",amount:"349",currency:"GEL",kind:"listed"}]}],
+    competitors:[{name:"DoSocial",url:"https://dosocial.ge/pricing/",price:"350 ₾ თვეში",offer:"Mini · ორი გვერდი",contrast}],
+    difference:"მოცულობა განსხვავდება.",post:sample.post,ideas:[],horizon:"",pages:[],channels:[],searchedAt:now.toISOString()
+  }}}
+  const view=JSDOM.fragment(renderToStaticMarkup(createElement(StudyView,{study:updated,section:"brand"})))
+  const prices=view.querySelector("#market")!.textContent!
+  assert.match(prices,/Single თვეში · 349 ₾.*350 ₾ თვეში.*ორი გვერდი/)
+  assert.ok(prices.includes(contrast))
+  assert.match(view.querySelector("#brand")!.textContent!,/3 წელი.*12 თვე/)
+  assert.ok(view.querySelector('#brand a[href="https://shop.example/product/00680"]'))
+})

@@ -13,6 +13,11 @@ const plans = "/cabinet?tab=subscription#plans"
 const date = (value: string) => new Date(value).toLocaleDateString("ka-GE", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Tbilisi" })
 const channelName = (channel: string) => Object.hasOwn(networks, channel) ? networks[channel as keyof typeof networks] : channel
 const money = (amount: string, currency: string) => Number(amount) === 0 ? "უფასოდ" : Number(amount).toLocaleString("fr-FR") + " " + (currency === "GEL" ? "₾" : currency)
+function priceLabel(p: ShortReport["buyers"][number]["prices"][number]) {
+  const amount = money(p.amount, p.currency)
+  const term = { listed: "", from: "-დან", sale: " (აქცია)", regular: " (ჩვეულებრივი ფასი)", range_low: "-დან", range_high: "-მდე" }
+  return p.name + " · " + amount + term[p.kind]
+}
 const host = (url: string) => new URL(url).hostname.replace(/^www\./, "")
 const sentence = (text: string) => /[.!?…]$/u.test(text.trim()) ? text.trim() : text.trim() + "."
 const use = { continue: "ვაგრძელებთ", activate: "ვიწყებთ", add: "ვამატებთ" } as Record<string, string>
@@ -28,7 +33,7 @@ function Buyer({ buyer: b }: { buyer: ShortReport["buyers"][number] }) {
       <dt>რას ადარებს</dt><dd>{b.alternatives.join(" · ")}</dd>
       <dt>რა აჩერებს</dt><dd>{b.hesitation}</dd>
       <dt>რით პასუხობ</dt><dd>{b.answer}</dd>
-      {b.prices.length > 0 && <><dt>ფასი</dt><dd>{b.prices.map(p => p.name + " · " + money(p.amount, p.currency)).join("; ")}</dd></>}
+      {b.prices.length > 0 && <><dt>ფასი</dt><dd>{b.prices.map(priceLabel).join(" / ")}</dd></>}
     </dl>
   </section>
 }
@@ -52,6 +57,7 @@ function Post({ short }: { short: ShortReport }) {
 /** One page, read top to bottom. There is no week here: planning starts with a subscription. */
 export function ShortStudyView({ study, result: r, section, paid, invite, archived }: Props) {
   const { short, plan, evidence } = r
+  const ownPrices = [...new Set(short.buyers.flatMap(b => b.prices.map(priceLabel)))]
   const active = short.channels.filter(c => use[c.action]), later = short.channels.filter(c => !use[c.action])
   return <article className="fs-report ss-report">
     {!section && !archived && study.brandId && <ResearchResult receipt={studyKey(study.brandId)} full />}
@@ -68,6 +74,11 @@ export function ShortStudyView({ study, result: r, section, paid, invite, archiv
       <section id="brand" className="fs-block">
         {section && <h2>ბრენდის შეფასება</h2>}
         <p className="fs-lead">{r.summary}</p>
+        {!!short.conflicts?.length && <details className="fs-detail" open>
+          <summary>რომელი მონაცემებია დასაზუსტებელი</summary>
+          <p>ერთ გვერდზე სხვადასხვა ჩანაწერი ვნახეთ. გადაამოწმე, ერთსა და იმავე მოდელსა და პირობებს ეხება თუ არა ორივე.</p>
+          <ul>{short.conflicts.map((c, i) => <li key={i}><a href={c.url} target="_blank" rel="noopener noreferrer nofollow">{c.title || "წყარო"} ↗</a> · {c.excerpts.join(" / ")}</li>)}</ul>
+        </details>}
         {r.strengths.length > 0 && <details className="fs-detail"><summary>რით გამოირჩევა ბრენდი</summary><ul>{r.strengths.map(s => <li key={s}>{s}</li>)}</ul></details>}
       </section>
       <section id="buyers" className="fs-block">
@@ -78,8 +89,9 @@ export function ShortStudyView({ study, result: r, section, paid, invite, archiv
         <h2>{short.competitors.length ? "შენ და კონკურენტები" : "რით განსხვავდები"}</h2>
         <p>{short.difference}</p>
         {short.competitors.length > 0 && <>
+          {ownPrices.length > 0 && <p><strong>{study.name}</strong> · {ownPrices.join(" / ")}</p>}
           <ul className="ss-rivals">{short.competitors.map(c => <li key={c.url}>
-            <div><strong>{c.name}</strong><a href={c.url} target="_blank" rel="noreferrer nofollow">{host(c.url)} ↗</a>{c.price && <span>{c.price}</span>}</div>
+            <div><strong>{c.name}</strong><a href={c.url} target="_blank" rel="noreferrer nofollow">{host(c.url)} ↗</a><span>{c.price || "ფასი ვერ დადასტურდა"}</span></div>
             <div><p>{c.offer}</p><p>{c.contrast}</p></div>
           </li>)}</ul>
           <p className="cab-help">მონაცემები კონკურენტების საჯარო გვერდებიდანაა · {date(short.searchedAt)}</p>

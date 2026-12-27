@@ -117,7 +117,7 @@ test("intake → corrections → signature → start sends only founder correcti
   assert.ok(verified)
 })
 
-test("no website uses just a name and short description, asks only returned questions, no social account or extra required fields",async t=>{
+test("no website accepts the optional comparison alongside both questions without adding new requirements",async t=>{
   const {calls,render,settle,button,click,fill,doc}=await setup(t,data=>data.get("action")==="start"?failed():
     Response.json({...mock,url:"",token:"",questions:[{id:"offer",text:"რა პროდუქტს ამზადებ?",required:true},
       {id:"audience",text:"ვინ მოგმართა ბოლოს?",required:false}]}))
@@ -137,12 +137,13 @@ test("no website uses just a name and short description, asks only returned ques
   await click()
   await settle()
   assert.deepEqual(Object.fromEntries(calls[0]!),{action:"intake",name:"Clay",notes:"გვაქვს მცირე სახელოსნო."})
-  assert.equal(doc.querySelectorAll(".fs-question").length,2)
+  assert.equal(doc.querySelectorAll(".fs-question textarea").length,2)
+  await fill("input[name=ownerComparisons]","ტან ტანი")
   assert.ok(button().disabled)
   await fill(".fs-question textarea[required]","ჭიქები")
   assert.equal(button().disabled,false)
   await click()
-  assert.deepEqual(Object.fromEntries(calls[1]!),{action:"start",website:"",name:"Clay",confirm:"yes",noSite:"yes",
+  assert.deepEqual(Object.fromEntries(calls[1]!),{action:"start",website:"",name:"Clay",confirm:"yes",noSite:"yes",ownerComparisons:"ტან ტანი",
     notes:"გვაქვს მცირე სახელოსნო.\nშეთავაზება — ჭიქები"})
   assert.equal(doc.querySelector<HTMLTextAreaElement>("textarea")?.value,"ჭიქები")
 })
@@ -251,4 +252,39 @@ test("late responses do not replace input and repeated submission does not launc
   await click()
   assert.equal(calls.filter(c=>c.get("action")==="start").length,1)
   await act(async()=>release(failed()))
+})
+
+test("owner comparisons are optional, submitted separately, and rebound when changed or cleared",async t=>{
+  const {calls,render,settle,fill,click,button,doc}=await setup(t,data=>{
+    if(data.get("action")==="intake")return Response.json(mock)
+    if(data.get("action")==="preview")return Response.json({token:"revised",warning:""})
+    return failed()
+  })
+  await render("clay.ge")
+  await settle()
+  const selector="input[name=ownerComparisons]"
+  const input=doc.querySelector<HTMLInputElement>(selector)!
+  assert.equal(input.required,false)
+  assert.equal(input.maxLength,500)
+  assert.match(input.labels![0]!.textContent!,/ვის გადარებენ მყიდველები[?].*არასავალდებულო.*სახელი ან ბმული/)
+  assert.equal(button().disabled,false)
+  await fill(selector,"  ")
+  await click()
+  assert.equal(calls[1]!.get("action"),"start")
+  assert.equal(calls[1]!.has("ownerComparisons"),false)
+  const hint='ტან ტანი "<img src=x>" https://example.ge/?q=a+b&name=other'
+  await fill(selector," "+hint+" ")
+  await click()
+  assert.equal(calls[2]!.get("action"),"preview")
+  assert.equal(calls[3]!.get("preview"),"revised")
+  for(const request of calls.slice(2)){
+    assert.equal(request.get("ownerComparisons"),hint)
+    assert.deepEqual(request.getAll("name"),["Clay"])
+    assert.equal(request.get("notes"),"")
+  }
+  assert.equal(doc.querySelector('img[src="x"]'),null)
+  await fill(selector,"")
+  await click()
+  assert.equal(calls[4]!.get("action"),"preview")
+  assert.equal(calls[5]!.has("ownerComparisons"),false)
 })

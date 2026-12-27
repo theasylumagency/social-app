@@ -73,7 +73,7 @@ export async function POST(request:Request){
     const study=await getFreeStudy(pool,owner)
     const intake=action==="start"||action==="intake"||action==="preview"
     const input=intake?validateStudy({name:field("name"),website:field("website"),
-      notes:field("notes"),topic:field("topic"),voice:field("voice")}):null
+      notes:field("notes"),topic:field("topic"),voice:field("voice"),ownerComparisons:field("ownerComparisons")}):null
     if(intake&&study)return go("/cabinet?tab=overview")
     if(intake&&(!input||input.website&&/(^|\.)(linkedin\.com|tiktok\.com|x\.com|twitter\.com|youtube\.com)$/i.test(new URL(input.website).hostname)
       ||!(await canStartStudy(pool,owner))))return fail("invalid",400)

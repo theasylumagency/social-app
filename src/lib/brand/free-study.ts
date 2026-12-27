@@ -24,8 +24,11 @@ export type FreeStudy=StudyInput & {
 // These inputs are revalidated on the server. A URL is a homepage, never
 // credentials, a private URL path, or a social account connection.
 export function validateStudy(raw:StudyInput):StudyInput|null{
-  if(!raw||[raw.name,raw.website,raw.notes,raw.topic??"",raw.voice??""].some(x=>typeof x!=="string"||!x.isWellFormed()||x.includes("\0")))return null
+  if(!raw||[raw.name,raw.website,raw.notes,raw.topic??"",raw.voice??"",raw.ownerComparisons===undefined?"":raw.ownerComparisons].some(x=>typeof x!=="string"||!x.isWellFormed()||x.includes("\0")))return null
   const name=raw.name.normalize().trim(),notes=raw.notes.normalize().trim()
+  // Owner suggestions guide competitor search only. They cannot supply missing business facts.
+  const ownerComparisons=raw.ownerComparisons?.normalize().trim()??""
+  if(ownerComparisons.length>500||/\p{Cc}/u.test(ownerComparisons))return null
   const voice=raw.voice?.trim(),topic=raw.topic?.normalize().trim()
   if(name.length>100||/\p{Cc}/u.test(name)||notes.length>1400||(voice&&!validAnswer("voice",voice))||(topic&&!validAnswer("topic",topic)))return null
   let website=""
@@ -36,7 +39,7 @@ export function validateStudy(raw:StudyInput):StudyInput|null{
       website=page.href
     }catch{return null}
   }else if(!name||notes.length<12)return null
-  return {name:name||domain(website).slice(0,100),website,notes,...(voice?{voice}:{}),...(topic?{topic}:{})}
+  return {name:name||domain(website).slice(0,100),website,notes,...(voice?{voice}:{}),...(topic?{topic}:{}),...(ownerComparisons?{ownerComparisons}:{})}
 }
 
 const eligible=`SELECT 1 FROM auth_user u LEFT JOIN workspaces w ON w.owner_user_id=u.id
@@ -122,10 +125,10 @@ async function reserve(pool:Pool,owner:string,mode:Mode):Promise<Reservation|Fre
       return {workspace,owner,token,input:mode.start}
     }
     if(!previous)return null
-    const {name,website,notes,voice,topic}=previous
+    const {notes}=previous
     const extra=mode.extra.trim()
     if(extra&&(notes.length>=12||extra.length<12||!["insufficient","unavailable"].includes(previous.error)))return null
-    const input=validateStudy({name,website,notes:[notes,extra].filter(Boolean).join("\n"),...(voice?{voice}:{}),...(topic?{topic}:{})})
+    const input=validateStudy({...previous,notes:[notes,extra].filter(Boolean).join("\n")})
     if(!input)return null
     await db.query(`UPDATE free_studies SET input=$2,status='running',attempts=attempts+1,attempt_id=$3,
       lease_until=now()+interval '60 seconds',error='',duration_ms=NULL WHERE owner_id=$1`,[owner,input,token])

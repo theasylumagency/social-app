@@ -11,6 +11,7 @@ import type { StudyStrategyInput } from "./social-strategy"
 export type ShortStudyJob = {
   session: DiscoverySession
   topic: string
+  ownerComparisons?: string
   voice: "formal" | "informal" | ""
   work: StudyWork
   /** Renews the lease and names the stage. Throws once another attempt owns the study. */
@@ -21,14 +22,14 @@ export type ShortStudyJob = {
 
 /** Five paid stages after the site has been read. Each result is saved before the
  * next request, so a retry pays only for what is missing. */
-export async function runShortStudy(pool: Pool, { session, topic, voice, work, touch, save, propose }: ShortStudyJob, now = new Date()) {
+export async function runShortStudy(pool: Pool, { session, topic, voice, ownerComparisons, work, touch, save, propose }: ShortStudyJob, now = new Date()) {
   const { payload } = session
   const model = (stage: StudyStage) => createBrandReasoner(run => recordDiscoveryModelRun(pool, session, run), studyModel(stage))
   let { market, buyers, sample } = work
   if (market === undefined) {
     await touch("market")
     // Competitors enrich the study. A failed search must not cost the owner the rest of it.
-    market = await researchMarket(payload, model("market"), now).catch(() => null)
+    market = await researchMarket(payload, model("market"), now, ownerComparisons).catch(() => null)
     await save({ market })
   }
   if (!buyers) {

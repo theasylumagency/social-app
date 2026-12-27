@@ -13,7 +13,7 @@ test("policy pages describe the short study and accept only a known published se
     assert.ok(html.includes("<br>" + pages[slug].updated + "</p>"))
     assert.equal(refreshPolicy(html, slug), html)
   }
-  assert.throws(() => refreshPolicy(page("terms", 20, html => html.replace("ერთ მზა პოსტს", "ორ მზა პოსტს")), "terms"), /Unexpected section/)
+  assert.throws(() => refreshPolicy(page("terms", 20, html => html.replace("ერთი პოსტის ტექსტსა და ვიზუალის იდეას", "ორი პოსტის ტექსტსა და ვიზუალის იდეას")), "terms"), /Unexpected section/)
   assert.throws(() => refreshPolicy(page("terms", 20, html => html + "<br>განახლებულია 2026 წლის 12 დეკემბერს.</p>"), "terms"), /policy date/)
 })
 test("the public pages and the cabinet show the same legal text after the release", () => {
@@ -27,7 +27,7 @@ test("the public pages and the cabinet show the same legal text after the releas
 test("no public text promises the first-week plan for free", () => {
   const free = [...pages.terms.sections[1], ...pages.privacy.sections[1]].join(" ")
   assert.doesNotMatch(free, /პირველი კვირის გეგმ/)
-  assert.match(free, /ერთ მზა პოსტს/)
+  assert.match(free, /ერთი პოსტის ტექსტსა და ვიზუალის იდეას/)
   // The money-back terms are the ones already published.
   assert.doesNotMatch(JSON.stringify(pages), /ერთ ბრენდზე ერთხელ/)
   assert.match(pages.privacy.sections[6].join(" "), /OpenAI-ს, რომელიც მონაცემებს საქართველოს გარეთ/)
