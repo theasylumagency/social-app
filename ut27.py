@@ -1,6 +1,6 @@
-"""Coordinated release of the 27 December research and credit changes.
+"""Coordinated copy revision over the 27 December research and credit release.
 
-From a clean checkout of the reviewed commit, with 32399fa09f26 in its history:
+From a clean checkout of the reviewed commit, with fe398efcdc52 in its history:
   bash ut27 manifest    verify committed source and release scope locally
   bash ut27 check       read-only server and previous-release checks
   bash ut27 t           isolated DB and unit tests plus a private public-site dry run
@@ -28,17 +28,18 @@ spec = importlib.util.spec_from_file_location("manager_release", HERE.with_name(
 ms = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ms)
 r, p, m, y, rf, need = ms.r, ms.p, ms.m, ms.y, ms.rf, ms.need
-BASE = ms.BASE = rf.BASE = p.s.BASE = "32399fa09f26429824c050fbb9215114e3ea0934"
+BASE = ms.BASE = rf.BASE = p.s.BASE = "fe398efcdc52881c988a317db361cf785f5a02c7"
 OLD = ms.OLD = rf.OLD = y.OLD = ms.h.OLD = ms.b.n.PREVIOUS = m.PREVIOUS = r.ROOT / BASE[:12]
-TOOLS = {"ut27", "ut27.py", "ut27-files"}
-PUBLIC_TOOLS = {"manager.mjs": "content27.mjs", "manager-check.mjs": "content27-check.mjs"}
+TOOLS = {"ut27.py", "ut27-files"}
+ms.PUBLIC_CHANGED = {"social/index.html", "terms/index.html"}
+PUBLIC_TOOLS = {"manager.mjs": "copy27.mjs", "manager-check.mjs": "content27-check.mjs"}
 FIXTURES = {"tests/short-study-fixture.ts", "tests/brand-discovery-fixture.ts", "tests/social-strategy-fixture.ts"}
 UNIT_TESTS = set(p.TESTS) | {
     "tests/manager-ui.test.mts", "tests/manager-entry.test.mts", "tests/subscription-pricing.test.mts",
-    "tests/short-study.test.mts", "tests/study-preview.test.mts", "tests/free-study.test.mts",
+    "tests/short-study.test.mts", "tests/credit-controls.test.mts", "tests/study-evidence-flow.test.mts", "tests/study-comparisons.test.mts", "tests/study-preview.test.mts", "tests/free-study.test.mts",
 }
 DB_TESTS = {
-    "tests/study-metrics.test.mts", "tests/short-study.integration.test.mts",
+    "tests/study-metrics.test.mts", "tests/short-study.integration.test.mts", "tests/visual-wallet.test.mts",
     "tests/manager-credits.integration.test.mts", "tests/manager-slots.integration.test.mts",
 }
 run_public = ms.public_script
@@ -61,9 +62,9 @@ def manifest(head):
         p.s.ALLOWED.fullmatch(name) and name.startswith(("src/", "tests/", "scripts/public/"))
         and Path(name).as_posix() == name and ".." not in Path(name).parts and name not in r.HOST_OWNED
         for name in files), "invalid file list")
-    need({"src/app/research/controls.tsx", "src/blueprints/social/study/source-facts.ts",
+    need({"src/app/credit-guide.tsx", "scripts/public/policies.mjs",
           *("scripts/public/" + script for script in PUBLIC_TOOLS.values())} <= files,
-         "missing research or public changes")
+         "missing credit guide or public changes")
     delta = set(r.git("diff", "--no-renames", "--name-only", "-z", BASE, head).decode().split("\0")) - {""}
     need(delta == files | TOOLS, "unexpected diff " + str(sorted(delta ^ (files | TOOLS))))
     for name in files:
@@ -75,7 +76,7 @@ def manifest(head):
     ms.FILES = files | FIXTURES
     ms.TESTS, ms.DB_TESTS = UNIT_TESTS, DB_TESTS
     y.FILES = ms.FILES | UNIT_TESTS | DB_TESTS
-    y.TOOLS = ms.PRIOR | ms.TOOLS | TOOLS | {"brands.py"}
+    y.TOOLS = ms.PRIOR | ms.TOOLS | TOOLS | {"brands.py", "ut27"}
     for name in y.FILES | y.TOOLS | p.HELPERS | p.DEPLOY:
         path = HERE.parent / name
         need(path.resolve() == path and path.is_file() and path.read_bytes() == r.blob(head, name),
@@ -116,7 +117,7 @@ def main(mode):
     active = r.working(r.WEB)
     out(active.name, "->", target.name)
     need(active in (OLD, target) and target != OLD, "active release changed")
-    baseline = r.BACKUPS / ("unda-brands-" + OLD.name)
+    baseline = r.BACKUPS / ("unda-ut27-" + OLD.name)
     protected(baseline)
     need((baseline / "commit").read_text() == BASE, "baseline checkpoint")
     ms.out = y.out = rf.out = out

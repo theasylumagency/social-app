@@ -50,7 +50,7 @@ const setCount=n=>{
   select.value=String(n)
   select.dispatchEvent(new dom.window.Event('change',{bubbles:true}))
 }
-ok(q('#post-frequency').textContent.includes('პოსტების რაოდენობას არ ზღუდავს'),'weekly plan')
+ok(q('#post-frequency').textContent.includes('ერთი პოსტი დაგჭირდებათ თუ მთელი სერია, პაკეტის ფასი უცვლელია.'),'weekly plan')
 for(const detail of ['1 ილუსტრაცია — 1 კრედიტი','10-წამიანი ვიდეო — 30 კრედიტი','0,20 ₾','საპილოტე','არ ჩამოგეჭრებათ']) ok(q('#credit-rates').textContent.includes(detail),'unit '+detail)
 ok(q('#credit-example').textContent.includes('8 ათწამიან ვიდეოსა და 60 ილუსტრაციას'),'initial example')
 ok(q('#faq').textContent.includes('200 კრედიტს ყოველთვიურად'),'extra seat')

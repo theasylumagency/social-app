@@ -43,7 +43,7 @@ test("subscription distinguishes post cadence and shared media credits, includin
     const html=renderToStaticMarkup(createElement(Subscription,{
       current:null,readAt:at,last:null,first:null,pending:null,count:0,pick:null,query:{period},pilotActor:""
     }))
-    assert.match(html,/პაკეტი პოსტების რაოდენობას არ ზღუდავს/)
+    assert.match(html,/ერთი პოსტი დაგჭირდებათ თუ მთელი სერია, პაკეტის ფასი უცვლელია/)
     assert.match(html,/1 ილუსტრაცია — 1 კრედიტი · 10-წამიანი ვიდეო — 30 კრედიტი/)
     assert.match(html,/300 კრედიტი 8 ათწამიან ვიდეოსა და 60 ილუსტრაციას/)
     assert.match(html,/ვიდეოსთვის კრედიტები ავტომატურად არ ჩამოიჭრება/)

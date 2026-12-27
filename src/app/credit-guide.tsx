@@ -1,6 +1,6 @@
 import { CREDIT_UNIT_TETRI, IMAGE_CREDITS, VIDEO_10S_CREDITS, SUBSCRIPTION_PLANS } from "../application/subscriptions/catalog.mjs"
 
-export const postFrequency = "ფასიანი პაკეტი პოსტების რაოდენობას არ ზღუდავს. ყოველ კვირას ბრენდის მიზნებისა და წინა შედეგების მიხედვით ვგეგმავთ, რომელ ქსელში რამდენი პოსტი გამოქვეყნდეს."
+export const postFrequency = "ყოველ კვირას თქვენი მიზნებისა და წინა შედეგების მიხედვით ვგეგმავთ, რომელ ქსელში რამდენი პოსტი გამოვაქვეყნოთ. ერთი პოსტი დაგჭირდებათ თუ მთელი სერია, პაკეტის ფასი უცვლელია."
 export const creditPrice = (CREDIT_UNIT_TETRI / 100).toFixed(2).replace(".", ",") + " ₾"
 
 const single = SUBSCRIPTION_PLANS.solo.visualCredits
