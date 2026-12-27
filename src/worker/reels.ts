@@ -1,3 +1,4 @@
+import { automaticVideoAllowed } from "../infrastructure/postgres/weekly-video-store"
 import type { Pool,PoolClient } from "pg"
 import { flowPrompt,omniPrompt,reelDirectionCall,type ReelMemory,type ReelDirection } from "../blueprints/social/reels"
 import { createBrandReasoner,type BrandReasoner,type BrandModelRun } from "../infrastructure/models/brand-reasoning"
@@ -8,7 +9,7 @@ import { readMovie,reelAccess,reelPhoto,reelTransaction,type Profile } from "../
 
 type Deps={reason?:BrandReasoner;render?:typeof renderOmni;observe?:typeof observeOmni}
 type Job={
-  id:string;owner_id:string;brand_id:string;concept:string;goal:string;profile:Profile;photo_id:string|null;reference_jpeg:Buffer|null
+  id:string;owner_id:string;brand_id:string;concept:string;goal:string;profile:Profile & { weeklySource?:boolean };photo_id:string|null;reference_jpeg:Buffer|null
   state:"directing"|"rendering"|"ready";direction:ReelDirection;omni_prompt:string
 }
 // A claim is durable before any network request. A crashed worker must never
@@ -44,7 +45,7 @@ async function googleMeter(db:PoolClient,job:Job,meter:OmniMeter,outcome:"ok"|"f
     [(video?"reel-video-":"reel-review-")+job.id,job.owner_id,job.brand_id,video?"reel_video":"reel_review",
       video?omniModel:observerModel,outcome,costUsd!==null||typeof usage.total_input_tokens==="number",JSON.stringify(usage),costUsd])
 }
-async function direct(pool:Pool,j:Job,brand:string,deps:Deps) {
+async function direct(pool:Pool,j:Job,brand:string,deps:Deps,automated:boolean) {
   const history=await pool.query<ReelMemory>(`SELECT brand_id AS "brandId",concept,direction,state,
       observation,inspection_note AS "inspectionNote",feedback,audience,failure
     FROM reel_jobs WHERE owner_id=$1 AND brand_id=$2 AND id<>$3 AND state IN ('ready','failed','unknown','script')
@@ -55,8 +56,9 @@ async function direct(pool:Pool,j:Job,brand:string,deps:Deps) {
   })
   const result=await reason<ReelDirection>(call)
   if(call.validate(result).length)throw Error("invalid direction")
-  await pool.query(`UPDATE reel_jobs SET state='script',direction=$2,omni_prompt=$3,flow_prompt=$4,updated_at=now()
-    WHERE id=$1 AND state='directing'`,[j.id,result,omniPrompt(result,!!(j.photo_id||j.reference_jpeg)),flowPrompt(result,!!(j.photo_id||j.reference_jpeg),j.profile.flowVoice)])
+  await pool.query(`UPDATE reel_jobs SET state=CASE WHEN $5 THEN 'render' ELSE 'script' END,
+    rendered_request_at=CASE WHEN $5 THEN now() ELSE NULL END,direction=$2,omni_prompt=$3,flow_prompt=$4,updated_at=now()
+    WHERE id=$1 AND state='directing'`,[j.id,result,omniPrompt(result,!!(j.photo_id||j.reference_jpeg)),flowPrompt(result,!!(j.photo_id||j.reference_jpeg),j.profile.flowVoice),automated])
 }
 async function render(pool:Pool,j:Job,deps:Deps) {
   // Render only the immutable script and asset referenced by the approved job.
@@ -88,15 +90,18 @@ export async function runReelTick(pool:Pool,owner:string,deps:Deps={}):Promise<b
   let authorized=false
   try {
     const brand=await reelAccess(pool,owner,j.brand_id)
+    const automated=j.state!=="ready"&&j.profile.weeklySource===true
+    if (automated && !await automaticVideoAllowed(pool,owner,j.brand_id,j.id)) throw Error("VIDEO_PLAN_CHANGED")
     authorized=true
-    if(j.state==="directing")await direct(pool,j,brand,deps)
+    if(j.state==="directing")await direct(pool,j,brand,deps,automated)
     else if(j.state==="rendering")await render(pool,j,deps)
     else await inspect(pool,j,deps)
   } catch(e) {
     const google=e instanceof OmniError?e:null
     const unknown=authorized&&(google?google.code==="transport"||Number(google.httpStatus)>=500:
       !(e instanceof Error&&e.message.startsWith("MODEL_CONTRACT")))
-    const message=!authorized?"ბრენდის წვდომა ან გამოწერა შეიცვალა.":google?.code==="invalid_output"?
+    const message=e instanceof Error&&e.message==="VIDEO_PLAN_CHANGED"?
+      "გეგმა შეიცვალა ან ვადა გავიდა. ვიდეოს კრედიტები არ ჩამოგჭრიათ.":!authorized?"ბრენდის წვდომა ან გამოწერა შეიცვალა.":google?.code==="invalid_output"?
       "მიღებული ფაილი შემოწმებას ვერ გადის. ხარჯი შესაძლოა უკვე გაწეულია.":j.state==="directing"?
       "სცენარის მომზადება ვერ დასრულდა. მოთხოვნას ავტომატურად აღარ გავიმეორებთ.":
       "ვიდეოს მომზადება ვერ დასრულდა. მოთხოვნას ავტომატურად აღარ გავიმეორებთ."

@@ -1,0 +1,37 @@
+import type { PostOutline } from "./posts"
+import { needsClientOriginal, type VisualBrand } from "./visual-source"
+
+/** A planning snapshot only. Rendering always checks live eligibility and funds. */
+export type ProductionCapabilities = {
+  aiVideo: boolean
+  instagramVideoStory: boolean
+  availableCredits: number | null
+  videoCredits?: number
+  renewalAt: string | null
+  renewalConfirmed: boolean
+  deferred?: { title: string; goal: string; renewalAt: string | null; fallback: string | null }[]
+}
+
+export function isVideoFormat(format: string): format is "reel" | "video" | "video_story" {
+  return format === "reel" || format === "video" || format === "video_story"
+}
+
+/** The balance may change and must never decide whether a concept is worth planning. */
+export function canGenerateVideo(post: PostOutline, production?: ProductionCapabilities, brand?: VisualBrand) {
+  if (!production?.aiVideo || !isVideoFormat(post.format) || post.visual.kind !== "video" ||
+      post.visual.source !== "illustrative" || post.visual.aspectRatio !== "9:16" ||
+      !post.visual.frames.length || needsClientOriginal(post, brand) || !post.channels.length) return false
+  if (post.format === "video_story") return production.instagramVideoStory && post.channels.every(c => c.channel === "instagram")
+  return post.format === "video" || post.channels.every(c => c.channel === "facebook" || c.channel === "instagram")
+}
+
+// No wallet, pending requests, history or approval state travels to creative roles.
+export function creativeProduction(production?: Pick<ProductionCapabilities, "aiVideo" | "instagramVideoStory">) {
+  if (!production) return {}
+  return { motion: {
+    aiVideo: production.aiVideo,
+    instagramVideoStory: production.instagramVideoStory,
+    ...(production.aiVideo ? { clipSeconds: 10, aspectRatio: "9:16",
+      brief: "Illustrative motion can start from an idea alone or an approved reference. Use it when movement helps the idea. Real demonstrations and customer evidence require genuine material." } : {}),
+  } }
+}

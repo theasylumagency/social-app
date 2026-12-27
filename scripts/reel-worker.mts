@@ -1,3 +1,4 @@
+import { dispatchWeeklyVideo } from "../src/infrastructure/postgres/weekly-video-store"
 import { setTimeout as sleep } from "node:timers/promises"
 import { Pool } from "pg"
 import { testOmniAccess } from "../src/infrastructure/omni"
@@ -32,6 +33,7 @@ async function serve(pool: Pool, owner: string) {
   const availability = heartbeat().catch(() => { process.exitCode = 1 })
   try {
     while (!stop.signal.aborted) {
+      await dispatchWeeklyVideo(pool, owner).catch(() => console.error("Weekly video dispatch deferred"))
       await runReelTick(pool, owner)
       if (!stop.signal.aborted) await wait(4_000)
     }

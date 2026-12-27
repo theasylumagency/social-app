@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto"
 import type { Pool,PoolClient } from "pg"
 import { studioProfile } from "./studio-access"
+import { VIDEO_10S_CREDITS } from "../../application/subscriptions/catalog.mjs"
+import { isVideoFormat } from "../../blueprints/social/weekly-planning/production"
+import { readVideoBudget, reserveVideoCredits } from "./video-credit-store"
 import { currentWeek } from "../../application/dashboard/model"
 import { visualUuid } from "../../application/visuals/input"
 import { isFlowVoice, type ReelDirection } from "../../blueprints/social/reels"
@@ -71,24 +74,32 @@ async function choices(db:DB,owner:string,brand:string) {
       for(const v of payload.copies["p"+(i+1)]?.variants??[]) if(v.script)add(v.script,p.why)
     })
   }
-  for(const item of plan.rows[0]?.body.items??[]) if(item.format==="reel")add(item.title,item.why)
-  return Array.from(picks,([concept,goal])=>({concept,goal})).slice(0,30)
+  for(const item of plan.rows[0]?.body.items??[]) if(isVideoFormat(item.format))add(item.title,item.why)
+  return Array.from(picks,([concept,goal])=>({concept,goal}))
 }
 
 type Item = {
   id:string;createdAt:Date;state:string;concept:string;photoId:string|null;direction:ReelDirection|null;
   flowPrompt:string;feedback:string;observation:string;audience:string;costUsd:number|null;failure:string|null;
-  audio:boolean|null;inspection:string|null;inspectionNote:string|null
+  audio:boolean|null;inspection:string|null;inspectionNote:string|null;chargedCredits:number
 }
 export async function reelView(pool:Pool,owner:string,brand:string) {
   await reelAccess(pool,owner,brand)
-  const [style,concepts,jobs]=await Promise.all([profile(pool,owner,brand),choices(pool,owner,brand),
+  // Keep every clip from this week accessible, plus the most recent older
+  // clips and any still-active work. The list does not include movie bytes.
+  const [style,concepts,budget,jobs]=await Promise.all([profile(pool,owner,brand),choices(pool,owner,brand),
+    readVideoBudget(pool,owner,brand),
     pool.query<Item>(`SELECT id,created_at AS "createdAt",state,concept,photo_id AS "photoId",direction,coalesce(flow_prompt,'') AS "flowPrompt",
-    feedback,observation,audience,cost_usd::float8 AS "costUsd",failure,audio,inspection,inspection_note AS "inspectionNote"
-    FROM reel_jobs WHERE owner_id=$1 AND brand_id=$2 ORDER BY
-    (state IN ('queued','directing','render','rendering') OR coalesce(inspection IN ('queued','running'),false)) DESC,
-    created_at DESC LIMIT 50`,[owner,brand])])
-  return {...style,concepts,items:jobs.rows}
+    feedback,observation,audience,cost_usd::float8 AS "costUsd",failure,audio,inspection,inspection_note AS "inspectionNote",
+    (SELECT coalesce(-sum(l.delta),0)::int FROM visual_credit_ledger l WHERE l.video_job_id=j.id) AS "chargedCredits"
+    FROM reel_jobs j WHERE owner_id=$1 AND brand_id=$2 AND (
+      created_at>=($3::date::timestamp AT TIME ZONE 'Asia/Tbilisi')
+      OR state IN ('queued','directing','render','rendering') OR inspection IN ('queued','running')
+      OR id IN (SELECT id FROM reel_jobs WHERE owner_id=$1 AND brand_id=$2
+        AND created_at<($3::date::timestamp AT TIME ZONE 'Asia/Tbilisi') ORDER BY created_at DESC,id DESC LIMIT 50))
+    ORDER BY (state IN ('queued','directing','render','rendering') OR coalesce(inspection IN ('queued','running'),false)) DESC,
+      created_at DESC,id DESC`,[owner,brand,currentWeek()])])
+  return {...style,concepts,budget,items:jobs.rows}
 }
 export async function readMovie(db:DB,owner:string,brand:string,id:string):Promise<Buffer|null>{
   await reelAccess(db,owner,brand)
@@ -103,6 +114,11 @@ export async function reelAction(pool:Pool,owner:string,raw:unknown):Promise<voi
   ensure(brand)
   await reelTransaction(pool,async db=>{
     const args=[owner,brand]
+    if(v.action==="render") {
+      // A browser that still offers the old pilot terms cannot authorize a debit.
+      ensure(v.credits===VIDEO_10S_CREDITS,409)
+      await db.query("SELECT id FROM workspaces WHERE owner_user_id=$1 FOR UPDATE",[owner])
+    }
     await reelAccess(db,owner,brand)
     await db.query("SELECT id FROM brands WHERE id=$1 FOR UPDATE",[brand])
     if(v.action==="profile") {
@@ -142,5 +158,6 @@ export async function reelAction(pool:Pool,owner:string,raw:unknown):Promise<voi
       `UPDATE reel_jobs SET state='render',rendered_request_at=now(),updated_at=now()
        WHERE owner_id=$1 AND brand_id=$2 AND id=$3 AND state='script' AND rendered_request_at IS NULL`,key)
     ensure(result.rowCount,409)
+    if(v.action==="render")ensure(await reserveVideoCredits(db,owner,brand,v.id),402)
   })
 }

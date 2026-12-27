@@ -1,3 +1,4 @@
+import { canGenerateVideo, isVideoFormat } from "./production"
 import { currentProposal } from "../strategy/language"
 import { needsClientOriginal } from "./visual-source"
 import { commercialContext } from "../brand-discovery/commercial"
@@ -53,6 +54,9 @@ export function compilePostGenerationContext(run: PlanningRun, post: PostOutline
     contentLanguage: basis.input.language,
     task: { brief: post.brief, format: post.format, channels: post.channels.map((c) => c.channel), frameCount: post.visual.frames.length, framePlan: post.visual.frames,
       visualBrief: post.visual.description,
+      ...(isVideoFormat(post.format) ? { video: canGenerateVideo(post, p.production, u)
+        ? { mode: "illustrative", seconds: 10, aspectRatio: "9:16", spokenLanguage: "ka" }
+        : { mode: "supplied", aspectRatio: post.visual.aspectRatio } } : {}),
       visualSource: post.format === "text" ? "none" : needsClientOriginal(post, u) ? "client_original" : "illustrative" },
     internalGuidance: {
       languageEvidence: currentProposal(p.socialStrategy?.payload.proposal)?.channels.filter(c => post.channels.some(v => v.channel === c.channel))

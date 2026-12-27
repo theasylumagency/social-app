@@ -12,7 +12,7 @@ import {BuyCredits,RefillSettings} from "./credit-controls"
 
 const date=(d:Date|string,time=false)=>new Date(d).toLocaleString("ka-GE",{timeZone:"Asia/Tbilisi",day:"numeric",month:"short",year:"numeric",...(time?{hour:"2-digit",minute:"2-digit"}:{})})
 const gel=(amount:number)=>(amount/100).toFixed(2)+" ₾"
-const reasons:Record<string,string>={subscription_allowance:"ტარიფის ჩარიცხვა",allowance_expired:"პერიოდი დასრულდა",credit_purchase:"დამატებითი კრედიტები",generation_success:"შექმნილი გამოსახულება",manual_adjustment:"ბალანსის შესწორება",demo_seed:"საწყისი კრედიტები"}
+const reasons:Record<string,string>={subscription_allowance:"ტარიფის ჩარიცხვა",allowance_expired:"პერიოდი დასრულდა",credit_purchase:"დამატებითი კრედიტები",generation_success:"შექმნილი გამოსახულება",video_success:"შექმნილი ვიდეო",manual_adjustment:"ბალანსის შესწორება",demo_seed:"საწყისი კრედიტები"}
 const status:Record<string,string>={reversed:"დაბრუნებულია",approved:"დადასტურებულია",queued:"რიგშია",processing:"მოწმდება",created:"გადასახდელია",cancelled:"გაუქმებულია",expired:"ვადა გავიდა",declined:"უარყოფილია",failed:"ვერ შესრულდა"}
 const messages:Record<string,string>={
   pilot:"სატესტო გამოწერა ჩაირთო. კლიენტის გადახდა 0 ₾. ვიზუალების გენერაციის ხარჯს UNDA ფარავს.",

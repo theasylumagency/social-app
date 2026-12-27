@@ -1,3 +1,4 @@
+import { isVideoFormat, type ProductionCapabilities } from "./production"
 import { imageActivity } from "./visual-source"
 import { PRODUCT_CONTRAST_SCHEMA, type ProductContrast } from "./product-contrast"
 import type { JsonSchema } from "../brand-discovery/schemas"
@@ -23,7 +24,7 @@ export function isPostCadence(value: unknown): value is PostCadence {
 export function countPostChannels(posts: PostOutline[]): PostCadence {
   return posts.reduce<Record<PostChannel, number>>((n, p) => { for (const c of p.channels) n[c.channel]++; return n }, { facebook: 0, instagram: 0, linkedin: 0 })
 }
-export type PostFormat = "text" | "image" | "carousel" | "story" | "reel"
+export type PostFormat = "text" | "image" | "carousel" | "story" | "reel" | "video" | "video_story"
 /** Private owner guidance only. These fields are never campaign settings. */
 export type PostConsideration = {
   readerInterest: string
@@ -41,11 +42,13 @@ export type PostOutline = {
   creativeDirectionKey?: string | null
   /** Private contingency for a provisional plan. A substitute must itself be reviewed. */
   preparationFallback?: string | null
+  /** Private same-goal alternative when the clip is deferred. */
+  videoFallback?: string | null
   contrast?: ProductContrast | null
   directionKey: string; dayOffset: number; title: string; why: string; format: PostFormat
   channels: { channel: PostChannel; reason: string }[]
   brief: { job: string; takeaway: string; points: string[]; mustNotSay: string[] }
-  visual: { source?: import("./visual-source").VisualSource; kind: "none" | "graphic" | "photo" | "slides" | "video"; description: string; aspectRatio: "none" | "1:1" | "4:5" | "9:16"; frames: string[] }
+  visual: { source?: import("./visual-source").VisualSource; kind: "none" | "graphic" | "photo" | "slides" | "video"; description: string; aspectRatio: "none" | "1:1" | "4:5" | "9:16" | "16:9"; frames: string[] }
 }
 export type PostVariant = { channel: PostChannel; caption: string; frames: { heading: string; body: string }[]; script: string; onScreenText: string[] }
 export type PostCopy = { variants: PostVariant[] }
@@ -192,7 +195,7 @@ export function validatePostConsiderations(kept: readonly PostOutline[], additio
   return errors
 }
 
-export function independentPostScheduleSchema(creative?: CreativeExploration | null, hasConditions = false, f1 = false, additions?: number): JsonSchema {
+export function independentPostScheduleSchema(creative?: CreativeExploration | null, hasConditions = false, f1 = false, additions?: number, production?: ProductionCapabilities): JsonSchema {
   const schema = creative ? creativePostScheduleSchema(creative.directions, creative.mode === "open") : structuredClone(POST_SCHEDULE_SCHEMA)
   const properties = schema.properties as Record<string, JsonSchema>
   const post = properties.posts!.items as { properties: Record<string, JsonSchema>; required: string[] }
@@ -203,6 +206,15 @@ export function independentPostScheduleSchema(creative?: CreativeExploration | n
   if (hasConditions) {
     post.properties.preparationFallback = { type: ["string", "null"], maxLength: 650 }
     post.required.push("preparationFallback")
+  }
+  if (production) {
+    post.properties.format = enumeration("text", "image", "carousel", "story", "reel", "video", ...(production.instagramVideoStory ? ["video_story"] : []))
+    const visual = post.properties.visual!.properties as Record<string, JsonSchema>
+    visual.aspectRatio = enumeration("none", "1:1", "4:5", "9:16", "16:9")
+    if (production.aiVideo) {
+      post.properties.videoFallback = { type: ["string", "null"], minLength: 1, maxLength: 500 }
+      post.required.push("videoFallback")
+    }
   }
   if (additions !== undefined) Object.assign(properties.posts!, { minItems: additions, maxItems: additions })
   post.properties.channels = { ...post.properties.channels, minItems: 1, maxItems: 1 }
@@ -217,11 +229,18 @@ export function validatePostSchedule(value: PostSchedule, directions: string[]):
     if (new Set(p.channels.map((c) => c.channel)).size !== p.channels.length) errors.push(`posts[${i}]: duplicate channels`)
     if (i && p.dayOffset < value.posts[i - 1]!.dayOffset) errors.push("Posts must follow the proposed week order")
     if (p.format === "text" && (p.channels.some((c) => c.channel === "instagram") || p.visual.kind !== "none" || p.visual.frames.length || p.visual.aspectRatio !== "none")) errors.push("Text-only posts require Facebook or LinkedIn and no visual")
-    if (p.channels.some(c => c.channel === "linkedin") && (p.format === "story" || p.format === "reel")) errors.push("LinkedIn requires text, image or multi-image posts")
+    if (p.channels.some(c => c.channel === "linkedin") && (p.format === "story" || p.format === "reel")) errors.push("LinkedIn does not support stories or reels")
     if (p.format === "image" && (!["graphic", "photo"].includes(p.visual.kind) || p.visual.frames.length !== 1 || p.visual.aspectRatio === "none")) errors.push("Image post requires one graphic/photo brief and an aspect ratio")
     if (p.format === "carousel" && (p.visual.kind !== "slides" || p.visual.frames.length < 2 || p.visual.aspectRatio === "none")) errors.push("Carousel requires 2–6 visual frame briefs")
     if (p.format === "story" && (p.visual.kind !== "slides" || p.visual.frames.length !== 1 || p.visual.aspectRatio !== "9:16")) errors.push("A story requires one vertical frame per publication")
-    if (p.format === "reel" && (p.visual.kind !== "video" || p.visual.aspectRatio !== "9:16" || !p.visual.frames.length)) errors.push("Reel requires vertical footage / scene briefs")
+    if (p.visual.aspectRatio === "16:9" && p.format !== "video") errors.push("Use 16:9 only for a regular video post")
+    if (p.format === "video_story" && p.channels.some(c => c.channel !== "instagram")) errors.push("Video stories require Instagram")
+    if (isVideoFormat(p.format)) {
+      if (p.visual.kind !== "video" || p.visual.aspectRatio === "none" || !p.visual.frames.length)
+        errors.push("Video needs an aspect ratio and a scene brief")
+      if ((p.format !== "video" || p.visual.source === "illustrative") && p.visual.aspectRatio !== "9:16")
+        errors.push("Reels, video stories and generated clips need a vertical 9:16 brief")
+    }
   })
   const normalize = (v: string) => v.normalize("NFKC").trim().toLocaleLowerCase().replace(/\s+/gu, " ")
   value.posts.forEach((post, i) => {
@@ -238,10 +257,11 @@ export function validatePostCopy(value: PostCopy, post: PostOutline): string[] {
     if (post.format === "text" && imageActivity(v.caption)) errors.push("An in-image activity needs the actual image in the post. Revise the text-only execution.")
     if (v.channel === "linkedin" && v.caption.length > 3000) errors.push("LinkedIn caption exceeds 3000 characters")
     if (v.channel === "instagram" && v.caption.length > 2200) errors.push("Instagram caption exceeds 2200 characters")
-    if (post.format !== "story" && !v.caption.trim()) errors.push("A complete caption is required")
+    const story = post.format === "story" || post.format === "video_story"
+    if (!story && !v.caption.trim()) errors.push("A complete caption is required")
     if (["carousel", "story"].includes(post.format) ? v.frames.length !== post.visual.frames.length : v.frames.length !== 0) errors.push("Copy frames must exactly match the selected format and visual frame count")
-    if (post.format === "reel" ? !v.script.trim() || !v.onScreenText.length : !!v.script || !!v.onScreenText.length) errors.push("Only reels require script and on-screen text")
-    if (post.format === "story" && v.caption) errors.push("Story copy belongs in frames, not a feed caption")
+    if (!isVideoFormat(post.format) && (v.script || v.onScreenText.length)) errors.push("Use script and on-screen text only for a video")
+    if (story && v.caption) errors.push("Stories have no feed caption")
   }
   return errors
 }

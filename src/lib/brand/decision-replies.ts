@@ -135,7 +135,7 @@ function weeklyAnswer(ctx:WeekContext,raw:string,s:string):Answer{
       "არ გვაქვს საკმარისი მონაცემი იმის სათქმელად, რომ "+word+" შედეგი უკეთესი იქნება.",change,word+" გადავიტანოთ")
   }
   const omit=/მოვერიდოთ|ამოვიღოთ|ამოიღე|ამოშალე|არ დავდოთ|არ გამოვაქვეყნოთ|გავაჩეროთ/.test(s)
-  const format:Placement["format"]|null=/ვიდეო/.test(s)?"reel":/კარუსელ/.test(s)?"carousel":/ფოტო/.test(s)?"image":/სთორ/.test(s)?"story":/მხოლოდ ტექსტ/.test(s)?"text":null
+  const format:Placement["format"]|null=/ვიდეო\s*სთორ/.test(s)?"video_story":/ვიდეო\s*პოსტ/.test(s)?"video":/ვიდეო|რილს/.test(s)?"reel":/კარუსელ/.test(s)?"carousel":/ფოტო/.test(s)?"image":/სთორ/.test(s)?"story":/მხოლოდ ტექსტ/.test(s)?"text":null
   if(omit||format){
     const option=(i:number):Change=>omit?{kind:"omit",indexes:[i]}:{kind:"format",indexes:[i],format:format!}
     if(!singled)return clarify(omit?"რომელი პუბლიკაცია ამოვიღოთ მხოლოდ ამ კვირის გეგმიდან?":"რომელი პუბლიკაციის ფორმატი შევცვალოთ? ფორმატი — "+formats[format!]+".",

@@ -26,7 +26,7 @@ async function transaction<T>(pool: Pool, access: WorkspaceAccess, work: (c: Poo
   } catch (e) { await c.query("ROLLBACK"); throw e } finally { c.release() }
 }
 
-export async function visualCreditPeriod(db: Db, access: WorkspaceAccess): Promise<(VisualCreditPeriod & { sandboxOrder: boolean }) | null> {
+export async function visualCreditPeriod(db: Db, access: WorkspaceAccess): Promise<(VisualCreditPeriod & { sandboxOrder: boolean; continues: boolean }) | null> {
   const sandbox = process.env.BILLING_MODE === "flitt-sandbox"
   const { rows: [r] } = await db.query<{ plan: string; start: Date; finish: Date; today: Date; sandbox_order:boolean; old_start?:Date|null; manager_extra?:number }>(
     sandbox ? `SELECT c.access_plan AS plan,c.cycle_start AS start,c.cycle_end AS finish,now() AS today,c.merchant_id<>'bog' AS sandbox_order,a.old_start,
@@ -46,7 +46,7 @@ export async function visualCreditPeriod(db: Db, access: WorkspaceAccess): Promi
   // Keep the existing grant, reservations and refill cap in the first
   // annual month. Later months follow the new start date.
   if(period && r.old_start && +period.start===+r.start)period.start=r.old_start
-  return period && { ...period, sandboxOrder: r.sandbox_order }
+  return period && { ...period, sandboxOrder: r.sandbox_order, continues: +r.finish > +period.end }
 }
 
 // A fixture seed is only for legacy stand-alone demos. Never add it to a
@@ -61,10 +61,11 @@ export async function seedDemoCreditsIfNeeded(db: Db, access: WorkspaceAccess, p
 
 async function buckets(c: PoolClient, workspace: string) {
   return (await c.query<Bucket>(`SELECT fund,allowance_start,sum(delta)::int AS remaining,
-    count(*) FILTER (WHERE pending)::int AS reserved,
+    sum(pending)::int AS reserved,
     coalesce(sum(delta) FILTER (WHERE delta>0),0)::int AS issued FROM (
-      SELECT fund,allowance_start,delta,false AS pending FROM visual_credit_ledger WHERE workspace_id=$1
-      UNION ALL SELECT credit_fund,allowance_start,0,true FROM visual_generations WHERE workspace_id=$1 AND status='pending'
+      SELECT fund,allowance_start,delta,0 AS pending FROM visual_credit_ledger WHERE workspace_id=$1
+      UNION ALL SELECT credit_fund,allowance_start,0,1 FROM visual_generations WHERE workspace_id=$1 AND status='pending'
+      UNION ALL SELECT fund,allowance_start,0,credits FROM reel_credit_reservations WHERE workspace_id=$1
     ) entries GROUP BY fund,allowance_start`, [workspace])).rows
 }
 const unused = (b: Bucket) => b.remaining - b.reserved
@@ -112,9 +113,10 @@ export async function lockedVisualWallet(c: PoolClient, access: WorkspaceAccess)
   const reservedCredits = rows.reduce((n,b) => n + b.reserved,0)
   const remainingCredits = availableCredits + reservedCredits
   const settled = usable.reduce((n,b) => n + b.remaining,0)
-  const next = usable.find(b => isPlan(b) && unused(b)>0) ?? usable.find(b => b.fund === "sandbox" && unused(b)>0)
-    ?? usable.find(b => b.fund === "purchase" && unused(b)>0)
-  return { includedCredits, purchasedCredits, availableCredits, reservedCredits, remainingCredits, period, next, settled }
+  const spendable = (["allowance", "demo", "sandbox", "purchase"] as const).flatMap(fund =>
+    usable.filter(b => b.fund === fund && unused(b) > 0).map(b => ({ ...b, available: unused(b) })))
+  return { includedCredits, purchasedCredits, availableCredits, reservedCredits, remainingCredits, period,
+    next: spendable[0], settled, spendable }
 }
 
 export async function getVisualCreditBalance(db: Db, access: WorkspaceAccess): Promise<VisualBalance> {
@@ -125,20 +127,24 @@ export async function getVisualCreditBalance(db: Db, access: WorkspaceAccess): P
 export async function readVisualWallet(pool: Pool, access: WorkspaceAccess) {
   return transaction(pool, access, async c => {
     const {remainingCredits,reservedCredits,availableCredits,includedCredits,purchasedCredits,period} = await lockedVisualWallet(c,access)
-    const history = (await c.query<Item>(`SELECT l.id,l.delta,l.created_at AS "createdAt",p.name AS brand,
-       CASE WHEN l.grant_key LIKE 'wallet:expiry:%' THEN 'allowance_expired' ELSE l.reason END AS reason,
-       CASE WHEN l.reason='credit_purchase' AND l.fund='sandbox' THEN l.note END AS note
+    // A video can span monthly and purchased credits. Show one transaction.
+    const history = (await c.query<Item>(`SELECT coalesce(l.video_job_id,l.id) AS id,sum(l.delta)::int AS delta,
+       l.created_at AS "createdAt",p.name AS brand,
+       CASE WHEN bool_or(l.grant_key LIKE 'wallet:expiry:%') THEN 'allowance_expired' ELSE l.reason END AS reason,
+       max(l.note) FILTER (WHERE l.reason='credit_purchase' AND l.fund='sandbox') AS note
        FROM visual_credit_ledger l LEFT JOIN visual_generations g ON g.id=l.generation_id
-       LEFT JOIN brand_profiles p ON p.brand_id=g.brand_id
+       LEFT JOIN reel_jobs j ON j.id=l.video_job_id
+       LEFT JOIN brand_profiles p ON p.brand_id=coalesce(g.brand_id,j.brand_id)
        WHERE l.workspace_id=$1 AND ($2::boolean OR l.fund<>'sandbox')
        AND (l.grant_key IS NULL OR l.grant_key NOT LIKE 'wallet:legacy-adjust:%')
-       ORDER BY l.created_at DESC,l.id DESC LIMIT 60`,
+       GROUP BY coalesce(l.video_job_id,l.id),l.created_at,p.name,l.reason
+       ORDER BY l.created_at DESC,id DESC LIMIT 60`,
        [access.workspaceId,process.env.BILLING_MODE === "flitt-sandbox"])).rows
     return {remainingCredits,reservedCredits,availableCredits,includedCredits,purchasedCredits,period,history}
   })
 }
 
-type GrantReason = Exclude<VisualCreditReason, "generation_success" | "demo_seed">
+type GrantReason = Exclude<VisualCreditReason, "generation_success" | "video_success" | "demo_seed">
 async function grant(c: PoolClient, access: WorkspaceAccess, input: Grant & { reason: GrantReason }) {
   if (!Number.isSafeInteger(input.delta) || !input.delta || Math.abs(input.delta) > 1_000_000 || !input.grantKey || input.grantKey.startsWith("wallet:") || (input.reason !== "manual_adjustment" && input.delta < 0)) throw Error("Invalid visual credit grant")
   const prior = await c.query("SELECT delta,reason FROM visual_credit_ledger WHERE workspace_id=$1 AND grant_key=$2", [access.workspaceId,input.grantKey])

@@ -27,6 +27,8 @@ export function materializeApprovedPost(input: { readonly run: PlanningRun; read
   }
   const post = posts.payload.outline?.posts[weeklyPostIndex(postKey)]
   if (!post) throw new Error("Approved weekly post not found")
+  if (post.format === "video" || post.format === "video_story")
+    throw Error("Video publishing requires a separate approved video destination")
   requirePostPreparation(run, posts.payload, input.assets ?? [], postKey)
   const copy = posts.payload.copies[postKey]
   const variant = copy?.variants.find((candidate) => candidate.channel === channel)

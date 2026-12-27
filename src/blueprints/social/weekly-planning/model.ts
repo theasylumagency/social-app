@@ -26,6 +26,7 @@ export type PlanOutline = {
   posts?: { title: string; job: string; takeaway: string; points: string[] }[]
 }
 export type PlanningPayload = {
+  production?: import("./production").ProductionCapabilities
   socialStrategy?: SocialStrategy
   evidence?: WeekEvidence[]
   accountModes?: AccountModes
@@ -64,7 +65,7 @@ export type PlanningRun = {
   updatedAt: string
 }
 export type PreparationItem = import("../ideas/preparation").PreparationTask & { revision: string; answer: string | null; needsMedia: boolean }
-export type PlanningView = { preparation?: PreparationItem[]; run: PlanningRun | null; approved: PlanningRun | null; history: { id: string; version: number; status: PlanningRun["status"]; updatedAt: string; objective: string | null }[]; basis: BrandDossier | null; stale: boolean; posts?: PostsBatch | null; assets?: PostAsset[]; approvedPosts?: PostsBatch | null; approvedAssets?: PostAsset[] }
+export type PlanningView = { motion?: import("../../../application/weekly-video").VideoOverview; preparation?: PreparationItem[]; run: PlanningRun | null; approved: PlanningRun | null; history: { id: string; version: number; status: PlanningRun["status"]; updatedAt: string; objective: string | null }[]; basis: BrandDossier | null; stale: boolean; posts?: PostsBatch | null; assets?: PostAsset[]; approvedPosts?: PostsBatch | null; approvedAssets?: PostAsset[] }
 
 export function summarizePlan(plan: WeeklyPlan, posts?: PostsPayload, status?: PlanOutline["status"]): PlanOutline {
   return { week: plan.startsOn, objective: plan.objective.objective, directions: plan.contentDirections.map((d) => d.direction), experiment: plan.experimentDecision.experiment?.hypothesis ?? null,

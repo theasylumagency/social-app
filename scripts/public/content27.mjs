@@ -51,7 +51,7 @@ for(const path of ['index.html','social/index.html','terms/index.html','privacy/
 const postPolicy='ფასიანი პაკეტი პოსტების რაოდენობას არ ზღუდავს. ყოველ კვირას თქვენი მიზნებისა და წინა შედეგების მიხედვით ვგეგმავთ, რომელ ქსელში რამდენი პოსტი გამოქვეყნდეს.'
 const unitPrice=(CREDIT_UNIT_TETRI/100).toFixed(2).replace('.',',')
 const rates=`1 ილუსტრაცია — ${IMAGE_CREDITS} კრედიტი · 10-წამიანი ვიდეო — ${VIDEO_10S_CREDITS} კრედიტი`
-const pilot='ვიდეოს შექმნა ჯერ მხოლოდ საპილოტე რეჟიმშია. ამ ეტაპზე ვიდეოსთვის კრედიტები არ ჩამოგეჭრებათ.'
+const pilot='საპილოტე რეჟიმში გეგმის დამტკიცებით იწყება მასში მითითებული AI ვიდეოების შექმნა. კრედიტები მხოლოდ მზა ვიდეოზე ჩამოგეჭრებათ. გამოქვეყნება ცალკე გადაწყვეტილებაა.'
 const included=`<p id="included-credits">${plans.solo.visualCredits} კრედიტი თვეში</p>`
 const videos=Math.floor(plans.solo.visualCredits*0.8/VIDEO_10S_CREDITS)
 const images=(plans.solo.visualCredits-videos*VIDEO_10S_CREDITS)/IMAGE_CREDITS

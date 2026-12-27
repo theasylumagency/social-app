@@ -1,3 +1,4 @@
+import { planningProduction, PRODUCTION_GUIDANCE } from "./production"
 import { ACCOUNT_RULES, modelWeeks, planningModes } from "../../blueprints/social/strategy/small-account"
 import { currentProposal } from "../../blueprints/social/strategy/language"
 import type { PlanningRun } from "../../blueprints/social/weekly-planning/model"
@@ -18,6 +19,7 @@ export function channelPlanningContext(run: PlanningRun, existing?: PostsPayload
   const strategy = currentProposal(run.payload.socialStrategy?.payload.proposal)
   const audiences = run.payload.basis.payload.landscape!.entries.filter(e => e.influence !== "none").map(entry => ({ name: entry.audience.name, situation: entry.source === "operator" ? entry.audience.buyingSituation : entry.audience.description }))
   return {
+    ...planningProduction(run.payload.production, existing?.outline?.posts),
     business: run.payload.basis.payload.understanding!.summary, audiences,
     strategy: strategy ? { objective: strategy.objective, horizon: strategy.horizon, audienceChange: strategy.plan.audienceChange,
       journey: strategy.plan.journey, barriers: strategy.plan.barriers, proofNeeds: strategy.plan.proofNeeds,
@@ -54,5 +56,5 @@ export async function createChannelPlan(run: PlanningRun, reason: BrandReasoner,
     return fixed
   }
   const referenceKeys = [...run.payload.basis.payload.landscape!.entries.map((_, i) => `a${i + 1}`), ...run.payload.directions.map((_, i) => `d${i + 1}`)]
-  return reason<WeeklyChannelPlan>({ step: "post_channel_plan", version: "post-channel-plan-v5", prompt: CHANNEL_PLAN_PROMPT + "\n" + ACCOUNT_RULES, input, schema: CHANNEL_PLAN_SCHEMA, validate: value => [...validateChannelPlan(value as WeeklyChannelPlan, constraints), ...validatePlanningProse(value, referenceKeys)] })
+  return reason<WeeklyChannelPlan>({ step: "post_channel_plan", version: "post-channel-plan-v6", prompt: CHANNEL_PLAN_PROMPT + (run.payload.production ? PRODUCTION_GUIDANCE : "") + "\n" + ACCOUNT_RULES, input, schema: CHANNEL_PLAN_SCHEMA, validate: value => [...validateChannelPlan(value as WeeklyChannelPlan, constraints), ...validatePlanningProse(value, referenceKeys)] })
 }

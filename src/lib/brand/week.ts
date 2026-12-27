@@ -8,12 +8,13 @@ export const stages={
   dialogue:["საუბრის დაწყება","პასუხების მოსმენა","დიალოგის გაგრძელება"],
   demand:["საჭიროების ამოცნობა","შეთავაზების შეფასება","შემდეგი ნაბიჯი"]
 }
-export const formats={text:"ტექსტი",image:"ფოტო და ტექსტი",carousel:"კარუსელი",story:"სთორი",reel:"მოკლე ვიდეო"}
+export const formats={text:"ტექსტი",image:"ფოტო და ტექსტი",carousel:"კარუსელი",story:"სთორი",reel:"რილსი",video:"ვიდეოპოსტი",video_story:"ვიდეოსთორი"}
 export function supportsFormat(channel:Channel,format:string) {
-  if(channel==="linkedin")return ["text","image","carousel"].includes(format)
+  if(format==="video_story")return channel==="instagram"
+  if(channel==="linkedin")return ["text","image","carousel","video"].includes(format)
   return channel!=="instagram"||format!=="text"
 }
-export type Placement={thread?:string;title:string;channel:Channel;date:string;format:keyof typeof formats;why:string}
+export type Placement={videoSource?:"original"|"illustrative";thread?:string;title:string;channel:Channel;date:string;format:keyof typeof formats;why:string}
 export type Outline={
   strategy:string|null;goal:string;priority:Plan["priority"];signal:Plan["signal"];brief:string
   stage:number;focus:string;basis:string;watch:string;items:Placement[];deferred:string[]
@@ -21,6 +22,7 @@ export type Outline={
 }
 export type Revision={accepted?:boolean;id:string;source:"edited"|"suggested"|"reviewed";reason:string;body:Outline;date:string}
 export type WeekScreen={
+  motion?:import("../../application/weekly-video").VideoOverview
   discussion?:Discussion;accepted?:boolean
   start:string;today:string;thisWeek:string;version:string;available:Channel[];plan:Outline|null;proposal:Outline|null
   changes:Revision[];notes:string;conclusion:string;measurement:Week|null;assessment:string
@@ -128,7 +130,8 @@ export function parseWeek(form:FormData,start:string,now:Date):WeekAction|null{
       if(!bounded(title,240)||!bounded(why,600)||!Object.hasOwn(networks,channel)||!Object.hasOwn(formats,format)||
         typeof channel!=="string"||typeof format!=="string"||!supportsFormat(channel as Channel,format)||typeof date!=="string"||
         !dates.has(date))return null
-      placements.push({title:title.trim(),why:why.trim(),date,channel:channel as Channel,format:format as Placement["format"]})
+      if(item.videoSource!==undefined&&item.videoSource!=="original"&&item.videoSource!=="illustrative")return null
+      placements.push({...(item.videoSource?{videoSource:item.videoSource}:{}),title:title.trim(),why:why.trim(),date,channel:channel as Channel,format:format as Placement["format"]})
     }
     return {action:"edit",version,reason,edit:{focus:focus.trim(),stage,items:placements.sort((a,b)=>a.date.localeCompare(b.date))}}
   }catch{return null}

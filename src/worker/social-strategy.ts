@@ -1,3 +1,5 @@
+import { creativeProduction } from "../blueprints/social/weekly-planning/production"
+import { productionForWeek } from "../infrastructure/postgres/weekly-video-store"
 import { currentWeek } from "../application/dashboard/model"
 import { accountModes, modelWeeks } from "../blueprints/social/strategy/small-account"
 import { attachLanguageEvidence, languageEvidence, currentProposal } from "../blueprints/social/strategy/language"
@@ -34,9 +36,14 @@ export async function runSocialStrategy(pool: Pool, ownerId: string, id: string,
     const weeks = await readPrivatePlanningReviews(pool, ownerId, s.brandId)
     const languages = languageEvidence(p.sources, weeks, p.basis.payload.input.language)
     const socialSources = p.sources.map(({ channel,url,capturedAt,text,availability }) => ({ channel,url,capturedAt,text,availability }))
+    const production = study ? undefined : await productionForWeek(pool, ownerId, s.brandId, currentWeek())
     const proposal = await reason<SocialStrategyProposal>({
-      step: "social_strategy", ...(study ? { version: "study-strategy-v3", prompt: STUDY_STRATEGY_PROMPT } : { version: "social-strategy-v5", prompt: SOCIAL_STRATEGY_PROMPT }),
+      step: "social_strategy", ...(study ? { version: "study-strategy-v3", prompt: STUDY_STRATEGY_PROMPT } : {
+        version: "social-strategy-v6", prompt: SOCIAL_STRATEGY_PROMPT +
+          "\nWhen motion is available, consider where video advances the objective. Leave individual dates, volume, execution and credit allocation to the weekly team."
+      }),
       input: study ? { ...study.input, socialSources: socialSources.map(s => ({ ...s, text: s.text.slice(0, 4000) })) } : {
+        ...creativeProduction(production),
         ...commercialContext(p.basis.payload), brand: p.basis.payload.understanding,
         audiences: p.basis.payload.landscape, envelope: p.basis.payload.envelope,
         socialSources,

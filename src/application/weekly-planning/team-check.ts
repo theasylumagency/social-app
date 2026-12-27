@@ -1,3 +1,4 @@
+import { creativeProduction } from "../../blueprints/social/weekly-planning/production"
 import { CONCEPT_CHECK_SCHEMA, IDEA_CHECKS, type Claim, type Finding, type IdeaCheck } from "../../blueprints/social/ideas/review"
 import { buildIdeaBank } from "../../blueprints/social/ideas"
 import { validateSchema } from "../../blueprints/social/brand-discovery/validation"
@@ -21,8 +22,8 @@ export async function checkConcept(reason:BrandReasoner, ctx:TeamContext, work:T
   }
   const report = await reason<Check>({
     step:"concept_check",version:"team-check-v1", schema:CONCEPT_CHECK_SCHEMA,validate,
-    prompt:`Check only concrete factual promises (including visual or implied ones), safety, rights, privacy, actual brand mandates, timing, production needs and measurement. The creative director owns the concept. No ranking, taste judgement, compulsory CTA, sales test or recommendation to publish. Obvious fiction is not a factual promise. Do not mistake the situation for evidence. Give every concrete claim once, evidenceRef null. A missing proof is not a contradiction. Missing permissions for future shoots are production_check. A specific real violation needs a concrete reason and the smallest remedy. Only report client_approval for a stated requirement. No opinion on style or artistic quality. A non-sales reaction is valid. Return checks once each, including absent concerns: ${IDEA_CHECKS.join(", ")}. ${CALENDAR_INSTRUCTIONS}`,
-    input:{business:work.input.business,offers:work.input.offers,operatingRules:ctx.operatingRules,
+    prompt:`Check only concrete factual promises (including visual or implied ones), safety, rights, privacy, actual brand mandates, timing, production needs and measurement. The creative director owns the concept. No ranking, taste judgement, compulsory CTA, sales test or recommendation to publish. Obvious fiction is not a factual promise. Do not mistake the situation for evidence. Give every concrete claim once, evidenceRef null. A missing proof is not a contradiction. Missing permissions for future shoots are production_check. Illustrative motion can use the available motion tools without a shoot. A synthetic scene cannot verify real performance, customer experience or an actual product demonstration. A specific real violation needs a concrete reason and the smallest remedy. Only report client_approval for a stated requirement. No opinion on style or artistic quality. A non-sales reaction is valid. Return checks once each, including absent concerns: ${IDEA_CHECKS.join(", ")}. ${CALENDAR_INSTRUCTIONS}`,
+    input:{business:work.input.business,...creativeProduction(ctx.production ?? work.input.production),offers:work.input.offers,operatingRules:ctx.operatingRules,
       days:planningDays(ctx.week),commission,situation,concept},
   })
   if(validate(report).length) throw Error("MODEL_CONTRACT: incomplete concept check")

@@ -12,11 +12,12 @@ test("reels require distinct approvals, replay the same uncertain request and is
   const reads:string[]=[]
   const row:ReelItem={
     id:"reel.1",createdAt:"2026-12-26T00:00:00Z",concept:"კვირის ჩანაწერი",photoId:"asset",state:"queued",
-    direction:null,flowPrompt:"",feedback:"",observation:"",audience:"",costUsd:null,failure:null,
+    direction:null,flowPrompt:"",feedback:"",observation:"",audience:"",costUsd:null,failure:null,chargedCredits:0,
     inspection:null,inspectionNote:null,audio:null,
   }
-  const view:ReelSnapshot={concepts:[{concept:"ჭიქები",goal:"სურვილი"}],items:[],signature:"",voice:"",flowVoice:""}
-  let lost=true
+  const balance={availableCredits:29,periodEnd:"2027-02-12T00:00:00Z",continues:false}
+  const view:ReelSnapshot={budget:balance,concepts:[{concept:"ჭიქები",goal:"სურვილი"}],items:[],signature:"",voice:"",flowVoice:""}
+  let lost=true,spentElsewhere=true
   const timers=new Set<()=>void>()
   const nativeTimer=setTimeout,nativeClear=clearTimeout
   const globals={window:w,document:doc,navigator:w.navigator,self:w,IS_REACT_ACT_ENVIRONMENT:true,
@@ -43,7 +44,13 @@ test("reels require distinct approvals, replay the same uncertain request and is
         if(lost){lost=false;throw Error("lost response")}
         view.items=[row]
       }
-      if(body.action==="render")row.state="render"
+      if(body.action==="render"){
+        if(spentElsewhere){
+          spentElsewhere=false
+          return new Response(null,{status:402})
+        }
+        row.state="render"
+      }
       if(body.action==="feedback")row.feedback=body.feedback
       if(body.action==="inspect")row.inspection="queued"
       return Response.json(view)
@@ -115,13 +122,30 @@ test("reels require distinct approvals, replay the same uncertain request and is
   assert.equal(timers.size,0)
   assert.match(target.textContent!,/ლურჯი ხაზი/)
   assert.equal(button("ვიდეოს შექმნა").disabled,true)
+  assert.match(target.textContent!,/კიდევ 1 კრედიტი/)
+  assert.match(target.textContent!,/გამოწერის გაგრძელების შემთხვევაში/)
+  assert.equal(consent().disabled,true)
   assert.equal(commands.length,3)
+  balance.availableCredits=30
+  await refresh()
+  assert.match(button("ვიდეოს შექმნა").textContent!,/30 კრედიტი/)
   await agree()
   await click("ვიდეოს შექმნა")
-  assert.deepEqual(commands.at(-1),{action:"render",brand:"brand:a",id:row.id,approve:true})
+  assert.match(target.textContent!,/საკმარისი კრედიტი აღარ არის/)
+  assert.match(target.textContent!,/ლურჯი ხაზი/)
+  assert.equal(timers.size,0)
+  await refresh()
+  assert.equal(consent().checked,false)
+  await agree()
+  await click("ვიდეოს შექმნა")
+  assert.deepEqual(commands.at(-1),{action:"render",brand:"brand:a",id:row.id,approve:true,credits:30})
   row.state="ready"
   row.costUsd=0.73
+  row.chargedCredits=30
+  balance.availableCredits=0
   await tick()
+  assert.match(target.textContent!,/ჩამოიჭრა 30 კრედიტი/)
+  assert.doesNotMatch(target.textContent!,/0\.73/)
   const video=target.querySelector("video")!
   assert.equal(video.getAttribute("src"),"/cabinet/brand?reel=video&brand=brand%3Aa&id=reel.1")
   assert.equal(video.autoplay,false)
@@ -135,7 +159,7 @@ test("reels require distinct approvals, replay the same uncertain request and is
   assert.match(target.textContent!,/შესაძლოა, ხაზი ვერ გამოჩნდა/)
   assert.equal(target.querySelector<HTMLTextAreaElement>(".reel-preview textarea")!.value,"ლურჯი ხაზი ჩანს")
   assert.equal(consent(),null)
-  assert.equal(commands.length,5)
+  assert.equal(commands.length,6)
   const preference=target.querySelectorAll<HTMLTextAreaElement>(".reel-preview textarea")[1]!
   await act(async()=>{
     Object.getOwnPropertyDescriptor(w.HTMLTextAreaElement.prototype,"value")!.set!.call(preference,"პაუზა შევინარჩუნოთ")

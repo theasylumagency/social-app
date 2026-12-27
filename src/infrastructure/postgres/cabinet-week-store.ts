@@ -1,3 +1,4 @@
+import {approveCabinetVideos,videoOverview} from "./weekly-video-store"
 import {converse,discussion,reviseOutline,DiscussionConflict} from "./cabinet-discussion-store"
 import {createHash} from "node:crypto"
 import type {Pool} from "pg"
@@ -22,6 +23,7 @@ export async function cabinetWeek(pool:Pool,owner:string,brand:string,start:stri
   try{
     await db.query("BEGIN")
     const args=[owner,brand,start]
+    await db.query("SELECT id FROM workspaces WHERE owner_user_id=$1 AND id=(SELECT workspace_id FROM brands WHERE id=$2) FOR UPDATE",[owner,brand])
     const live=(await db.query<{name:string}>(`SELECT coalesce(p.name,'ბრენდი') name
       FROM brands b JOIN workspaces w ON w.id=b.workspace_id LEFT JOIN brand_profiles p ON p.brand_id=b.id
       JOIN billing_access c ON c.workspace_id=w.id AND c.state='approved'
@@ -53,7 +55,8 @@ export async function cabinetWeek(pool:Pool,owner:string,brand:string,start:stri
       ORDER BY (r.status='approved') DESC,r.version DESC LIMIT 1`,args)).rows[0]
     let legacy:Outline|null=old?{strategy:null,goal:"",priority:"awareness",signal:"views",brief:"",stage:0,focus:old.objective||"კვირის ჩანაწერი",
       basis:old.outline?.cadenceReason||old.rationale||"",watch:"",deferred:[],items:(old.outline?.posts??[]).flatMap(post=>post.channels.map(c=>({
-        date:shift(start,post.dayOffset),title:post.title,channel:c.channel,format:post.format,why:post.why||c.reason
+        date:shift(start,post.dayOffset),title:post.title,channel:c.channel,format:post.format,why:post.why||c.reason,
+        ...(post.visual?.kind==="video"?{videoSource:post.visual.source==="illustrative"?"illustrative" as const:"original" as const}:{})
       }))).filter(p=>Object.hasOwn(formats,p.format))}:null
     // Only attribute publication when the exact run, placement and channel
     // have a positive delivery result. Aggregate metrics are never proof.
@@ -91,11 +94,14 @@ export async function cabinetWeek(pool:Pool,owner:string,brand:string,start:stri
       }
     }
     const saved=()=>changes[0]?.body??legacy
-    const proposalKey=()=>hash([owner,brand,start,today,changes[0]?.id,proposal,strategy.version,accounts,old?.objective])
+    const motion=await videoOverview(db,owner,brand,start)
+    const proposalKey=()=>hash([owner,brand,start,today,changes[0]?.id,proposal,strategy.version,accounts,old?.objective,
+      motion?.production.aiVideo,motion?.production.instagramVideoStory,motion?.production.videoCredits])
     const append=async(source:Revision["source"],body:Outline,reason:string,accepted=false)=>{
       await db.query(`INSERT INTO cabinet_week_versions(owner_id,brand_id,week_start,source,body,reason,accepted)
         VALUES($1,$2,$3,$4,$5,$6,$7)`,[...args,source,body,reason,accepted])
       changes=await revisions()
+      if(accepted&&motion)await approveCabinetVideos(db,owner,brand,start,changes[0]!.id,body)
     }
     // Persist a working outline only for a current approved strategy. Never
     // backfill old weeks or turn a preview into evidence of publication.
@@ -128,7 +134,7 @@ export async function cabinetWeek(pool:Pool,owner:string,brand:string,start:stri
         if(plan.strategy!==proposal.strategy||!plan.goal)throw new StrategyConflict()
         if(items.some(p=>p.date>=today&&!available.includes(p.channel)))
           throw new WeekInputError()
-        const frozen=(list:Outline["items"])=>list.filter(p=>p.date<today).map(p=>[p.date,p.channel,p.title,p.format,p.why])
+        const frozen=(list:Outline["items"])=>list.filter(p=>p.date<today).map(p=>[p.date,p.channel,p.title,p.format,p.why,p.videoSource])
         if(hash(frozen(items))!==hash(frozen(plan.items)))throw new WeekInputError()
         await append("edited",{...plan,...cmd.edit,basis:cmd.reason,deferred:[],comparison:"",preparation:""},cmd.reason)
       }else throw new WeekInputError()
@@ -138,9 +144,10 @@ export async function cabinetWeek(pool:Pool,owner:string,brand:string,start:stri
     const measurement=(review?.frame??strategy.frame).weeks.find(w=>w.date===shift(start,6))??null
     const prior=[...new Set([...history,...notes.map(n=>n.period),...strategy.frame.weeks.filter(w=>w.posts!==null||w.views!==null||w.engagement!==null).map(w=>shift(w.date,-6))])]
       .filter(d=>permittedWeek(d,now)&&d<thisWeek).sort().reverse()
+    const video=cmd.action==="discuss"&&motion?await videoOverview(db,owner,brand,start):motion
     const historyOfDiscussion=await discussion(db,[owner,brand,start],plan)
     await db.query("COMMIT")
-    return {discussion:historyOfDiscussion,accepted:!!changes[0]?.accepted,start,today,thisWeek,available,published,version:proposalKey(),plan,proposal,changes,legacy:!!old&&!plan?.goal,
+    return {...(video?{motion:video}:{}),discussion:historyOfDiscussion,accepted:!!changes[0]?.accepted,start,today,thisWeek,available,published,version:proposalKey(),plan,proposal,changes,legacy:!!old&&!plan?.goal,
       notes:[brief?.objective,notes.find(n=>n.period===start)?.body].filter(Boolean).join("\n\n"),
       conclusion:changes.find(r=>r.source==="reviewed")?.reason??"",measurement,assessment:review?.assessment?.why??"",prior,
       otherStrategy:!!proposal&&!!plan&&(proposal.strategy!==plan.strategy||(!plan.strategy&&plan.goal!==proposal.goal)||plan.items.some(i=>i.date>=today&&!available.includes(i.channel))||(!plan.items.length&&!!plan.deferred.length&&!!available.length)),

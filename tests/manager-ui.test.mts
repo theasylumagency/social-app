@@ -46,7 +46,7 @@ test("subscription distinguishes post cadence and shared media credits, includin
     assert.match(html,/ერთი პოსტი დაგჭირდებათ თუ მთელი სერია, პაკეტის ფასი უცვლელია/)
     assert.match(html,/1 ილუსტრაცია — 1 კრედიტი · 10-წამიანი ვიდეო — 30 კრედიტი/)
     assert.match(html,/300 კრედიტი 8 ათწამიან ვიდეოსა და 60 ილუსტრაციას/)
-    assert.match(html,/ვიდეოსთვის კრედიტები ავტომატურად არ ჩამოიჭრება/)
+    assert.match(html,/კრედიტები მხოლოდ მზა ვიდეოზე ჩამოგეჭრებათ/)
     assert.match(html,/კრედიტები ყველა ბრენდისთვის საერთოა/)
     assert.match(html,/დამატებითი კრედიტის სატესტო ფასი — 0,20 ₾/)
     assert.doesNotMatch(html,/გრაფიკული კრედიტ|0[,.]80 ₾/)

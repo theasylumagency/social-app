@@ -1,3 +1,4 @@
+import { creativeProduction } from "../../blueprints/social/weekly-planning/production"
 import { commercialProjection } from "../../blueprints/social/brand-discovery/commercial"
 import { randomUUID } from "node:crypto"
 import type { BrandDossier } from "../../blueprints/social/brand-discovery/model"
@@ -34,7 +35,7 @@ export function creativeBackground(input: CreativeInput) {
   }
   return {
     business, offers: offers?.map(({ name, description }) => ({ name, description })), observations,
-    ...commercialProjection(input),
+    ...commercialProjection(input), ...creativeProduction(input.production),
     calendar: background, ...(catalog ? { assortment: catalog } : {}),
   }
 }

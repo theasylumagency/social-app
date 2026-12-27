@@ -1,3 +1,4 @@
+import type { ProductionCapabilities } from "../weekly-planning/production"
 import { SOCIAL_CHANNEL_NAMES } from "../../../core/domain/operating-policy"
 import type { CommercialContext } from "../brand-discovery/commercial"
 import type { AssortmentContext } from "../brand-discovery/assortment"
@@ -17,6 +18,7 @@ export type CreativeInput = CommercialContext & {
   audiences: { name: string; situation: string }[]
   audienceHypotheses?: AudienceSituation[]
   platforms: PostChannel[]
+  production?: Pick<ProductionCapabilities, "aiVideo" | "instagramVideoStory">
 }
 /** Index order is stable across a JSONB round trip. Never collapse different moments for the same buyer. */
 export function creativeSituations(input: CreativeInput) {

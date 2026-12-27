@@ -1,4 +1,7 @@
 "use client"
+import { WeeklyVideoStatus } from "../weekly-video-status"
+import { cabinetVideo } from "../../application/weekly-video"
+import { isVideoFormat } from "../../blueprints/social/weekly-planning/production"
 import {useEffect,useState,type FormEvent} from "react"
 import {shift} from "../../application/analytics/brand-overview"
 import {displayDate,weekLabel} from "../../application/dashboard/model"
@@ -105,6 +108,13 @@ function Editor({view,brandId,mode,onClose,onSave}:{view:WeekScreen;brandId:stri
               <label>ფორმატი<select value={p.format} onChange={e=>change(i,{format:e.target.value as Placement["format"]})}>
                 {Object.entries(formats).filter(([key])=>supportsFormat(p.channel,key)).map(([key,value])=><option key={key} value={key}>{value}</option>)}</select></label>
             </div>
+            {view.motion && isVideoFormat(p.format) && <label>ვიდეოს წყარო
+              <select value={p.videoSource??"illustrative"} onChange={e=>change(i,{videoSource:e.target.value==="original"?"original":"illustrative"})}>
+                <option value="illustrative">გუნდმა შექმნას 10-წამიანი AI ვიდეო</option>
+                <option value="original">გამოვიყენოთ ნამდვილი ან მზა ვიდეო</option>
+              </select>
+              {p.format==="video_story"&&!view.motion.production.instagramVideoStory&&<small>ამ გვერდზე ვიდეოსთორის ავტომატური მომზადება მიუწვდომელია.</small>}
+            </label>}
             <label>რატომ გვჭირდება ეს პუბლიკაცია ახლა?<textarea required rows={2} maxLength={600} value={p.why} onChange={e=>change(i,{why:e.target.value})}/></label>
           </div>)}
         <div className="wk-line"><button type="button" className="wk-btn" disabled={!available.length}
@@ -145,6 +155,19 @@ export function WeekBoard({brandId,name,start,note,item,revision}:Props){
       .catch(e=>{if(!abort.signal.aborted)setError(message(e))})
     return ()=>abort.abort()
   },[brandId,start])
+  const tracking=!!view?.motion?.tasks.some(t=>t.state==="pending"||t.state==="waiting"||
+    (t.state==="linked"&&!["ready","unknown","failed"].includes(t.stage??"")))
+  useEffect(()=>{
+    if(!tracking||mode||locked||!view?.accepted)return
+    const abort=new AbortController()
+    const timer=setInterval(()=>{
+      if(document.hidden)return
+      void request(brandId,start,"read","","",undefined,abort.signal).then(next=>{
+        if(!abort.signal.aborted)setView(current=>current&&current.version===next.version?{...current,...(next.motion?{motion:next.motion}:{})}:current)
+      }).catch(()=>{})
+    },20000)
+    return ()=>{clearInterval(timer);abort.abort()}
+  },[tracking,mode,locked,brandId,start,view?.accepted])
   const plan=view?.plan,current=start===view?.thisWeek,past=!!view&&start<view.thisWeek
   const pending=error?<p role="alert">{error} <a href={link(start)}>ხელახლა ცდა</a></p>:<p role="status">კვირის გეგმა იტვირთება…</p>
   if(item!==undefined){
@@ -210,6 +233,8 @@ export function WeekBoard({brandId,name,start,note,item,revision}:Props){
         {plan.preparation&&!past&&<details><summary>რა უნდა მოვამზადოთ?</summary><p>{plan.preparation}</p>
           {plan.items.some(p=>p.format!=="text")&&<p>მოვამზადოთ შესაბამისი ვიზუალური მასალა და შევამოწმოთ გამოყენების უფლება.</p>}</details>}
         {plan.deferred.length>0&&<div className="wk-sub"><strong>გეგმის მიღმა დარჩა</strong>{plan.deferred.map((s,i)=><p key={i}>{s}</p>)}</div>}
+        {!mode&&view.motion&&<WeeklyVideoStatus brand={brandId} motion={view.motion} approved={past||!!view.accepted}
+          count={plan.items.filter(p=>p.date>=view.today&&cabinetVideo(p,view.motion!.production)).length}/>}
         {!past&&!mode&&<DiscussionPanel<WeekScreen> {...bind} screen={view} week={start} subject={"კვირის გეგმა · "+weekLabel(start)}
           acceptWeek={!!plan.strategy&&!view.otherStrategy&&!!view.available.length} accepted={!!view.accepted}>
           {!!view.available.length&&<div className="wk-actions">

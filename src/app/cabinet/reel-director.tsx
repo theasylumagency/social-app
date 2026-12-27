@@ -1,6 +1,7 @@
 "use client"
 
 import Image from "next/image"
+import {VIDEO_10S_CREDITS} from "../../application/subscriptions/catalog.mjs"
 import type {ReelDirection as Direction} from "../../blueprints/social/reels"
 import {flowVoices} from "../../blueprints/social/reels/voices"
 import {useCallback,useEffect,useId,useRef,useState} from "react"
@@ -12,12 +13,14 @@ type Brief={concept:string; goal:string}
 export type ReelItem=Memory & {
   id:string; createdAt:string; state:"queued"|"directing"|"script"|"render"|"rendering"|"ready"|"failed"|"unknown"
   concept:string; photoId:string|null; direction:Direction|null; flowPrompt:string
-  costUsd:number|null; failure:string|null; audio:boolean|null
+  costUsd:number|null; failure:string|null; audio:boolean|null; chargedCredits:number
   inspection:"queued"|"running"|"done"|"failed"|"unknown"|null; inspectionNote:string|null
 }
-export type ReelSnapshot=Profile & {concepts:Brief[];items:ReelItem[]}
+type Budget={availableCredits:number;periodEnd:string;continues:boolean}
+export type ReelSnapshot=Profile & {concepts:Brief[];items:ReelItem[];budget:Budget|null}
 type Command=({action:"profile"} & Profile) | ({action:"feedback";id:string} & Memory)
-  | ({action:"direct";photoId:string|null;approve:true} & Brief) | {action:"render"|"inspect";id:string;approve:true}
+  | ({action:"direct";photoId:string|null;approve:true} & Brief) | {action:"inspect";id:string;approve:true}
+  | {action:"render";id:string;approve:true;credits:number}
 type Send=(command:Command)=>void
 const path="/cabinet/brand?reel="
 const photo=(id:string)=>"/cabinet/brand?visual=asset&id="+encodeURIComponent(id)
@@ -31,9 +34,9 @@ const date=new Intl.DateTimeFormat("en-GB",{day:"2-digit",month:"2-digit",hour:"
 const goal="ყურადღების მიქცევა და ბრენდის გვერდის დათვალიერების სურვილი"
 
 const approvals={
-  direct:["ვადასტურებ ერთი სცენარის მომზადებას.","სცენარს OpenAI მოამზადებს. ვიდეოს შესაქმნელად ცალკე დასტური დაგჭირდება.","სცენარის მომზადება"],
-  render:["ვადასტურებ ამ სცენარით ერთი ვიდეოს შექმნას.","Google-ის ხარჯი დაახლოებით $0.70 იქნება. ამას ემატება საწყისი მასალისა და ტექსტის ხარჯი.","ვიდეოს შექმნა · Omni"],
-  inspect:["ვადასტურებ ვიდეოს ერთჯერად ფასიან შეფასებას.","Google-ს გადავცემთ ვიდეოსა და სცენარს მათ შესადარებლად.","ვიდეოს შეფასება"],
+  direct:["ვადასტურებ ერთი სცენარის მომზადებას.","სცენარს OpenAI მოამზადებს. ამ სცენარით ვიდეოს შექმნას ცალკე დაადასტურებ. სცენარზე კრედიტები არ იხარჯება.","სცენარის მომზადება"],
+  render:["ვადასტურებ ამ სცენარით ერთი ვიდეოს შექმნას.",`ვიდეოს მომზადებისას ${VIDEO_10S_CREDITS} კრედიტი დაიჯავშნება. კრედიტები მხოლოდ მაშინ ჩამოგეჭრება, როცა ვიდეო მზად იქნება.`,`ვიდეოს შექმნა · ${VIDEO_10S_CREDITS} კრედიტი`],
+  inspect:["ვადასტურებ ვიდეოს ერთჯერად შეფასებას.","Google-ს ვიდეოსა და სცენარს გადასამოწმებლად გადავცემთ. შეფასებაზე კრედიტები არ იხარჯება.","ვიდეოს შეფასება"],
 } as const
 function Approve({action,blocked,confirm}:{action:keyof typeof approvals;blocked:boolean;confirm:()=>void}){
   const [agreed,agree]=useState(false)
@@ -41,7 +44,7 @@ function Approve({action,blocked,confirm}:{action:keyof typeof approvals;blocked
   return <div className="reel-approve">
     <label>
       <input type="checkbox" checked={agreed} disabled={blocked} onChange={e=>agree(e.target.checked)}/>
-      <span>{consent}<small>{info} ხარჯს UNDA ფარავს.</small></span>
+      <span>{consent}<small>{info}</small></span>
     </label>
     <button type="button" className="cab-button" disabled={!agreed||blocked} onClick={()=>{if(agreed&&!blocked){agree(false);confirm()}}}>
       {label}
@@ -182,17 +185,17 @@ function Feedback({row,send,disabled}:{row:ReelItem;send:Send;disabled:boolean})
 }
 
 const itemNotes=(r:ReelItem)=>JSON.stringify([r.id,r.feedback,r.audience,r.observation])
-function Result({row,brand,disabled,send,canPay}:{row:ReelItem;brand:string;disabled:boolean;send:Send;canPay:boolean}){
+function Result({row,brand,disabled,send,canPay,budget}:{row:ReelItem;brand:string;disabled:boolean;send:Send;canPay:boolean;budget:Budget|null}){
   const url=path+"video&brand="+encodeURIComponent(brand)+"&id="+encodeURIComponent(row.id)
   const ready=row.state==="ready"
   return <div className="reel-stack">
     <div className="reel-row">
       <strong role="status">{labels[row.state]}</strong>
-      {row.costUsd!=null&&<small>Google-ის სავარაუდო ხარჯი · ${row.costUsd.toFixed(3)}</small>}
+      {ready&&row.chargedCredits>0&&<small>ჩამოიჭრა {row.chargedCredits} კრედიტი</small>}
     </div>
     {!ready&&pending(row)&&<small>შეგიძლია გვერდი დატოვო. შედეგი აქ დაგხვდება.</small>}
     {row.state==="failed"&&<p role="alert" className="cab-alert">{row.failure||"მოთხოვნა ვერ დასრულდა. ავტომატურად აღარ ვცდით."}</p>}
-    {row.state==="unknown"&&<p role="alert" className="cab-alert">პასუხი ვერ დავადასტურეთ. ხარჯი შესაძლოა უკვე გაწეულია. მოთხოვნას ავტომატურად აღარ გავიმეორებთ.</p>}
+    {row.state==="unknown"&&<p role="alert" className="cab-alert">ვიდეოს მიღება ვერ დავადასტურეთ. კრედიტები არ ჩამოგჭრია. მოთხოვნას ავტომატურად აღარ გავიმეორებთ.</p>}
     {ready&&<div className="reel-preview">
       <div>
         <video src={url} aria-label="რილსის პირადი წინასწარი ნახვა" controls playsInline preload="metadata"/>
@@ -219,7 +222,12 @@ function Result({row,brand,disabled,send,canPay}:{row:ReelItem;brand:string;disa
     </details>
     {row.direction&&(row.state==="script"?<>
       <Script direction={row.direction}/>
-      <Approve blocked={!canPay} action="render" confirm={()=>send({action:"render",id:row.id,approve:true})}/>
+      {budget&&budget.availableCredits<VIDEO_10S_CREDITS&&<p role="status">
+        ვიდეოს შესაქმნელად კიდევ {VIDEO_10S_CREDITS-budget.availableCredits} კრედიტი გჭირდება. სცენარი შენახულია.
+        {" "}{budget.continues?"კრედიტები განახლდება":"გამოწერის გაგრძელების შემთხვევაში კრედიტები განახლდება"} {date.format(new Date(budget.periodEnd))} (თბილისის დრო).
+      </p>}
+      <Approve blocked={!canPay||!budget||budget.availableCredits<VIDEO_10S_CREDITS} action="render"
+        confirm={()=>send({action:"render",id:row.id,approve:true,credits:VIDEO_10S_CREDITS})}/>
     </>:<details className="reel-fold"><summary>სცენარი და ხმა</summary><Script direction={row.direction}/></details>)}
     {row.flowPrompt&&<Flow prompt={row.flowPrompt}/>}
   </div>
@@ -257,7 +265,12 @@ function Workspace(props:Props){
       const body=await response.json().catch(()=>null)
       if(controller.signal.aborted)return
       if(!response.ok){
-        if([401,402,403,404].includes(response.status)){
+        if(response.status===402&&command?.action==="render"){
+          markStale(true)
+          fail("ვიდეოს შესაქმნელად საკმარისი კრედიტი აღარ არის. სცენარი შენახულია. განაახლე სტატუსი ბალანსის სანახავად.")
+          return
+        }
+        if([401,403,404].includes(response.status)){
           setData(null);fail("");notify("")
           return
         }
@@ -299,7 +312,10 @@ function Workspace(props:Props){
   function switchTo(value:string){select(value);notify("")}
   return <section aria-labelledby={heading} className="cab-panel reel-panel">
     <div className="reel-row">
-      <div><h2 id={heading}>რილსების რეჟისორი</h2><small>10 წამი · 9:16 · ვიდეო ავტომატურად არ გამოქვეყნდება.</small></div>
+      <div><h2 id={heading}>ვიდეოებისა და რილსების რეჟისორი</h2>
+        <small>10 წამი · 9:16 · {VIDEO_10S_CREDITS} კრედიტი · ვიდეო ავტომატურად არ გამოქვეყნდება.</small>
+        {data&&!stale&&<small>{data.budget?`საერთო ბალანსზე ხელმისაწვდომია ${data.budget.availableCredits} კრედიტი.`:"ბალანსი მიუწვდომელია. განაახლე სტატუსი."}</small>}
+      </div>
       <button className="cab-tool" type="button" disabled={saving} onClick={()=>void request()}>სტატუსის განახლება</button>
     </div>
     {error&&<p className="cab-alert" role="alert">{error}</p>}
@@ -312,7 +328,7 @@ function Workspace(props:Props){
         {selectedItem&&<button type="button" className="cab-tool" disabled={disabled||active} onClick={()=>switchTo("new")}>ახალი რილსი</button>}
       </div>}
       {active&&(!selectedItem||!pending(selectedItem))&&<small role="status">ამ ბრენდის სხვა რილსი მზადდება. დაელოდე მის დასრულებას.</small>}
-      {selectedItem&&<Result key={selectedItem.id} brand={brand} row={selectedItem} send={send} disabled={disabled} canPay={!disabled&&!active}/>}
+      {selectedItem&&<Result key={selectedItem.id} brand={brand} row={selectedItem} send={send} disabled={disabled} budget={stale?null:data.budget} canPay={!disabled&&!active}/>}
       <BrandStyle key={profileKey} profile={data} draft={draft} edit={value=>{edit(value);notify("")}} disabled={disabled} send={send}/>
       {message&&<p role="status">{message}</p>}
       {!selectedItem&&<NewReel source={props} seeds={data.concepts} disabled={disabled||active} send={send}

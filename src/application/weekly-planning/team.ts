@@ -1,3 +1,4 @@
+import { creativeProduction } from "../../blueprints/social/weekly-planning/production"
 import { createHash, randomUUID } from "node:crypto"
 import type { JsonSchema } from "../../blueprints/social/brand-discovery/schemas"
 import { normalizeExcerpt, validateSchema } from "../../blueprints/social/brand-discovery/validation"
@@ -18,7 +19,7 @@ const text = (maxLength: number, minLength=1) => ({type:"string", minLength, max
 const one = (values: readonly string[]) => ({type:"string",enum:values})
 const object = (properties: Record<string, JsonSchema>) =>
   ({type:"object", additionalProperties:false, properties, required:Object.keys(properties)})
-export type TeamContext = Pick<PlanningRun,"brandId"|"week"> & Pick<PlanningRun["payload"],"directions"|"objective"|"operatingRules">
+export type TeamContext = Pick<PlanningRun,"brandId"|"week"> & Pick<PlanningRun["payload"],"directions"|"objective"|"operatingRules"|"production">
 type RecordValue = TeamWork["records"][string]
 export const taskId = ({stage,key}: TeamTask) => stage + ":" + key
 const get = <T extends RecordValue>(w: TeamWork, stage:TeamStage, key:string) => w.records[taskId({stage,key})] as T | undefined
@@ -162,7 +163,7 @@ export function detailCall(input:CreativeInput,situation:unknown,role:DetailRole
 export async function performTeamTask(work:TeamWork, task:TeamTask, ctx:TeamContext, reason:BrandReasoner, retained:string[]=[]):Promise<RecordValue> {
   const {stage,key} = task
   if (!pendingTeamTasks(work).some(t=>taskId(t)===taskId(task))) throw Error("Out-of-order team call")
-  const {input}=work
+  const input = ctx.production ? { ...work.input, production: ctx.production } : work.input
   if (stage==="brief") {
     const assigned = sheet(work)
     const slots = work.slots.filter(slot => !assigned[slot.key])
@@ -173,7 +174,7 @@ export async function performTeamTask(work:TeamWork, task:TeamTask, ctx:TeamCont
     const job=object({subject:one(Object.keys(situations).length?Object.keys(situations):["brand"]),
       directionKey:one(Object.keys(directions)),purpose:one(PURPOSES),reaction:text(280,4),signal:text(280,4)})
     return checked<Record<string,Assignment>>(reason,{step:"creative_brief",version:"team-strategist-v1",prompt:strategistPrompt,
-      input:{business:input.business,objective:ctx.objective,directions,situations,slots,retained:[...retained.slice(-36), ...earlier]},
+      input:{business:input.business,...creativeProduction(input.production),objective:ctx.objective,directions,situations,slots,retained:[...retained.slice(-36), ...earlier]},
       schema:object(Object.fromEntries(slots.map(slot=>[slot.key,job])))})
   }
   const {commission,situation}=assignment(work,key)

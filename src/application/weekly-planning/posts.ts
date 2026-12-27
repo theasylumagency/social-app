@@ -1,3 +1,4 @@
+import { PRODUCTION_GUIDANCE } from "./production"
 import { creativeJob } from "../../blueprints/social/creative/team"
 import { SOCIAL_CHANNEL_NAMES } from "../../core/domain/operating-policy"
 import { ACCOUNT_RULES } from "../../blueprints/social/strategy/small-account"
@@ -28,15 +29,15 @@ export function postChannels(run: PlanningRun, includePaused = false) {
   return permittedPostChannels(run).filter(channel => includePaused || !run.payload.cadence || (run.payload.cadence[channel] ?? 0) > 0)
 }
 
-export function postsContext(run: PlanningRun) {
-  const context = compilePlanningContext(run)
+export function postsContext(run: PlanningRun, retained?: PostSchedule["posts"]) {
+  const context = compilePlanningContext(run, retained)
   const focus = run.payload.focus
   const audienceKeys = focus ? [focus.primaryAudienceKey, ...focus.secondaryAudienceKeys] : context.audiences.map((a) => a.audienceKey)
   return { ...context,
     selectedBrandGoals: context.selectedBrandGoals.filter((g) => !run.payload.review || run.payload.review.brandGoalKeys.includes(g.goalKey)),
     audiences: context.audiences.filter((a) => audienceKeys.includes(a.audienceKey)),
     communicationProfiles: context.communicationProfiles.filter((p) => audienceKeys.includes(p.audienceKey)),
-    requestedCadence: run.payload.cadence ?? null, contentAudienceDirections: run.payload.adaptation, executionPolicy: { clientOriginalRequired: visualProductBrand(run.payload.basis.payload.understanding), channelsAreRecommendations: true, publishingEnabled: false, imageGenerationEnabled: false, founderUploadAvailable: true, billingMode: "simulated" } }
+    requestedCadence: run.payload.cadence ?? null, contentAudienceDirections: run.payload.adaptation, executionPolicy: { clientOriginalRequired: visualProductBrand(run.payload.basis.payload.understanding), channelsAreRecommendations: true, publishingEnabled: false, imageGenerationEnabled: false, founderUploadAvailable: true } }
 }
 function keys(run: PlanningRun) {
   const c = compilePlanningContext(run)
@@ -159,13 +160,13 @@ export async function advancePostSchedule(run: PlanningRun, reason: BrandReasone
     family: families.indexOf(ideaFamily(row, bank)) + 1, preparation: planningConditions(row),
   }))
   const result = await reason<PostSchedule>({
-    step: "post_schedule", version: directed ? "directed-schedule-v1" : f1 ? "founder-post-schedule-f1-v1" : "founder-post-schedule-v14",
-    prompt: (directed ? DIRECTED_SCHEDULE_PROMPT : POST_SCHEDULE_PROMPT) + "\n" + ACCOUNT_RULES + "\n" + SCHEDULE_CONTRAST_RULE + "\n" + CALENDAR_INSTRUCTIONS + (!directed && candidates.length ? PROVISIONAL_SCHEDULE : "") + (f1 ? "\n" + F1_SCHEDULE_PROMPT : ""),
-    input: { ...postsContext(run), channelPlan, requestedCadence: cadence, retainedPosts,
+    step: "post_schedule", version: directed ? "directed-schedule-v2" : f1 ? "founder-post-schedule-f1-v2" : "founder-post-schedule-v15",
+    prompt: (directed ? DIRECTED_SCHEDULE_PROMPT : POST_SCHEDULE_PROMPT) + (run.payload.production ? PRODUCTION_GUIDANCE : "") + "\n" + ACCOUNT_RULES + "\n" + SCHEDULE_CONTRAST_RULE + "\n" + CALENDAR_INSTRUCTIONS + (!directed && candidates.length ? PROVISIONAL_SCHEDULE : "") + (f1 ? "\n" + F1_SCHEDULE_PROMPT : ""),
+    input: { ...postsContext(run, kept), channelPlan, requestedCadence: cadence, retainedPosts,
       ...(batched ? { batchAdditions, alreadyPlanned: committed } : {}),
       ...(f1 ? { minimumNewPurchaseSteps: minimumPurchaseSteps(kept, batchSize) } : {}),
       ...(available ? { creativeDirections: available.directions.map(d => withBuyer(d, available.input)), strategicReasons } : {}) },
-    schema: independentPostScheduleSchema(available, hasConditions, !!f1, batchSize),
+    schema: independentPostScheduleSchema(available, hasConditions, !!f1, batchSize, run.payload.production),
     validate: (v) => {
       const next = v as PostSchedule
       const value = combine(next)
@@ -217,7 +218,7 @@ export async function writePost(run: PlanningRun, payload: PostsPayload, key: st
   if (directed && !concept?.commission) throw Error("Missing creative commission")
   const conditions = draftPreparation(run, payload, key)
   return reason<PostCopy>({
-    step: `post_writer_${key}`, version: directed ? "directed-writer-v1" : "founder-post-writer-v10",
+    step: `post_writer_${key}`, version: directed ? "directed-writer-v2" : "founder-post-writer-v11",
     prompt: (directed ? DIRECTED_WRITER_PROMPT : POST_WRITER_PROMPT) + "\n" + CALENDAR_INSTRUCTIONS + conditions.prompt,
     input: {
       ...conditions.input, editorialDay: planningDays(run.week)[post.dayOffset], ...compilePostGenerationContext(executionRun, post),

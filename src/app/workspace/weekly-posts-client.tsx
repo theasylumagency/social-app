@@ -1,5 +1,6 @@
 "use client"
 
+import { canGenerateVideo, isVideoFormat } from "../../blueprints/social/weekly-planning/production"
 import { SOCIAL_CHANNEL_NAMES } from "../../core/domain/operating-policy"
 import { useState } from "react"
 import Image from "next/image"
@@ -14,7 +15,7 @@ import { SocialScheduleControls } from "./social-schedule-controls"
 import { PostNoteButton } from "./contextual-notes"
 import { WeeklyChannelPlanSummary } from "./weekly-channel-plan"
 
-const formats = { text: "ტექსტური პოსტი", image: "პოსტი გამოსახულებით", carousel: "კარუსელი", story: "სთორი", reel: "რილი" }
+const formats = { text: "ტექსტური პოსტი", image: "პოსტი გამოსახულებით", carousel: "კარუსელი", story: "სთორი", reel: "რილსი", video: "ვიდეოპოსტი", video_story: "ვიდეოსთორი" }
 const channels = SOCIAL_CHANNEL_NAMES
 function day(week: string, offset: number) {
   const date = new Date(`${week}T12:00:00Z`); date.setUTCDate(date.getUTCDate() + offset)
@@ -92,6 +93,7 @@ function PostCard({ run, post, index, state, assets, onAssets, readOnly = false,
     catch { setError("კოპირება ვერ მოხერხდა. ტექსტის მონიშვნა და ხელით კოპირება შეგიძლიათ.") }
   }
   const useOriginal = needsClientOriginal(post, run.payload.basis?.payload?.understanding)
+  const generatedVideo = canGenerateVideo(post,run.payload.production,run.payload.basis.payload.understanding)
   const hasUploads = ["image", "carousel", "story"].includes(post.format)
   return <article className="fp-post" id={readOnly ? `previous-post-${index + 1}` : `post-${index + 1}`}>
     <header className="fp-post-heading"><span className="fp-number">{String(index + 1).padStart(2, "0")}</span><div><p className="fp-day">{day(run.week, post.dayOffset)} <span>· შეთავაზებული დღე</span></p><h3>{post.title}</h3></div><span className="fp-format">{formats[post.format]}</span></header>
@@ -104,16 +106,16 @@ function PostCard({ run, post, index, state, assets, onAssets, readOnly = false,
         {variant ? <><p className={`fp-copy-status ${state.accepted ? "is-final" : "is-provisional"}`}>{state.label}</p><CopyText variant={variant} format={post.format} /><button className="fp-copy-button" onClick={() => void copyText()}>{copied ? "ტექსტი დაკოპირებულია ✓" : "ტექსტის კოპირება"}</button></> : <div className="fp-copy-pending" role="status"><span className="fp-pulse" /> ამ პოსტის სრულ ტექსტს ვამზადებთ…</div>}
         {state.draft ? <RepairHistory state={state} channel={channel} format={post.format} /> : null}
       </section>
-      {post.format !== "text" ? <aside className="fp-visual"><p className="wp-eyebrow">რეკომენდებული ვიზუალი</p><h4>{post.visual.kind === "video" ? "გადასაღები ვიდეო" : post.visual.kind === "photo" ? "ნამდვილი ფოტო" : post.visual.kind === "slides" ? "ვიზუალური სერია" : "მარტივი გრაფიკული გამოსახულება"} <span>{post.visual.aspectRatio}</span></h4><p>{post.visual.description}</p>
-        {post.visual.frames.map((description, slot) => { const asset = assets.find((a) => a.postKey === postKey && a.slot === slot); return <div className="fp-visual-slot" key={slot}>{post.visual.frames.length > 1 ? <strong>{post.format === "reel" ? "სცენა" : "გამოსახულება"} {slot + 1}</strong> : null}{asset ? <><div className="fp-uploaded-image"><Image unoptimized width={asset.width} height={asset.height} src={`/api/weekly-planning/assets?id=${asset.id}`} alt={`${post.title} — ატვირთული გამოსახულება ${slot + 1}`} /></div><small>{asset.name} · {asset.width} × {asset.height}</small></> : <div className="fp-visual-placeholder" aria-label="გამოსახულება ჯერ არ არის"><svg viewBox="0 0 80 50" aria-hidden="true"><rect x="1" y="1" width="78" height="48" rx="5" /><circle cx="24" cy="17" r="5" /><path d="m5 44 23-18 15 12 14-17 18 23" /></svg><span>{post.format === "reel" ? "ვიდეო გადასაღებია" : "გამოსახულება დასამატებელია"}</span></div>}<p>{description}</p>{hasUploads ? <div className="fp-asset-actions"><label className="fp-upload-button" aria-disabled={busy !== null || readOnly}>{busy === slot ? "ინახება…" : asset ? "გამოსახულების შეცვლა" : "ჩემი გამოსახულების ატვირთვა"}<input type="file" accept="image/jpeg,image/png,image/webp" aria-label={`პოსტი ${index + 1}, გამოსახულება ${slot + 1}: ატვირთვა`} disabled={busy !== null || readOnly} onChange={(e) => { void upload(e.target.files?.[0], slot); e.target.value = "" }} /></label>{asset ? <button type="button" disabled={busy !== null || readOnly} onClick={() => void remove(slot)}>წაშლა</button> : null}</div> : null}</div> })}
+      {post.format !== "text" ? <aside className="fp-visual"><p className="wp-eyebrow">რეკომენდებული ვიზუალი</p><h4>{post.visual.kind === "video" ? generatedVideo ? "AI ვიდეო · 10 წამი" : "ბრენდის ვიდეომასალა" : post.visual.kind === "photo" ? "ნამდვილი ფოტო" : post.visual.kind === "slides" ? "ვიზუალური სერია" : "მარტივი გრაფიკული გამოსახულება"} <span>{post.visual.aspectRatio}</span></h4><p>{post.visual.description}</p>
+        {post.visual.frames.map((description, slot) => { const asset = assets.find((a) => a.postKey === postKey && a.slot === slot); return <div className="fp-visual-slot" key={slot}>{post.visual.frames.length > 1 ? <strong>{isVideoFormat(post.format) ? "სცენა" : "გამოსახულება"} {slot + 1}</strong> : null}{asset ? <><div className="fp-uploaded-image"><Image unoptimized width={asset.width} height={asset.height} src={`/api/weekly-planning/assets?id=${asset.id}`} alt={`${post.title} — ატვირთული გამოსახულება ${slot + 1}`} /></div><small>{asset.name} · {asset.width} × {asset.height}</small></> : <div className="fp-visual-placeholder" aria-label="გამოსახულება ჯერ არ არის"><svg viewBox="0 0 80 50" aria-hidden="true"><rect x="1" y="1" width="78" height="48" rx="5" /><circle cx="24" cy="17" r="5" /><path d="m5 44 23-18 15 12 14-17 18 23" /></svg><span>{post.format === "reel" ? "ვიდეო გადასაღებია" : "გამოსახულება დასამატებელია"}</span></div>}<p>{description}</p>{hasUploads ? <div className="fp-asset-actions"><label className="fp-upload-button" aria-disabled={busy !== null || readOnly}>{busy === slot ? "ინახება…" : asset ? "გამოსახულების შეცვლა" : "ჩემი გამოსახულების ატვირთვა"}<input type="file" accept="image/jpeg,image/png,image/webp" aria-label={`პოსტი ${index + 1}, გამოსახულება ${slot + 1}: ატვირთვა`} disabled={busy !== null || readOnly} onChange={(e) => { void upload(e.target.files?.[0], slot); e.target.value = "" }} /></label>{asset ? <button type="button" disabled={busy !== null || readOnly} onClick={() => void remove(slot)}>წაშლა</button> : null}</div> : null}</div> })}
         {hasUploads ? <><small className="fp-file-hint">JPG, PNG ან WebP · მაქსიმუმ 8 MB თითო ფაილზე</small>{useOriginal ? <p className="fp-file-hint">{ORIGINAL_REQUIRED}</p> :
-          <VisualGenerationPanel runId={run.id} brandId={run.brandId} postKey={postKey} post={post} disabled={readOnly || busy !== null} onAssets={onAssets} />}</> : <p className="fp-file-hint">რილისთვის საჭიროა ვიდეოს გადაღება. გამოსახულების გენერაცია ვიდეოს არ ქმნის.</p>}
+          <VisualGenerationPanel runId={run.id} brandId={run.brandId} postKey={postKey} post={post} disabled={readOnly || busy !== null} onAssets={onAssets} />}</> : <p className="fp-file-hint">{generatedVideo ? "გეგმის დამტკიცების შემდეგ გუნდი მოამზადებს ვერტიკალურ ვიდეოს." : "საჭიროა ნამდვილი ან წინასწარ მომზადებული ვიდეომასალა."}{post.videoFallback && <><br/>თუ კრედიტები არ გვეყოფა, ალტერნატივაა — {post.videoFallback}</>}</p>}
       </aside> : null}
     </div>
     {error ? <p className="wp-error" role="alert">{error}</p> : null}
     <details className="fp-post-details wp-details"><summary>რატომ ეს პოსტი და რას უნდა მივაღწიოთ</summary><p>{post.brief.takeaway}</p><ul>{post.brief.points.map((point) => <li key={point}>{point}</li>)}</ul><p><strong>რას ვერ დავპირდებით:</strong> {post.brief.mustNotSay.join(" · ")}</p></details>
     {post.consideration ? <PostGuidance guidance={post.consideration} /> : null}
-    <SocialScheduleControls brandId={run.brandId} runId={run.id} postKey={postKey} channels={post.channels.map((item) => item.channel)} enabled={!readOnly && approved} />
+    {!isVideoFormat(post.format) && <SocialScheduleControls brandId={run.brandId} runId={run.id} postKey={postKey} channels={post.channels.map((item) => item.channel)} enabled={!readOnly && approved} />}
   </article>
 }
 

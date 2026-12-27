@@ -50,7 +50,7 @@ export function researchReport(input:StudyInput,site:Snapshot|null,d:DiscoverySe
     const channels=p.channels.map(c=>c.channel)
     if(!channels[0]||!Number.isInteger(p.dayOffset)||p.dayOffset<0||p.dayOffset>6)throw Error("Invalid schedule")
     const checks=tasks.filter(t=>t.postKeys.includes("p"+(i+1))).map(({deadline,action})=>({deadline,action}))
-    return {title:p.title,why:p.why,format:p.format,date:shift(start,p.dayOffset),channel:channels[0],channels,
+    return {...(p.visual.kind==="video"?{videoSource:"original" as const}:{}),title:p.title,why:p.why,format:p.format,date:shift(start,p.dayOffset),channel:channels[0],channels,
       ...(checks.length?{checks}:{}),...(p.preparationFallback?{fallback:p.preparationFallback}:{}),
       ...(p.consideration?{consideration:p.consideration}:{})}
   }).sort((a,b)=>a.date.localeCompare(b.date))

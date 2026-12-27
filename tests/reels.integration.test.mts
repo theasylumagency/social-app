@@ -4,6 +4,7 @@ import { readdir, readFile } from "node:fs/promises"
 import test, { type TestContext } from "node:test"
 import { Pool } from "pg"
 import sharp from "sharp"
+import { currentWeek } from "../src/application/dashboard/model"
 import { summarizeCosts } from "../src/application/admin-console/model"
 import { readUsage } from "../src/infrastructure/postgres/admin-console-store"
 import type { ReelDirection } from "../src/blueprints/social/reels"
@@ -122,7 +123,7 @@ test("one consent per paid phase under races, pinned voice, private movie and se
   assert.equal(state,"queued")
   await assert.rejects(act(direct()),denied)
   await assert.rejects(act({...request,concept:"სხვა ჩანაფიქრი"}),denied)
-  const render = {action:"render",brand,id,approve:true}
+  const render = {action:"render",brand,id,approve:true,credits:30}
   const inspect = {action:"inspect",brand,id,approve:true}
   await assert.rejects(act(render),denied)
   await race()
@@ -135,10 +136,15 @@ test("one consent per paid phase under races, pinned voice, private movie and se
   assert.equal(renders.length,0)
   await assert.rejects(act(inspect),denied)
   await assert.rejects(act({...render,approve:false}),denied)
+  await assert.rejects(act({...render,credits:undefined}),denied)
+  await assert.rejects(act({...render,credits:29}),denied)
+  assert.equal((await view()).budget?.availableCredits,600)
   await assert.rejects(act({...render,brand:sibling}),denied)
   await assert.rejects(reelAction(pool,other,render),denied)
   await act({...profile,voice:"შემდეგი ვიდეოს ხმა",flowVoice:"Leda"})
   await act(render)
+  assert.equal((await view()).budget?.availableCredits,570)
+  assert.equal((await pool.query("SELECT 1 FROM visual_credit_ledger WHERE reason='video_success'")).rowCount,0)
   await assert.rejects(act(render),denied)
   await race()
   assert.equal(renders.length,1)
@@ -180,7 +186,10 @@ test("one consent per paid phase under races, pinned voice, private movie and se
   assert.deepEqual(summary.byBrand,[{key:brand,calls:2,usd:summary.usd,missingCalls:0}])
   assert.deepEqual(summary.byOwner,[{key:owner,calls:2,usd:summary.usd,missingCalls:0}])
   assert.deepEqual(await readUsage(pool,{owner:other}),[])
-  for (const table of ["social_publication_inputs","social_content_schedules","facebook_posts","visual_credit_ledger"])
+  assert.equal(after.chargedCredits,30)
+  assert.equal((await view()).budget?.availableCredits,570)
+  assert.deepEqual((await pool.query("SELECT delta FROM visual_credit_ledger WHERE video_job_id=$1",[id])).rows,[{delta:-30}])
+  for (const table of ["social_publication_inputs","social_content_schedules","facebook_posts"])
     assert.equal((await pool.query("SELECT 1 FROM "+table)).rowCount,0)
   await act(profile)
   await act(direct())
@@ -234,4 +243,41 @@ test("a crash after claiming a paid call marks the outcome unknown without re-di
   assert.equal(calls.length,0)
   assert.equal(renders.length,0)
   assert.equal((await pool.query("SELECT 1 FROM reel_movies")).rowCount,0)
+})
+
+test("a low balance keeps the manual script and requires a fresh click even after a refill",database,async t=>{
+  const {pool,act,tick,view,renders} = await fixture(t)
+  await act(direct())
+  await tick()
+  const id=(await view()).items[0]!.id
+  await pool.query(`INSERT INTO visual_credit_ledger(id,workspace_id,delta,reason,grant_key,fund,allowance_start)
+    SELECT gen_random_uuid(),workspace_id,-571,'manual_adjustment','prior-use',fund,allowance_start
+    FROM visual_credit_ledger WHERE workspace_id='ws-a' AND reason='subscription_allowance'`)
+  const render={action:"render",brand,id,approve:true,credits:30}
+  await assert.rejects(act(render),(e:unknown)=>e instanceof Error&&"status" in e&&e.status===402)
+  assert.equal((await view()).items[0]?.state,"script")
+  assert.equal((await view()).budget?.availableCredits,29)
+  await pool.query(`INSERT INTO visual_credit_ledger(id,workspace_id,delta,reason,grant_key,fund)
+    VALUES(gen_random_uuid(),'ws-a',1,'credit_purchase','paid-credit','purchase')`)
+  assert.equal(await tick(),false)
+  assert.equal(renders.length,0)
+  await act(render)
+  await tick()
+  assert.equal(renders.length,1)
+  assert.equal((await view()).budget?.availableCredits,0)
+  assert.equal((await view()).items[0]?.chargedCredits,30)
+})
+
+test("the director can access all current-week ideas and scripts across video formats",database,async t=>{
+  const {pool,view}=await fixture(t)
+  const items=Array.from({length:101},(_,i)=>({format:["reel","video","video_story"][i%3],title:"idea "+i,why:"test"}))
+  await pool.query(`INSERT INTO cabinet_week_versions(brand_id,owner_id,week_start,source,reason,body,accepted)
+    VALUES($1,$2,$3,'edited','test',$4,true)`,[brand,owner,currentWeek(),JSON.stringify({items})])
+  await pool.query(`INSERT INTO reel_jobs(id,owner_id,brand_id,request_id,concept,goal,profile,state,direction,omni_prompt)
+    SELECT gen_random_uuid(),$1,$2,gen_random_uuid(),'idea '||n,'goal','{}','script','{}','script'
+    FROM generate_series(0,100) n`,[owner,brand])
+  const data=await view()
+  assert.deepEqual(data.concepts.map(c=>c.concept),items.map(i=>i.title))
+  assert.equal(data.items.length,101)
+  assert.equal(data.budget?.availableCredits,600)
 })

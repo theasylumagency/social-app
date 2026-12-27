@@ -1,3 +1,4 @@
+import { productionForWeek } from "../infrastructure/postgres/weekly-video-store"
 import { advanceTeam, finishTeam, startTeam } from "../application/weekly-planning/team"
 import { auditOmissions, advanceAssessment, freshF1, nextWave, exploreF1 } from "../application/weekly-planning/f1"
 import { advanceIdeaQueue, startIdeaQueue } from "../application/weekly-planning/idea-bank"
@@ -32,6 +33,11 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
       const run = await readPlanningRun(pool, ownerId, id)
       if (!run) throw Error("Missing owned plan")
       const payload = structuredClone(claim.batch.payload)
+      if (!grant && claim.batch.step === "outline" && (!payload.channelPlan || !run.payload.production ||
+          payload.team?.complete || payload.creative !== undefined)) {
+        const production = await productionForWeek(pool,ownerId,run.brandId,run.week)
+        if (production) run.payload.production = production
+      }
       const reason = createBrandReasoner((r) => recordPlanningModelRun(pool, id, r), { model, reasoningEffort: "low" })
       let step = claim.batch.step
       if (payload.f1 && !payload.f1.plannerAudit && !creativeExplorationEnabled()) {
@@ -72,7 +78,7 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
             payload.audienceResearch = await researchAudienceSituations(run.payload.basis, reason)
           } else if (!payload.team || payload.team.complete) {
             const input = payload.creative?.input ?? compileCreativeInput(
-              run.payload.basis, postChannels(run, true), { week: run.week }, payload.audienceResearch!)
+              run.payload.basis, postChannels(run, true), { week: run.week }, payload.audienceResearch!, run.payload.production)
             const pilot = process.env.UNDA_ACCESS_MODE === "closed-beta" && process.env.META_TRIAL_OWNER_ID === ownerId
             const style = pilot && !process.env.SOCIAL_CREATIVE_DIRECTOR_STYLE ? "curious" : creativeDirectorStyle()
             const compare = pilot && run.week >= "2026-12-21" && run.week <= "2027-01-11"
@@ -82,6 +88,7 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
             const rules = payload.operatingRules ?? run.payload.operatingRules
             const done = await advanceTeam(payload.team, {
               brandId: run.brandId, week: run.week, objective: run.payload.objective,
+              ...(run.payload.production ? { production:run.payload.production } : {}),
               directions: run.payload.directions, ...(rules ? { operatingRules: rules } : {}),
             }, stage => createBrandReasoner(r => recordPlanningModelRun(pool, id, r), teamModel(stage)),
             (key, value) => saveTeamRecord(pool, id, claim.token, key, value),
@@ -97,7 +104,7 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
             payload.audienceResearch = await researchAudienceSituations(run.payload.basis, reason)
           } else {
             const input = payload.situationWork?.input ?? compileCreativeInput(
-              run.payload.basis, postChannels(run, true), { week: run.week }, payload.audienceResearch)
+              run.payload.basis, postChannels(run, true), { week: run.week }, payload.audienceResearch, run.payload.production)
             if (!creativeSituations(input).length) {
               // A brand with no defensible audience still gets one free exploration.
               payload.creative = await exploreCreativeDirections(input, reason)

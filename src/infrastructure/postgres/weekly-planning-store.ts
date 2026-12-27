@@ -1,3 +1,4 @@
+import { approveWeeklyVideos, videoOverview } from "./weekly-video-store"
 import { cadenceTotal } from "../../blueprints/social/weekly-planning/posts"
 import { planningEvidenceSnapshot } from "../../blueprints/social/weekly-planning/account-evidence"
 import { preparationView, recordPreparation } from "../../application/weekly-planning/preparation"
@@ -89,7 +90,8 @@ export async function readPlanningView(pool: Pool, ownerId: string, brandId: str
     delete batch.payload.scheduleProgress
     delete batch.payload.reviewProgress
   }
-  return { run, posts, assets, preparation, approvedPosts, approvedAssets, approved: approved.rows[0] ? fromRow(approved.rows[0]) : null, history: history.rows.map((r) => ({ id: r.id, version: r.version, status: r.status, updatedAt: r.updated_at.toISOString(), objective: r.objective })), basis: foundation, stale: !!run && (run.payload.socialStrategy?.id !== strategy.active?.id || !run.payload.socialStrategy || run.payload.basis.sessionId !== foundation?.sessionId || run.payload.basis.revision !== foundation.revision) }
+  const motion = run && await videoOverview(pool,ownerId,brandId,week)
+  return { ...(motion ? {motion} : {}), run, posts, assets, preparation, approvedPosts, approvedAssets, approved: approved.rows[0] ? fromRow(approved.rows[0]) : null, history: history.rows.map((r) => ({ id: r.id, version: r.version, status: r.status, updatedAt: r.updated_at.toISOString(), objective: r.objective })), basis: foundation, stale: !!run && (run.payload.socialStrategy?.id !== strategy.active?.id || !run.payload.socialStrategy || run.payload.basis.sessionId !== foundation?.sessionId || run.payload.basis.revision !== foundation.revision) }
 }
 
 export type BeginPlanningInput = { id: string; brandId: string; week: string; priority: string; parentId?: string; parentVersion?: number; revisionNote?: string }
@@ -323,6 +325,7 @@ export async function approvePlanningRun(pool: Pool, ownerId: string, id: string
       const preparation = preparationView(run, posts.rows[0]!.payload, await listPostAssets(c, ownerId, id), now)
       if (preparation.some(t => !t.answer)) throw new PlanningConflict("ჯერ გადაამოწმეთ პოსტების მოსამზადებელი პირობები.")
       await c.query("UPDATE weekly_post_batches SET approved_at=$3::timestamptz,approved_by_user_id=$2,updated_at=now() WHERE run_id=$1", [id, ownerId, now])
+      await approveWeeklyVideos(c,run,posts.rows[0]!.payload)
       await event(c, id, "posts-approved", { decidedBy: ownerId, posts: posts.rows[0]!.payload })
     }
     if (run.status === "approved") return
