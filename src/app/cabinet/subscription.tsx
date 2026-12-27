@@ -1,6 +1,7 @@
 import Link from "next/link"
 import { PlanLink } from "../measurement"
 import { SUBSCRIPTION_PLANS, MANAGER_EXTRA_MONTHLY_GEL, MANAGER_EXTRA_ANNUAL_GEL } from "../../application/subscriptions/catalog.mjs"
+import { BrandSlots } from "./brand-slots"
 import { ManagerSeats } from "./manager-seats"
 import { selection, capacity, nextExtra, personal, contractSelection, pilotAnnualQuote, tbilisiDayKey, upgradeAmount, type Membership, type Order, type Choice } from "../../lib/billing/orders"
 import { SiteBenefit } from "./site-benefit"
@@ -70,7 +71,7 @@ export function Subscription({pilotActor="",readAt,current:m,pending,last,first,
           :"უფასოდ მიიღებ ერთი ბრენდის კვლევას, სტრატეგიას და ერთი პოსტის ტექსტს ვიზუალის იდეით. კვირის გეგმა და დანარჩენი პოსტები ფასიან ტარიფებში შედის."
         :"Flitt-ის სატესტო ბარათით თანხა არ ჩამოგეჭრება. ტარიფის ცვლილება შენს სამუშაო სივრცეზე აისახება."}</p></div>
     {query.issue==="stale"&&<p role="alert" className="cab-alert">ცვლილება ვერ შესრულდა. შეამოწმე მიმდინარე ტარიფი და შეკვეთის სტატუსი.</p>}
-    {m&&query.saved==="slots"&&<p role="status" className="cab-notice">ადგილები დაემატა. <Link href="/cabinet?tab=brand&add=1#profile">დაამატე ბრენდი →</Link></p>}
+    {m&&query.saved==="slots"&&<p role="status" className="cab-notice">ადგილები დაემატა.</p>}
     {query.saved==="reduced"&&next&&<p role="status" className="cab-notice">შემცირება დაგეგმილია. მიმდინარე პერიოდის საფასური უცვლელია.</p>}
     {query.saved==="year"&&pilot&&active?.period==="year"&&<p role="status" className="cab-notice">წლიური გამოწერა ჩაირთო. დარჩენილი დღეების ღირებულება ჩაგეთვალა. ბარათიდან თანხა არ ჩამოგჭრია.</p>}
     {query.saved==="1"&&<p role="status" className="cab-notice">გამოწერა განახლდა. შენახული მონაცემები შენთან რჩება.</p>}
@@ -98,6 +99,7 @@ export function Subscription({pilotActor="",readAt,current:m,pending,last,first,
       </form>
       <small>პერიოდის შეცვლა ქვემოთ შეგიძლია. ეს არჩევანი მხოლოდ შენს სამუშაო სივრცეს ეხება.</small>
     </section>}
+    {m&&active&&<BrandSlots membership={m} count={count} tab="subscription"/>}
     {m&&active?<section className="cab-focus">
       <span>{pilot?"პილოტი · ბარათის გარეშე":"მიმდინარე ტარიფი"} · {active.brands}</span>
       <h2>{active.name} · {active.price} ₾ {fee(active.period)}</h2>

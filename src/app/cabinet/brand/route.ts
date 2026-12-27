@@ -86,6 +86,7 @@ export async function POST(request:Request){
   const tab=["week","strategy","content"].includes(action)?action:
     typeof next==="string"&&["connections","overview","results","week","strategy","content"].includes(next)?next:"brand"
   const id=await editWorkspace(getDatabasePool(),auth.session.user.id,data)
+  if(!id&&action==="save"&&!data.get("id"))return back("/cabinet?tab=brand&add=1&issue=create")
   if(id&&action!=="archive")await rememberBrand(id)
   if(id&&action==="save"&&testingPayments())after(()=>observeSite(getDatabasePool(),auth.session.user.id,id).catch(()=>console.warn("Brand site check deferred")))
   return back("/cabinet?tab="+tab+(id?action==="select"?"":"&saved=1":"&issue=brand"))

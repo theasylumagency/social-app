@@ -3,7 +3,8 @@ import assert from "node:assert/strict"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { Subscription,checkout } from "../src/app/cabinet/subscription"
-import { contractSelection, selection, upgradeAmount, changeQuote, nextExtra, type Membership } from "../src/lib/billing/orders"
+import { BrandSlots, brandEditorMode } from "../src/app/cabinet/brand-slots"
+import { brandLimit, contractSelection, selection, upgradeAmount, changeQuote, nextExtra, type Membership } from "../src/lib/billing/orders"
 
 const day=86400000, start=Date.parse("2026-11-01T12:00:00+04:00")
 const at=start+15*day
@@ -81,4 +82,57 @@ test("a pilot who selects six brands keeps that price through the final activati
   assert.match(html,/name="extra" value="3"/)
   assert.match(html,/1299 ₾/)
   assert.match(html,/plan=studio&amp;period=month&amp;extra=3#pilot/)
+})
+
+const slots=(m:Membership,count:number,tab:"overview"|"brand"|"subscription",adding=false,pending=false)=>
+  renderToStaticMarkup(createElement(BrandSlots,{membership:m,count,tab,adding,pending}))
+const createLink=/href="\/cabinet\?tab=brand&amp;add=1#profile"/g
+
+test("the first active brand leaves a visible create action on both pages and on the subscribed plan",()=>{
+  for(const m of [make(),make({merchant_id:"grant"}),make({merchant_id:"bog"}),
+    make({access_plan:"agency",plan:"agency"}),make({manager_extra:1})]){
+    const limit=brandLimit(m)
+    for(const n of [1,limit-1]) {
+      for(const html of [slots(m,n,"overview"),slots(m,n,"brand"),view(m,0,n)]){
+        assert.equal(html.match(createLink)?.length,1)
+        assert.ok(html.includes("თავისუფალია "+(limit-n)+" ადგილი"))
+      }
+      assert.equal(brandEditorMode(true,n,limit),"create")
+      assert.equal(brandEditorMode(false,n,limit),"edit")
+      assert.equal(slots(m,n,"brand",true),"")
+    }
+    assert.equal(brandEditorMode(true,limit,limit),"full")
+    assert.equal(brandEditorMode(false,limit,limit),"edit")
+    assert.equal(slots(m,limit,"overview"),"")
+    assert.doesNotMatch(slots(m,limit,"brand"),createLink)
+    assert.doesNotMatch(view(m,0,limit),createLink)
+  }
+})
+
+test("first-brand setup is not duplicated and a stale add URL never edits the active brand",()=>{
+  assert.equal(brandEditorMode(false,0,3),"create")
+  assert.equal(slots(make(),0,"overview"),"")
+  const single=make({plan:"solo",access_plan:"solo"})
+  assert.equal(slots(single,1,"brand"),"")
+  assert.equal(brandEditorMode(true,1,brandLimit(single)),"full")
+  for(const [m,n] of [[single,1],[make({access_plan:"agency"}),10],[make({merchant_id:"grant"}),3]] as const){
+    const full=slots(m,n,"brand",true)
+    assert.match(full,/ყველა ადგილი დაკავებულია/)
+    assert.match(full,/brands=1#my-brands/)
+    assert.doesNotMatch(full,/add=1|manager-seats/)
+  }
+})
+
+test("extra paid places, pending checkout and scheduled reduction stay separate from creating a brand",()=>{
+  assert.match(slots(make(),3,"brand"),/slots=4#manager-seats/)
+  assert.match(slots(make({manager_extra:6}),9,"brand"),/slots=10#manager-seats/)
+  const pending=slots(make(),3,"brand",false,true)
+  assert.match(pending,/გადახდის ნახვა/)
+  assert.doesNotMatch(pending,/slots=|add=1/)
+  const reduced=make({manager_extra:2,next_manager_extra:0,next_plan:"studio",next_period:"month"})
+  assert.equal(brandLimit(reduced),3)
+  assert.match(slots(reduced,2,"overview"),/თავისუფალია 1 ადგილი/)
+  assert.match(slots(reduced,3,"brand",true),/დაგეგმილი ცვლილების ნახვა/)
+  assert.doesNotMatch(slots(reduced,3,"brand",true),/slots=|add=1/)
+  assert.doesNotMatch(view(reduced,0,3),createLink)
 })

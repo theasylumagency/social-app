@@ -72,7 +72,6 @@ export function ManagerSeats({m,count,readAt,actor,requested}:{
         <Link href={target(current)}>უკან</Link>
       </div>}
     </>}
-    {count<current&&(!next||count<capacity(next.plan,next.extra))&&<Link href={brand+"&add=1#profile"}>ბრენდის დამატება თავისუფალ ადგილზე →</Link>}
     <small>კლიენტის შესაცვლელად გადაიტანე მისი ბრენდი <Link href={brand+"#my-brands"}>არქივში</Link>. ადგილი გათავისუფლდება და ახალი ბრენდის დამატება უფასო იქნება.</small>
   </section>
 }

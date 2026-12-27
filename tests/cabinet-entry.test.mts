@@ -31,7 +31,11 @@ test("cabinet entry continues the intended task and scopes work to the selected 
   replace("../src/app/_server/auth",{})
   replace("../src/lib/billing/workspace",{profiles:()=>paid?brands:[]})
   replace("../src/lib/billing/offers",{myOffer:()=>null})
-  replace("../src/lib/preview/store",{getPending:()=>null})
+  replace("../src/lib/preview/store",{getPending:()=>null,homeState:()=>({list:[]})})
+  replace("../src/infrastructure/postgres/portrait-store",{portrait:()=>({due:false,evidence:{observed:1}})})
+  replace("../src/app/cabinet/portrait",{Portrait:()=>null})
+  replace("../src/app/cabinet/website",{WebsiteNote:()=>null})
+  replace("../src/app/cabinet/research-studio",{ResearchStudio:()=>null})
   replace("../src/lib/brand/free-study",{canStartStudy:()=>true,getFreeStudy:()=>study})
   replace("../src/application/social-connections/view",{readConnectionAccounts:()=>[]})
   replace("../src/app/cabinet/frame",{Frame:shell})
@@ -68,6 +72,7 @@ test("cabinet entry continues the intended task and scopes work to the selected 
       const page=await render({tab})
       assert.equal(page.querySelector('[data-section="'+tab+'"]')?.textContent,"Clay")
       assert.equal(page.querySelector('a[href*="tab=subscription"]'),null)
+      assert.equal(page.querySelector('a[href*="add=1"]'),null)
     }
   })
   await t.test("site offer is secondary and limited to explicit no-site work in progress",async()=>{
@@ -89,5 +94,36 @@ test("cabinet entry continues the intended task and scopes work to the selected 
       assert.equal(actions?.getAttribute("data-brand"),brand.id)
       assert.equal(actions?.getAttribute("data-study"),brand.id==="clay"?"clay":null)
     }
+  })
+  await t.test("one brand with a collapsed profile still offers an empty, separate new-brand form",async()=>{
+    paid=true
+    study=ready
+    selected="clay"
+    brands.splice(1)
+    const archived={id:"former",name:"Former",archived:true}
+    brands.push(archived)
+    for(const tab of ["overview","brand"]){
+      const page=await render({tab})
+      const links=page.querySelectorAll('a[href="/cabinet?tab=brand&add=1#profile"]')
+      assert.equal(links.length,1)
+      assert.equal(links[0]!.closest("details"),null)
+      assert.match(page.textContent!,/თავისუფალია 2 ადგილი/)
+      if(tab==="brand"){
+        assert.equal(page.querySelector("#profile")?.hasAttribute("open"),false)
+        assert.equal(page.querySelector("#profile input[name=id]")?.getAttribute("value"),"clay")
+      }
+    }
+    const add=await render({tab:"brand",add:"1"})
+    assert.equal(add.querySelector('#profile[open] form')?.getAttribute("action"),"/cabinet/brand")
+    for(const key of ["id","name","website"])assert.equal(add.querySelector('#profile input[name='+key+']')?.getAttribute("value"),"")
+    assert.equal(add.querySelector("#profile textarea")?.textContent,"")
+    assert.equal(add.querySelector('#profile button[name=next]')?.getAttribute("value"),"connections")
+    assert.equal(add.querySelector('a[href*="add=1"]'),null)
+    brands.push({id:"ink",name:"Ink"},{id:"paper",name:"Paper"})
+    const stale=await render({tab:"brand",add:"1",issue:"create"})
+    assert.equal(stale.querySelector('#profile form'),null)
+    assert.match(stale.querySelector('#profile [role=status]')!.textContent!,/ყველა ადგილი დაკავებულია/)
+    assert.ok(stale.querySelector('a[href*="slots=4"]'))
+    assert.ok((await render({tab:"brand",brands:"1"})).querySelector("#my-brands[open]"))
   })
 })
