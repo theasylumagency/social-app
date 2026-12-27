@@ -286,3 +286,21 @@ test("changing configuration cannot change the voice of an existing week", async
   delete payload.team.directorStyle
   assert.equal(startTeam(input, structuredClone(payload), "bold").directorStyle,"original")
 })
+
+test("weekly editor passes the selected audience and commercial job through a saved team without turning a budget into a creative brief", async () => {
+  const payload = batch()
+  const commercial = {channel:"facebook" as const, offerOrReason:"სკამის შეკეთება", nextStepOrReview:"დაჯავშნა"}
+  payload.channelPlan!.editorial = {
+    audience:"სკამის პატრონი", reach:"შეთანხმებული გაზიარება", commercial,
+    promotion:{channel:"facebook",budgetGel:42,rationale:"მცირე საცდელი ჯგუფი",timingAndReview:"მეორე დღეს"},
+  }
+  const work = JSON.parse(JSON.stringify(startTeam(input,payload))) as TeamWork
+  await wave(work, {brief:{c1:{...brief.c1, purpose:"sale"}}}, (_,call)=>{
+    const intent=(call.input as {weeklyIntent: unknown}).weeklyIntent
+    assert.deepEqual(intent, { audience:"სკამის პატრონი", commercial, alreadyCovered:false })
+    assert.doesNotMatch(JSON.stringify(call.input),/budgetGel|შეთანხმებული გაზიარება/)
+  })
+  await wave(work,{observer,associator},(_,call)=>{
+    assert.doesNotMatch(JSON.stringify(call.input),/budgetGel|weeklyIntent|შეთანხმებული გაზიარება/)
+  })
+})

@@ -7,6 +7,7 @@ import {WeekBoard} from "../src/app/cabinet/week"
 import {recommend, type WeekScreen} from "../src/lib/brand/week"
 import {shift} from "../src/application/analytics/brand-overview"
 import {propose,type Frame,type StrategyScreen} from "../src/lib/brand/strategy"
+import {weekDecisionFixture} from "./week-editorial-fixture"
 
 test("weekly goal, calendar, reasons, draft editor, history and truthful totals",async t=>{
   const {window}=new JSDOM("<!doctype html><div id='root'></div>",{url:"https://app.unda.pro/cabinet"})
@@ -65,6 +66,15 @@ test("weekly goal, calendar, reasons, draft editor, history and truthful totals"
   assert.equal(doc.querySelector<HTMLButtonElement>("fieldset .cab-button")!.disabled,false)
   await act(async()=>root.render(createElement(WeekBoard,{key:"last",start,name:"სატესტო",brandId:"brand",item:99,revision:week.version.slice(0,16)})))
   assert.equal(doc.querySelector("#unda-week h3")!.textContent,"თემა 100")
+  week.editorial={...weekDecisionFixture(),
+    commercial:{channel:"facebook",offerOrReason:"სკამის აღდგენა",nextStepOrReview:"ფოტო გამოგვიგზავნეთ."},
+    promotion:{channel:"facebook",budgetGel:30,rationale:"ადგილობრივი მყიდველები",timingAndReview:"პირველი დღე"}}
+  week.legacy=true
+  await act(async()=>root.render(createElement(WeekBoard,{key:"legacy",start,name:"სატესტო",brandId:"brand"})))
+  const summary=doc.querySelector(".wk-editorial")!.textContent
+  for(const word of ["სკამის აღდგენა","ფოტო გამოგვიგზავნეთ.","Facebook","30 ₾","ცალკე თანხმობა"])
+    assert(summary.includes(word))
+  delete week.editorial
   week.start="2026-12-07";week.plan=null;week.proposal=null
   week.measurement={date:"2026-12-13",posts:0,views:null,engagement:13}
   await render()

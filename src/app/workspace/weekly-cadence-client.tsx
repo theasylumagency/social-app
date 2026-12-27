@@ -22,7 +22,7 @@ export function WeeklyCadenceClient({ batch, week, busy, blocked, onSave, onStar
   const working = batch?.status === "queued" || batch?.status === "running"
   return <section className="wp-cadence" aria-label="კვირის პოსტების რაოდენობა">
     <div className="wp-cadence-heading"><div><p className="wp-eyebrow">როგორ განვახორციელებთ გეგმას</p><h2>კვირის რიტმი თქვენი ბიზნესისთვის</h2><p>{outline ? outline.cadenceReason : "თქვენი ბიზნესისა და კვირის მიზნის მიხედვით პოსტების რაოდენობასა და არხებს ვარჩევთ."}</p></div><Link className="wp-button wp-button-outline" href={`/workspace/content?week=${week}`}>კონტენტის ნახვა →</Link></div>
-    <WeeklyChannelPlanSummary plan={batch?.payload.channelPlan} />
+    <WeeklyChannelPlanSummary week={week} outline={outline} plan={batch?.payload.channelPlan} />
     {batch?.payload.heldConcepts?.length ? <p className="wp-caption">გადადებულია {batch.payload.heldConcepts.length} ჩანაფიქრი. დეტალები კონტენტის გვერდზეა.</p> : null}
     {outline && !batch?.payload.channelPlan ? <div className="brief-tags">{SOCIAL_CHANNELS.map((channel) => <span key={channel}>{SOCIAL_CHANNEL_NAMES[channel]} · {saved[channel] ?? 0} პოსტი</span>)}</div> : null}
     <details className="brief-details"><summary>რაოდენობის შეცვლა და არხების დასაბუთება</summary><form onSubmit={async (e) => {

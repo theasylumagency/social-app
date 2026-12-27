@@ -10,6 +10,7 @@ import {formats,localDate,permittedWeek,recommend,type WeekAction,type Outline,t
 import {cabinetStrategy,StrategyConflict} from "./cabinet-strategy-store"
 import {overviewAccounts} from "./overview-store"
 import type {PostSchedule} from "../../blueprints/social/weekly-planning/posts"
+import {cabinetEditorialDecision} from "../../lib/brand/studio-model"
 
 const hash=(x:unknown)=>createHash("sha256").update(JSON.stringify(x)).digest("hex")
 export class WeekInputError extends Error {}
@@ -48,8 +49,10 @@ export async function cabinetWeek(pool:Pool,owner:string,brand:string,start:stri
     const notes=(await db.query<{period:string;body:string}>(`SELECT period,body FROM brand_work_notes
       WHERE brand_id=$1 AND section='week' ORDER BY period DESC`,[brand])).rows
     const brief=(await db.query(`SELECT objective FROM weekly_briefs WHERE updated_by=$1 AND brand_id=$2 AND week_start=$3`,args)).rows[0]
-    const old=(await db.query<{id:string;objective:string;rationale:string;outline:PostSchedule|null}>(`
+    const old=(await db.query<{id:string;objective:string;rationale:string;outline:PostSchedule|null;editorial:WeekScreen["editorial"]|null}>(`
       SELECT r.id,r.payload#>>'{objective,objective}' AS objective,r.payload#>>'{objective,rationale}' AS rationale,
+      CASE WHEN t.step='ready' AND t.payload->>'outlineOnly' IS DISTINCT FROM 'true'
+        THEN t.payload#>'{channelPlan,editorial}' END AS editorial,
       t.payload->'outline' AS outline FROM weekly_planning_runs r LEFT JOIN weekly_post_batches t ON t.run_id=r.id AND t.status='ready'
       WHERE r.owner_user_id=$1 AND r.brand_id=$2 AND r.week_start=$3 AND r.status IN ('approved','ready')
       ORDER BY (r.status='approved') DESC,r.version DESC LIMIT 1`,args)).rows[0]
@@ -146,8 +149,10 @@ export async function cabinetWeek(pool:Pool,owner:string,brand:string,start:stri
       .filter(d=>permittedWeek(d,now)&&d<thisWeek).sort().reverse()
     const video=cmd.action==="discuss"&&motion?await videoOverview(db,owner,brand,start):motion
     const historyOfDiscussion=await discussion(db,[owner,brand,start],plan)
+    // A separately edited or locally suggested calendar has its own decisions.
+    const editorial=old?.outline && legacy && plan===legacy ? cabinetEditorialDecision(old.editorial,start,old.outline) : undefined
     await db.query("COMMIT")
-    return {...(video?{motion:video}:{}),discussion:historyOfDiscussion,accepted:!!changes[0]?.accepted,start,today,thisWeek,available,published,version:proposalKey(),plan,proposal,changes,legacy:!!old&&!plan?.goal,
+    return {...(editorial?{editorial}:{}),...(video?{motion:video}:{}),discussion:historyOfDiscussion,accepted:!!changes[0]?.accepted,start,today,thisWeek,available,published,version:proposalKey(),plan,proposal,changes,legacy:!!old&&!plan?.goal,
       notes:[brief?.objective,notes.find(n=>n.period===start)?.body].filter(Boolean).join("\n\n"),
       conclusion:changes.find(r=>r.source==="reviewed")?.reason??"",measurement,assessment:review?.assessment?.why??"",prior,
       otherStrategy:!!proposal&&!!plan&&(proposal.strategy!==plan.strategy||(!plan.strategy&&plan.goal!==proposal.goal)||plan.items.some(i=>i.date>=today&&!available.includes(i.channel))||(!plan.items.length&&!!plan.deferred.length&&!!available.length)),

@@ -1,5 +1,6 @@
 "use client"
 import { WeeklyVideoStatus } from "../weekly-video-status"
+import { WeeklyEditorialSummary } from "../workspace/weekly-channel-plan"
 import { cabinetVideo } from "../../application/weekly-video"
 import { isVideoFormat } from "../../blueprints/social/weekly-planning/production"
 import {useEffect,useState,type FormEvent} from "react"
@@ -225,6 +226,7 @@ export function WeekBoard({brandId,name,start,note,item,revision}:Props){
       {plan&&<section className="wk-panel wk-stack">
         <div className="wk-line"><h2>{count?"რატომ "+count+" პუბლიკაცია?":"პუბლიკაციები"}</h2><Count items={plan.items}/></div>
         {why&&<p>{why}</p>}
+        {view.editorial&&<WeeklyEditorialSummary decision={view.editorial}/>}
         {plan.comparison&&<small>{plan.comparison}</small>}
         {view.available.length>1&&!past&&<div className="wk-actions">{view.available.map(ch=>{
           const n=plan.items.filter(p=>p.channel===ch).length

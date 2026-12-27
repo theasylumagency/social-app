@@ -38,6 +38,7 @@ export type Outline={
 }
 export type Revision={accepted?:boolean;id:string;source:"edited"|"suggested"|"reviewed";reason:string;body:Outline;date:string}
 export type WeekScreen={
+  editorial?:import("../../blueprints/social/weekly-planning/channel-plan").WeeklyEditorialDecision
   motion?:import("../../application/weekly-video").VideoOverview
   discussion?:Discussion;accepted?:boolean
   start:string;today:string;thisWeek:string;version:string;available:Channel[];plan:Outline|null;proposal:Outline|null

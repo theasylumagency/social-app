@@ -1,6 +1,7 @@
 "use client"
 
 import { SOCIAL_CHANNEL_NAMES, isSocialChannel } from "../../core/domain/operating-policy"
+import { WeeklyEditorialSummary } from "../workspace/weekly-channel-plan"
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react"
 import { isWeek, weekLabel } from "../../application/dashboard/model"
 import type { StudioSnapshot } from "../../lib/brand/studio-model"
@@ -50,6 +51,7 @@ function List({ rows }: { rows: string[] }) {
 
 function Drafts({ posts }: { posts: NonNullable<StudioSnapshot["posts"]> }) {
   return <>
+    {posts.editorial && <WeeklyEditorialSummary decision={posts.editorial} />}
     {posts.held && <div className="rs-check">
       <h3>გადადებულია {posts.held.items.length} ჩანაფიქრი</h3>
       <List rows={posts.held.items.map(h => (isSocialChannel(h.channel) ? SOCIAL_CHANNEL_NAMES[h.channel] + " · " : "")
@@ -84,7 +86,7 @@ function Material({ view, step }: { view: StudioSnapshot; step: Step }) {
     {plan.objective && <h3>{plan.objective}</h3>}
     <List rows={plan.directions} />
   </>
-  return posts && (posts.items.length || posts.tasks.length || posts.notes.length || posts.held) ? <Drafts posts={posts} /> : null
+  return posts && (posts.editorial || posts.items.length || posts.tasks.length || posts.notes.length || posts.held) ? <Drafts posts={posts} /> : null
 }
 
 function StepResults({ view, tab }: { view: StudioSnapshot; tab: Props["tab"] }) {

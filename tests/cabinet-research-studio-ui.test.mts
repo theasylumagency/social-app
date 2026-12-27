@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client"
 import { JSDOM } from "jsdom"
 import { ResearchStudio } from "../src/app/cabinet/research-studio"
 import type { StudioSnapshot } from "../src/lib/brand/studio-model"
+import { weekDecisionFixture } from "./week-editorial-fixture"
 
 test("cabinet research is opt-in, versioned, separated by brand, and ends at reviewed drafts", async t => {
   const { window: w } = new JSDOM("<div id='root'></div>", { url: "https://app.unda.pro/cabinet" })
@@ -121,6 +122,13 @@ test("cabinet research is opt-in, versioned, separated by brand, and ends at rev
   await toggle()
   await settle()
   for (const word of ["სათაური", "ასლი", "ორიგინალი", "გადაამოწმე", "შენიშვნა"]) assert(doc.body.textContent.includes(word))
+  assert.equal(doc.querySelector(".wk-editorial"), null)
+  view.posts = { status: "ready", items: [], tasks: [], notes: [], error: null, editorial: weekDecisionFixture() }
+  await click(".cab-tool")
+  const summary = doc.querySelector(".wk-editorial")!.textContent
+  for (const word of ["სახელოსნოს მფლობელი","რატომ გადავდეთ შეთავაზება","რატომ გადავდეთ რეკლამა","გახსნისას შევაფასებთ."])
+    assert(summary.includes(word))
+  assert.equal(doc.querySelector(".rs-check"), null)
   assert.equal(doc.querySelector("button[type=submit]"), null)
   hold = true
   await click(".cab-tool")

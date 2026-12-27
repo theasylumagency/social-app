@@ -8,6 +8,7 @@ import {readFile,readdir} from "node:fs/promises"
 import {Pool} from "pg"
 import {cabinetStrategy,StrategyConflict,type StrategyCommand} from "../src/infrastructure/postgres/cabinet-strategy-store"
 import {shift,type Report} from "../src/application/analytics/brand-overview"
+import {weekDecisionFixture} from "./week-editorial-fixture"
 
 test("weekly outlines: ownership, versioned edits, archive and review",{skip:!process.env.DATABASE_URL},async t=>{
   const admin=new Pool({connectionString:process.env.DATABASE_URL})
@@ -48,10 +49,11 @@ test("weekly outlines: ownership, versioned edits, archive and review",{skip:!pr
   await pool.query("INSERT INTO weekly_planning_runs(id,owner_user_id,brand_id,week_start,version,status,step,payload) VALUES($1,'u','a','2026-11-30',1,'approved','ready',$2)",
     [runId,{objective:{objective:"earlier goal"}}])
   await pool.query("INSERT INTO weekly_post_batches(run_id,status,step,payload) VALUES($1,'ready','ready',$2)",
-    [runId,{outline:{cadenceReason:"one topic",posts:[{title:"story",format:"text",channels:[{channel:"facebook"}],dayOffset:2,why:"share"}]}}])
+    [runId,{channelPlan:{editorial:{...weekDecisionFixture(),draft:"hidden"}},outline:{cadenceReason:"one topic",posts:[{title:"story",format:"text",channels:[{channel:"facebook"}],dayOffset:2,why:"share"}]}}])
   const old=(await run(undefined,"2026-11-30"))!
   assert.equal(old.plan?.items[0]?.date,"2026-12-02")
   assert.equal(old.plan?.basis,"one topic")
+  assert.deepEqual(old.editorial,weekDecisionFixture())
   assert.deepEqual(old.published,[])
   assert.ok(old.legacy)
   const initial=(await strategy({action:"read"}))!
@@ -59,6 +61,14 @@ test("weekly outlines: ownership, versioned edits, archive and review",{skip:!pr
   const [a,b]=await Promise.all([run(),run()])
   assert.equal(a!.plan?.strategy,active.current!.id)
   assert.equal(a!.changes.length,1)
+  const unrelated=randomUUID()
+  await pool.query("INSERT INTO weekly_planning_runs(id,owner_user_id,brand_id,week_start,version,status,step,payload) VALUES($1,'u','a',$2,1,'approved','ready',$3)",
+    [unrelated,start,{objective:{objective:"unrelated"}}])
+  await pool.query("INSERT INTO weekly_post_batches(run_id,status,step,payload) VALUES($1,'ready','ready',$2)",
+    [unrelated,{channelPlan:{editorial:weekDecisionFixture()},outline:{posts:[]}}])
+  assert.equal((await run())!.editorial,undefined)
+  await pool.query("DELETE FROM weekly_post_batches WHERE run_id=$1",[unrelated])
+  await pool.query("DELETE FROM weekly_planning_runs WHERE id=$1",[unrelated])
   assert.equal(a!.version,b!.version)
   assert.equal((await run(undefined,"2026-12-21"))!.changes.length,0)
   const item=a!.plan!.items[0]!

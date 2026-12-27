@@ -21,6 +21,13 @@ export function resizePostSchedule(previous: PostsPayload, cadence: PostCadence)
   const issues: NonNullable<PostsPayload["review"]>["issues"] = []
   previous.outline.posts.forEach((post, i) => {
     const channels = post.channels.filter((c) => remaining[c.channel] > 0)
+    // A channel can survive a reduction while its specific offer or ad does not.
+    const decision = payload.channelPlan?.editorial
+    if (decision && post.channels.some(c => !channels.includes(c) &&
+      ((c.channel === decision.commercial.channel && post.consideration?.purchaseStep) ||
+       (c.channel === decision.promotion.channel && post.consideration?.boost.decision === "test")))) {
+      delete payload.channelPlan!.editorial
+    }
     if (!channels.length) return
     for (const c of channels) remaining[c.channel]--
     const from = `p${i + 1}`, to = `p${payload.outline!.posts.length + 1}`

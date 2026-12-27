@@ -131,7 +131,7 @@ export function WeeklyPostsClient({ pendingPosts = [], run, batch, assets, onAss
   return <VisualsProvider key={run.id} runId={run.id}><div className="fp-app">
     {progress.active && !readOnly ? <WeeklyPostsProgress key={batch.runId} batch={batch} /> : null}
     {!pendingPosts.length && progress.completion ? <p className="fp-completion" role="status">{progress.completion}</p> : null}
-    <WeeklyChannelPlanSummary plan={batch.payload.channelPlan} />
+    <WeeklyChannelPlanSummary week={run.week} outline={outline} plan={batch.payload.channelPlan} />
     {batch.payload.heldConcepts?.length ? <section className="wp-notice" role="status">
       <h3>ცალკე გადადებულია {batch.payload.heldConcepts.length} ჩანაფიქრი</h3>
       {batch.payload.heldConcepts.map(h => <p key={h.key}>{channels[h.channel]} · {h.reason === "neither"

@@ -3,7 +3,7 @@ import type { Pool } from "pg"
 import { currentWeek } from "../../application/dashboard/model"
 import { parseDiscoveryInput } from "../../blueprints/social/brand-discovery/model"
 import { creativeExplorationEnabled } from "../models/runtime-policy"
-import { heldDrafts, type StudioSnapshot } from "../../lib/brand/studio-model"
+import { cabinetEditorialDecision, heldDrafts, type StudioSnapshot } from "../../lib/brand/studio-model"
 import { runBrandDiscovery } from "../../worker/brand-discovery"
 import { runSocialStrategy } from "../../worker/social-strategy"
 import { runWeeklyPlanning } from "../../worker/weekly-planning"
@@ -47,6 +47,8 @@ type State = Awaited<ReturnType<typeof load>>
 function present({week, token, study, strategy, run, posts, planning, held}: State): StudioSnapshot {
   const plan = run?.payload.plan
   const outline = posts?.status === "ready" ? posts.payload.outline : null
+  const editorial = outline && posts?.step === "ready" && posts.runId === run?.id
+    ? cabinetEditorialDecision(posts.payload.channelPlan?.editorial, week, outline) : undefined
   const notes: string[] = []
   const items = outline?.posts.flatMap((post, index) => {
     const advice = post.consideration
@@ -75,7 +77,7 @@ function present({week, token, study, strategy, run, posts, planning, held}: Sta
       directions:plan?.contentDirections.map(d=>d.direction) ?? [],
       error:planning.stale && study?.status==="confirmed" && strategy?.status==="approved" ? "ამ გეგმის საფუძველი შეიცვალა. შეამოწმეთ სტრატეგია." :
         run.status === "failed" ? unavailable : null },
-    posts:posts ? { status:posts.status, ...(held ? {held} : {}), items, tasks:(planning.preparation ?? []).filter(t=>!t.answer)
+    posts:posts ? { status:posts.status, ...(editorial ? {editorial} : {}), ...(held ? {held} : {}), items, tasks:(planning.preparation ?? []).filter(t=>!t.answer)
       .map(t=>[t.deadline,t.action,t.fallback].filter(Boolean).join(" · ")), notes,
       error:posts.status === "failed" ? unavailable : null } : null,
   }

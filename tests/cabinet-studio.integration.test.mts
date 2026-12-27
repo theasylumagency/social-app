@@ -15,6 +15,7 @@ import { completeFixture, note, understanding } from "./brand-discovery-fixture"
 import { strategyProposal } from "./social-strategy-fixture"
 import { completePlanningFixture } from "./weekly-planning-fixture"
 import { copyFixture, scheduleFixture } from "./weekly-posts-fixture"
+import { weekDecisionFixture } from "./week-editorial-fixture"
 
 test("paid cabinet studio requires explicit decisions from research to drafts, with checkout isolation and no publishing",
   { skip: !process.env.DATABASE_URL }, async t => {
@@ -165,20 +166,31 @@ test("paid cabinet studio requires explicit decisions from research to drafts, w
   await pool.query("UPDATE sandbox_checkouts SET demo_refund_at=NULL WHERE id='c'")
   const first = await claimPosts()
   assert.ok(first)
-  await failWeeklyPosts(pool, runId, first.token)
+  const decision = weekDecisionFixture()
+  const saved = { ...decision, privatePrompt:"hidden", commercial:{ ...decision.commercial, candidate:"hidden" },
+    promotion:{ ...decision.promotion, internalSignal:"hidden" } }
+  first.batch.payload.channelPlan = { channels: [], editorial:saved }
+  assert.equal(await saveWeeklyPosts(pool, runId, first.token, first.batch.payload, "outline"), true)
+  const again = await claimPosts()
+  assert.ok(again)
+  await failWeeklyPosts(pool, runId, again.token)
   const failed = await read()
   assert.equal(failed.posts?.status, "failed")
+  assert.equal(failed.posts.editorial, undefined)
   const resumed = await advance("retry", failed)
   assert.equal(resumed.posts?.status, "queued")
   assert.equal(dispatches, 5)
   const batch = await claimPosts()
   assert.ok(batch)
+  assert.deepEqual(batch.batch.payload.channelPlan?.editorial, saved)
   const payload = { ...batch.batch.payload, outline: scheduleFixture(),
     copies: { p1: copyFixture(), p2: copyFixture(), p3: copyFixture() }, review: { summary: "შემოწმდა", issues: [] } }
   assert.equal(await saveWeeklyPosts(pool, runId, batch.token, payload, "ready"), true)
   delete process.env.OPENAI_API_KEY
   const finished = await read()
   assert.equal(finished.posts?.status, "ready")
+  assert.deepEqual(finished.posts.editorial, decision)
+  assert.doesNotMatch(JSON.stringify(finished.posts), /hidden/)
   assert.equal(finished.posts.items.length, 6)
   assert.equal(finished.posts.items[0]?.copy, copyFixture().variants[0]!.caption)
   assert.equal((await snapshot(await request("read", {}, "b"))).study, null)

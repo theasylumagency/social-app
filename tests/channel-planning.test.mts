@@ -61,6 +61,9 @@ test("channel planning accounts for remaining dates and respects explicit counts
   assert.equal(channelPlanningContext(run).remainingDays, 3)
   const planned = await createChannelPlan(run, mockReasoner(call => {
     assert.equal(call.step, "post_channel_plan")
+    assert.match(call.prompt, /assumptions behind a provisional test ceiling/)
+    assert.match(call.prompt, /timing relative to actual publication/)
+    assert.match(call.prompt, /No approval yet is not a zero budget/)
     const input = call.input as ReturnType<typeof channelPlanningContext>
     assert.deepEqual(input.channels.map(c => c.channel), ["facebook", "instagram", "linkedin"])
     assert.equal(input.remainingDays, 3)
@@ -120,6 +123,23 @@ test("cadence revisions preserve independent executions and copy while updating 
   assert.equal(source.channelPlan.channels[1]!.count, 1)
 })
 
+test("resizing retains a compatible editorial decision without attributing it to removed channels or offers", () => {
+  const editorial = weekDecisionFixture()
+  editorial.commercial = { channel:"facebook", offerOrReason:"შეფასება", nextStepOrReview:"მოგვწერეთ" }
+  const source = { ...emptyPosts(), channelPlan: { ...channelPlan(), editorial }, outline: independentSchedule() }
+  const grown = resizePostSchedule(source, { facebook: 2, instagram: 1 })
+  assert.deepEqual(grown.payload.channelPlan?.editorial, editorial)
+  assert.notEqual(grown.payload.channelPlan?.editorial, editorial)
+  assert.equal(resizePostSchedule(source, { facebook: 0, instagram: 1 }).payload.channelPlan?.editorial, undefined)
+  source.channelPlan.channels[0]!.count = 2
+  source.outline.posts.push({ ...source.outline.posts[0]!, consideration: {
+    purchaseStep:"მოგვწერეთ", readerInterest:"შეფასება", series:null,
+    boost:{ decision:"observe", reason:"ვაკვირდებით", signal:"მომართვები", study:null },
+  } })
+  assert.equal(resizePostSchedule(source, { facebook: 1, instagram: 1 }).payload.channelPlan?.editorial, undefined)
+  assert.equal(source.channelPlan.editorial.commercial.channel, "facebook")
+})
+
 test("a LinkedIn-only week respects the chosen destination, caption limit and format", async () => {
   const run = await completePlanningFixture(await planningFixture())
   run.payload.socialStrategy!.payload.proposal!.channels = [
@@ -157,4 +177,27 @@ test("editor gives a commercial decision and an independent distribution recomme
   assert.deepEqual(executableChannelPlan(plan, [{channel:"facebook",key:"c1"} as never]).editorial, plan.editorial)
   plan.editorial.promotion.budgetGel = -1
   assert.ok(editorialIssues(plan).length)
+})
+
+test("promotion and offer start with their own final posts even when channel dates change", async () => {
+  const { cabinetEditorialDecision } = await import("../src/lib/brand/studio-model")
+  const choice = weekDecisionFixture()
+  choice.commercial.channel = "facebook"
+  choice.promotion.channel = "facebook"
+  choice.promotion.budgetGel = 15
+  const outline = independentSchedule()
+  const post = outline.posts[0]!
+  post.dayOffset = 1
+  const paid = {readerInterest:"ნიმუში", purchaseStep:null, series:null,
+    boost:{decision:"test" as const, reason:"აუდიტორია",signal:"გადასვლა",study:null}}
+  post.consideration = paid
+  outline.posts[1] = {...post, title:"მომსახურება", dayOffset:6,
+    consideration:{...paid, purchaseStep:"მოგვწერეთ", boost:{...paid.boost,decision:"observe"}}}
+  const projected = cabinetEditorialDecision(choice,"2026-12-28",outline)!
+  assert.match(projected.promotion.timingAndReview,/29 დეკემბერი/)
+  assert.match(projected.commercial.offerOrReason,/3 იანვარი/)
+  assert.doesNotMatch(projected.promotion.timingAndReview,/3 იანვარი/)
+  assert.doesNotMatch(choice.promotion.timingAndReview,/29 დეკემბერი/)
+  outline.posts.shift()
+  assert.match(cabinetEditorialDecision(choice,"2026-12-28",outline)!.promotion.timingAndReview,/ჯერ არ არის/)
 })
