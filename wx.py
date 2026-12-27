@@ -19,7 +19,22 @@ env=dict(PATH='/usr/local/bin:/usr/bin:/bin',HOME=acct.pw_dir,USER='unda',LOGNAM
          DATABASE_URL='postgresql:///unda?host=/var/run/postgresql',PGUSER='unda',PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10000 -c lock_timeout=1500')
 for k in ('UNDA_ACCESS_MODE','META_TRIAL_OWNER_ID','BILLING_MODE','SOCIAL_PUBLISHING_ENABLED','SOCIAL_CREATIVE_DIRECTOR_STYLE','SOCIAL_CREATIVE_TEAM_ENABLED','SOCIAL_CREATIVE_ENABLED','OPENAI_BRAND_MODEL','OPENAI_PLANNING_MODEL','OPENAI_POST_PLANNER_MODEL','OPENAI_POST_WRITER_MODEL','OPENAI_POST_REVIEW_MODEL','OPENAI_CREATIVE_MODEL','OPENAI_CREATIVE_DIRECTOR_MODEL','OPENAI_CREATIVE_CRITIC_MODEL','OPENAI_STUDY_HARD_MODEL','OPENAI_STUDY_MODEL'):
     if k in e: env[k]=e[k]
-if mode=='run':
+env["WX_VERIFIED"]="yes" if e.get("META_TRIAL_INSTAGRAM_BUSINESS_VERIFIED")=="true" else "no"
+work=Path('/run/unda-week-simulation-20261228')
+if mode=="run":
+    value=input("Target range and two labels: ")
+    require(re.fullmatch(r"[1-9]-[1-9] [a-zA-Z-]{2,22} [a-zA-Z-]{2,22}",value))
+    env["WX_PARAMS"]=value
+    work.mkdir(mode=0o700,exist_ok=False)
+    os.chown(work,acct.pw_uid,acct.pw_gid)
+if mode not in ("i","test"):
+    require(work.resolve()==work and work.is_dir() and work.stat().st_uid==acct.pw_uid and work.stat().st_mode&0o777==0o700)
+    if mode=="done":
+        shutil.rmtree(work)
+        print("WX removed temporary simulation")
+        sys.exit()
+env["WX_TMP"]=str(work)
+if mode in ("run","go"):
     require(bool(e.get('OPENAI_API_KEY')))
     env['OPENAI_API_KEY']=e['OPENAI_API_KEY']
 buf=Path(tempfile.mkdtemp(prefix='.week-eval-',dir=r.ROOT))
