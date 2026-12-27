@@ -45,7 +45,7 @@ PUBLIC_FILES = {"scripts/public/" + name for name in (
 )}
 run_public = ms.public_script
 check_stage = ms.check_stage
-FIXTURES = weekly.FIXTURES | {"tests/omni-fixtures.mts"}
+FIXTURES = weekly.FIXTURES | {"tests/omni-fixtures.mts", "scripts/omni/preview.mts"}
 UNIT_TESTS = weekly.UNIT_TESTS | set(ms.rr.TESTS) | {"tests/" + name + ".test.mts" for name in (
     "creative-large-week", "weekly-cadence-ui", "credit-controls", "credit-cost", "visual-source",
     "omni-preview", "reel-ui", "facebook-reel", "channel-actions", "channel-view",

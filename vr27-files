@@ -44,6 +44,7 @@ src/worker/reels.ts
 src/worker/social-strategy.ts
 src/worker/weekly-planning.ts
 src/worker/weekly-posts.ts
+tests/free-research.integration.test.mts
 tests/manager-ui.test.mts
 tests/reel-ui.test.mts
 tests/reels.integration.test.mts

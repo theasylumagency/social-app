@@ -292,8 +292,11 @@ test("free research runs once, without granting paid access or producing posts",
     await runFreeResearch(pool,job,{...workers,inspect:async()=>initial})
     const before=await getFreeStudy(pool,owner)
     assert.ok(before?.result?.research)
+    assert.equal((await pool.query("SELECT 1 FROM weekly_video_production WHERE owner_id=$1",[owner])).rowCount,0)
+    assert.equal((await pool.query("SELECT 1 FROM reel_jobs WHERE owner_id=$1",[owner])).rowCount,0)
+    assert.equal((await pool.query("SELECT 1 FROM reel_credit_reservations")).rowCount,0)
     await pool.query("UPDATE brand_discovery_sessions SET payload=jsonb_set(payload,'{buyerResearch}',$2) WHERE id=$1",[job.id,{decisions:[]}])
-    const rates="249,2490,599,5990,1590,15900"
+    const rates="349,3490,699,6990,2099,20990"
     let calls=0
     const reason:BrandReasoner=async <T,>()=>{
       calls++
@@ -311,7 +314,7 @@ test("free research runs once, without granting paid access or producing posts",
     assert.deepEqual(after?.result?.week,before.result.week)
     assert.deepEqual(after?.result?.plan,before.result.plan)
     assert.equal(after?.result?.research?.priceReview?.prices.length,6)
-    assert.deepEqual(after?.result?.research?.buyers[0]?.prices.map(p=>p.amount),["249","2490"])
+    assert.deepEqual(after?.result?.research?.buyers[0]?.prices.map(p=>p.amount),["349","3490"])
     assert.equal(await reviewFirstPartyPrices(pool,rates,reason),false)
     assert.equal(calls,1)
   })
