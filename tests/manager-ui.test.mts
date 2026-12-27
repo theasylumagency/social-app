@@ -1,0 +1,74 @@
+import test from "node:test"
+import assert from "node:assert/strict"
+import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { Subscription,checkout } from "../src/app/cabinet/subscription"
+import { contractSelection, selection, upgradeAmount, changeQuote, nextExtra, type Membership } from "../src/lib/billing/orders"
+
+const day=86400000, start=Date.parse("2026-11-01T12:00:00+04:00")
+const at=start+15*day
+const make=(fields:Partial<Membership>={}):Membership=>({
+  id:"pilot-sample",workspace_id:"w",amount:69900,pid:"",url:null,plan:"studio",period:"month",
+  state:"approved",checked_at:new Date(start),created_at:new Date(start),replaces:null,
+  demo_expired_at:null,demo_refund_at:null,demo_renew:true,
+  cycle_start:new Date(start),cycle_end:new Date(start+30*day),
+  access_plan:"studio",access_period:"month",next_plan:null,next_period:null,
+  manager_extra:0,next_manager_extra:null,manager_base:699,
+  merchant_id:"pilot",save_card:false,token_box:null,token_source:null,
+  renewal_of:null,refund_requested_at:null,refund_sent_at:null,...fields
+})
+const view=(m:Membership,slots:number,count=3)=>renderToStaticMarkup(createElement(Subscription,{
+  current:m,readAt:at,last:m,first:m,pending:null,count,pick:null,query:{slots:String(slots)},pilotActor:"operator"
+}))
+
+test("Manager starts at three and ends at nine. Single, Agency and personal grants cannot consume the slot path",()=>{
+  for(const n of [0,1,2,3,4,5,6])for(const period of ["month","year"]){
+    const q=selection("studio",period,n)!
+    assert.equal(q.price,(699+200*n)*(period==="month"?1:10))
+    assert.equal(q.credits,50+n*15)
+    assert.equal(checkout(q),"/sandbox?plan=studio&period="+period+(n?"&extra="+n:""))
+  }
+  for(const invalid of [-1,7,1.1,"+1","01","1e0",true,{},["1"]])assert.equal(selection("studio","year",invalid),null)
+  for(const plan of ["agency","solo","custom"])assert.equal(selection(plan,"month",1),null)
+  for(const merchant_id of ["bog","grant"]){
+    const m=make({merchant_id})
+    assert.equal(changeQuote(m,selection("studio","month",1)!,at),null)
+    assert.doesNotMatch(view(m,4),/id="manager-seats"/)
+  }
+})
+
+test("Manager shows the confirmed charge, never automatically enables pilot renewal and keeps real checkout separate",()=>{
+  const m=make()
+  const html=view(m,4)
+  assert.match(html,/value="pilot-slots"/)
+  assert.match(html,/name="amount" value="10000"/)
+  assert.match(html,/899 ₾/)
+  assert.match(html,/15 დღე 30 დღიდან/)
+  assert.doesNotMatch(html,/checked=""/)
+  assert.match(view(make({merchant_id:"1549901"}),4),/href="\/sandbox\?plan=studio&amp;period=month&amp;extra=1"/)
+  assert.match(view(make({manager_extra:6}),10,9),/Agency-ზე გადასვლის დადასტურება/)
+  assert.doesNotMatch(view(make({manager_extra:1}),3,4),/value="reduce"/)
+  assert.match(view(make({manager_extra:1}),3,3),/value="reduce"/)
+  const reduced=make({manager_extra:2,next_manager_extra:0,next_plan:"studio",next_period:"month"})
+  assert.equal(nextExtra(reduced),0)
+  const schedule=view(reduced,3)
+  assert.match(schedule,/value="undo"/)
+  assert.doesNotMatch(schedule,/value="pilot-slots"|value="reduce"/)
+  assert.match(schedule,/699 ₾/)
+  assert.match(schedule,/1099 ₾/)
+})
+
+test("a protected base survives a prorated charge, cancellation and conversion. Annual plans use actual day counts",()=>{
+  const m=make({merchant_id:"1549901",manager_base:null,amount:59900})
+  const choice=selection("studio","month",1)!
+  assert.equal(upgradeAmount(m,choice,at),10000)
+  assert.equal(contractSelection(m,"studio","month",1)?.price,799)
+  const renewed=make({manager_base:599,manager_extra:1,replaces:"old",amount:10000})
+  assert.equal(contractSelection(renewed,"studio","year")?.price,7990)
+  assert.equal(contractSelection(renewed,"studio","month",0)?.price,599)
+  const annual=make({access_period:"year",cycle_end:new Date(start+365*day)})
+  assert.equal(changeQuote(annual,{plan:"studio",period:"year",extra:1},at)?.amount,Math.round(200000*350/365))
+  assert.equal(changeQuote(annual,choice,at),null)
+  assert.equal(changeQuote(m,choice,+m.cycle_end),null)
+  assert.equal(upgradeAmount(m,choice,+m.cycle_end-10*60000),null)
+})

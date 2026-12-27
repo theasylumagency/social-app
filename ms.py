@@ -220,7 +220,7 @@ def integration(save, target, head):
                   'HOME='+str(sock), 'PATH='+os.environ['PATH'], 'USER=unda', 'LOGNAME=unda', 'LANG=C.UTF-8',
                   'DATABASE_URL='+url, 'PGUSER=unda', 'PGHOST='+str(sock), 'PGPORT='+port, 'PGDATABASE='+db,
                   'BILLING_MODE=flitt-sandbox', 'VISUAL_MODE=test', 'NODE_ENV=test', 'SOCIAL_PUBLISHING_ENABLED=false',
-                  '/usr/local/bin/node', '--import', 'tsx', '--test', '--test-reporter=tap',
+                  'node', '--import', 'tsx', '--test', '--test-reporter=tap',
                   '--test-concurrency=1', *sorted(DB_TESTS), data=b'', out=errors, err=subprocess.STDOUT, timeout=270)
         counts = dict(re.findall(r'^# (pass|fail|skipped|cancelled) (\d+)', log.read_text(errors='replace'), re.M))
         need(int(counts.get('pass','0')) >= len(DB_TESTS) and
