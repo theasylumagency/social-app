@@ -4,7 +4,10 @@ import { validateSchema } from "../../blueprints/social/brand-discovery/validati
 import { setTimeout as delay } from "node:timers/promises"
 import { MODEL_REQUEST_TIMEOUT_MS, MODEL_RETRY_BACKOFF_MS, modelFailure } from "./runtime-policy"
 
-export type BrandModelCall = { cacheSituationPrefix?: boolean; openText?: boolean; step: string; prompt: string; version: string; input: unknown; schema: JsonSchema; validate?: (value: unknown) => string[]
+export type BrandModelCall = {
+  /** Sanitized, in-memory JPEG for a single, private material review only. */
+  materialJpeg?: Buffer
+  cacheSituationPrefix?: boolean; openText?: boolean; step: string; prompt: string; version: string; input: unknown; schema: JsonSchema; validate?: (value: unknown) => string[]
   /** Weak but valid. Asked to improve once; the first answer stands when that fails. */
   advise?: (value: unknown) => string[]
   /** Public web search for this call only. ground() keeps what the visited pages support. */
@@ -59,7 +62,9 @@ export function createBrandReasoner(record: (run: BrandModelRun) => Promise<void
     const maxOutputTokens = Math.min(options.maxOutputTokens ?? Infinity, call.version === "situation-observer-v1" ? 390 : focused ? 900 : 10000)
     const messages = focused ? situationMessages(model, instructions, call.input) : undefined
     const inputText = JSON.stringify(call.input)
-    const inputHash = createHash("sha256").update(inputText).digest("hex")
+    if (call.materialJpeg && (call.step !== "material_review" || call.search || !options.singleAttempt ||
+        call.materialJpeg.length > 1024*1024 || call.materialJpeg[0] !== 255 || call.materialJpeg[1] !== 216)) throw Error("INVALID_MATERIAL")
+    const inputHash = createHash("sha256").update(inputText).update(call.materialJpeg ?? "").digest("hex")
     let invalid: unknown = null
     let failures: string[] = []
     let transientRetries = 0
@@ -70,7 +75,12 @@ export function createBrandReasoner(record: (run: BrandModelRun) => Promise<void
       let usage: unknown = {}
       let outputText: string
       let reachedOutputLimit = false
-      const context = attempt === 0 && messages ? messages : {
+      const context = call.materialJpeg ? {
+        instructions, input: [{role:"user",content:[
+          {type:"input_text",text:inputText},
+          {type:"input_image",image_url:"data:image/jpeg;base64,"+call.materialJpeg.toString("base64")}
+        ]}]
+      } : attempt === 0 && messages ? messages : {
         instructions,
         input: attempt === 0 ? inputText : JSON.stringify({
           originalInput: call.input, invalidProposal: invalid, validationFailures: failures,
@@ -88,7 +98,7 @@ export function createBrandReasoner(record: (run: BrandModelRun) => Promise<void
             ...(call.search && attempt === 0 ? { max_tool_calls: call.search.maxCalls, include: ["web_search_call.action.sources"],
               tools: [{ type: "web_search", search_context_size: "low",
                 ...(call.search.country ? { user_location: { type: "approximate", country: call.search.country } } : {}) }] } : {}),
-            max_output_tokens: maxOutputTokens, store: false, prompt_cache_key: `unda-${call.version}` }),
+            max_output_tokens: maxOutputTokens, store: false, ...(call.step === "material_review" ? {} : {prompt_cache_key: `unda-${call.version}`}) }),
         })
         if (!response.ok) throw new Error(`MODEL_HTTP_${response.status}`)
         const body = await response.json() as { output?: { type?: string; action?: SearchAction; content?: { type: string; text?: string; annotations?: { url?: string }[] }[] }[]; usage?: { output_tokens?: number }; status?: string; incomplete_details?: { reason?: string } }

@@ -9,6 +9,7 @@ src/app/cabinet/brand-materials.tsx
 src/app/cabinet/brand/materials.ts
 src/app/cabinet/brand/reels.ts
 src/app/cabinet/brand/route.ts
+src/app/cabinet/material-review.tsx
 src/app/cabinet/page.tsx
 src/app/cabinet/reel-director.tsx
 src/app/cabinet/research-studio.tsx
@@ -56,6 +57,8 @@ src/infrastructure/postgres/video-credit-store.ts
 src/infrastructure/postgres/weekly-planning-store.ts
 src/infrastructure/postgres/weekly-posts-store.ts
 src/infrastructure/postgres/weekly-video-store.ts
+src/infrastructure/web/review-material.ts
+src/lib/brand/material-review.ts
 src/lib/brand/materials.ts
 src/lib/brand/studio-model.ts
 src/worker/brand-discovery.ts
@@ -68,6 +71,7 @@ tests/cabinet-week.integration.test.mts
 tests/google-privacy.test.mjs
 tests/illustration-reserve.test.mts
 tests/manager-ui.test.mts
+tests/material-review.test.mts
 tests/model-runtime.test.mts
 tests/omni-provider.test.mts
 tests/public-teams28.test.mjs

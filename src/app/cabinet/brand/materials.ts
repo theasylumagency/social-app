@@ -1,5 +1,6 @@
 import { authenticateAccountRequest, currentSession } from "../../_server/auth"
 import { getDatabasePool } from "../../_server/database"
+import { reviewMaterial } from "../../../infrastructure/web/review-material"
 import { limitedBody } from "../../_server/limited-body"
 import { editMaterials, MaterialConflict, readMaterials } from "../../../infrastructure/postgres/brand-materials-store"
 
@@ -24,6 +25,7 @@ export async function materialRequest(request:Request) {
   }
   const access=await authenticateAccountRequest(request)
   if(access.error)return access.error
+  if(mode==="review")return reviewMaterial(request,getDatabasePool(),access.session.user.id,brand)
   if(mode!=="edit"||request.headers.get("content-type")?.split(";")[0]!=="application/json")return error(400)
   let raw
   try{raw=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(await limitedBody(request,65536)))}

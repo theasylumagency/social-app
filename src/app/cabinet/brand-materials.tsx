@@ -1,5 +1,6 @@
 "use client"
 
+import { MaterialReview } from "./material-review"
 import { useState } from "react"
 import type { MaterialView } from "../../lib/brand/materials"
 
@@ -51,6 +52,7 @@ export function BrandMaterials({brand}:{brand:string}){
         </details>
         {view.growth&&<details><summary>აუდიტორია და ზრდის რეკომენდაცია</summary>
           <p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{view.growth}</p></details>}
+        <MaterialReview key={view.version} brand={brand} draft={text} edit={setText} disabled={busy||stale}/>
         <label>მფლობელის დაზუსტება
           <textarea rows={5} maxLength={16000} value={text} disabled={busy} onChange={e=>setText(e.target.value)}
             placeholder="რომელ ჩანაწერს ეხება ცვლილება, რა გავითვალისწინოთ და სად შეიძლება ამის გადამოწმება?"/>
