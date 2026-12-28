@@ -1,0 +1,28 @@
+#!/bin/bash
+# Read-only metadata for the current revision of the single verified test brand.
+set -eu
+cd -- "$(dirname -- "$0")"
+exec sudo python3 -I -B - <<'PY'
+import importlib.util, json, pathlib, re, socket
+assert socket.gethostname().split(".")[0]=="unda-prod-01"
+spec=importlib.util.spec_from_file_location("app",pathlib.Path("u29.py").resolve())
+u=importlib.util.module_from_spec(spec);spec.loader.exec_module(u)
+assert u.r.working(u.r.WEB).name=="f464f99b59b4"
+raw=u.r.sql("""BEGIN READ ONLY;
+SELECT json_build_object('status',d.status,'stage',d.step,'duration',floor(extract(epoch FROM now()-d.updated_at)),
+ 'buyer',d.payload?'buyerResearch','prices',jsonb_array_length(d.payload->'prices'),
+ 'blocks',jsonb_array_length(d.payload#>'{presentation,blocks}'),
+ 'runs',(SELECT json_agg(json_build_array(step,duration_ms,usage->>'output_tokens',validation_errors->>0) ORDER BY created_at)
+ FROM brand_discovery_model_runs r WHERE r.session_id=d.id AND r.revision=d.revision))
+ FROM brand_discovery_sessions d WHERE d.brand_id=(SELECT b.id """+u.SCOPE+"); COMMIT;")
+s=json.loads(raw)
+for step,dur,tokens,err in s.pop("runs") or []:
+    why="ok" if not err else "validation"
+    if err and err.startswith("{"):
+        try: x=json.loads(err)
+        except Exception: x={}
+        if isinstance(x,dict) and x.get("kind") in ["http","network","timeout","incomplete","lost_lease","protocol","contract","unknown"]:
+            why=x["kind"]+" "+str(x["httpStatus"] if type(x.get("httpStatus")) is int else "")
+    print(re.sub("[^a-z_]","",step)[:30],dur//1000,"sec",int(tokens or 0),"out",why)
+print("U31",s)
+PY
