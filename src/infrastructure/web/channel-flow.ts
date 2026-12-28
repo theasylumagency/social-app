@@ -33,6 +33,10 @@ const messages={
   unknown:"გამოქვეყნება ვერ დავადასტურეთ. გადაამოწმე გვერდი. მასალას ხელახლა არ გავგზავნით.",
   pending:"Meta ამუშავებს მასალას. ცოტა ხანში შეამოწმე სტატუსი.",
   ready:"მასალა მზადაა. ღილაკზე დაჭერამდე ის Instagram-ზე არ გამოქვეყნდება.",
+  scheduled:"დრო შენახულია. გადაცემის დაწყებამდე შეგიძლია დაგეგმვის გაუქმება.",
+  unscheduled:"დაგეგმვა გაუქმდა. ვიდეო მონახაზში დარჩა.",
+  timing:"აირჩიე გამოქვეყნების დრო თბილისის დროით, სულ მცირე ერთი წუთის შემდეგ და მომდევნო 30 დღის განმავლობაში.",
+  reviewed:"დაადასტურე, რომ შეამოწმე ვიდეო, ხმა, ტექსტი და გამოქვეყნების უფლება.",
   published:"გამოქვეყნება დადასტურებულია.",measured:"ხელმისაწვდომი შედეგები განახლდა.",
 }
 function response(body:string|Uint8Array<ArrayBuffer>|null,status:number,mime="text/html; charset=utf-8",location?:string){
@@ -57,6 +61,15 @@ async function readForm(r:Request){
   const form=new URLSearchParams(Buffer.concat(parts).toString())
   if([...form.keys()].some(k=>k!=="image"&&form.getAll(k).length!==1)||form.getAll("image").length>5)return null
   return form
+}
+
+// datetime-local does not include a zone. Explicitly use Georgia local time,
+// independent of the browser and server time zones. Reject rolled-over dates.
+export function tbilisiSchedule(value:string):Date|null{
+  if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value))return null
+  const instant=new Date(value+":00+04:00")
+  if(!Number.isFinite(instant.getTime())||new Date(instant.getTime()+14400000).toISOString().slice(0,16)!==value)return null
+  return instant
 }
 
 async function makeDraft(deps:Deps,form:URLSearchParams,igId:string|undefined,stories:boolean,pageName:string,expected:string){
@@ -109,7 +122,7 @@ export async function channelFlow(request:Request,deps:Deps):Promise<Response>{
   const ig=matching&&available?prior:null
   const stories=!!pilot.instagram?.businessVerified&&ig?.account.accountType==="BUSINESS"
   const csrf=(job?:Job)=>createHmac("sha256",Buffer.from(pilot.key,"base64")).update(JSON.stringify(
-    ["channels.v1",ownerId,brandId,sessionId,pilot.pageId,ig?.account.id??"",job?[job.id,job.state,job.destination_id,job.container_id]:null])).digest("base64url")
+    ["channels.v1",ownerId,brandId,sessionId,pilot.pageId,ig?.account.id??"",job?[job.id,job.state,job.destination_id,job.container_id,job.schedule_revision,job.scheduled_at]:null])).digest("base64url")
   try{
     if(callback){
       if(!fb||!login||!await db.consume(q.get("state")??"",pilot.pageId))return back("cancelled")
@@ -132,7 +145,8 @@ export async function channelFlow(request:Request,deps:Deps):Promise<Response>{
       }
       const notice=q.get("notice")??""
       const target=job?.channel==="instagram"?ig?.account.id:fb?.page.id
-      const confirm=job&&target===job.destination_id&&(job.channel==="facebook"||deps.sharing)?csrf(job):""
+      const confirm=job&&((job.scheduled_at&&job.state==="draft")||
+        (target===job.destination_id&&(job.channel==="facebook"||deps.sharing)))?csrf(job):""
       const data=job?{jobs:[],reels:[],visuals:[],slots:(await db.files(job.id)).length}:
         {jobs:await db.list(),reels:fb?await deps.reels():[],visuals:ig?await deps.visuals():[],slots:0}
       return response(channelView({brandId,expected,pageName:fb?.page.name??"",available,connected:!!ig,stories,
@@ -145,9 +159,11 @@ export async function channelFlow(request:Request,deps:Deps):Promise<Response>{
     const action=form.get("action"),id=form.get("id")??""
     const job=id&&visualUuid(id)?await db.get(id):null
     const token=form.get("csrf")??""
-    const confirmation=action==="approve"||action==="publish"
+    const confirmation=action==="approve"||action==="publish"||action==="schedule"||action==="unschedule"
     if((confirmation&&!job)||!/^[-\w]{43}$/.test(token)||!timingSafeEqual(Buffer.from(token),Buffer.from(csrf(confirmation&&job?job:undefined))))return response(null,403)
     if(action==="disconnect"){await db.disconnect();return back("removed")}
+    if(action==="unschedule"&&job?.source_video&&job.schedule_revision)
+      return back(await db.schedule(job.id,job.schedule_revision,null)?"unscheduled":"busy",id)
     if(!fb)return response(null,403)
     if(action==="verify"&&ig){
       await instagram.identity(ig.token,pilot.pageId,expected,ig.account.id)
@@ -162,8 +178,17 @@ export async function channelFlow(request:Request,deps:Deps):Promise<Response>{
       const draft=await makeDraft(deps,form,ig?.account.id,stories,fb.page.name,expected)
       return draft?back(null,draft):back("invalid")
     }
-    if(!job||!(action==="approve"||action==="refresh"||action==="publish"))return response(null,400)
+    if(!job||!(action==="approve"||action==="refresh"||action==="publish"||action==="schedule"))return response(null,400)
+    if(job.scheduled_at&&action!=="refresh")return back("busy",id)
+    if(job.source_video&&confirmation&&form.get("reviewed")!=="confirmed")return back("reviewed",id)
     if(job.channel==="instagram"&&["story","video_story"].includes(job.kind)&&!stories)return back("disabled",id)
+    if(action==="schedule"){
+      if(!job.source_video||!job.schedule_revision||job.state!=="draft"||form.get("permission")!=="publish")return response(null,400)
+      if(job.channel==="instagram"&&(!deps.sharing||ig?.account.id!==job.destination_id))return back("disabled",id)
+      const at=tbilisiSchedule(form.get("at")??"")
+      if(!at||at.getTime()<Date.now()+60_000||at.getTime()>Date.now()+30*86400_000)return back("timing",id)
+      return back(await db.schedule(id,job.schedule_revision,at)?"scheduled":"busy",id)
+    }
     const result=await channelAction({db,fb,ig,instagram,sharing:deps.sharing,graph:createFacebook(pilot.graph,transport),
       facebook:facebookReelProvider(version,transport,appSecret)},job,action)
     return back(result,id)

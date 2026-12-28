@@ -2,6 +2,9 @@ import { createHash, randomBytes, randomUUID } from "node:crypto"
 import type { Pool, PoolClient } from "pg"
 import type { EncryptedConnectionContext } from "../../application/social-connections/connection-flow"
 import { visualUuid } from "../../application/visuals/input"
+import { readPageGrant } from "./facebook-store"
+import { subscribed } from "../../lib/brand/access"
+import type { FacebookPage } from "../meta/facebook"
 import type { FBScope } from "../meta/facebook-types"
 import type { InstagramAccount } from "../meta/instagram"
 import { createConnectionContextCipher } from "../zernio/connection-context"
@@ -10,18 +13,19 @@ export type Job = {
   id:string; channel:"facebook"|"instagram"; destination_id:string; label:string
   kind:"image"|"carousel"|"reel"|"story"|"video_story"; caption:string; source_reel:string|null
   state:"draft"|"preparing"|"waiting"|"publishing"|"processing"|"published"|"unknown"|"failed"
+  source_video?:string|null; ai_generated?:boolean; scheduled_at?:Date|null; schedule_revision?:string
   created_at:Date; approved_at:Date|null; updated_at:Date
   container_id:string|null; media_id:string|null; permalink:string|null
   results:Record<string,unknown>|null; measured_at:Date|null
 }
-type Draft = Pick<Job,"channel"|"destination_id"|"label"|"kind"|"caption"|"source_reel"> & {images:Buffer[]}
-type Change = {container_id?:string; media_id?:string; permalink?:string}
+type Draft = Pick<Job,"channel"|"destination_id"|"label"|"kind"|"caption"|"source_reel"|"source_video"> & {images:Buffer[]}
+type Change = {revision?:string; container_id?:string; media_id?:string; permalink?:string}
 type FileData = {bytes:Buffer; mime:string}
 type Slot = {slot:number; link_key:string; child_id:string|null}
 type Connection = {token:string; account:InstagramAccount}
 type Operation<T> = (db:PoolClient, page:string|null)=>Promise<T>
 
-const fields = "id,channel,destination_id,label,kind,caption,source_reel,state,created_at,approved_at,updated_at,container_id,media_id,permalink,results,measured_at"
+const fields = "id,channel,destination_id,label,kind,caption,source_reel,source_video,ai_generated,scheduled_at,schedule_revision,state,created_at,approved_at,updated_at,container_id,media_id,permalink,results,measured_at"
 const digest = (value:string|Buffer) => createHash("sha256").update(value).digest()
 const numeric = (id:unknown):id is string => typeof id==="string" && /^[1-9]\d{0,31}$/.test(id)
 const validSlot = (n:number) => Number.isInteger(n) && n>=0 && n<5
@@ -32,12 +36,14 @@ const validAccount = (a:InstagramAccount) => numeric(a?.pageId) && numeric(a.id)
 
 // The Reel worker inserts an immutable movie once. Scope both the original
 // movie and the private draft, including on the unauthenticated fetch path.
-const selectFile = `SELECT CASE WHEN j.source_reel IS NULL THEN f.image ELSE m.content END AS bytes,
-  CASE WHEN j.source_reel IS NULL THEN 'image/jpeg' ELSE 'video/mp4' END AS mime
+const selectFile = `SELECT coalesce(v.content,m.content,f.image) AS bytes,
+  CASE WHEN j.source_reel IS NULL AND j.source_video IS NULL THEN 'image/jpeg' ELSE 'video/mp4' END AS mime
   FROM direct_channel_files f JOIN direct_channel_jobs j ON j.id=f.job_id
   LEFT JOIN reel_jobs r ON r.id=j.source_reel AND r.owner_id=j.owner_id AND r.brand_id=j.brand_id AND r.state='ready'
-  LEFT JOIN reel_movies m ON m.job_id=r.id`
-const hasFile = `((j.source_reel IS NULL AND f.image IS NOT NULL)
+  LEFT JOIN reel_movies m ON m.job_id=r.id
+  LEFT JOIN brand_videos v ON v.id=j.source_video AND v.owner_id=j.owner_id AND v.brand_id=j.brand_id`
+const hasFile = `((j.source_reel IS NULL AND j.source_video IS NULL AND f.image IS NOT NULL)
+  OR (j.source_video IS NOT NULL AND f.slot=0 AND f.image IS NULL AND v.id IS NOT NULL)
   OR (j.source_reel IS NOT NULL AND f.slot=0 AND f.image IS NULL AND m.job_id IS NOT NULL))`
 
 export async function publicChannelFile(pool:Pool,key:string):Promise<FileData|null>{
@@ -59,6 +65,7 @@ export class ChannelStore {
   private readonly scope:FBScope
   private readonly ids:[string,string]
   private receipt:Buffer|null=null
+  private dispatch:{id:string;revision:string}|null=null
 
   constructor(private readonly pool:Pool,key:string,scope:FBScope){
     this.cipher=createConnectionContextCipher(key)
@@ -66,20 +73,49 @@ export class ChannelStore {
     this.ids=[scope.ownerId,scope.brandId]
   }
 
+  // A worker can only continue one due, explicitly scheduled original. No
+  // browser credentials are stored in the schedule, borrowed, or renewed.
+  static forDelivery(pool:Pool,key:string,ownerId:string,brandId:string,id:string,revision:string) {
+    if(!visualUuid(id)||!visualUuid(revision))throw fail()
+    const store=new ChannelStore(pool,key,{ownerId,brandId,sessionId:"",review:false})
+    store.dispatch={id,revision}
+    const check=(value:string)=>{if(id!==value)throw fail()}
+    const db:Pick<ChannelStore,"move"|"files"|"file"|"measure"|"child">={
+      move:(job,from,to,changes)=>{check(job);return store.move(id,from,to,changes)},
+      file:(job,slot)=>{check(job);return store.file(id,slot)},
+      files:job=>{check(job);return store.files(id)},
+      measure:async()=>{throw fail()},child:async()=>{throw fail()},
+    }
+    return {db,get:()=>store.get(id),connection:()=>store.connection(),
+      page:()=>store.run(async client=>{
+        const {rows}=await client.query<{space:Buffer;page:FacebookPage|null}>(`SELECT space,page FROM facebook_spaces
+          WHERE owner_id=$1 AND brand_id=$2 AND expires_at IS NULL`,[ownerId,brandId])
+        const entry=rows[0]
+        return entry?readPageGrant(client,entry.space,entry.page,store.cipher):null
+      })}
+  }
+
   // Authenticate every operation, including callbacks and reads on an existing
   // instance. Serialize mutations per brand, never across network calls.
   private async run<T>(op:Operation<T>,write=false):Promise<T|null>{
     const {sessionId,review}=this.scope
-    if(review!==false || ![...this.ids,sessionId].every(s=>typeof s==="string"&&s.length>0&&s.length<=256&&!s.includes("\0")))return null
+    if(review!==false || ![...this.ids,this.dispatch?.id??sessionId].every(s=>typeof s==="string"&&s.length>0&&s.length<=256&&!s.includes("\0")))return null
     const db=await this.pool.connect()
     try{
       await db.query("BEGIN")
-      const member=await db.query(`SELECT b.id FROM brands b JOIN workspaces w ON w.id=b.workspace_id
+      const member=this.dispatch?await db.query(`SELECT b.id FROM brands b JOIN workspaces w ON w.id=b.workspace_id
+        JOIN auth_user u ON u.id=w.owner_user_id JOIN direct_channel_jobs j ON j.owner_id=u.id AND j.brand_id=b.id
+        WHERE u.id=$1 AND b.id=$2 AND j.id=$3 AND j.schedule_revision=$4 AND u."emailVerified"
+        AND j.source_video IS NOT NULL AND j.scheduled_at<=clock_timestamp()
+        AND j.state IN ('draft','preparing','waiting','publishing','processing')
+        AND NOT EXISTS (SELECT 1 FROM brand_profiles p WHERE p.brand_id=b.id AND p.archived)
+        FOR ${write?"NO KEY UPDATE":"SHARE"} OF b FOR SHARE OF w,u`,[...this.ids,this.dispatch.id,this.dispatch.revision])
+        :await db.query(`SELECT b.id FROM brands b JOIN workspaces w ON w.id=b.workspace_id
         JOIN auth_user u ON u.id=w.owner_user_id JOIN auth_session a ON a."userId"=u.id
         WHERE u.id=$1 AND b.id=$2 AND a.id=$3 AND u."emailVerified" AND a."expiresAt">clock_timestamp()
         AND NOT EXISTS (SELECT 1 FROM brand_profiles p WHERE p.brand_id=b.id AND p.archived)
         FOR ${write?"NO KEY UPDATE":"SHARE"} OF b FOR SHARE OF w,u,a`,[...this.ids,sessionId])
-      if(!member.rowCount){await db.query("ROLLBACK");return null}
+      if(!member.rowCount||(this.dispatch&&!await subscribed(db,this.ids[0]))){await db.query("ROLLBACK");return null}
       const fb=await db.query<{page:string|null}>(`SELECT page->>'id' AS page FROM facebook_spaces
         WHERE owner_id=$1 AND brand_id=$2 AND expires_at IS NULL FOR SHARE`,this.ids)
       const result=await op(db,fb.rows[0]?.page??null)
@@ -174,11 +210,12 @@ export class ChannelStore {
   }
 
   async draft(input:Draft):Promise<string>{
-    const {channel,destination_id,label,kind,caption,source_reel,images}=input
+    const {channel,destination_id,label,kind,caption,source_reel,source_video=null,images}=input
     const video=kind==="reel"||kind==="video_story"
     if(!numeric(destination_id)||!["facebook","instagram"].includes(channel)||(channel==="facebook"&&kind!=="reel")
       ||!["image","carousel","story","reel","video_story"].includes(kind)||!Array.isArray(images)
-      ||(video?!visualUuid(source_reel)||images.length!==0:source_reel!==null)
+      ||(video?!(source_video===null?visualUuid(source_reel):source_reel===null&&visualUuid(source_video))||images.length!==0
+        :source_reel!==null||source_video!==null)
       ||(kind==="carousel" ? images.length<2||images.length>5 : !video&&images.length!==1)
       ||typeof label!=="string"||!label.trim()||label.length>500||label.includes("\0")
       ||typeof caption!=="string"||[...caption].length>2200||caption.includes("\0")||caption!==Buffer.from(caption).toString()
@@ -190,6 +227,14 @@ export class ChannelStore {
     const id=await this.run(async(db,page)=>{
       if(!await this.linked(db,page,{channel,destination_id,kind}))throw fail()
       const hashes=snapshots.map(bytes=>digest(bytes).toString("hex"))
+      let aiGenerated=true
+      if(source_video){
+        const movie=await db.query<{hash:string;ai_generated:boolean}>(`SELECT encode(sha256(content),'hex') AS hash,ai_generated
+          FROM brand_videos WHERE owner_id=$1 AND brand_id=$2 AND id=$3 FOR SHARE`,[...this.ids,source_video])
+        if(!movie.rows[0])throw fail()
+        hashes.push(movie.rows[0].hash)
+        aiGenerated=movie.rows[0].ai_generated
+      }
       if(source_reel){
         const movie=await db.query<{hash:string}>(`SELECT encode(sha256(m.content),'hex') AS hash FROM reel_movies m
           JOIN reel_jobs r ON r.id=m.job_id WHERE r.owner_id=$1 AND r.brand_id=$2 AND r.id=$3 AND r.state='ready'`,
@@ -201,9 +246,9 @@ export class ChannelStore {
       const fingerprint=digest(JSON.stringify([kind,caption,hashes]))
       const job=randomUUID()
       const saved=await db.query(`INSERT INTO direct_channel_jobs(owner_id,brand_id,id,channel,destination_id,
-        label,kind,caption,source_reel,fingerprint) SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10
+        label,kind,caption,source_reel,fingerprint,source_video,ai_generated) SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12
         WHERE (SELECT count(*) FROM direct_channel_jobs WHERE owner_id=$1 AND brand_id=$2
-          AND created_at>clock_timestamp()-interval '1 hour')<25`,[...this.ids,job,channel,destination_id,label,kind,caption,source_reel,fingerprint])
+          AND created_at>clock_timestamp()-interval '1 hour')<25`,[...this.ids,job,channel,destination_id,label,kind,caption,source_reel,fingerprint,source_video,aiGenerated])
       if(!saved.rowCount)throw fail()
       for(let i=0;i<hashes.length;i++){
         await db.query("INSERT INTO direct_channel_files(job_id,slot,link_key,image) VALUES($1,$2,$3,$4)",
@@ -216,8 +261,13 @@ export class ChannelStore {
   }
 
   async list():Promise<Job[]>{
-    return await this.run(async db=>(await db.query<Job>(`SELECT ${fields} FROM direct_channel_jobs
-      WHERE owner_id=$1 AND brand_id=$2 ORDER BY created_at DESC,id DESC LIMIT 30`,this.ids)).rows)??[]
+    // Pending schedules always remain reachable for cancellation.
+    return await this.run(async db=>(await db.query<Job>(`WITH recent AS (
+      SELECT id FROM direct_channel_jobs WHERE owner_id=$1 AND brand_id=$2
+        ORDER BY created_at DESC,id DESC LIMIT 30
+      ) SELECT ${fields} FROM direct_channel_jobs WHERE owner_id=$1 AND brand_id=$2 AND
+        (id IN (SELECT id FROM recent) OR (state='draft' AND scheduled_at IS NOT NULL))
+      ORDER BY CASE WHEN state='draft' THEN scheduled_at END ASC NULLS LAST,created_at DESC,id DESC`,this.ids)).rows)??[]
   }
 
   private async job(db:PoolClient,id:string):Promise<Job|null>{
@@ -255,6 +305,28 @@ export class ChannelStore {
     if(!ok)throw fail()
   }
 
+  async schedule(id:string,revision:string,at:Date|null):Promise<boolean>{
+    if(this.dispatch||!visualUuid(id)||!visualUuid(revision)||(at&&!Number.isFinite(at.getTime())))return false
+    try{
+      return !!await this.run(async(db,page)=>{
+        const job=await this.job(db,id)
+        if(!job?.source_video||job.state!=="draft"||job.schedule_revision!==revision||
+            (at?(job.scheduled_at||!await this.linked(db,page,job)):!job.scheduled_at))return false
+        // Reserve the fingerprint before sending, but do not open a public
+        // link. approved_at starts the short IG fetch window only at dispatch.
+        const result=await db.query(`UPDATE direct_channel_jobs SET scheduled_at=$5,next_check_at=$5,
+          updated_at=clock_timestamp(),schedule_revision=gen_random_uuid()
+          WHERE owner_id=$1 AND brand_id=$2 AND id=$3 AND state='draft' AND schedule_revision=$4
+          AND ($5::timestamptz IS NULL OR $5 BETWEEN clock_timestamp()+interval '1 minute'
+          AND clock_timestamp()+interval '30 days')`,[...this.ids,id,revision,at])
+        return result.rowCount===1
+      },true)
+    }catch(error){
+      if((error as {code?:string})?.code==="23505")return false
+      throw error
+    }
+  }
+
   async move(id:string,from:Job["state"],to:Job["state"],changes:Change={}):Promise<boolean>{
     if(!visualUuid(id))return false
     const {container_id,media_id,permalink}=changes
@@ -262,6 +334,9 @@ export class ChannelStore {
       return !!await this.run(async(db,page)=>{
         const j=await this.job(db,id)
         if(!j||j.state!==from||!allowed(j,to,{...changes})||!await this.linked(db,page,j))return false
+        if(from==="draft"&&j.source_video&&j.schedule_revision!==changes.revision)return false
+        if(j.scheduled_at&&to!=="published"&&to!=="failed"&&to!=="unknown"&&
+            (!this.dispatch||this.dispatch.revision!==j.schedule_revision))return false
         if(j.kind==="carousel"&&to==="waiting"){
           const children=await db.query(`SELECT 1 FROM direct_channel_files WHERE job_id=$1
             HAVING count(*) BETWEEN 2 AND 5 AND count(DISTINCT child_id)=count(*)`,[id])
@@ -273,7 +348,9 @@ export class ChannelStore {
           approved_at=coalesce(approved_at,clock_timestamp()),container_id=coalesce(container_id,$6),
           media_id=coalesce(media_id,$7),permalink=coalesce(permalink,$8)
           WHERE owner_id=$1 AND brand_id=$2 AND id=$3 AND state=$4
-          AND ($5<>'preparing' OR container_id IS NULL)`,
+          AND ($5<>'preparing' OR container_id IS NULL)
+          AND ($4<>'draft' OR scheduled_at IS NULL OR scheduled_at>clock_timestamp()-interval '15 minutes')
+          AND ($4<>'waiting' OR scheduled_at IS NULL OR $5<>'publishing' OR approved_at>clock_timestamp()-interval '30 minutes')`,
           [...this.ids,id,from,to,container_id??null,media_id??null,permalink??null])
         return moved.rowCount===1
       },true)

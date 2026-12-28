@@ -24,6 +24,8 @@ const link=(key:string)=>metaOrigin+"/api/meta/media/"+key
 export async function channelAction(d:ChannelDeps,j:Job,action:"approve"|"refresh"|"publish"):Promise<Outcome>{
   const {db,fb,ig,graph,instagram,facebook}=d
   const {id,caption,state,media_id,container_id,kind}=j
+  const revision=j.source_video&&j.schedule_revision?{revision:j.schedule_revision}:{}
+  const aiGenerated=!j.source_video||j.ai_generated!==false
   if(j.channel==="facebook"){
     if(j.destination_id!==fb.page.id||kind!=="reel"||action==="publish")return "unavailable"
     await graph.identity(fb.token,fb.page)
@@ -45,16 +47,16 @@ export async function channelAction(d:ChannelDeps,j:Job,action:"approve"|"refres
     if(state!=="draft")return "busy"
     const file=await db.file(id,0)
     if(file?.mime!=="video/mp4")return "unavailable"
-    if(!await db.move(id,"draft","preparing"))return "busy"
+    if(!await db.move(id,"draft","preparing",revision))return "busy"
     let step:"preparing"|"publishing"="preparing",sent=false
     try{
       const movie=await facebook.start(fb.token,fb.page.id)
       if(!await db.move(id,"preparing","publishing",{media_id:movie.id}))return "busy"
       step="publishing"
-      await facebook.upload(fb.token,movie.id,file.bytes)
+      await facebook.upload(fb.token,movie.id,file.bytes,!!j.source_video)
       await graph.identity(fb.token,fb.page)
       sent=true
-      await facebook.finish(fb.token,fb.page.id,movie.id,caption)
+      await facebook.finish(fb.token,fb.page.id,movie.id,caption,aiGenerated)
       if(!await db.move(id,"publishing","processing"))return "unknown"
       return "pending"
     }catch(error){
@@ -75,7 +77,7 @@ export async function channelAction(d:ChannelDeps,j:Job,action:"approve"|"refres
   if(action==="approve"&&state==="draft"){
     await instagram.identity(token,account.pageId,account.username,account.id)
     const files=await db.files(id)
-    if(!files[0]||!await db.move(id,"draft","preparing"))return "busy"
+    if(!files[0]||!await db.move(id,"draft","preparing",revision))return "busy"
     try{
       if(kind==="carousel"){
         await Promise.all(files.map(async f=>{
@@ -86,7 +88,7 @@ export async function channelAction(d:ChannelDeps,j:Job,action:"approve"|"refres
       }
       const url=link(files[0].link_key)
       const container=await instagram.create(token,account,kind==="story"||kind==="video_story"?
-        {kind:"story",video:kind==="video_story",url,aiGenerated:true}:{kind,caption,url,aiGenerated:true})
+        {kind:"story",video:kind==="video_story",url,aiGenerated}:{kind,caption,url,aiGenerated})
       return await db.move(id,"preparing","waiting",{container_id:container})?"pending":"busy"
     }catch{
       // Containers are unpublished. No call to media_publish was made.

@@ -1,0 +1,8 @@
+#!/bin/bash
+# App-only private video release. See uv.py for available modes.
+set -euo pipefail
+cd -- "$(dirname -- "$0")"
+if [[ "${1:-check}" == manifest ]]; then
+  exec python3 -I -B uv.py "$@"
+fi
+exec sudo python3 -I -B uv.py "$@"

@@ -301,3 +301,28 @@ test("Facebook Reel rejects the wrong media type and does not finish after a fai
     assert.deepEqual(f.published,[])
   }
 })
+
+test("original videos preserve their declared provenance on every upload destination",async()=>{
+  for(const generated of [true,false]){
+    for(const kind of ["reel","video_story"] as const){
+      const f=fixture("instagram",kind)
+      Object.assign(f.row,{source_reel:null,source_video:randomUUID(),schedule_revision:randomUUID(),ai_generated:generated})
+      assert.equal(await f.run("approve"),"pending")
+      assert.deepEqual(f.sent,[{url:"https://app.unda.pro/api/meta/media/"+"a".repeat(43),aiGenerated:generated,
+        ...(kind==="reel"?{kind,caption:f.row.caption}:{kind:"story",video:true})}])
+      assert.equal(f.published.length,0)
+    }
+    const fb=fixture("facebook")
+    Object.assign(fb.row,{source_reel:null,source_video:randomUUID(),schedule_revision:randomUUID(),ai_generated:generated})
+    fb.d.facebook.upload=async(_token,_id,data,original)=>{
+      assert.equal(original,true)
+      assert.deepEqual(data,movie)
+    }
+    fb.d.facebook.finish=async(_token,_page,id,_caption,ai)=>{
+      assert.equal(ai,generated)
+      fb.published.push(id)
+    }
+    assert.equal(await fb.run("approve"),"pending")
+    assert.deepEqual(fb.published,["889"])
+  }
+})

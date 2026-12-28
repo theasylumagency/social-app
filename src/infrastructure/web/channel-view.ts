@@ -51,7 +51,7 @@ details{padding:.35rem 0}details[open]{padding-bottom:1rem}summary{color:var(--i
 .secondary{color:var(--ink);background:transparent;border:1px solid #606469}
 :is(.primary,.secondary):hover{text-decoration:none;filter:brightness(.91)}.secondary:hover{background:#2e3233}
 :focus-visible{outline:3px solid var(--mint);outline-offset:4px}
-select,textarea{display:block;width:100%;font:inherit;background:#131415;color:inherit;border:1px solid #606469;border-radius:5px;margin:.3rem 0 1rem;padding:.6rem}
+select,textarea,input[type=datetime-local]{display:block;width:100%;font:inherit;background:#131415;color:inherit;border:1px solid #606469;border-radius:5px;margin:.3rem 0 1rem;padding:.6rem}
 textarea{resize:vertical;min-height:6.5rem}label{display:block;font-size:.95rem;margin-top:.7rem}
 figure,dd{margin:0}.gallery,.slides,dl{display:grid;gap:1rem;margin:1rem 0;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr))}
 .gallery,dl{grid-template-columns:repeat(auto-fill,minmax(min(100%,7.5rem),1fr));gap:.7rem}
@@ -102,7 +102,7 @@ export function channelView(input: ChannelScreen): string {
   const path = "/api/meta/trial?panel=channels&amp;brand=" + query(v.brandId)
   const href = (job: Job) => path + "&amp;id=" + query(job.id)
   const endpoint = (action: string, label: string, fields = "", css = "secondary") => {
-    const key = action === "approve" || action === "publish" ? v.confirm : v.csrf
+    const key = ["approve","publish","schedule","unschedule"].includes(action) ? v.confirm : v.csrf
     if (!key) return ""
     return `<form method="post" action="${path}">${hidden("csrf", key)}${hidden("action", action)}${fields}
       <button class="${css}" type="submit">${label}</button></form>`
@@ -153,8 +153,8 @@ export function channelView(input: ChannelScreen): string {
   function summary(job: Job) {
     const text = [...job.caption]
     return `<article><div class="row"><a href="${href(job)}">${platform(job)} · ${labels[job.kind]} · ${esc(job.label)} →</a>
-      <span>${states[job.state]}</span></div>${job.caption ? `<p class="excerpt" dir="auto">${esc(text.slice(0, 120).join(""))}${text.length > 120 ? "…" : ""}</p>` : ""}
-      ${time(job.created_at)}</article>`
+      <span>${job.state==="draft"&&job.scheduled_at?"დაგეგმილია":states[job.state]}</span></div>${job.caption ? `<p class="excerpt" dir="auto">${esc(text.slice(0, 120).join(""))}${text.length > 120 ? "…" : ""}</p>` : ""}
+      ${time(job.scheduled_at??job.created_at)}</article>`
   }
 
   function preview(job: Job) {
@@ -176,28 +176,51 @@ export function channelView(input: ChannelScreen): string {
       ? '<p class="note">ამ ეტაპზე Instagram-ზე გაგზავნა მიუწვდომელია.</p>'
       : '<p class="warn">დადასტურება მიუწვდომელია. გადაამოწმე კავშირი და გახსენი მონახაზი თავიდან.</p>'
     const destination = `<bdi>${esc(job.label)}</bdi>`
-    const publicWarning = `<aside class="warn">${platform(job)}-ზე ${destination} ამ ${story ? "Story-ს საჯაროდ 24 საათით" : "მასალას საჯაროდ"} გამოაქვეყნებს. Meta-ს მივუთითებთ, რომ მასალა AI-ით შეიქმნა. რეკლამა არ ჩაირთვება.</aside>`
+    const review = job.source_video
+      ? '<label><input type="checkbox" name="reviewed" value="confirmed" required> გადავამოწმე ვიდეო, ხმა, ტექსტი და შენიშვნები. მასალის გამოქვეყნების უფლება მაქვს.</label>'
+      : ""
+    const provenance = job.source_video && job.ai_generated===false ? "" : "Meta-ს მივუთითებთ, რომ მასალა AI-ით შეიქმნა. "
+    const publicWarning = `<aside class="warn">${platform(job)}-ზე ${destination} ამ ${story ? "Story-ს საჯაროდ 24 საათით" : "მასალას საჯაროდ"} გამოაქვეყნებს. ${provenance}რეკლამა არ ჩაირთვება.</aside>`
     let controls = ""
-    if (job.state === "draft") {
+    if(job.scheduled_at&&job.state==="draft"){
+      controls = `<p>გამოქვეყნების დრო · ${time(job.scheduled_at)}</p>
+        <p>ამ დროს დაიწყება გადაცემა და დამუშავების შემდეგ პოსტი ავტომატურად გამოქვეყნდება.</p>
+        ${endpoint("unschedule","დაგეგმვის გაუქმება",fields)}`
+    } else if (job.state === "draft") {
       controls = !confirm ? unavailable : ig
         ? `<aside class="warn">მომზადებისას Instagram-ს ფაილებს დროებითი ბმულით გადავცემთ. ბმულის მქონე ნებისმიერ ადამიანს ფაილის გახსნა მაქსიმუმ 30 წუთით შეეძლება. გამოქვეყნებას ცალკე დაადასტურებ.</aside>
-          ${endpoint("approve", "Instagram-ისთვის მომზადება", fields, "primary")}`
-        : publicWarning + endpoint("approve", "Facebook-ზე საჯაროდ გამოქვეყნება", fields, "primary")
+          ${endpoint("approve", "Instagram-ისთვის მომზადება", fields + review, "primary")}`
+        : publicWarning + endpoint("approve", "Facebook-ზე საჯაროდ გამოქვეყნება", fields + review, "primary")
+      if(job.source_video&&confirm){
+        controls += `<details><summary>სხვა დროს გამოქვეყნება</summary>
+          ${publicWarning}
+          <p>არჩეულ დროს ფაილის გადაცემა დაიწყება. დამუშავების შემდეგ პოსტი დამატებითი დასტურის გარეშე გამოქვეყნდება.</p>
+          ${ig?"<p>ვიდეოს Instagram-ს დროებითი ბმულით გადავცემთ. ვისაც ბმული აქვს, ფაილის ნახვას მაქსიმუმ 30 წუთით შეძლებს.</p>":""}
+          ${endpoint("schedule","დაგეგმვა და საჯარო გამოქვეყნების დადასტურება",fields +
+            '<label>თარიღი და საათი · თბილისი<input type="datetime-local" name="at" required></label>' +
+            '<small>ერთი წუთიდან 30 დღემდე. გაუქმება შეგიძლია გადაცემის დაწყებამდე.</small>' + review +
+            '<label><input type="checkbox" name="permission" value="publish" required> ვადასტურებ ამ პოსტის ავტომატურ გამოქვეყნებას არჩეულ დროს.</label>')}
+          </details>`
+      }
+    } else if (ig && job.state === "waiting" && job.scheduled_at) {
+      controls = "<p>Instagram ამუშავებს მასალას. მომზადებისთანავე გამოქვეყნდება.</p>"
     } else if (ig && job.state === "waiting") {
       controls = !connected ? unavailable : `<p>შეამოწმე, დაამუშავა თუ არა Instagram-მა მასალა. სტატუსის შემოწმება პოსტს არ გამოაქვეყნებს.</p>
         ${refresh("სტატუსის შემოწმება")}${job.container_id ? confirm ? publicWarning +
-          endpoint("publish", "Instagram-ზე საჯაროდ გამოქვეყნება", fields, "primary") : unavailable : ""}`
+          endpoint("publish", "Instagram-ზე საჯაროდ გამოქვეყნება", fields + review, "primary") : unavailable : ""}`
     } else if (job.state === "unknown" || job.state === "processing") {
       controls = `<p class="warn">${job.state === "unknown"
         ? "მასალა შესაძლოა უკვე გამოქვეყნდა. გადაამოწმე უშუალოდ გვერდზე. მოთხოვნას აღარ გავიმეორებთ."
         : "Facebook ვიდეოს ამუშავებს. გამოქვეყნება ჯერ არ დადასტურებულა."}</p>
         ${!ig && connected && job.media_id ? refresh("სტატუსის შემოწმება") : ""}`
+    } else if (job.state === "failed" && job.scheduled_at) {
+      controls = "<p>ვიდეო ვერ გამოქვეყნდა. გადაამოწმე კავშირი და არჩეული ანგარიში. საჭიროების შემთხვევაში შექმენი ახალი მონახაზი.</p>"
     } else if (job.state === "published") {
       controls = `<div class="actions">${publicLink(job)}${connected && job.media_id ? refresh("შედეგების განახლება") : ""}</div>`
     } else if (job.state === "preparing" || job.state === "publishing") {
       controls = `<p>მოთხოვნა მუშავდება. მოგვიანებით ხელახლა გახსენი ეს გვერდი.</p>`
     }
-    return `<div class="row"><h2>${destination}</h2><span>${states[job.state]}</span></div>
+    return `<div class="row"><h2>${destination}</h2><span>${job.state==="draft"&&job.scheduled_at?"დაგეგმილია":states[job.state]}</span></div>
       <p class="note">შექმნა · ${time(job.created_at)}</p>${media}
       ${job.caption ? `<p class="caption" dir="auto">${esc(job.caption)}</p>` : ""}
       <section>${controls}</section>${results(job)}`

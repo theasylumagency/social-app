@@ -217,3 +217,18 @@ test("writes are never retried or reported as denied on ambiguous errors, redire
   await assert.rejects(fixture(new Error(secret)).provider.upload(token,id,movie()),fail("unknown"))
   await assert.rejects(fixture(new Error(secret)).provider.status(token,id),fail("unavailable"))
 })
+
+test("normalized originals allow 3–60 seconds without relaxing Omni guards or forcing AI disclosure",async()=>{
+  const {provider,calls}=fixture(accepted,accepted)
+  const clip=(length:number)=>{
+    const data=movie()
+    data.writeUInt32BE(length,data.indexOf("mvhd")+20)
+    return data
+  }
+  await assert.rejects(provider.upload(token,id,clip(20_000)),fail("input"))
+  for(const ms of [2999,60001])await assert.rejects(provider.upload(token,id,clip(ms),true),fail("input"))
+  await provider.upload(token,id,clip(20_000),true)
+  await provider.finish(token,page,id,"სახელოსნო",false)
+  assert.equal(calls.length,2)
+  assert.ok(!new URLSearchParams(await calls[1]!.text()).has("is_ai_generated"))
+})

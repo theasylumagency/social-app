@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto"
-import { inspectOmniVideo } from "../omni/mp4"
+import { inspectOmniVideo, inspectNormalizedVideo } from "../omni/mp4"
 import { FacebookError, type FacebookResult } from "./facebook"
 
 type Row = Record<string, unknown>
@@ -54,7 +54,7 @@ async function readReceipt(response: Response): Promise<Row> {
 }
 
 // https://developers.facebook.com/docs/video-api/guides/reels-publishing/
-// Only explicit user-approved, app-generated private MP4s go through this
+// Only explicit user-approved, validated private MP4s go through this
 // adapter. The caller owns Page verification, durable claims and reconciliation.
 export function facebookReelProvider(version: string, transport: typeof fetch = fetch, appSecret = process.env.META_APP_SECRET) {
   if (version !== "v27.0" || (appSecret !== undefined && !opaque(appSecret))) return fail("configuration")
@@ -109,19 +109,20 @@ export function facebookReelProvider(version: string, transport: typeof fetch = 
     return { id }
   }
 
-  async function upload(token: string, id: string, video: Buffer): Promise<void> {
+  async function upload(token: string, id: string, video: Buffer, original = false): Promise<void> {
     if (!numeric(id) || !Buffer.isBuffer(video) || video.byteLength > 48 * 1024 * 1024) return fail("input")
-    try { inspectOmniVideo(video) } catch { return fail("input") }
+    try { if (original) inspectNormalizedVideo(video); else inspectOmniVideo(video) } catch { return fail("input") }
     const response = await request(token, id, video)
     if (response.success !== true || ("video_id" in response && response.video_id !== id)) return fail("unknown")
   }
 
-  async function finish(token: string, pageId: string, id: string, description: string): Promise<void> {
+  async function finish(token: string, pageId: string, id: string, description: string, aiGenerated = true): Promise<void> {
     if (!numeric(id) || !numeric(pageId) || typeof description !== "string" || description.length > 10000 ||
         [...description].length > 5000 || description.includes("\0") || /[\ud800-\udfff]/u.test(description)) return fail("input")
     const body = new URLSearchParams({
-      upload_phase: "finish", video_state: "PUBLISHED", video_id: id, is_ai_generated: "true",
+      upload_phase: "finish", video_state: "PUBLISHED", video_id: id,
     })
+    if (aiGenerated) body.set("is_ai_generated", "true")
     if (description) body.set("description", description)
     const response = await request(token, pageId + "/video_reels", body)
     if (response.success !== true || ("video_id" in response && response.video_id !== id)) return fail("unknown")

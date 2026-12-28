@@ -6,6 +6,9 @@ import {Pool} from "pg"
 import type {FBScope} from "../src/infrastructure/meta/facebook-types"
 import type {InstagramAccount} from "../src/infrastructure/meta/instagram"
 import {ChannelStore,publicChannelFile} from "../src/infrastructure/postgres/channel-store"
+import {runOriginalSchedule} from "../src/infrastructure/web/original-schedule"
+import {channelFlow,tbilisiSchedule} from "../src/infrastructure/web/channel-flow"
+import {metaOrigin,metaPilot} from "../src/infrastructure/meta/pilot"
 import {FacebookStore} from "../src/infrastructure/postgres/facebook-store"
 
 const database={skip:!process.env.DATABASE_URL}
@@ -20,7 +23,7 @@ const jpeg=Buffer.from([255,216,255,224,30,255,217])
 const sample={channel:"instagram" as const,kind:"image" as const,destination_id:account.id,label:"@sample",
   caption:"ერთი დღე",source_reel:null,images:[jpeg]}
 
-async function setup(t:TestContext){
+async function setup(t:TestContext,businessId=page.businessId){
   const schema="channels_"+randomUUID().replaceAll("-","")
   const connectionString=process.env.DATABASE_URL!
   const admin=new Pool({connectionString})
@@ -51,7 +54,7 @@ async function setup(t:TestContext){
   assert.ok(await fb.consume(owner,state))
   const choice=await fb.select(owner,"mock-user-test-only")
   await fb.take(owner,choice)
-  await fb.bind(owner,{page,token:"mock-page-test-only"})
+  await fb.bind(owner,{page:{...page,businessId},token:"mock-page-test-only"})
   const make=(s:FBScope=owner)=>new ChannelStore(pool,key,s)
   const store=make()
   const connect=async(a:InstagramAccount=account)=>{
@@ -59,7 +62,7 @@ async function setup(t:TestContext){
     assert.ok(await store.consume(state,page.id))
     await store.bind(token,a)
   }
-  return {pool,fb,make,store,connect}
+  return {pool,fb,make,store,connect,key}
 }
 
 test("Instagram grants are one-use, session and Page bound, encrypted independently of Facebook",database,async t=>{
@@ -203,4 +206,125 @@ test("only same-brand ready films are usable, Facebook never serves a public URL
   await store.disconnect()
   assert.equal(await publicChannelFile(pool,link),null)
   assert.equal(await store.move(story,"preparing","waiting",{container_id:"70"}),false)
+})
+
+test("calendar input uses Tbilisi time and rejects invalid dates",()=>{
+  assert.equal(tbilisiSchedule("2027-01-01T00:30")?.toISOString(),"2026-12-31T20:30:00.000Z")
+  for(const at of ["","2026-02-29T10:00","2027-01-01T24:00","2027-01-05T12:00Z"])
+    assert.equal(tbilisiSchedule(at),null)
+})
+
+test("uploaded clips stay private, lock provenance and require explicit, reversible, single-use scheduling",database,async t=>{
+  const {pool,store,make,connect,key,fb}=await setup(t,"4568349533377368")
+  for(const [name,value] of Object.entries({
+    UNDA_ACCESS_MODE:"closed-beta",UNDA_BETA_MEMBER_IDS:owner.ownerId,META_TRIAL_ENABLED:"true",
+    META_TRIAL_OWNER_ID:owner.ownerId,META_TRIAL_BRAND_ID:owner.brandId,META_TRIAL_PAGE_ID:page.id,
+    META_TRIAL_KEY:key,META_APP_SECRET:"a".repeat(32),BILLING_MODE:"flitt-sandbox",BETTER_AUTH_URL:metaOrigin,
+    SOCIAL_PUBLISHING_ENABLED:"false",META_TRIAL_BRANDS:"[]",META_INSTAGRAM_CONFIG_ID:"990",META_INSTAGRAM_TRANSFER:"true",
+    META_TRIAL_INSTAGRAM_ID:account.id,META_TRIAL_INSTAGRAM_USERNAME:account.username,
+    META_TRIAL_INSTAGRAM_BUSINESS_VERIFIED:"true",
+  })){
+    const before=process.env[name]
+    process.env[name]=value
+    t.after(()=>{if(before===undefined)delete process.env[name];else process.env[name]=before})
+  }
+  await connect()
+  await pool.query(`INSERT INTO sandbox_checkouts(id,workspace_id,plan,period,amount,state,cycle_start,cycle_end,access_plan,access_period,checked_at)
+      VALUES ('order','studio','studio','year',699000,'approved',now()-interval '2 days',now()+interval '363 days','studio','year',now())`)
+  const local=randomUUID(),other=randomUUID(),movie=Buffer.alloc(300,17)
+  for(const id of [local,other])await pool.query(`INSERT INTO brand_videos(id,brand_id,owner_id,content,title,seconds,audio,ai_generated)
+    VALUES ($1,$2,'owner',$3,'original',17,true,false)`,[id,id===local?owner.brandId:sibling.brandId,movie])
+  const input={...sample,source_video:local,images:[],kind:"reel" as const}
+  await assert.rejects(store.draft({...input,source_video:other}))
+  await assert.rejects(store.draft({...input,source_reel:local}))
+  await assert.rejects(store.draft({...input,images:[jpeg]}))
+  const id=await store.draft(input)
+  const link=(await store.files(id))[0]!.link_key
+  const row=await store.get(id)
+  assert.ok(row?.schedule_revision)
+  assert.equal(row.ai_generated,false)
+  assert.equal(row.source_reel,null)
+  assert.deepEqual((await store.file(id,0))?.bytes,movie)
+  assert.equal(await make(sibling).file(id,0),null)
+  await assert.rejects(pool.query("UPDATE brand_videos SET ai_generated=true WHERE id=$1",[local]))
+  const calls:string[]=[]
+  const transport:typeof fetch=async(input,init)=>{
+    const req=new Request(input,init)
+    const path=new URL(req.url).pathname.replace(/^\/v27\.0\//,"")
+    calls.push(path)
+    if(path==="me")return Response.json({id:page.id,instagram_business_account:{id:account.id,username:account.username}})
+    if(path===account.id+"/media"){
+      const form=new URLSearchParams(await req.text())
+      assert.equal(form.has("is_ai_generated"),false)
+      assert.equal(form.get("video_url"),metaOrigin+"/api/meta/media/"+link)
+      return Response.json({id:"700"})
+    }
+    if(path==="700")return Response.json({id:"700",status_code:"FINISHED"})
+    if(path===account.id+"/media_publish")return Response.json({id:"723"})
+    throw Error("unexpected external request")
+  }
+  const uri=metaOrigin+"/api/meta/trial?panel=channels&brand="+owner.brandId
+  const pilot=metaPilot()!
+  const flow=(request:Request)=>channelFlow(request,{db:store,scope:owner,store:fb,pilot,configId:"990",
+    sharing:true,transport,asset:async()=>null,visuals:async()=>[],reels:async()=>[]})
+  const csrf=async()=>{
+    const page=await flow(new Request(uri+"&id="+id))
+    const key=/name="csrf" value="([\w-]{43})"/.exec(await page.text())?.[1]
+    assert.ok(key)
+    return key
+  }
+  const post=(token:string,action:string,data:Record<string,string>={})=>flow(new Request(uri,{
+    method:"POST",headers:{origin:metaOrigin},body:new URLSearchParams({action,id,csrf:token,...data})}))
+  const draft=await csrf()
+  const at=new Date(Date.now()+5*3600000).toISOString().slice(0,16)
+  assert.match((await post(draft,"approve")).headers.get("location")!,/notice=reviewed/)
+  assert.equal((await post(draft,"schedule",{at,reviewed:"confirmed"})).status,400)
+  const schedule={at,reviewed:"confirmed",permission:"publish"}
+  assert.match((await post(draft,"schedule",schedule)).headers.get("location")!,/notice=scheduled/)
+  assert.equal((await post(draft,"schedule",schedule)).status,403)
+  assert.equal(await publicChannelFile(pool,link),null)
+  const scheduled=await store.get(id)
+  assert.ok(scheduled?.scheduled_at&&scheduled.schedule_revision)
+  assert.equal(await store.move(id,"draft","preparing",{revision:scheduled.schedule_revision}),false)
+  const duplicate=await store.draft({...input,label:"other label"})
+  const revision=(await store.get(duplicate))!.schedule_revision!
+  assert.equal(await store.schedule(duplicate,revision,scheduled.scheduled_at),false)
+  assert.equal(await store.move(duplicate,"draft","preparing",{revision}),false)
+  const tick=()=>runOriginalSchedule(pool,transport)
+  await tick()
+  assert.equal(calls.length,0)
+  assert.match((await post(await csrf(),"unschedule")).headers.get("location")!,/notice=unscheduled/)
+  assert.equal((await post(draft,"schedule",schedule)).status,403)
+  assert.equal((await store.get(id))?.scheduled_at,null)
+  assert.match((await post(await csrf(),"schedule",schedule)).headers.get("location")!,/notice=scheduled/)
+  assert.equal(calls.length,0)
+  const due=async()=>pool.query("UPDATE direct_channel_jobs SET scheduled_at=now()-interval '1 second',next_check_at=now() WHERE id=$1",[id])
+  await due()
+  // Scheduled delivery is authorized independently of the browser session.
+  await pool.query("DELETE FROM auth_session WHERE id='session'")
+  const otherSession=make(another)
+  await Promise.all([tick(),tick()])
+  assert.equal((await otherSession.get(id))?.state,"waiting")
+  assert.equal(calls.filter(p=>p===account.id+"/media").length,1)
+  assert.deepEqual((await publicChannelFile(pool,link))?.bytes,movie)
+  await due()
+  await Promise.all([tick(),tick()])
+  assert.equal((await otherSession.get(id))?.state,"published")
+  assert.equal(await publicChannelFile(pool,link),null)
+  assert.equal(calls.filter(p=>p===account.id+"/media_publish").length,1)
+  assert.equal((await pool.query("SELECT 1 FROM reel_credit_reservations")).rowCount,0)
+  assert.equal((await pool.query("SELECT 1 FROM visual_credit_ledger WHERE reason='video_success'")).rowCount,0)
+  const stale=await otherSession.draft({...input,caption:"past"})
+  const staleRevision=(await otherSession.get(stale))!.schedule_revision!
+  assert.ok(await otherSession.schedule(stale,staleRevision,scheduled.scheduled_at))
+  await pool.query("UPDATE direct_channel_jobs SET scheduled_at=now()-interval '16 minutes',next_check_at=now() WHERE id=$1",[stale])
+  const before=calls.length
+  await tick()
+  assert.equal((await otherSession.get(stale))?.state,"failed")
+  assert.equal(calls.length,before)
+  const later=await otherSession.draft({...input,caption:"different"})
+  const fresh=(await otherSession.get(later))!.schedule_revision!
+  assert.ok(await otherSession.schedule(later,fresh,scheduled.scheduled_at))
+  await otherSession.disconnect()
+  assert.equal((await otherSession.get(later))?.state,"failed")
 })

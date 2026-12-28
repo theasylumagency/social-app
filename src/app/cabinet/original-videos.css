@@ -1,0 +1,34 @@
+.cab .ov-library{width:100%;justify-items:stretch;overflow-wrap:anywhere}
+.cab .ov-stack{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:14px;min-width:0}
+.cab .ov-library h3{margin:0 0 5px;line-height:1.45;font-size:18px}
+.cab .ov-library small,.cab .ov-brief small{display:block;color:var(--muted);font-size:14px;font-weight:400;line-height:1.6}
+.cab .ov-library p{margin:0;font-size:15px;line-height:1.65;white-space:pre-line}
+.cab .ov-library [role=status]{color:var(--green)}
+.cab .ov-library [role=alert]{color:var(--danger)}
+.cab .ov-line{display:flex;align-items:end;gap:10px 18px;flex-wrap:wrap}
+.cab .ov-line>label{flex:1 1 240px}
+.cab .ov-library label{display:grid;gap:6px;min-width:0;font-weight:550;font-size:14px}
+.cab .ov-library :is(select,textarea,input:not([type=checkbox])){box-sizing:border-box;width:100%;max-width:100%;min-width:0;
+  background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;
+  font:400 16px/1.55 Unda,sans-serif;text-overflow:ellipsis}
+.cab .ov-library textarea{resize:vertical}
+.cab .ov-library progress{accent-color:var(--blue);width:100%}
+.cab .ov-library :is(input,button,select,textarea,summary):focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+.cab .ov-brief{min-width:0;border-top:1px solid var(--line);padding-block:10px}
+.cab .ov-brief summary{cursor:pointer;color:var(--blue);font-weight:550;line-height:1.55}
+.cab .ov-brief[open]>:is(.ov-stack,p,small){margin-top:12px}
+.cab .ov-upload{background:var(--tint);padding:14px;border-radius:12px}
+.cab .ov-preview{display:grid;grid-template-columns:minmax(0,230px) minmax(0,1fr);align-items:start;gap:18px}
+.cab .ov-preview video{display:block;width:100%;max-width:260px;background:#101213;object-fit:contain;aspect-ratio:9/16;border-radius:10px}
+.cab .ov-library label.ov-check,#unda-week .ov-library label.ov-check{display:flex;align-items:flex-start;gap:10px;cursor:pointer;line-height:1.65;font-weight:450}
+.cab .ov-library .ov-check input,#unda-week .ov-library .ov-check input{flex:none;margin:3px 0 0;width:19px;height:19px;accent-color:var(--blue);padding:0}
+.cab .ov-library button{white-space:normal;max-width:100%;min-height:40px}
+.cab .ov-library .cab-tool{text-align:left;justify-self:start}
+.cab .ov-library button:disabled{opacity:.55;cursor:default}
+.cab .ov-library{container:video-library/inline-size}
+@container video-library (max-width:550px){
+  .cab .ov-preview{grid-template-columns:minmax(0,1fr)}
+  .cab .ov-preview video{justify-self:center}
+  .cab .ov-library .cab-button{width:100%}
+}
+@media print{.cab .ov-library{display:none}}

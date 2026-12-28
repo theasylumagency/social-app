@@ -14,7 +14,7 @@ export function supportsFormat(channel:Channel,format:string) {
   if(channel==="linkedin")return ["text","image","carousel","video"].includes(format)
   return channel!=="instagram"||format!=="text"
 }
-export type Placement={videoSource?:"original"|"illustrative";thread?:string;title:string;channel:Channel;date:string;format:keyof typeof formats;why:string}
+export type Placement={videoId?:string;videoSource?:"original"|"illustrative";thread?:string;title:string;channel:Channel;date:string;format:keyof typeof formats;why:string}
 export type Outline={
   strategy:string|null;goal:string;priority:Plan["priority"];signal:Plan["signal"];brief:string
   stage:number;focus:string;basis:string;watch:string;items:Placement[];deferred:string[]
@@ -131,7 +131,10 @@ export function parseWeek(form:FormData,start:string,now:Date):WeekAction|null{
         typeof channel!=="string"||typeof format!=="string"||!supportsFormat(channel as Channel,format)||typeof date!=="string"||
         !dates.has(date))return null
       if(item.videoSource!==undefined&&item.videoSource!=="original"&&item.videoSource!=="illustrative")return null
-      placements.push({...(item.videoSource?{videoSource:item.videoSource}:{}),title:title.trim(),why:why.trim(),date,channel:channel as Channel,format:format as Placement["format"]})
+      const {videoId}=item
+      if(videoId!==undefined&&(item.videoSource!=="original"||!["video","reel","video_story"].includes(format)||
+        typeof videoId!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(videoId)))return null
+      placements.push({...(videoId?{videoId}:{}),...(item.videoSource?{videoSource:item.videoSource}:{}),title:title.trim(),why:why.trim(),date,channel:channel as Channel,format:format as Placement["format"]})
     }
     return {action:"edit",version,reason,edit:{focus:focus.trim(),stage,items:placements.sort((a,b)=>a.date.localeCompare(b.date))}}
   }catch{return null}

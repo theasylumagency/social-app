@@ -26,7 +26,7 @@ function one(list: ReturnType<typeof boxes>, name: string) {
   return found[0].content
 }
 
-export function inspectOmniVideo(video: Buffer) {
+function inspectMovie(video: Buffer) {
   const top = boxes(video)
   requireBox(top[0]?.kind === "ftyp" && one(top, "ftyp").length >= 8)
   requireBox(top.some(b => b.kind === "mdat" && b.content.length > 0))
@@ -36,7 +36,7 @@ export function inspectOmniVideo(video: Buffer) {
   const scale = header.readUInt32BE(header[0] ? 20 : 12)
   const ticks = header[0] ? Number(header.readBigUInt64BE(24)) : header.readUInt32BE(16)
   const seconds = ticks / scale
-  requireBox(Math.abs(seconds - 10) <= 0.5)
+  requireBox(Number.isFinite(seconds))
   let width = 0, height = 0, audio = false
   for (const track of movie.filter(b => b.kind === "trak")) {
     const info = boxes(track.content)
@@ -53,4 +53,16 @@ export function inspectOmniVideo(video: Buffer) {
   }
   requireBox(width && height)
   return { width, height, seconds, audio }
+}
+
+export function inspectOmniVideo(video: Buffer) {
+  const info = inspectMovie(video)
+  requireBox(Math.abs(info.seconds - 10) <= 0.5)
+  return info
+}
+
+export function inspectNormalizedVideo(video: Buffer) {
+  const info = inspectMovie(video)
+  requireBox(info.seconds >= 3 && info.seconds <= 60)
+  return info
 }

@@ -98,6 +98,17 @@ export async function cabinetWeek(pool:Pool,owner:string,brand:string,start:stri
     const proposalKey=()=>hash([owner,brand,start,today,changes[0]?.id,proposal,strategy.version,accounts,old?.objective,
       motion?.production.aiVideo,motion?.production.instagramVideoStory,motion?.production.videoCredits])
     const append=async(source:Revision["source"],body:Outline,reason:string,accepted=false)=>{
+      if(source!=="reviewed"){
+        // Lock only the referenced originals, including when an edited plan is approved.
+        const clips=[...new Set(body.items.flatMap(p=>p.date>=today&&p.videoId?[p.videoId]:[]))]
+        if(clips.length){
+          if(!motion||body.items.some(p=>p.videoId&&(p.videoSource!=="original"||!["video","reel","video_story"].includes(p.format))))
+            throw new WeekInputError()
+          const owned=await db.query(`SELECT id FROM brand_videos WHERE owner_id=$1 AND brand_id=$2
+            AND id=ANY($3::uuid[]) FOR KEY SHARE`,[owner,brand,clips])
+          if(owned.rowCount!==clips.length)throw new WeekInputError()
+        }
+      }
       await db.query(`INSERT INTO cabinet_week_versions(owner_id,brand_id,week_start,source,body,reason,accepted)
         VALUES($1,$2,$3,$4,$5,$6,$7)`,[...args,source,body,reason,accepted])
       changes=await revisions()
@@ -134,7 +145,7 @@ export async function cabinetWeek(pool:Pool,owner:string,brand:string,start:stri
         if(plan.strategy!==proposal.strategy||!plan.goal)throw new StrategyConflict()
         if(items.some(p=>p.date>=today&&!available.includes(p.channel)))
           throw new WeekInputError()
-        const frozen=(list:Outline["items"])=>list.filter(p=>p.date<today).map(p=>[p.date,p.channel,p.title,p.format,p.why,p.videoSource])
+        const frozen=(list:Outline["items"])=>list.filter(p=>p.date<today).map(p=>[p.date,p.channel,p.title,p.format,p.why,p.videoSource,p.videoId])
         if(hash(frozen(items))!==hash(frozen(plan.items)))throw new WeekInputError()
         await append("edited",{...plan,...cmd.edit,basis:cmd.reason,deferred:[],comparison:"",preparation:""},cmd.reason)
       }else throw new WeekInputError()

@@ -2,6 +2,9 @@ import {isPilotUser} from "../../lib/billing/orders"
 import { Usage } from "./usage"
 import { DraftVisuals } from "./draft-visuals"
 import { EditorialHistory } from "./editorial-history"
+import { OriginalVideos } from "./original-videos"
+import { videoPilot } from "../../infrastructure/postgres/weekly-video-store"
+import "./original-videos.css"
 import { ReelDirector } from "./reel-director"
 import "./usage.css"
 import "./reel.css"
@@ -157,6 +160,7 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
     WHERE w.owner_user_id=$1 AND n.brand_id=$2 AND n.section=$3 ORDER BY n.period DESC LIMIT 14`,[user.id,brand.id,tab])).rows:[]
   const now=new Date(),week=currentWeek(now),period=week
   const start=typeof query.week==="string"&&permittedWeek(query.week,now)?query.week:week
+  const weeklyPost=query.week===start&&start>=week&&typeof query.item==="string"&&/^(0|[1-9][0-9]*)$/.test(query.item)&&Number.isSafeInteger(Number(query.item))?Number(query.item):null
   const ready=socialConnectionsAvailable()
   const ga=brand?.website&&(dashboard||tab==="brand"||tab==="connections")?
     await gaView(pool,{owner:user.id,session:(await currentSession())?.session.id??""},brand.id,brand.website,
@@ -198,6 +202,7 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
       {report&&editing&&<Portrait key={editing.id+report.evidence.observed} brandId={editing.id} siteState={editing.site_state} name={editing.name} notes={editing.notes}
         evidence={report.evidence} refresh={report.due||report.evidence.status==="checking"}/>}
 
+      {m&&editing&&!selected&&videoPilot(user.id)&&<OriginalVideos key={editing.id+"-videos"} brand={editing.id} mode="brand"/>}
       {m&&editing&&!selected&&<WebsiteNote brand={editing} m={m} linked={!!ga.link}/>}
       {m&&mode!=="full"&&<details key={(editing?.id??"new")+(selected?.id??"")} className="portrait-fold" id="profile" open={!report||!!selected||!!query.issue||query.edit==="1"}>
         <summary>{editing?"პროფილის რედაქტირება":"ახალი ბრენდი"}</summary>
@@ -233,7 +238,8 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
      tab==="week"?<WeekBoard key={brand.id+start} brandId={brand.id} name={brand.name} start={start} note={notes.find(n=>n.period===week)?.body??""}/>:
      tab==="content"?<section className="cab-panel">
       {direct&&<div className="cab-actions"><a className="cab-button" href={facebookPath("posts")}>Facebook-ის პოსტის მომზადება →</a><a className="cab-button" href={channelsPath}>Instagram-ის პოსტი ან Facebook Reel →</a></div>}
-      {query.week===week&&typeof query.item==="string"&&/^(0|[1-9][0-9]*)$/.test(query.item)&&Number.isSafeInteger(Number(query.item))&&<WeekBoard key={brand.id+week+query.item} revision={typeof query.revision==="string"?query.revision:""} brandId={brand.id} name={brand.name} start={week} item={Number(query.item)}/>}
+      {weeklyPost!==null?<WeekBoard key={brand.id+start+weeklyPost} revision={typeof query.revision==="string"?query.revision:""} brandId={brand.id} name={brand.name} start={start} item={weeklyPost}/>:
+        videoPilot(user.id)&&<OriginalVideos key={brand.id+"-videos"} brand={brand.id} mode="posts"/>}
       <h2>კვირის დასაწყისი · {week}</h2>
       <form key={brand.id+tab} className="cab-editor" method="post" action="/cabinet/brand">
         <input type="hidden" name="id" value={brand.id}/><input type="hidden" name="action" value={tab}/>

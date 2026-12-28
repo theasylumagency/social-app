@@ -1,4 +1,5 @@
 "use client"
+import { OriginalVideos,FilmingBrief } from "./original-videos"
 import { WeeklyVideoStatus } from "../weekly-video-status"
 import { cabinetVideo } from "../../application/weekly-video"
 import { isVideoFormat } from "../../blueprints/social/weekly-planning/production"
@@ -29,7 +30,7 @@ function message(e:unknown){
   const code=e instanceof Error?e.message:""
   return code==="409"?"გეგმა ან საწყისი მონაცემები შეიცვალა. შენახვამდე განაახლე გვერდი.":
     code==="403"?"შეამოწმე ბრენდი და გამოწერის სტატუსი.":
-    code==="400"?"შეამოწმე თარიღები, არხები და შევსებული ველები.":
+    code==="400"?"შეამოწმე თარიღები, არხები და შევსებული ველები. თუ ვიდეო მიაბი, გადაამოწმე, ისევ შენახულია თუ არა.":
     "მონაცემების მიღება ვერ მოხერხდა. სცადე ხელახლა."
 }
 function Count({items}:{items:Placement[]}){
@@ -65,7 +66,13 @@ function Calendar({view,plan,bind}:{view:WeekScreen;plan:Outline;bind:Binding}){
         <span className="wk-why">რატომ ახლა? <Icon name="down"/></span>
       </summary>
       <div><p>{p.why}</p>
-        {start===thisWeek&&<a href={"/cabinet?tab=content&week="+start+"&item="+i+"&revision="+view.version.slice(0,16)}>პოსტებში გახსნა →</a>}</div></details>
+        {start>=thisWeek&&view.motion&&p.videoSource==="original"&&isVideoFormat(p.format)&&!p.videoId&&
+          <small>ვიდეოს მისაბმელად აირჩიე „გეგმის შეცვლა“.</small>}
+        {start===thisWeek&&!p.videoId&&<a href={"/cabinet?tab=content&week="+start+"&item="+i+"&revision="+view.version.slice(0,16)}>პოსტებში გახსნა →</a>}</div></details>
+        {start>=thisWeek&&view.motion&&p.videoId&&<div className="wk-actions">
+          <a href={"/cabinet?tab=content&week="+start+"&item="+i+"&revision="+view.version.slice(0,16)}>ვიდეოს გახსნა და პოსტის მომზადება →</a>
+        </div>}
+        {start>=thisWeek&&view.motion&&p.videoSource==="original"&&isVideoFormat(p.format)&&!p.videoId&&<FilmingBrief item={p}/>}
         {start>=thisWeek&&view.discussion?.targets[i]&&<DiscussionPanel<WeekScreen> {...bind} week={start} screen={view}
           target={view.discussion.targets[i]} subject={p.title+" · "+shortDate(p.date)}/>}
     </div>)}
@@ -77,9 +84,19 @@ function Editor({view,brandId,mode,onClose,onSave}:{view:WeekScreen;brandId:stri
   const [focus,setFocus]=useState(plan!.focus),[stage,setStage]=useState(plan!.stage)
   const [items,setItems]=useState(plan!.items)
   const [busy,setBusy]=useState(false),[error,setError]=useState("")
-  const change=(i:number,patch:Partial<Placement>)=>setItems(items.map((p,k)=>k===i?{...p,...patch}:p))
+  const [uploading,upload]=useState(false)
+  const [rowKeys,keys]=useState(()=>items.map((_,i)=>String(i)))
+  const change=(i:number,patch:Partial<Placement>,clip?:string)=>setItems(previous=>previous.map((p,k)=>{
+    if(k!==i)return p
+    const next={...p,...patch}
+    if(clip!==undefined)next.videoId=clip
+    if(!isVideoFormat(next.format))delete next.videoSource
+    if(next.videoSource!=="original"||!next.videoId)delete next.videoId
+    return next
+  }))
   async function submit(event:FormEvent<HTMLFormElement>){
     event.preventDefault()
+    if(uploading||busy)return
     const form=new FormData(event.currentTarget)
     setBusy(true);setError("")
     try{
@@ -88,14 +105,14 @@ function Editor({view,brandId,mode,onClose,onSave}:{view:WeekScreen;brandId:stri
     }catch(e){setError(message(e));setBusy(false)}
   }
   return <form className="wk-stack" onSubmit={submit}>
-    <fieldset disabled={busy} className="wk-stack">
+    <fieldset disabled={busy||uploading} className="wk-stack">
       {mode==="edit"&&<>
         <label>ამ კვირის ამოცანა<textarea value={focus} onChange={e=>setFocus(e.target.value)} rows={2} required maxLength={500}/></label>
         <label>ეტაპი<select value={stage} onChange={e=>setStage(Number(e.target.value))}>
           {stages[plan!.priority].map((s,i)=><option key={s} value={i}>{s}</option>)}</select></label>
         {items.map((p,i)=>p.date<today?<small key={i}>{shortDate(p.date)} · {p.title} · თარიღი გასულია</small>:
-          <div key={i} className="wk-sub wk-stack">
-            <div className="wk-line"><b>პუბლიკაცია {i+1}</b><button className="wk-link" type="button" onClick={()=>setItems(items.filter((_,k)=>k!==i))}>ამოღება</button></div>
+          <div key={rowKeys[i]} className="wk-sub wk-stack">
+            <div className="wk-line"><b>პუბლიკაცია {i+1}</b><button className="wk-link" type="button" onClick={()=>{setItems(items.filter((_,k)=>k!==i));keys(rowKeys.filter((_,k)=>k!==i))}}>ამოღება</button></div>
             <label>თემა<input required maxLength={240} value={p.title} onChange={e=>change(i,{title:e.target.value})}/></label>
             <div className="wk-cols">
               <label>თარიღი<select value={p.date} onChange={e=>change(i,{date:e.target.value})}>
@@ -115,10 +132,12 @@ function Editor({view,brandId,mode,onClose,onSave}:{view:WeekScreen;brandId:stri
               </select>
               {p.format==="video_story"&&!view.motion.production.instagramVideoStory&&<small>ამ გვერდზე ვიდეოსთორის ავტომატური მომზადება მიუწვდომელია.</small>}
             </label>}
+            {view.motion&&isVideoFormat(p.format)&&p.videoSource==="original"&&
+              <OriginalVideos mode="week" brand={brandId} placement={p} onBusy={upload} onPick={id=>change(i,{},id)}/>}
             <label>რატომ გვჭირდება ეს პუბლიკაცია ახლა?<textarea required rows={2} maxLength={600} value={p.why} onChange={e=>change(i,{why:e.target.value})}/></label>
           </div>)}
         <div className="wk-line"><button type="button" className="wk-btn" disabled={!available.length}
-          onClick={()=>setItems([...items,{title:"",channel:available[0]!,date:start<today?today:start,format:"image",why:""}])}>
+          onClick={()=>{keys([...rowKeys,crypto.randomUUID()]);setItems([...items,{title:"",channel:available[0]!,date:start<today?today:start,format:"image",why:""}])}}>
           <Icon name="plus"/>პუბლიკაციის დამატება</button><Count items={items}/></div>
       </>}
       {mode==="refresh"&&proposal&&<><h3>ახალი რეკომენდაცია</h3><OutlineList plan={proposal}/>
@@ -174,7 +193,10 @@ export function WeekBoard({brandId,name,start,note,item,revision}:Props){
     const p=revision===view?.version.slice(0,16)?plan?.items[item]:null
     return <div id="unda-week">{!view?pending:<div className="wk-sub">
       <a href={link(start)}>← კვირის გეგმა</a>
-      {p?<><h3>{p.title}</h3><small>{shortDate(p.date)} · {networks[p.channel]} · {formats[p.format]}</small><p>{p.why}</p></>:<p>მონაცემები განახლდა. ხელახლა აირჩიე პუბლიკაცია.</p>}
+      {p?<><h3>{p.title}</h3><small>{shortDate(p.date)} · {networks[p.channel]} · {formats[p.format]}</small><p>{p.why}</p>
+        {view.motion&&p.videoSource==="original"&&isVideoFormat(p.format)&&<OriginalVideos brand={brandId} mode="posts" placement={p}/>}
+      </>:<p>მონაცემები განახლდა. ხელახლა აირჩიე პუბლიკაცია.</p>}
+      <a href="/cabinet?tab=content">ყველა პოსტი →</a>
     </div>}</div>
   }
   const edit=(m:Mode)=>{setSaved(false);announce("");setMode(m)}

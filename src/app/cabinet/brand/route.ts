@@ -9,7 +9,8 @@ import { cabinetStrategy, parseStrategy, StrategyConflict } from "../../../infra
 import { after } from "next/server"
 import { answerPortrait,observeSite,portrait } from "../../../infrastructure/postgres/portrait-store"
 import { homeState } from "../../../lib/preview/store"
-import { authenticateAccountRequest } from "../../_server/auth"
+import { originalFlow } from "../../../infrastructure/web/original-flow"
+import { currentSession, authenticateAccountRequest } from "../../_server/auth"
 import { back,testingPayments } from "../../_server/sandbox"
 import { getDatabasePool } from "../../_server/database"
 import { rememberBrand } from "../../_server/active-brand"
@@ -23,6 +24,11 @@ import {GET as visualAsset} from "../../api/visuals/assets/route"
 import {POST as generate} from "../../api/visuals/generate/route"
 import {POST as attach} from "../../api/visuals/attach/route"
 export async function GET(request:Request){
+  if(new URL(request.url).searchParams.has("original")){
+    const session=await currentSession()
+    if(!session?.user.emailVerified)return new Response(null,{status:403})
+    return originalFlow(request,getDatabasePool(),session.user.id,session.session.id)
+  }
   if(new URL(request.url).searchParams.has("reel"))return getReels(request)
   const op=new URL(request.url).searchParams.get("visual")
   if(op==="list")return visualList(request)
@@ -31,6 +37,13 @@ export async function GET(request:Request){
 }
 
 export async function POST(request:Request){
+  if(new URL(request.url).searchParams.has("original")){
+    const access=await authenticateAccountRequest(request)
+    if(access.error)return access.error
+    const session=access.session
+    if(!session?.user.emailVerified)return new Response(null,{status:403})
+    return originalFlow(request,getDatabasePool(),session.user.id,session.session.id)
+  }
   if(new URL(request.url).searchParams.has("reel"))return postReels(request)
   const op=new URL(request.url).searchParams.get("visual")
   if(op==="generate")return generate(request)

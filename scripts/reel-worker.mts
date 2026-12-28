@@ -1,3 +1,4 @@
+import { runOriginalTick } from "../src/worker/originals"
 import { dispatchWeeklyVideo } from "../src/infrastructure/postgres/weekly-video-store"
 import { setTimeout as sleep } from "node:timers/promises"
 import { Pool } from "pg"
@@ -30,6 +31,15 @@ async function serve(pool: Pool, owner: string) {
       await pool.query("DELETE FROM reel_worker WHERE owner_id=$1", [owner])
     }
   }
+  // Private uploads run independently of long Omni renders. No Meta
+  // credentials or social publication permissions are passed to this service.
+  async function uploads() {
+    while (!stop.signal.aborted) {
+      await runOriginalTick(pool,owner).catch(()=>console.error("Private video processing deferred"))
+      if (!stop.signal.aborted) await wait(4000)
+    }
+  }
+  const processing = uploads()
   const availability = heartbeat().catch(() => { process.exitCode = 1 })
   try {
     while (!stop.signal.aborted) {
@@ -39,7 +49,7 @@ async function serve(pool: Pool, owner: string) {
     }
   } finally {
     finish()
-    await availability
+    await Promise.all([availability,processing])
   }
 }
 

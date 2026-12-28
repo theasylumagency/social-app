@@ -133,3 +133,21 @@ test("text, attributes, paths and notices are escaped, no scripts or third-party
     assert.ok(html.includes("&quot;&gt;&lt;script&gt;") && html.includes("%3Cscript%3E"))
   }
 })
+
+test("a private original offers separate, explicit transfer and scheduled publication decisions",()=>{
+  const recording:Job={...fb,channel:"instagram",source_reel:null,source_video:id,ai_generated:false}
+  const html=render(recording)
+  const scheduled=action(html,"schedule")
+  assert.ok(scheduled&&scheduled.includes(input("csrf",screen.confirm)))
+  assert.ok(scheduled.includes('name="at" required') && scheduled.includes('name="permission" value="publish" required'))
+  assert.ok(scheduled.includes('name="reviewed" value="confirmed" required'))
+  assert.match(html,/30 წუთით/)
+  assert.doesNotMatch(html,/AI-ით შეიქმნა/)
+  assert.match(render({...recording,ai_generated:true}),/AI-ით შეიქმნა/)
+  assert.ok(!action(render(fb),"schedule"))
+  assert.ok(!action(render(recording,{confirm:""}),"schedule"))
+  const queued=render({...recording,scheduled_at:stamp})
+  assert.ok(action(queued,"unschedule"))
+  assert.ok(!action(queued,"approve")&&!action(queued,"publish")&&!action(queued,"schedule"))
+  assert.match(queued,/დაგეგმილია/)
+})

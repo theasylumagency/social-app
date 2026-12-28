@@ -237,12 +237,7 @@ export class FacebookStore implements FBStorage {
   }
 
   async connection(s:FBScope):Promise<FBConnection|null>{
-    return this.run(s,async(db,space,page)=>{
-      if(!page)return null
-      const {rows}=await db.query<EncryptedConnectionContext>("SELECT ciphertext,iv,tag FROM facebook_spaces WHERE space=$1",[space])
-      if(!rows[0])return null
-      try{return {page,token:this.cipher.open(rows[0],pageAAD(space,page))}}catch{return null}
-    })
+    return this.run(s,(db,space,page)=>readPageGrant(db,space,page,this.cipher))
   }
 
   async disconnect(s:FBScope,pageId:string):Promise<boolean>{
@@ -401,4 +396,13 @@ export class FacebookStore implements FBStorage {
     })
     if(!ok)throw fail()
   }
+}
+
+// Caller holds the scoped facebook_spaces lock for the current owner/brand.
+export async function readPageGrant(db:PoolClient,space:Buffer,page:FacebookPage|null,
+  cipher:ReturnType<typeof createConnectionContextCipher>):Promise<FBConnection|null>{
+  if(!page)return null
+  const {rows}=await db.query<EncryptedConnectionContext>("SELECT ciphertext,iv,tag FROM facebook_spaces WHERE space=$1",[space])
+  if(!rows[0])return null
+  try{return {page,token:cipher.open(rows[0],pageAAD(space,page))}}catch{return null}
 }
