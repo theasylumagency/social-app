@@ -102,3 +102,81 @@ test("revision intent and previous plans remain intent, while a failed stage pre
   }), /Temporary model failure/)
   assert.deepEqual(next, snapshot)
 })
+
+test("a separately metered director opens the week before topics and only accepted opportunities reach planning", async () => {
+  const run = await planningFixture()
+  run.payload.founderPosts = true
+  run.week = "2027-05-03"
+  run.payload.plannedOn = "2027-05-04"
+  const idea = { occasionId: null, anchor: "სკამის ძველი ბზარი", brandAndAudienceFit: "მფლობელს ხის აღდგენა აინტერესებს", windowAndCostOfMissing: "კვირის განმავლობაში" }
+  const result = { assessment: "შერჩეული დეტალი ხელობას აჩვენებს.", proposals: [idea, { ...idea, anchor: "დაუმუშავებელი ვარიანტი" }] }
+  const calls: string[] = []
+  const first = await advanceWeeklyPlanning(run, async () => { throw Error("Premature editorial choice") }, undefined,
+    async <T,>(call: BrandModelCall) => {
+      calls.push(call.step)
+      const ctx = call.input as ReturnType<typeof compilePlanningContext>
+      assert.equal(ctx.weeklyObjective, null)
+      assert.deepEqual(ctx.contentDirections, [])
+      assert.equal(ctx.editorialDays[0]?.date, run.payload.plannedOn)
+      assert.match(call.prompt, /creative director/)
+      assert.match(call.prompt, /noDiscounts/)
+      assert.ok(call.validate!({ ...result, proposals: [{ ...idea, occasionId: "invented" }] }).length)
+      const real = ctx.editorialDays.flatMap(d => d.events)[0]!
+      assert.deepEqual(call.validate!({ ...result, proposals: [{ ...idea, occasionId: real.id }] }), [])
+      assert.deepEqual(validateSchema(result, call.schema), [])
+      assert.deepEqual(call.validate!(result), [])
+      return result as T
+    })
+  assert.equal(first.step, "focus")
+  assert.equal(first.payload.plan, null)
+  assert.equal(run.payload.creativeOpening, undefined)
+  const resumed = { ...run, ...structuredClone(first) }
+  const retryDirector = async () => { throw Error("Already paid for director") }
+  await assert.rejects(advanceWeeklyPlanning(resumed, async () => { throw Error("editor failed") }, undefined, retryDirector), /editor failed/)
+  assert.deepEqual(resumed.payload.creativeOpening, result)
+  const ready = await advanceWeeklyPlanning(resumed, async <T,>(call: BrandModelCall) => {
+    calls.push(call.step)
+    assert.match(JSON.stringify(call.input), /დაუმუშავებელი ვარიანტი/)
+    const used = { proposalKey: "o1", decision: "adapt", directionKey: "d1", reason: "ფოტოზე დეტალი გამოჩნდება." }
+    const skipped = { proposalKey: "o2", decision: "omit", directionKey: null, reason: "იგივე ამოცანაა." }
+    const valid = { ...planningOutput(call) as object, creativeChoices: [used, skipped] }
+    assert.deepEqual(validateSchema(valid, call.schema), [])
+    assert.deepEqual(call.validate!(valid), [])
+    for (const choices of [[used], [used, used], [{ ...used, directionKey: "d99" }, skipped], [used, { ...skipped, directionKey: "d2" }]])
+      assert.ok(call.validate!({ ...valid, creativeChoices: choices }).length)
+    return valid as T
+  }, undefined, retryDirector)
+  assert.equal(ready.step, "ready")
+  assert.deepEqual(calls, ["weekly_creative_opening", "weekly_strategy"])
+  const planned = { ...run, ...ready }
+  assert.equal(planned.payload.creativeChoices?.length, 2)
+  const { channelPlanningContext } = await import("../src/application/weekly-planning/channel-plan")
+  for (const ctx of [channelPlanningContext(planned), compilePlanningContext(planned)]) {
+    assert.deepEqual(ctx.selectedOpportunities.map(p => p.anchor), [idea.anchor])
+    assert.doesNotMatch(JSON.stringify(ctx), /დაუმუშავებელი ვარიანტი/)
+  }
+})
+
+test("positive fixed cadence leaves themes open, muted and disabled plans skip the additional call", async () => {
+  const run = await planningFixture()
+  run.payload.founderPosts = true
+  run.payload.cadence = { facebook: 1, instagram: 0 }
+  const calls: BrandModelCall[] = []
+  const ready = await completePlanningFixture(run, calls)
+  assert.deepEqual(calls.map(c => c.step), ["weekly_creative_opening", "weekly_strategy"])
+  assert.deepEqual((calls[0]!.input as { availableChannels: string[] }).availableChannels, ["facebook"])
+  const { fixedChannelPlan } = await import("../src/application/weekly-planning/channel-plan")
+  assert.deepEqual(fixedChannelPlan(ready)?.channels.map(c => c.count), [1, 0, 0])
+  const direct = await advanceWeeklyPlanning(run, planningReasoner(), undefined, null)
+  assert.equal(direct.step, "ready")
+  assert.equal(direct.payload.creativeOpening, undefined)
+  run.payload.cadence.facebook = 0
+  const muted: BrandModelCall[] = []
+  await completePlanningFixture(run, muted)
+  assert.deepEqual(muted.map(c => c.step), ["weekly_strategy"])
+  delete run.payload.cadence
+  for (const channel of run.payload.socialStrategy!.payload.proposal!.channels) channel.action = "doNotUse"
+  const disabled: BrandModelCall[] = []
+  await completePlanningFixture(run, disabled)
+  assert.deepEqual(disabled.map(c => c.step), ["weekly_strategy"])
+})

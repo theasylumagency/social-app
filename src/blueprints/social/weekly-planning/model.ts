@@ -26,6 +26,8 @@ export type PlanOutline = {
   posts?: { title: string; job: string; takeaway: string; points: string[] }[]
 }
 export type PlanningPayload = {
+  creativeOpening?: import("./creative-opening").CreativeOpening
+  creativeChoices?: import("./creative-opening").EditorialChoice[]
   production?: import("./production").ProductionCapabilities
   socialStrategy?: SocialStrategy
   evidence?: WeekEvidence[]

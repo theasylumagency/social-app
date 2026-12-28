@@ -19,6 +19,9 @@ export async function planningFixture(): Promise<PlanningRun> {
   return { id: randomUUID(), ownerId: "owner", brandId: `brand:${discovery.id}`, week: "2026-09-07", version: 1, status: "queued", step: "objective", error: null, leaseUntil: null, createdAt: "2026-09-06T10:00:00.000Z", updatedAt: "2026-09-06T10:00:00.000Z", payload: { socialStrategy: approvedStrategy(basis), basis, priority: "", revisionNote: "", previousVersion: null, priorWeeks: [], plannedOn: "2026-09-06", objective: null, focus: null, directions: [], adaptation: [], experiment: null, review: null, plan: null } }
 }
 export function planningOutput(call: BrandModelCall): unknown {
+  if (call.step === "weekly_creative_opening") return {
+    assessment: "ამ კვირის თემას კონკრეტული თარიღი არ სჭირდება.", proposals: [],
+  }
   if (call.step === "weekly_strategy") return {
     ...(planningOutput({ ...call, step: "weekly_objective" }) as object),
     ...(planningOutput({ ...call, step: "weekly_focus" }) as object),

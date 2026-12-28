@@ -1,3 +1,4 @@
+import { selectedOpportunities } from "../blueprints/social/weekly-planning/creative-opening"
 import { productionForWeek } from "../infrastructure/postgres/weekly-video-store"
 import { advanceTeam, finishTeam, startTeam } from "../application/weekly-planning/team"
 import { auditOmissions, advanceAssessment, freshF1, nextWave, exploreF1 } from "../application/weekly-planning/f1"
@@ -89,7 +90,7 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
             const done = await advanceTeam(payload.team, {
               brandId: run.brandId, week: run.week, objective: run.payload.objective,
               ...(run.payload.production ? { production:run.payload.production } : {}),
-              directions: run.payload.directions, ...(rules ? { operatingRules: rules } : {}),
+              directions: run.payload.directions, opportunities: selectedOpportunities(run.payload), ...(rules ? { operatingRules: rules } : {}),
             }, stage => createBrandReasoner(r => recordPlanningModelRun(pool, id, r), teamModel(stage)),
             (key, value) => saveTeamRecord(pool, id, claim.token, key, value),
             payload.outline?.posts.map(post => post.brief.job))

@@ -304,3 +304,14 @@ test("weekly editor passes the selected audience and commercial job through a sa
     assert.doesNotMatch(JSON.stringify(call.input),/budgetGel|weeklyIntent|შეთანხმებული გაზიარება/)
   })
 })
+
+test("the brief sees retained opportunities, only the assigned direction reaches the creative director", async () => {
+  const opportunity = { directionKey: "d1", anchor: "სკამის ნაკაწრი", occasionId: null, brandAndAudienceFit: "ხელოსნის არჩევანი", windowAndCostOfMissing: "ამ კვირაში", editorialReason: "ვაჩვენოთ აღდგენა" }
+  const custom = { ...ctx, opportunities: [opportunity, { ...opportunity, directionKey: "d2", anchor: "სხვა დეტალი" }] }
+  const work = startTeam(input, batch())
+  const turn = (responses: Partial<Record<TeamStage, unknown>>, inspect: (call: BrandModelCall) => void) =>
+    advanceTeam(work, custom, stage => response(responses[stage], inspect), async id => !Object.hasOwn(work.records, id))
+  await turn({ brief }, call => assert.deepEqual((call.input as { opportunities: unknown }).opportunities, custom.opportunities))
+  await turn({ observer, associator }, call => assert.ok(!Object.hasOwn(call.input as object, "suggestedOpportunities")))
+  await turn({ director }, call => assert.deepEqual((call.input as { suggestedOpportunities: unknown }).suggestedOpportunities, [opportunity]))
+})

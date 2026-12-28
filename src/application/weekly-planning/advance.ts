@@ -1,9 +1,11 @@
+import { permittedPostChannels } from "./channel-plan"
+import { OPENING_PROMPT, OPENING_REVIEW, OPENING_SCHEMA, numberedOpening, strategyWithChoices, choiceIssues, selectedOpportunities, type CreativeOpening, type EditedStrategy } from "../../blueprints/social/weekly-planning/creative-opening"
 import { planningProduction, PRODUCTION_GUIDANCE } from "./production"
 import { SOCIAL_CHANNEL_NAMES } from "../../core/domain/operating-policy"
 import { ACCOUNT_RULES, modelWeeks, planningModes } from "../../blueprints/social/strategy/small-account"
 import { currentProposal } from "../../blueprints/social/strategy/language"
 import { CONTRAST_RULE, productMeasurements } from "../../blueprints/social/weekly-planning/product-contrast"
-import { planningDays, CALENDAR_INSTRUCTIONS } from "./idea-bank"
+import { planningDays, PLANNING_CALENDAR_INSTRUCTIONS } from "./idea-bank"
 import { culturalContext } from "../../blueprints/social/calendar"
 import type { BrandId, IsoDate, IsoDateTime } from "../../core/domain"
 import type { AudienceRef } from "../../blueprints/social/audience"
@@ -15,7 +17,7 @@ import { submitWeeklyPlanForReview } from "../../blueprints/social/weekly-plan-l
 import { validatePlanningProse } from "../../blueprints/social/weekly-planning/validation"
 import { recentEditorialWork } from "../../blueprints/social/weekly-planning/sequence"
 import { compileLandscapeContext } from "../brand-discovery/advance"
-import { COMPACT_STRATEGY_PROMPT, COMPACT_STRATEGY_SCHEMA, validateCompactStrategy, type CompactStrategy } from "../../blueprints/social/weekly-planning/compact-strategy"
+import { COMPACT_STRATEGY_PROMPT, COMPACT_STRATEGY_SCHEMA, validateCompactStrategy } from "../../blueprints/social/weekly-planning/compact-strategy"
 
 export function planningAudienceRefs(p: PlanningPayload) {
   return p.basis.payload.landscape!.entries.filter((e) => e.influence !== "none").map((entry, i) => ({ key: `a${i + 1}`, ref: { source: entry.source, id: entry.audience.id } as AudienceRef }))
@@ -53,6 +55,7 @@ export function compilePlanningContext(run: PlanningRun, retained?: readonly imp
     channelContext: { recommendations: strategy?.channels ?? [], confirmedDestinations: [], publishingSchedule: null },
     dataAvailability: { performance: evidence.some((e) => e.availability === "available") ? "suppliedObservations" : "unavailable", proof: "notSupplied", priorPlansAreResults: false },
     weeklyObjective: p.objective,
+    selectedOpportunities: selectedOpportunities(p),
     weeklyAudienceFocus: p.focus,
     contentDirections: p.directions.map((d, i) => ({ contentDirectionKey: `d${i + 1}`, ...d })),
   }
@@ -79,15 +82,44 @@ export function assemblePlanningRun(run: PlanningRun, now: IsoDateTime): WeeklyP
   }), now)
 }
 
-export async function advanceWeeklyPlanning(run: PlanningRun, reason: BrandReasoner, now = new Date().toISOString()): Promise<{ payload: PlanningPayload; step: PlanningRun["step"] }> {
+export async function advanceWeeklyPlanning(run: PlanningRun, reason: BrandReasoner, now = new Date().toISOString(), director: BrandReasoner | null = reason): Promise<{ payload: PlanningPayload; step: PlanningRun["step"] }> {
   const p = structuredClone(run.payload)
+  if (run.step === "ready") return { payload: p, step: "ready" }
   const context = compilePlanningContext({ ...run, payload: p })
   const audienceKeys = context.audiences.map((a) => a.audienceKey)
-  const proseKeys = [...audienceKeys, ...context.selectedBrandGoals.map((g) => g.goalKey), ...context.contentDirections.map((d) => d.contentDirectionKey)]
+  const proseKeys = [...audienceKeys, ...context.selectedBrandGoals.map((g) => g.goalKey), ...context.contentDirections.map((d) => d.contentDirectionKey),
+    ...(p.creativeOpening?.proposals.map((_, i) => "o" + (i + 1)) ?? [])]
   const runModel: BrandReasoner = (call) => reason({ ...call, validate: (value) => [...(call.validate?.(value) ?? []), ...validatePlanningProse(value, proseKeys)] })
-  if (run.step === "ready") return { payload: p, step: "ready" }
-  // Old in-flight stage names resume through one complete weekly proposal. No serial sub-planners.
-  const s = await runModel<CompactStrategy>({ step: "weekly_strategy", version: "current-week-v10", prompt: COMPACT_STRATEGY_PROMPT + (p.production ? PRODUCTION_GUIDANCE : "") + "\n" + ACCOUNT_RULES + "\n" + CONTRAST_RULE + "\n" + CALENDAR_INSTRUCTIONS, input: context, schema: COMPACT_STRATEGY_SCHEMA, validate: (v) => validateCompactStrategy(v as CompactStrategy, audienceKeys) })
+  // One model request per lease. Save the independent opening before settling any
+  // directions. A retry at the existing focus checkpoint reuses even an empty answer.
+  const availableChannels = permittedPostChannels(run).filter(c => !p.cadence || (p.cadence[c] ?? 0) > 0)
+  if (director && run.step === "objective" && p.founderPosts && !p.objective && !p.creativeOpening &&
+      availableChannels.length && p.plannedOn <= context.week.endsOn) {
+    const editorialDays = context.editorialDays.filter(day => day.date >= p.plannedOn)
+    const ids = new Set(editorialDays.flatMap(day => day.events.map(event => event.id)))
+    p.creativeOpening = await director<CreativeOpening>({
+      step: "weekly_creative_opening", version: "weekly-creative-opening-v1",
+      prompt: OPENING_PROMPT + "\n" + PLANNING_CALENDAR_INSTRUCTIONS,
+      input: { ...context, editorialDays, availableChannels, requestedCadence: p.cadence ?? null },
+      schema: OPENING_SCHEMA,
+      validate: v => [...validatePlanningProse(v, proseKeys), ...((v as CreativeOpening).proposals.some(
+        item => item.occasionId !== null && !ids.has(item.occasionId)
+      ) ? ["Use only an occasion from a remaining editorial day"] : [])],
+    })
+    return { payload: p, step: "focus" }
+  }
+  const opening = p.creativeOpening
+  const proposals = opening?.proposals.length ? opening : undefined
+  const s = await runModel<EditedStrategy>({
+    step: "weekly_strategy", version: "current-week-v11",
+    prompt: [COMPACT_STRATEGY_PROMPT, proposals ? OPENING_REVIEW : "", p.production ? PRODUCTION_GUIDANCE : "",
+      ACCOUNT_RULES, CONTRAST_RULE, PLANNING_CALENDAR_INSTRUCTIONS].filter(Boolean).join("\n"),
+    input: opening ? { ...context, availableChannels, requestedCadence: p.cadence ?? null, creativeOpening: numberedOpening(opening) } : context,
+    schema: proposals ? strategyWithChoices(proposals) : COMPACT_STRATEGY_SCHEMA,
+    validate: v => [...validateCompactStrategy(v as EditedStrategy, audienceKeys),
+      ...(proposals ? choiceIssues(v as EditedStrategy, proposals) : [])],
+  })
+  if (s.creativeChoices) p.creativeChoices = s.creativeChoices
   p.objective = s.weeklyObjective; p.focus = s.focus; p.directions = s.directions; p.adaptation = s.audienceDirections; p.experiment = s.experimentDecision
   // Structural checks ran on the proposal. Factual/voice/editorial review belongs to the actual copy.
   const progressSignals = context.socialStrategy?.measurement.map(m => m.signal) ?? []

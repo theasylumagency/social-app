@@ -25,11 +25,11 @@ test("post contracts enforce channel, format, frame and reference coherence", ()
   copy.variants[1]!.caption = "ა".repeat(2201)
   assert.ok(validatePostCopy(copy, schedule.posts[0]!).some((e) => e.includes("2200")))
 })
-test("compact weekly planning preserves canonical decisions in one model call", async () => {
+test("an empty creative opening leaves the editor free to settle the canonical week", async () => {
   const run = await planningFixture(); run.payload.founderPosts = true
   const calls: import("../src/infrastructure/models/brand-reasoning").BrandModelCall[] = []
   const ready = await completePlanningFixture(run, calls)
-  assert.deepEqual(calls.map((c) => c.step), ["weekly_strategy"])
+  assert.deepEqual(calls.map((c) => c.step), ["weekly_creative_opening", "weekly_strategy"])
   assert.equal(ready.payload.plan!.contentDirections.length, 3)
   assert.equal(ready.payload.plan!.audienceFocus.primary.id, run.payload.basis.payload.hypotheses[0]!.id)
   assert.equal(postsContext(ready).executionPolicy.publishingEnabled, false)

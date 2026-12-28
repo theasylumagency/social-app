@@ -19,7 +19,9 @@ const text = (maxLength: number, minLength=1) => ({type:"string", minLength, max
 const one = (values: readonly string[]) => ({type:"string",enum:values})
 const object = (properties: Record<string, JsonSchema>) =>
   ({type:"object", additionalProperties:false, properties, required:Object.keys(properties)})
-export type TeamContext = Pick<PlanningRun,"brandId"|"week"> & Pick<PlanningRun["payload"],"directions"|"objective"|"operatingRules"|"production">
+export type TeamContext = Pick<PlanningRun,"brandId"|"week"> & Pick<PlanningRun["payload"],"directions"|"objective"|"operatingRules"|"production"> & {
+  opportunities?: ReturnType<typeof import("../../blueprints/social/weekly-planning/creative-opening").selectedOpportunities>
+}
 type RecordValue = TeamWork["records"][string]
 export const taskId = ({stage,key}: TeamTask) => stage + ":" + key
 const get = <T extends RecordValue>(w: TeamWork, stage:TeamStage, key:string) => w.records[taskId({stage,key})] as T | undefined
@@ -175,16 +177,21 @@ export async function performTeamTask(work:TeamWork, task:TeamTask, ctx:TeamCont
       audience: work.editorial.audience, commercial: work.editorial.commercial,
       alreadyCovered: Object.values(assigned).some(a => a.purpose === "sale"),
     }
+    const opportunityGuidance = ctx.opportunities?.length
+      ? " Consider accepted opportunities when mapping slots to directions. Respect their timing and editorial reasons. Keep the reaction independent of a particular creative execution. Treat each anchor as a suggestion, never evidence."
+      : ""
     const job=object({subject:one(Object.keys(situations).length?Object.keys(situations):["brand"]),
       directionKey:one(Object.keys(directions)),purpose:one(PURPOSES),reaction:text(280,4),signal:text(280,4)})
-    return checked<Record<string,Assignment>>(reason,{step:"creative_brief",version:"team-strategist-v2",prompt:strategistPrompt,
-      input:{business:input.business,...(weeklyIntent ? {weeklyIntent,calendar:creativeBackground(input).calendar} : {}),...creativeProduction(input.production),objective:ctx.objective,directions,situations,slots,retained:[...retained.slice(-36), ...earlier]},
+    return checked<Record<string,Assignment>>(reason,{step:"creative_brief",version:"team-strategist-v3",prompt:strategistPrompt + opportunityGuidance,
+      input:{business:input.business,...(opportunityGuidance ? {opportunities:ctx.opportunities} : {}),...(weeklyIntent ? {weeklyIntent,calendar:creativeBackground(input).calendar} : {}),...creativeProduction(input.production),objective:ctx.objective,directions,situations,slots,retained:[...retained.slice(-36), ...earlier]},
       schema:object(Object.fromEntries(slots.map(slot=>[slot.key,job])))})
   }
   const {commission,situation}=assignment(work,key)
+  const opportunities = ctx.opportunities?.filter(o => o.directionKey === commission.directionKey)
+  const inspiration = opportunities?.length ? { suggestedOpportunities: opportunities } : {}
   const arm = work.pilot?.[key]
   if (arm?.arm === "pair" && (stage === "observer" || stage === "associator" || stage === "director")) {
-    const brief = { ...creativeBackground(input), commission: creativeJob(commission), situation }
+    const brief = { ...creativeBackground(input), ...inspiration, commission: creativeJob(commission), situation }
     if (stage !== "director") {
       const previous = work.previousPairs?.[key]?.at(-1)?.[stage]
       return checked<Candidate>(reason, {
@@ -228,7 +235,7 @@ export async function performTeamTask(work:TeamWork, task:TeamTask, ctx:TeamCont
   const pairRepair = arm?.arm === "pair" && stage === "repair"
   return checked<Take>(reason,{step:"creative_director",version:pairRepair ? "team-pair-repair-v1" : "team-"+stage+suffix+"-v1",
     prompt:pairRepair ? pairRepairPrompt : voice.join("\n")+"\n"+(stage==="director"?firstPass:lastPass),
-    input:{...creativeBackground(input),commission:creativeJob(commission),situation,
+    input:{...creativeBackground(input),...inspiration,commission:creativeJob(commission),situation,
       ...(pairRepair ? {} : {observer:get(work,"observer",key),associator:get(work,"associator",key)}),
       ...(stage==="finish"?{draft,additionalDetails:get(work,"more",key)}:{}),
       ...(stage==="repair"?{original:prior?.take.concept ?? finalTake(work,key)!.concept,
