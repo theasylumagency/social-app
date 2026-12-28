@@ -24,6 +24,7 @@ export type StudioSnapshot = {
     presentation?:import("../../blueprints/social/brand-discovery/presentation").PresentationDocument
     ownerResponses?:{question:string;answer:string}[]
     stage?:string
+    progress?:{attempts:number;elapsed:number;sources:number;comparisons:number;audiences:number}
     id: string; revision: number; status: string; summary: string; questions: string[]; prices: number; goals: {id: string; title: string}[]; error: string | null }
   strategy: null | { advice?:{spend:string;reviewWhen:string}; brief?: {goal:string;audience:string;byChannel:{channel:string;audience:string}[]}; id: string; revision: number; status: string; objective: string; rationale: string; error: string | null }
   plan: null | { id: string; version: number; status: string; objective: string; directions: string[]; error: string | null }

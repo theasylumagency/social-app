@@ -14,6 +14,7 @@ import { readDiscovery, claimDiscovery, finishDiscoveryStep, failDiscoveryStep, 
 
 export function discoveryErrorMessage(error: unknown): string {
   const message = error instanceof Error ? error.message : ""
+  if (modelFailure(error).kind==="timeout") return "ამ ეტაპის პასუხს დროულად ვერ მივიღეთ. წინა ეტაპები შენახულია. გაგრძელებისას მხოლოდ შეჩერებულ ნაწილს გავიმეორებთ."
   if (message === "SOURCE_UNAVAILABLE") return "ვებსაიტი ვერ წავიკითხეთ. დაამატეთ ბიზნესის აღწერა ან გადაამოწმეთ მისამართი და სცადეთ ხელახლა."
   if (message === "AI_ANALYSIS_UNAVAILABLE") return "ბრენდის ღრმა ანალიზი დროებით მიუწვდომელია. თქვენი ინფორმაცია შენახულია; სცადეთ მოგვიანებით."
   if (message.startsWith("MODEL_CONTRACT")) return "მიღებული ანალიზი ხარისხის შემოწმებას ვერ აკმაყოფილებდა. დაუზუსტებელ შედეგს არ ვინახავთ დასრულებულად. შეგიძლიათ იგივე ეტაპი ხელახლა გაუშვათ."
@@ -33,7 +34,7 @@ export async function runBrandDiscovery(pool: Pool, ownerId: string, id: string,
     const { session, token } = claim
     try {
       const paid = !!session.brandId && studioBrand()===session.brandId && !freeGrant()
-      const options = paid ? {model: process.env.OPENAI_BRAND_MODEL?.trim() || DEFAULT_ROLE_MODEL, ...models} : models
+      const options = paid ? {extendedStudy:true,model: process.env.OPENAI_BRAND_MODEL?.trim() || DEFAULT_ROLE_MODEL, ...models} : models
       const reason = createBrandReasoner((run) => recordDiscoveryModelRun(pool, session, run), options)
       const next = await advanceDiscovery(session, {
         capture: captureBrandWebsite,

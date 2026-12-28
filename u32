@@ -1,0 +1,8 @@
+#!/bin/bash
+# App-only research maintenance release. Run from a reviewed Git checkout.
+set -euo pipefail
+cd -- "$(dirname -- "$0")"
+if [[ "${1:-check}" == manifest ]]; then
+  exec python3 -I -B u32.py "$@"
+fi
+exec sudo python3 -I -B u32.py "$@"

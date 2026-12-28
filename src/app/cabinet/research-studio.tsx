@@ -83,7 +83,7 @@ function Drafts({ posts }: { posts: NonNullable<StudioSnapshot["posts"]> }) {
 function Material({ view, step }: { view: StudioSnapshot; step: Step }) {
   const { study, strategy, plan, posts } = view
   if (step === "study" && study) return <>
-    {study.presentation ? <Presentation document={study.presentation}/> : study.summary && <p>{study.summary}</p>}
+    {study.status!=="failed"&&(study.presentation ? <Presentation document={study.presentation}/> : study.summary && <p>{study.summary}</p>)}
     {study.ownerResponses?.map((r,i)=><div className="rs-answer" key={i}><strong>{r.question}</strong><p>{r.answer}</p></div>)}
   </>
   if (step === "strategy" && strategy) return <>
@@ -104,8 +104,23 @@ function Material({ view, step }: { view: StudioSnapshot; step: Step }) {
 
 const stageLabels:Record<string,string>={
   sources:"ვკითხულობთ წყაროებს",understanding:"ვსწავლობთ ბრენდს და მის შეთავაზებას",
-  audiences:"ვიკვლევთ აუდიტორიას",profiles:"ვადარებთ მყიდველების საჭიროებებს",
-  envelope:"ვაჯამებთ კვლევას",goals:"სტრატეგიული დირექტორი ამზადებს პრეზენტაციას",
+  market_review:"ვადარებთ ადგილობრივ და საერთაშორისო შეთავაზებებს",audiences:"ვიკვლევთ აუდიტორიას",
+  buyer_decision:"ვიკვლევთ, როგორ იღებენ მყიდველები გადაწყვეტილებას",profiles:"ვარჩევთ, როგორ მივმართოთ თითოეულ აუდიტორიას",
+  envelope:"ვაჯამებთ კვლევას",presentation:"სტრატეგიული დირექტორი ამზადებს პრეზენტაციას",
+}
+function ResearchProgress({study}:{study:NonNullable<StudioSnapshot["study"]>}) {
+  const p=study.progress
+  if(!p)return null
+  const clock=Math.floor(p.elapsed/60)+" წთ "+p.elapsed%60+" წმ"
+  const failed=study.status==="failed"
+  return <div className="rs-progress">
+    {failed&&study.stage&&<strong>შეჩერებული სამუშაო · {stageLabels[study.stage]??"კვლევა"}</strong>}
+    <small>{!failed&&study.status==="running"?"მიმდინარე ეტაპი · "+clock+" · ":""}
+      {p.attempts>0?"მცდელობა "+(failed?p.attempts:p.attempts+1):""}</small>
+    {p.sources>0&&<p>შენახულია {p.sources} წყარო{p.comparisons>0?" · "+p.comparisons+" შესადარებელი შეთავაზება":""}
+      {p.audiences>0?" · "+p.audiences+" სავარაუდო აუდიტორია":""}</p>}
+    {!failed&&<small>გვერდი ავტომატურად ახლდება. შეგიძლია დახურო და მოგვიანებით დაბრუნდე.</small>}
+  </div>
 }
 function NetworkReview({study}:{study:NonNullable<StudioSnapshot["channelStudy"]>}) {
   return <section className="rs-networks">
@@ -268,9 +283,10 @@ function Session({ brandId, tab, enabled, inline, brandName, video }: Props) {
       {pending && pending !== "read" ? "მოთხოვნა იგზავნება…" : working && !error
         ? (working==="networks" ? "სამივე არხს ვაფასებთ" :
           working==="study" && view?.study?.stage ? stageLabels[view.study.stage]??"ბრენდს ვიკვლევთ" :
-          labels[working]+" მზადდება")+". შეგიძლია მოგვიანებით დაბრუნდე."
+          labels[working]+" მზადდება")+(view?.study?.progress?".":". შეგიძლია მოგვიანებით დაბრუნდე.")
         : pending ? "იტვირთება…" : ""}
     </div>
+    {view?.study?.progress&&<ResearchProgress study={view.study}/>}
     {view && <StepResults view={view} tab={tab} />}
     {!enabled && <p>ხელოვნური ინტელექტის სერვისი დროებით მიუწვდომელია. შენახული მასალების ნახვა შეგიძლია.</p>}
     {enabled && cmd && view && <Action key={cmd + view.token} view={view} cmd={cmd} disabled={!!pending || !!error}

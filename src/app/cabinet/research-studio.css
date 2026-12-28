@@ -62,3 +62,6 @@
 .cab-rs .rs-networks details p,.cab-rs .rs-answer{margin-top:14px}
 .cab-rs .rs-answer p{white-space:pre-wrap}
 .cab-rs.rs-inline form .cab-button{white-space:normal;line-height:1.55;max-width:100%}
+.cab-rs .rs-progress{display:grid;gap:6px;line-height:1.6;font-variant-numeric:tabular-nums}
+.cab-rs .rs-progress small:empty{display:none}
+.cab-rs .rs-progress p{margin:0}

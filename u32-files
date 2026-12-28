@@ -1,0 +1,7 @@
+src/app/cabinet/research-studio.css
+src/app/cabinet/research-studio.tsx
+src/infrastructure/models/brand-reasoning.ts
+src/infrastructure/postgres/cabinet-studio-store.ts
+src/lib/brand/studio-model.ts
+src/worker/brand-discovery.ts
+tests/research-time.test.mts

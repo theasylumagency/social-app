@@ -30,6 +30,14 @@ async function load(pool: Pool, owner: string, brand: string, week: string) {
   const dossier = !open && planning.basis ? await readBrandDossier(pool,owner,brand) : null
   const study = open ?? (dossier && { id:dossier.sessionId, revision:dossier.revision, status:"confirmed" as const, payload:dossier.payload })
   const channelStudy=study?.status==="confirmed" ? await readChannelStudy(pool,owner,brand) : null
+  const stage=open?.step==="profiles"&&!open.payload.buyerResearch?"buyer_decision":
+    open?.step==="audiences"&&open.payload.marketReview===undefined?"market_review":
+    open?.step==="goals"?"presentation":open?.step
+  const tracking=open&&stage&&(busy(open.status)||open.status==="failed")?(await pool.query<{attempts:number;elapsed:number}>(`
+    SELECT (count(*) FILTER (WHERE r.step=$3))::int attempts,
+      greatest(0,floor(extract(epoch FROM now()-d.updated_at)))::int elapsed
+    FROM brand_discovery_sessions d LEFT JOIN brand_discovery_model_runs r ON r.session_id=d.id AND r.revision=d.revision
+    WHERE d.id=$1 AND d.owner_user_id=$2 AND d.brand_id=$4 GROUP BY d.updated_at`,[open.id,owner,stage,brand])).rows[0]:undefined
   const archive=study && study.revision>1 && !busy(study.status) ? await savedPresentations(pool,owner,brand,study.id) : []
   const preview = view.latest?.id===study?.id && !!view.latest && !view.latest.payload.basis.confirmedAt && !view.latest.payload.council
   const actionable=channelStudy?.status==="ready" && channelStudy.active.length>0
@@ -47,7 +55,7 @@ async function load(pool: Pool, owner: string, brand: string, week: string) {
   const held = heldDrafts(posts, studioEnabled() && creativeExplorationEnabled() && !planning.stale &&
     study?.status === "confirmed" && strategy?.status === "approved" && !!run && run.id === posts?.runId &&
     ["ready","approved"].includes(run.status) && !run.payload.review?.concerns.some(c => c.severity === "blocking"))
-  return { week, token, study, archive, channelStudy, actionable, strategy, run, posts, planning, held, preview }
+  return { week, token, study, stage, tracking, archive, channelStudy, actionable, strategy, run, posts, planning, held, preview }
 }
 type State = Awaited<ReturnType<typeof load>>
 
@@ -77,7 +85,10 @@ function present(state: State): StudioSnapshot {
   if (outline) notes.push(...(posts?.payload.review?.issues.map(i => i.message) ?? []))
   return { week, token, channelStudy:state.channelStudy, ...(state.archive.length?{archive:state.archive}:{}), ...(canUndo?{undo:canUndo}:{}),
     study: study && { id:study.id, revision:study.revision, status:study.status,
-      ...("step" in study ? {stage:study.step}:{}),
+      ...(state.stage ? {stage:state.stage}:{}),
+      ...(state.tracking ? {progress:{...state.tracking,
+        sources:study.payload.sources.length,comparisons:(study.payload.marketReview?.local.length??0)+(study.payload.marketReview?.international.length??0),
+        audiences:study.payload.hypotheses.length}}:{}),
       ...(study.payload.presentation ? {presentation:study.payload.presentation}:{}),
       ...(study.payload.ownerResponses ? {ownerResponses:study.payload.ownerResponses}:{}),
       summary:study.payload.understanding?.summary ?? "",
