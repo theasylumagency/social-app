@@ -98,7 +98,7 @@ export async function advanceWeeklyPlanning(run: PlanningRun, reason: BrandReaso
     const editorialDays = context.editorialDays.filter(day => day.date >= p.plannedOn)
     const ids = new Set(editorialDays.flatMap(day => day.events.map(event => event.id)))
     p.creativeOpening = await director<CreativeOpening>({
-      step: "weekly_creative_opening", version: "weekly-creative-opening-v1",
+      step: "weekly_creative_opening", version: "weekly-creative-opening-v2",
       prompt: OPENING_PROMPT + "\n" + PLANNING_CALENDAR_INSTRUCTIONS,
       input: { ...context, editorialDays, availableChannels, requestedCadence: p.cadence ?? null },
       schema: OPENING_SCHEMA,
@@ -111,7 +111,7 @@ export async function advanceWeeklyPlanning(run: PlanningRun, reason: BrandReaso
   const opening = p.creativeOpening
   const proposals = opening?.proposals.length ? opening : undefined
   const s = await runModel<EditedStrategy>({
-    step: "weekly_strategy", version: "current-week-v11",
+    step: "weekly_strategy", version: "current-week-v12",
     prompt: [COMPACT_STRATEGY_PROMPT, proposals ? OPENING_REVIEW : "", p.production ? PRODUCTION_GUIDANCE : "",
       ACCOUNT_RULES, CONTRAST_RULE, PLANNING_CALENDAR_INSTRUCTIONS].filter(Boolean).join("\n"),
     input: opening ? { ...context, availableChannels, requestedCadence: p.cadence ?? null, creativeOpening: numberedOpening(opening) } : context,

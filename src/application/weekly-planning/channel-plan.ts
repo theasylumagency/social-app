@@ -1,5 +1,5 @@
 import { selectedOpportunities } from "../../blueprints/social/weekly-planning/creative-opening"
-import { planningDays } from "./idea-bank"
+import { planningDays, PLANNING_CALENDAR_INSTRUCTIONS } from "./idea-bank"
 import { planningProduction, PRODUCTION_GUIDANCE } from "./production"
 import { ACCOUNT_RULES, modelWeeks, planningModes } from "../../blueprints/social/strategy/small-account"
 import { currentProposal } from "../../blueprints/social/strategy/language"
@@ -62,5 +62,5 @@ export async function createChannelPlan(run: PlanningRun, reason: BrandReasoner,
     return fixed
   }
   const referenceKeys = [...run.payload.basis.payload.landscape!.entries.map((_, i) => `a${i + 1}`), ...run.payload.directions.map((_, i) => `d${i + 1}`)]
-  return reason<WeeklyChannelPlan>({ step: "post_channel_plan", version: "post-channel-plan-v9", prompt: CHANNEL_PLAN_PROMPT + (run.payload.production ? PRODUCTION_GUIDANCE : "") + "\n" + ACCOUNT_RULES, input, schema: EDITORIAL_PLAN_SCHEMA, validate: value => [...editorialIssues(value as WeeklyChannelPlan), ...validateChannelPlan(value as WeeklyChannelPlan, constraints), ...validatePlanningProse(value, referenceKeys)] })
+  return reason<WeeklyChannelPlan>({ step: "post_channel_plan", version: "post-channel-plan-v10", prompt: CHANNEL_PLAN_PROMPT + (run.payload.production ? PRODUCTION_GUIDANCE : "") + "\n" + ACCOUNT_RULES + "\n" + PLANNING_CALENDAR_INSTRUCTIONS, input, schema: EDITORIAL_PLAN_SCHEMA, validate: value => [...editorialIssues(value as WeeklyChannelPlan), ...validateChannelPlan(value as WeeklyChannelPlan, constraints), ...validatePlanningProse(value, referenceKeys)] })
 }

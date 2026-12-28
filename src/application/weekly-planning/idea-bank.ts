@@ -7,14 +7,17 @@ import { editorialWeek, reviewCalendarPost } from "../../blueprints/social/calen
 import { currentMourningDeclarations } from "../../blueprints/social/calendar/declarations.server"
 import type { PostsPayload, PostsReview } from "../../blueprints/social/weekly-planning/posts"
 
-const OCCASION_RULES = `Mention it only with a credible connection to BOTH the audience and the business. Congratulate only if the event permits a greeting and both connections are clear. Consider unrelated useful content or a pause. Assess simultaneous occasions separately. Never infer the audience’s religion or assume national relevance from an empty region list. Community commemorations are optional context only for a specifically relevant audience or region. The client decides whether to proceed. An international observance alone never restricts publication. Only public mourning imposes a date-wide review. On noDiscounts days, avoid any discount in captions, speech, media or overlays, including unrelated promotions. No acknowledgement overrides this prohibition. An indicative month is not an event date.`
-export const CALENDAR_INSTRUCTIONS = "Default to silence about an occasion. " + OCCASION_RULES
-export const PLANNING_CALENDAR_INSTRUCTIONS = "Assess an occasion before deciding whether to mention it. Without a credible fit, leave it out. " + OCCASION_RULES
+const OCCASION_RULES = `Mention an occasion only with a credible connection to BOTH the audience and the business. Respect the tone, scope, regions and restrictions of each coincident event separately. Never infer religion or nationwide relevance from an empty region list. Community commemorations require a relevant audience or matching region. An international observance alone never restricts publication. Only public mourning imposes a date-wide review. A noGreeting event cannot receive congratulations. On noDiscounts days, avoid any discount in captions, speech, media or overlays, including unrelated promotions. No acknowledgement overrides this prohibition. An indicative month is not an event date. The client retains release authority.`
+export const CALENDAR_INSTRUCTIONS = "Keep a selected occasion when its brand and audience fit and its timing remain valid. Flag concrete conflicts only. Selection does not establish fit, waive restrictions or grant permission. " + OCCASION_RULES
+export const PLANNING_CALENDAR_INSTRUCTIONS = "Assess the creative opportunity and the cost of passing it up. No calendar entry requires publication. " + OCCASION_RULES
+
+// Models need event facts and restrictions. The pre-proposal review result has
+// no fit evidence yet and must not prime a decision in either direction.
 export function planningDays(week: string) {
   return editorialWeek(week, [], currentMourningDeclarations()).map(d => ({
     date: d.date, sensitive: d.sensitive, noDiscounts: d.noDiscounts,
     events: d.events.map(e => ({ id: e.id, title: e.title, regions: e.regions, scope: e.scope, commercialFit: e.commercialFit,
-      default: e.mentionPolicy, ifRelevant: e.whenBrandAndAudienceFit, doNot: e.doNot })),
+      category: e.category, tone: e.tone, ...(e.whenBrandAndAudienceFit === "mention" ? { noGreeting: true } : {}), doNot: e.doNot })),
   }))
 }
 export type { IdeaQueue } from "../../blueprints/social/ideas"

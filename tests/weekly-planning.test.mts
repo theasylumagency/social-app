@@ -180,3 +180,40 @@ test("positive fixed cadence leaves themes open, muted and disabled plans skip t
   await completePlanningFixture(run, disabled)
   assert.deepEqual(disabled.map(c => c.step), ["weekly_strategy"])
 })
+
+test("the turn-of-year week reaches both planners without preselecting a response", async () => {
+  const run = await planningFixture()
+  run.payload.founderPosts = true
+  run.week = run.payload.plannedOn = "2026-12-28"
+  const calls: BrandModelCall[] = []
+  const ready = await completePlanningFixture(run, calls)
+  assert.deepEqual(calls.map(c => c.step), ["weekly_creative_opening", "weekly_strategy"])
+  const { channelPlanningContext } = await import("../src/application/weekly-planning/channel-plan")
+  const days = channelPlanningContext(ready).editorialDays
+  for (const call of calls) {
+    assert.deepEqual((call.input as ReturnType<typeof compilePlanningContext>).editorialDays, days)
+    assert.doesNotMatch(call.prompt, /default to silence|new.year|bedoba|ახალი წ|ბედობა/i)
+  }
+  assert.deepEqual(days.flatMap(d => d.events.map(e => [d.date, e.id])), [
+    ["2026-12-31", "new-year-eve-ge"], ["2027-01-01", "new-year"],
+    ["2027-01-02", "bedoba"], ["2027-01-02", "new-year-second"],
+  ])
+  assert.doesNotMatch(JSON.stringify(days), /"default"|"ifRelevant"|"silence"|"congratulate"/)
+  assert.equal(days[5]!.events.find(e => e.id === "bedoba")!.title, "ბედობა")
+  assert.deepEqual(ready.payload.creativeOpening?.proposals, [])
+})
+
+test("the model calendar retains restrictions without vetoing a fitting idea", async () => {
+  const { planningDays, CALENDAR_INSTRUCTIONS } = await import("../src/application/weekly-planning/idea-bank")
+  const day = planningDays("2026-03-16")[6]!
+  assert.equal(day.sensitive, true)
+  assert.equal(day.noDiscounts, true)
+  assert.ok(day.events.some(e => e.scope === "public_mourning" && e.commercialFit === "closed" && e.noGreeting && e.doNot.length))
+  const community = planningDays("2027-01-04")[3]!.events.find(e => e.scope === "community")
+  assert.equal(community?.noGreeting, true)
+  assert.ok(Array.isArray(community?.regions))
+  assert.doesNotMatch(CALENDAR_INSTRUCTIONS, /default to silence/i)
+  assert.match(CALENDAR_INSTRUCTIONS, /Keep a selected occasion/)
+  assert.match(CALENDAR_INSTRUCTIONS, /BOTH the audience and the business/)
+  assert.match(CALENDAR_INSTRUCTIONS, /noDiscounts/)
+})
