@@ -35,7 +35,7 @@ for(const path of ['index.html','social/index.html','terms/index.html','privacy/
     const part=d.querySelector('#part-5')
     const [title,...body]=pages.terms.sections[4]
     ok(part.querySelector('h2').textContent===title&&JSON.stringify(Array.from(part.querySelectorAll('p'),p=>p.innerHTML))===JSON.stringify(body),'cabinet/public terms')
-    for(const phrase of ['200 ₾ თვეში','2 000 ₾ წელიწადში','200 კრედიტით','300 კრედიტს','600-ს','1 800-ს','0,20 ₾','10-წამიანი ვიდეოს შექმნა — 30 კრედიტი','დარჩენილი დღეების პროპორციულად','მომდევნო საანგარიშო პერიოდიდან','ადგილების შემცირების მოთხოვნა']) ok(part.textContent.includes(phrase),'terms '+phrase)
+    for(const phrase of ['200 ₾ თვეში','2 000 ₾ წელიწადში','200 კრედიტით','300 კრედიტს','600-ს','1 800-ს','0,20 ₾','10-წამიანი ვიდეოს შექმნა — 20 კრედიტი','დარჩენილი დღეების პროპორციულად','მომდევნო საანგარიშო პერიოდიდან','ადგილების შემცირების მოთხოვნა']) ok(part.textContent.includes(phrase),'terms '+phrase)
     ok(d.querySelector('.policy-date').textContent.endsWith(pages.terms.updated),'terms date')
   }
   doc.window.close()
@@ -51,9 +51,9 @@ const setCount=n=>{
   select.dispatchEvent(new dom.window.Event('change',{bubbles:true}))
 }
 ok(q('#post-frequency').textContent.includes('ერთი პოსტი დაგჭირდებათ თუ მთელი სერია, პაკეტის ფასი უცვლელია.'),'weekly plan')
-for(const detail of ['1 ილუსტრაცია — 1 კრედიტი','10-წამიანი ვიდეო — 30 კრედიტი','0,20 ₾','საპილოტე','კრედიტები მხოლოდ მზა ვიდეოზე ჩამოგეჭრებათ']) ok(q('#credit-rates').textContent.includes(detail),'unit '+detail)
+for(const detail of ['1 ილუსტრაცია — 1 კრედიტი','10-წამიანი ვიდეო — 20 კრედიტი','0,20 ₾','საპილოტე','კრედიტები მხოლოდ მზა ვიდეოზე ჩამოგეჭრებათ']) ok(q('#credit-rates').textContent.includes(detail),'unit '+detail)
 ok(!q('body').textContent.includes('ვიდეოსთვის კრედიტები არ ჩამოგეჭრებათ'),'outdated pilot wording')
-ok(q('#credit-example').textContent.includes('8 ათწამიან ვიდეოსა და 60 ილუსტრაციას'),'initial example')
+ok(q('#credit-example').textContent.includes('12 ათწამიან ვიდეოსა და 60 ილუსტრაციას'),'initial example')
 ok(q('#faq').textContent.includes('200 კრედიტს ყოველთვიურად'),'extra seat')
 ok(number('#number')===349&&number('#saving')===698,'initial fallback')
 ok(q('#free-plan').textContent.includes('ვიზუალის იდეით')&&q('#free-plan a').href==='https://app.unda.pro/research','free offer')
@@ -73,7 +73,7 @@ function check(plan,monthly,allowance,slots=0) {
     ok(!q('#included-credits').hidden&&number('#included-credits')===allowance,key+' credits')
     const example=q('#credit-example')
     const [total,videos,pictures] = example.textContent.replaceAll('\u00a0','').match(/\d+/g).map(Number)
-    ok(!example.hidden && total===allowance && videos>0 && pictures>0 && videos*30+pictures===total,key+' sample budget')
+    ok(!example.hidden && total===allowance && videos>0 && pictures>0 && videos*20+pictures===total,key+' sample budget')
     ok(q('#manager-breakdown').hidden===!slots,key+' breakdown visibility')
     if(slots) {
       const parts=period==='year'?'6990₾+'+slots+'×2000₾':'699₾+'+slots+'×200₾'

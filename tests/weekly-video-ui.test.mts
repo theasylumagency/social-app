@@ -6,7 +6,7 @@ import {WeeklyVideoStatus} from "../src/app/weekly-video-status"
 import {cabinetVideo, type VideoOverview, type VideoTask} from "../src/application/weekly-video"
 import {parseWeek, supportsFormat, type Placement} from "../src/lib/brand/week"
 
-const cap:VideoOverview["production"]={aiVideo:true,instagramVideoStory:true,availableCredits:29,videoCredits:30,
+const cap:VideoOverview["production"]={aiVideo:true,instagramVideoStory:true,availableCredits:19,videoCredits:20,
   renewalConfirmed:false,renewalAt:"2026-12-31T20:00:00.000Z"}
 const task:VideoTask={title:"მოძრაობა",date:"2027-01-01",postKey:"p1",fallback:"ფოტოს გამოვიყენებთ.",
   renewalAt:cap.renewalAt,confirmed:false,state:"waiting",job:null,stage:null}
@@ -15,7 +15,7 @@ const page=(motion:VideoOverview|undefined,count=0,approved=true)=>renderToStati
 test("estimate before acceptance shows the shared shortfall and conditional renewal, no automatic publication",()=>{
   assert.equal(page(undefined,2,false),"")
   const html=page({production:cap,tasks:[]},2,false)
-  for(const part of ["მაქსიმუმ 60","29 კრედიტი","გვაკლია 31","გაგრძელების შემთხვევაში","მხოლოდ მზა ვიდეოზე","ცალკე თანხმობა"])assert.ok(html.includes(part),part)
+  for(const part of ["ვიდეო ღირს 20 კრედიტი","მაქსიმუმ 40","19 კრედიტი","გვაკლია 21","გაგრძელების შემთხვევაში","მხოლოდ მზა ვიდეოზე","ცალკე თანხმობა"])assert.ok(html.includes(part),part)
   assert.doesNotMatch(html,/2026-|კრედიტები განახლდება/)
 })
 test("waiting, expired and deferred ideas retain alternatives and use Tbilisi cutoffs",()=>{

@@ -15,7 +15,7 @@ test("reels require distinct approvals, replay the same uncertain request and is
     direction:null,flowPrompt:"",feedback:"",observation:"",audience:"",costUsd:null,failure:null,chargedCredits:0,
     inspection:null,inspectionNote:null,audio:null,
   }
-  const balance={availableCredits:29,periodEnd:"2027-02-12T00:00:00Z",continues:false}
+  const balance={availableCredits:19,periodEnd:"2027-02-12T00:00:00Z",continues:false}
   const view:ReelSnapshot={budget:balance,concepts:[{concept:"ჭიქები",goal:"სურვილი"}],items:[],signature:"",voice:"",flowVoice:""}
   let lost=true,spentElsewhere=true
   const timers=new Set<()=>void>()
@@ -126,9 +126,9 @@ test("reels require distinct approvals, replay the same uncertain request and is
   assert.match(target.textContent!,/გამოწერის გაგრძელების შემთხვევაში/)
   assert.equal(consent().disabled,true)
   assert.equal(commands.length,3)
-  balance.availableCredits=30
+  balance.availableCredits=20
   await refresh()
-  assert.match(button("ვიდეოს შექმნა").textContent!,/30 კრედიტი/)
+  assert.match(button("ვიდეოს შექმნა").textContent!,/20 კრედიტი/)
   await agree()
   await click("ვიდეოს შექმნა")
   assert.match(target.textContent!,/საკმარისი კრედიტი აღარ არის/)
@@ -138,13 +138,13 @@ test("reels require distinct approvals, replay the same uncertain request and is
   assert.equal(consent().checked,false)
   await agree()
   await click("ვიდეოს შექმნა")
-  assert.deepEqual(commands.at(-1),{action:"render",brand:"brand:a",id:row.id,approve:true,credits:30})
+  assert.deepEqual(commands.at(-1),{action:"render",brand:"brand:a",id:row.id,approve:true,credits:20})
   row.state="ready"
   row.costUsd=0.73
-  row.chargedCredits=30
+  row.chargedCredits=20
   balance.availableCredits=0
   await tick()
-  assert.match(target.textContent!,/ჩამოიჭრა 30 კრედიტი/)
+  assert.match(target.textContent!,/ჩამოიჭრა 20 კრედიტი/)
   assert.doesNotMatch(target.textContent!,/0\.73/)
   const video=target.querySelector("video")!
   assert.equal(video.getAttribute("src"),"/cabinet/brand?reel=video&brand=brand%3Aa&id=reel.1")

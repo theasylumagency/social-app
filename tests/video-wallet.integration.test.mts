@@ -63,12 +63,12 @@ async function fixture(t: TestContext) {
 
 test("video reservations serialize across brands, honor image holds, and never spend future credits", dbOnly, async t => {
   const { pool, wallet, job, reserve, finish, leave } = await fixture(t)
-  assert.equal(VIDEO_10S_CREDITS, 30)
+  assert.equal(VIDEO_10S_CREDITS, 20)
   const budget = await readVideoBudget(pool, "pilot", first)
   assert.deepEqual(budget,{availableCredits:600,includedCredits:600,purchasedCredits:0,quota:600,
     continues:true, periodEnd:(await wallet()).period!.end.toISOString()})
   assert.equal(await readVideoBudget(pool,"other",first),null)
-  await leave(60)
+  await leave(40)
   const image = () => createPendingVisualGeneration(pool, access,
     parseVisualInput({requestId:randomUUID(),prompt:"test"}),readVisualPolicy({VISUAL_MODE:"test"}))
   await image()
@@ -80,18 +80,18 @@ test("video reservations serialize across brands, honor image holds, and never s
   const [brand,id] = race[0] ? [first,a] : [second,b]
   assert.equal(await reserve(brand,id),true)
   const held = await wallet()
-  assert.equal(held.reservedCredits,31)
-  assert.equal(held.availableCredits,29)
+  assert.equal(held.reservedCredits,21)
+  assert.equal(held.availableCredits,19)
   assert.equal(held.history.filter(h=>h.reason==="video_success").length,0)
   await assert.rejects(finish(id,8))
-  assert.equal((await wallet()).reservedCredits,31)
+  assert.equal((await wallet()).reservedCredits,21)
   await finish(id)
   await assert.rejects(finish(id))
   assert.equal(await reserve(brand,id),false)
   const paid = await wallet()
-  assert.equal(paid.availableCredits,29)
+  assert.equal(paid.availableCredits,19)
   assert.equal(paid.reservedCredits,1)
-  assert.deepEqual(paid.history.filter(h=>h.reason==="video_success").map(h=>h.delta),[-30])
+  assert.deepEqual(paid.history.filter(h=>h.reason==="video_success").map(h=>h.delta),[-20])
   assert.equal((await pool.query("SELECT 1 FROM sandbox_credit_orders")).rowCount,0)
   await pool.query("UPDATE sandbox_checkouts SET cycle_end=now()+interval '2 days' WHERE id='order'")
   assert.equal((await readVideoBudget(pool,"pilot",second))?.continues,false)
@@ -101,7 +101,7 @@ test("video reservations serialize across brands, honor image holds, and never s
 
 test("video combines funds once, keeps the original month, and excludes unreserved pilot work", dbOnly, async t => {
   const { pool, wallet, job, reserve, finish, leave } = await fixture(t)
-  await leave(15)
+  await leave(5)
   await addVisualCredits(pool,access,{reason:"credit_purchase",delta:10,grantKey:"sandbox:paid"})
   await addVisualCredits(pool,access,{reason:"credit_purchase",delta:22,grantKey:"purchased"})
   const id = await job(first,"queued")
@@ -109,7 +109,7 @@ test("video combines funds once, keeps the original month, and excludes unreserv
   const reserved = await wallet()
   assert.equal(reserved.includedCredits,0)
   assert.equal(reserved.purchasedCredits,17)
-  assert.equal(reserved.reservedCredits,30)
+  assert.equal(reserved.reservedCredits,20)
   await pool.query("UPDATE sandbox_checkouts SET cycle_start=now()-interval '36 days' WHERE id='order'")
   assert.equal((await wallet()).availableCredits,617)
   await finish(id)
@@ -117,16 +117,16 @@ test("video combines funds once, keeps the original month, and excludes unreserv
   assert.equal(next.includedCredits,600)
   assert.equal(next.purchasedCredits,17)
   assert.equal(next.reservedCredits,0)
-  assert.deepEqual(next.history.filter(h=>h.reason==="video_success").map(h=>[h.brand,h.delta]),[["A",-30]])
+  assert.deepEqual(next.history.filter(h=>h.reason==="video_success").map(h=>[h.brand,h.delta]),[["A",-20]])
   const parts = await pool.query("SELECT fund,delta FROM visual_credit_ledger WHERE video_job_id=$1 ORDER BY fund",[id])
-  assert.deepEqual(parts.rows,[{fund:"allowance",delta:-15},{fund:"purchase",delta:-5},{fund:"sandbox",delta:-10}])
+  assert.deepEqual(parts.rows,[{fund:"allowance",delta:-5},{fund:"purchase",delta:-5},{fund:"sandbox",delta:-10}])
   await finish(await job(second))
   assert.equal((await wallet()).availableCredits,617)
 })
 
 test("a failed, superseded, deleted or timed-out video releases its hold without buying more", dbOnly, async t => {
   const { pool, wallet, job, reserve, leave } = await fixture(t)
-  await leave(30)
+  await leave(20)
   for (const outcome of ["failed","unknown","deleted"]) {
     const id = await job(first,"queued")
     assert.equal(await reserve(first,id),true)
@@ -136,7 +136,7 @@ test("a failed, superseded, deleted or timed-out video releases its hold without
       (e:unknown)=>!!e&&typeof e==="object"&&"code" in e&&e.code==="no_credits")
     if (outcome === "deleted") await pool.query("DELETE FROM reel_jobs WHERE id=$1",[id])
     else await pool.query("UPDATE reel_jobs SET state=$2 WHERE id=$1",[id,outcome])
-    assert.equal((await wallet()).availableCredits,30)
+    assert.equal((await wallet()).availableCredits,20)
   }
   assert.equal((await wallet()).history.filter(h=>h.reason==="video_success").length,0)
   assert.equal((await pool.query("SELECT 1 FROM sandbox_credit_orders")).rowCount,0)

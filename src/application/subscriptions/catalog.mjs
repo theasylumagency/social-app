@@ -14,4 +14,4 @@ export const MANAGER_EXTRA_CREDITS = 200
 // Media rates are shared by the wallet, planner and public price calculator.
 export const CREDIT_UNIT_TETRI = 20
 export const IMAGE_CREDITS = 1
-export const VIDEO_10S_CREDITS = 30
+export const VIDEO_10S_CREDITS = 20

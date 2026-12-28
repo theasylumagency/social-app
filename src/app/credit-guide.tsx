@@ -4,7 +4,7 @@ export const postFrequency = "ყოველ კვირას თქვენ
 export const creditPrice = (CREDIT_UNIT_TETRI / 100).toFixed(2).replace(".", ",") + " ₾"
 
 const single = SUBSCRIPTION_PLANS.solo.visualCredits
-const videos = 8
+const videos = Math.floor(single * 0.8 / VIDEO_10S_CREDITS)
 const illustrations = (single - videos * VIDEO_10S_CREDITS) / IMAGE_CREDITS
 
 export function CreditGuide() {

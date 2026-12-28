@@ -123,7 +123,7 @@ test("one consent per paid phase under races, pinned voice, private movie and se
   assert.equal(state,"queued")
   await assert.rejects(act(direct()),denied)
   await assert.rejects(act({...request,concept:"სხვა ჩანაფიქრი"}),denied)
-  const render = {action:"render",brand,id,approve:true,credits:30}
+  const render = {action:"render",brand,id,approve:true,credits:20}
   const inspect = {action:"inspect",brand,id,approve:true}
   await assert.rejects(act(render),denied)
   await race()
@@ -137,13 +137,14 @@ test("one consent per paid phase under races, pinned voice, private movie and se
   await assert.rejects(act(inspect),denied)
   await assert.rejects(act({...render,approve:false}),denied)
   await assert.rejects(act({...render,credits:undefined}),denied)
-  await assert.rejects(act({...render,credits:29}),denied)
+  await assert.rejects(act({...render,credits:19}),denied)
+  await assert.rejects(act({...render,credits:30}),denied)
   assert.equal((await view()).budget?.availableCredits,600)
   await assert.rejects(act({...render,brand:sibling}),denied)
   await assert.rejects(reelAction(pool,other,render),denied)
   await act({...profile,voice:"შემდეგი ვიდეოს ხმა",flowVoice:"Leda"})
   await act(render)
-  assert.equal((await view()).budget?.availableCredits,570)
+  assert.equal((await view()).budget?.availableCredits,580)
   assert.equal((await pool.query("SELECT 1 FROM visual_credit_ledger WHERE reason='video_success'")).rowCount,0)
   await assert.rejects(act(render),denied)
   await race()
@@ -186,9 +187,9 @@ test("one consent per paid phase under races, pinned voice, private movie and se
   assert.deepEqual(summary.byBrand,[{key:brand,calls:2,usd:summary.usd,missingCalls:0}])
   assert.deepEqual(summary.byOwner,[{key:owner,calls:2,usd:summary.usd,missingCalls:0}])
   assert.deepEqual(await readUsage(pool,{owner:other}),[])
-  assert.equal(after.chargedCredits,30)
-  assert.equal((await view()).budget?.availableCredits,570)
-  assert.deepEqual((await pool.query("SELECT delta FROM visual_credit_ledger WHERE video_job_id=$1",[id])).rows,[{delta:-30}])
+  assert.equal(after.chargedCredits,20)
+  assert.equal((await view()).budget?.availableCredits,580)
+  assert.deepEqual((await pool.query("SELECT delta FROM visual_credit_ledger WHERE video_job_id=$1",[id])).rows,[{delta:-20}])
   for (const table of ["social_publication_inputs","social_content_schedules","facebook_posts"])
     assert.equal((await pool.query("SELECT 1 FROM "+table)).rowCount,0)
   await act(profile)
@@ -251,12 +252,12 @@ test("a low balance keeps the manual script and requires a fresh click even afte
   await tick()
   const id=(await view()).items[0]!.id
   await pool.query(`INSERT INTO visual_credit_ledger(id,workspace_id,delta,reason,grant_key,fund,allowance_start)
-    SELECT gen_random_uuid(),workspace_id,-571,'manual_adjustment','prior-use',fund,allowance_start
+    SELECT gen_random_uuid(),workspace_id,-581,'manual_adjustment','prior-use',fund,allowance_start
     FROM visual_credit_ledger WHERE workspace_id='ws-a' AND reason='subscription_allowance'`)
-  const render={action:"render",brand,id,approve:true,credits:30}
+  const render={action:"render",brand,id,approve:true,credits:20}
   await assert.rejects(act(render),(e:unknown)=>e instanceof Error&&"status" in e&&e.status===402)
   assert.equal((await view()).items[0]?.state,"script")
-  assert.equal((await view()).budget?.availableCredits,29)
+  assert.equal((await view()).budget?.availableCredits,19)
   await pool.query(`INSERT INTO visual_credit_ledger(id,workspace_id,delta,reason,grant_key,fund)
     VALUES(gen_random_uuid(),'ws-a',1,'credit_purchase','paid-credit','purchase')`)
   assert.equal(await tick(),false)
@@ -265,7 +266,7 @@ test("a low balance keeps the manual script and requires a fresh click even afte
   await tick()
   assert.equal(renders.length,1)
   assert.equal((await view()).budget?.availableCredits,0)
-  assert.equal((await view()).items[0]?.chargedCredits,30)
+  assert.equal((await view()).items[0]?.chargedCredits,20)
 })
 
 test("the director can access all current-week ideas and scripts across video formats",database,async t=>{

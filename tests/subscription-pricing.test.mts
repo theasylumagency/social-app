@@ -27,7 +27,7 @@ const order = (plan:string, amount:number, period="month"):Membership=>({
 test("published credit prices and Manager allowance increments share a catalog",()=>{
   assert.equal(CREDIT_UNIT_TETRI,20)
   assert.equal(IMAGE_CREDITS,1)
-  assert.equal(VIDEO_10S_CREDITS,30)
+  assert.equal(VIDEO_10S_CREDITS,20)
   assert.equal(MANAGER_EXTRA_CREDITS,200)
 })
 
