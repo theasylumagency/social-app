@@ -31,7 +31,7 @@ async function media(cwd: string, tool: "ffmpeg" | "ffprobe", args: string[]) {
       probe ? "--cpu=8" : "--cpu=120", "--as=1610612736", "--nofile=32", "--core=0",
       "--fsize=" + outputLimit, "--", "/usr/bin/" + tool, ...mediaOptions, ...args,
     ], {
-      cwd, env: { LC_ALL: "C", OPENBLAS_NUM_THREADS: "1" }, encoding: "utf8",
+      cwd, env: { NODE_ENV: "production", LC_ALL: "C", OPENBLAS_NUM_THREADS: "1" }, encoding: "utf8",
       timeout: probe ? 12_000 : 150_000, killSignal: "SIGKILL", maxBuffer: 64 * 1024,
     })
     return result.stdout
