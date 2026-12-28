@@ -4,7 +4,7 @@ import { groundSwitchPrices, mergeSwitchPrices, PRICE_SWITCH_PROMPT, PRICE_SWITC
 import { buildAssortment, projectAssortment } from "../../blueprints/social/brand-discovery/assortment"
 import type { AudienceHypothesis, AudienceCommunicationProfile, CommunicationEnvelope } from "../../blueprints/social/audience"
 import { resolveAudienceLandscape } from "../../blueprints/social/audience-resolution"
-import type { BrandUnderstanding, DiscoverySession, DiscoveryPayload } from "../../blueprints/social/brand-discovery/model"
+import type { BrandUnderstanding, DiscoverySession, DiscoveryPayload, DiscoverySource } from "../../blueprints/social/brand-discovery/model"
 import type { AudienceHypothesisModelOutput } from "../../blueprints/social/brand-discovery/audience-contract"
 import type { AudienceCommunicationProfileModelOutput } from "../../blueprints/social/brand-discovery/communication-profile-contract"
 import type { CommunicationEnvelopeModelOutput } from "../../blueprints/social/brand-discovery/communication-envelope-contract"
@@ -19,7 +19,9 @@ import type { WebsiteCorpusPage } from "../../infrastructure/web/brand-model-ext
 import type { BrandId, IsoDateTime } from "../../core/domain"
 import { compileBrandVoice } from "../../blueprints/social/brand-voice"
 
-export type DiscoveryAdvanceDependencies = { reason: BrandReasoner; researchDecisions?: boolean; capture: (url: string) => Promise<readonly WebsiteCorpusPage[]>; now?: () => string }
+export type DiscoveryAdvanceDependencies = {
+  market?: (payload: DiscoveryPayload, at: string)=>Promise<import("../../blueprints/social/brand-discovery/markets").MarketReview | null>
+  correction?: DiscoverySource | null; reason: BrandReasoner; researchDecisions?: boolean; capture: (url: string) => Promise<readonly WebsiteCorpusPage[]>; now?: () => string }
 
 export function compileBusinessContext(payload: DiscoveryPayload) {
   const u = payload.understanding
@@ -58,6 +60,7 @@ export async function advanceDiscovery(session: DiscoverySession, deps: Discover
   if (session.step === "sources") {
     p.sources = []
     delete p.assortment
+    delete p.marketReview
     delete p.prices
     delete p.buyerResearch
     p.sourceWarnings = []
@@ -87,13 +90,14 @@ export async function advanceDiscovery(session: DiscoverySession, deps: Discover
       }
     }
     if (p.input.notes) p.sources.push({ key: "founder", url: null, title: "თქვენი ინფორმაცია", text: p.input.notes, capturedAt: now })
+    if (deps.correction) p.sources.push(deps.correction)
     if (!p.sources.length) throw new Error("SOURCE_UNAVAILABLE")
     return { payload: p, step: "understanding" }
   }
   if (session.step === "understanding") {
     delete p.buyerResearch
     const categories = p.assortment && projectAssortment(p.assortment, 6000).categories
-    const proposal = await deps.reason<BrandUnderstanding>({ step: "understanding", version: "business-understanding-v4", prompt: BUSINESS_UNDERSTANDING_PROMPT,
+    const proposal = await deps.reason<BrandUnderstanding>({ step: "understanding", version: "business-understanding-v5", prompt: BUSINESS_UNDERSTANDING_PROMPT,
       input: { locale: "ka", sources: p.sources, ...commercialContext(p), ...(categories?.length ? { observedCatalogCategories: categories } : {}) }, schema: BUSINESS_UNDERSTANDING_SCHEMA,
       validate: (value) => validateUnderstanding(anchorUnderstandingCitations(value as BrandUnderstanding, p.sources), p.sources) })
     p.understanding = anchorUnderstandingCitations(proposal, p.sources)
@@ -104,8 +108,16 @@ export async function advanceDiscovery(session: DiscoverySession, deps: Discover
   }
   if (session.step === "audiences") {
     delete p.buyerResearch
-    const context = compileBusinessContext(p)
-    const proposal = await deps.reason<AudienceHypothesisModelOutput>({ step: "audiences", version: "audience-hypothesis-v1", prompt: AUDIENCE_HYPOTHESIS_SYSTEM_PROMPT, input: context, schema: AUDIENCE_HYPOTHESIS_OUTPUT_SCHEMA,
+    if(deps.market && p.marketReview === undefined){
+      // Re-enter only this stage with the completed comparison. A failed
+      // audience contract must not repeat a paid web lookup on retry.
+      p.marketReview=await deps.market(p,now)
+      if(!p.marketReview || !p.marketReview.local.length && !p.marketReview.international.length)
+        p.sourceWarnings.push("შესადარებელი შეთავაზებები ვერ გადავამოწმეთ. კვლევა ბრენდის არსებული წყაროებით გრძელდება.")
+      return {payload:p,step:"audiences"}
+    }
+    const context = {...compileBusinessContext(p),...(p.marketReview ? {marketReview:p.marketReview}:{})}
+    const proposal = await deps.reason<AudienceHypothesisModelOutput>({ step: "audiences", version: "audience-hypothesis-v2", prompt: AUDIENCE_HYPOTHESIS_SYSTEM_PROMPT, input: context, schema: AUDIENCE_HYPOTHESIS_OUTPUT_SCHEMA,
       validate: (value) => {
         const output = value as AudienceHypothesisModelOutput
         const errors = output.segments.length < 1 || output.segments.length > 5 ? ["Return 1–5 materially distinct segments"] : []
@@ -128,7 +140,7 @@ export async function advanceDiscovery(session: DiscoverySession, deps: Discover
     // A separate durable checkpoint within the existing profiles lease. A retry of
     // communication profiles must not repeat a successful buyer analysis.
     if (deps.researchDecisions && !p.buyerResearch) {
-      const input = makeBuyerInput(p, context.audiences)
+      const input = {...makeBuyerInput(p, context.audiences),...(p.marketReview ? {marketReview:p.marketReview}:{})}
       p.buyerResearch = await deps.reason<BuyerResearch>({
         step: "buyer_decision", version: "buyer-decision-v1", prompt: BUYER_PROMPT, input, schema: BUYER_SCHEMA,
         validate: value => validateBuyerResearch(value as BuyerResearch, input),

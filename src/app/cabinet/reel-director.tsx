@@ -16,7 +16,7 @@ export type ReelItem=Memory & {
   costUsd:number|null; failure:string|null; audio:boolean|null; chargedCredits:number
   inspection:"queued"|"running"|"done"|"failed"|"unknown"|null; inspectionNote:string|null
 }
-type Budget={availableCredits:number;periodEnd:string;continues:boolean}
+type Budget={reserve?:{total:number;usingCurrent:boolean};availableCredits:number;periodEnd:string;continues:boolean}
 type WeeklyBrief={id:string;title:string;concept:string;date:string}
 export type ReelSnapshot=Profile & {weekly?:WeeklyBrief[];available?:string[];concepts:Brief[];items:ReelItem[];budget:Budget|null}
 type Command=({action:"profile"} & Profile) | ({action:"feedback";id:string} & Memory)
@@ -250,12 +250,12 @@ function Result({row,brand,disabled,send,canPay,budget,images}:{images:string[];
     </details>
     {row.direction&&(row.state==="script"?<>
       <Script direction={row.direction}/>
-      {budget&&budget.availableCredits<VIDEO_10S_CREDITS&&<p role="status">
-        ვიდეოს შესაქმნელად კიდევ {VIDEO_10S_CREDITS-budget.availableCredits} კრედიტი გჭირდება. სცენარი შენახულია.
+      {budget&&budget.availableCredits<(budget.reserve?.total??0)+VIDEO_10S_CREDITS&&<p role="status">
+        ვიდეოს შესაქმნელად კიდევ {VIDEO_10S_CREDITS+(budget.reserve?.total??0)-budget.availableCredits} კრედიტი გჭირდება. სცენარი შენახულია.
         {" "}{budget.continues?"კრედიტები განახლდება":"გამოწერის გაგრძელების შემთხვევაში კრედიტები განახლდება"} {date.format(new Date(budget.periodEnd))} (თბილისის დრო).
       </p>}
       {needsImages&&<References images={images} ids={ids} pick={pick} disabled={disabled}/>}
-      <Approve key={ids.join()} blocked={missing||!canPay||!budget||budget.availableCredits<VIDEO_10S_CREDITS} action="render"
+      <Approve key={ids.join()} blocked={missing||!canPay||!budget||budget.availableCredits<(budget.reserve?.total??0)+VIDEO_10S_CREDITS} action="render"
         confirm={()=>send({action:"render",id:row.id,approve:true,credits:VIDEO_10S_CREDITS,...(needsImages?{photoIds:ids}:{})})}/>
     </>:<details className="reel-fold"><summary>სცენარი და ხმა</summary><Script direction={row.direction}/></details>)}
     {row.flowPrompt&&<Flow prompt={row.flowPrompt}/>}
@@ -345,7 +345,12 @@ function Workspace(props:Props){
     <div className="reel-row">
       <div><h2 id={heading}>ვიდეოებისა და რილსების რეჟისორი</h2>
         <small>10 წამი · 9:16 · {VIDEO_10S_CREDITS} კრედიტი · ვიდეო ავტომატურად არ გამოქვეყნდება.</small>
-        {data&&!stale&&<small>{data.budget?`საერთო ბალანსზე ხელმისაწვდომია ${data.budget.availableCredits} კრედიტი.`:"ბალანსი მიუწვდომელია. განაახლე სტატუსი."}</small>}
+        {data&&!stale&&data.budget?.reserve&&data.budget.reserve.total>0&&<p role="status">
+          პერიოდის ბოლომდე ილუსტრაციებისთვის {data.budget.reserve.total} კრედიტს ვინარჩუნებთ.
+          {data.budget.reserve.usingCurrent&&" წინა კვირების ისტორია არ გვაქვს. დაუგეგმავი დღეები არსებული გეგმით შევაფასეთ."}
+          {data.budget.availableCredits<data.budget.reserve.total+VIDEO_10S_CREDITS&&" ვიდეოს შექმნა დროებით შეჩერებულია. შეგიძლიათ შეავსოთ ბალანსი."}
+        </p>}
+      {data&&!stale&&<small>{data.budget?`საერთო ბალანსზე ხელმისაწვდომია ${data.budget.availableCredits} კრედიტი.`:"ბალანსი მიუწვდომელია. განაახლე სტატუსი."}</small>}
       </div>
       <button className="cab-tool" type="button" disabled={saving} onClick={()=>void request()}>სტატუსის განახლება</button>
     </div>

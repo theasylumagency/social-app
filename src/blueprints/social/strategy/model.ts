@@ -6,7 +6,9 @@ export const REVISION_REASONS = ["founderFeedback", "performanceEvidence", "busi
 export type RevisionReason = typeof REVISION_REASONS[number]
 export type SocialPresence = "active" | "infrequent" | "empty" | "notFound" | "unknown"
 export type ReconSource = { publicLanguages?: PublicLanguages; channel: string; url: string | null; capturedAt: string; text: string; availability: "accessible" | "notFound" | "unknown" }
+export type ChannelAudience = { channel: string; audience: string }
 export type SocialStrategyProposal = {
+  weeklyBrief?: { week: string; goal: string; audience: string; byChannel: ChannelAudience[] }
   objective: string; rationale: string; horizon: string
   reconnaissance: { channel: string; status: SocialPresence; observation: string; sourceUrl: string | null; excerpt: string | null }[]
   channels: { channel: string; action: "continue" | "activate" | "add" | "deprioritize" | "doNotUse"; role: string; reason: string; languageEvidence?: LanguageEvidence }[]
@@ -22,6 +24,7 @@ export type WeekEvidence = {
   execution: string[]; unknowns: string[]; businessContext: string
 }
 export type StrategyPayload = {
+  council?: import("./council").StrategyCouncil
   basis: BrandDossier; sources: ReconSource[] | null; proposal: SocialStrategyProposal | null
   previousProposal: SocialStrategyProposal | null; reason: RevisionReason | null; comment: string
   approvedAt: string | null

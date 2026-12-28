@@ -1,0 +1,129 @@
+import test from "node:test"
+import assert from "node:assert/strict"
+import {advanceEditorial,advanceScreenplay,editorialFormats,validateChannelDecision,type DeskRole} from "../src/application/weekly-planning/editorial"
+import {advanceTeam,finishTeam,pendingTeamTasks} from "../src/application/weekly-planning/team"
+import {advancePostSchedule,writePost} from "../src/application/weekly-planning/posts"
+import {editorialSummary,type ChannelDecision,type Placement} from "../src/blueprints/social/weekly-planning/editorial"
+import {emptyPosts,type PostChannel} from "../src/blueprints/social/weekly-planning/posts"
+import {validateSchema} from "../src/blueprints/social/brand-discovery/validation"
+import {IDEA_CHECKS} from "../src/blueprints/social/ideas/review"
+import type {BrandModelCall,BrandReasoner} from "../src/infrastructure/models/brand-reasoning"
+import {completePlanningFixture,planningFixture} from "./weekly-planning-fixture"
+import {copyFixture,scheduleFixture} from "./weekly-posts-fixture"
+
+const base:Placement={concept:"აიღეთ ერთი სამუშაო ფოტო და აჩვენეთ ზუსტი დეტალი.",directionKey:"d1",purpose:"interest",
+  signal:"რამდენი მკითხველი დასვამს საკუთარ კითხვას?",reaction:"დასვას საკუთარი კითხვა",date:"2026-09-12",producer:"photographer",
+  format:"image",share:null,ideaKey:"i1"}
+const answer=(posts:Placement[],reason:string):ChannelDecision=>({role:"გაცნობა",reason,posts})
+const video:Placement={...base,format:"reel",producer:"video",date:"2026-09-10",concept:"საკუთარი ნივთის ერთი ფუნქცია მოძრაობაში",ideaKey:null}
+const privateNote="მეტი ვიდეო მინდა"
+const noBudget=(v:unknown)=>{
+  assert.doesNotMatch(JSON.stringify(v),/availableCredits|illustrationReserve|videoCredits|renewalAt|prior-private|plannedVideoCredits|forecastFromPlan/)
+}
+const reason=(fn:(call:BrandModelCall)=>unknown):BrandReasoner=>async <T,>(call:BrandModelCall)=>{
+  noBudget(call.input)
+  const result=fn(call)
+  assert.deepEqual(validateSchema(result,call.schema),[],call.step)
+  assert.deepEqual(call.validate?.(result)??[],[],call.step)
+  return result as T
+}
+
+test("weekly editor alone sees the note. Specialists work independently, reply only when addressed, own their dates and scripts go to video",async()=>{
+  const run=await completePlanningFixture(await planningFixture())
+  const p=run.payload, proposal=p.socialStrategy!.payload.proposal!
+  p.priority=privateNote
+  p.production={aiVideo:true,instagramVideoStory:true,availableCredits:130,renewalAt:null,renewalConfirmed:false,
+    deferred:[{title:"prior-private",goal:"private",renewalAt:null,fallback:"never"}]}
+  proposal.channels.push({channel:"linkedin",action:"add",role:"პროფესიული რჩევა",reason:"მესაკუთრეები"})
+  proposal.weeklyBrief={week:run.week,goal:p.objective!.objective,audience:"ბიზნესის მფლობელები",byChannel:[{channel:"instagram",audience:"ხელოსნები"}]}
+  let state=emptyPosts()
+  const calls:string[]=[]
+  const model=(role:DeskRole)=>reason(call=>{
+    const text=JSON.stringify(call.input)
+    assert.equal(text.includes(privateNote),role==="editor")
+    calls.push(call.step)
+    switch(call.step) {
+      case "weekly_editor_brief":
+        assert.notEqual(call.validate?.({creative:privateNote,channels:{facebook:"fb",instagram:"ig",linkedin:"li"}}).length,0)
+        return {creative:"კადრის ფიქრი",channels:{facebook:"fb",instagram:"ig",linkedin:"li"}}
+      case "creative_director":
+        assert.match(text,/from-bank/)
+        return {ideas:[{title:"ფოტო",concept:"ერთი დეტალი",condition:null},{title:"მეორე",concept:"სხვადასხვა ხედი",condition:null}]}
+      case "channel_facebook_first":
+        return answer([base],"first-facebook-plan")
+      case "channel_instagram_first":
+        assert.doesNotMatch(text,/first-facebook-plan/); assert.match(text,/ხელოსნები/)
+        return answer([{...base,producer:"illustrator",date:"2026-09-08"}],"first-instagram-plan")
+      case "channel_linkedin_first":
+        assert.doesNotMatch(text,/first-facebook-plan|first-instagram-plan/)
+        return answer([],"ამ კვირაში პროფესიული თემის საჭიროება არ გვაქვს.")
+      case "director_discussion":return {facebook:"სხვა მოქმედებაც შეიძლება გამოჩნდეს",instagram:null,linkedin:null}
+      case "weekly_editor_coordinate":return {facebook:{mandatory:"მოამზადეთ დამატებით ერთი ვიდეო",suggestion:null},instagram:{mandatory:null,suggestion:null},linkedin:{mandatory:null,suggestion:null}}
+      case "channel_facebook_reply":
+        assert.doesNotMatch(text,/first-instagram-plan/)
+        assert.match(text,/მოამზადეთ დამატებით/)
+        return answer([base,video],"ავტორის პასუხი")
+      case "weekly_editor_confirm":return {result:"დამატებულია ერთი რილსი.",comparison:"ვიდეო გაიზარდა ნულიდან ერთამდე.",unresolved:null}
+    }
+    throw Error(call.step)
+  })
+  for(let i=0;i<12&&!state.channelPlan;i++){
+    await advanceEditorial(run,state,model,async()=>["from-bank"])
+    state=JSON.parse(JSON.stringify(state))
+  }
+  assert.deepEqual(calls,["weekly_editor_brief","creative_director","channel_facebook_first","channel_instagram_first","channel_linkedin_first","director_discussion","weekly_editor_coordinate","channel_facebook_reply","weekly_editor_confirm"])
+  assert.deepEqual(state.channelPlan!.channels.map(c=>c.count),[2,1,0])
+  assert.equal(state.editorial!.reserve?.[0]?.title,"მეორე")
+  assert.equal(state.editorial!.first.facebook!.posts.length,1)
+  assert.equal(editorialSummary(state).join("").includes(privateNote),false)
+  const team=state.team!
+  assert.deepEqual(pendingTeamTasks(team).map(t=>t.stage),["check","check","check"])
+  const completed=await advanceTeam(team,{brandId:run.brandId,week:run.week,directions:p.directions,objective:p.objective,production:p.production},
+    ()=>reason(call=>{assert.doesNotMatch(JSON.stringify(call.input),/მეტი ვიდეო მინდა/);return {checks:IDEA_CHECKS,claims:[],findings:[]}}),
+    async()=>true)
+  assert.equal(completed,true)
+  finishTeam(team,state,true)
+  const render=reason(call=>{
+    const input=call.input as {decisions:Record<string,{format:"image"|"reel";producer:string;dayOffset:number}>}
+    assert.doesNotMatch(JSON.stringify(input),/მეტი ვიდეო მინდა/)
+    const schedule=scheduleFixture()
+    schedule.posts=Object.entries(input.decisions).map(([key,row],i)=>{
+      const post=schedule.posts[i]!,channel:PostChannel=key==="c3"?"instagram":"facebook"
+      post.channels=[{channel,reason:"გაცნობა"}]
+      post.format=row.format
+      if(post.format==="reel")post.visual={kind:"video",source:"illustrative",description:"ნივთის მოძრაობა",frames:["კადრი"],aspectRatio:"9:16"}
+      if(row.producer==="photographer")post.visual.kind="photo"
+      post.creativeDirectionKey=key
+      post.directionKey="d1"
+      post.dayOffset=row.dayOffset
+      post.videoFallback=null
+      post.consideration={readerInterest:"ფუნქციის გაცნობა",purchaseStep:null,series:null,boost:{decision:"observe",signal:base.signal,study:null,reason:"ინტერესი"}}
+      return post
+    })
+    return schedule
+  })
+  assert.equal(await advancePostSchedule(run,render,state),null)
+  state.outline=await advancePostSchedule(run,render,state)
+  assert.deepEqual(state.outline!.posts.map(p=>p.dayOffset),[1,3,5])
+  assert.deepEqual(state.outline!.posts.map(p=>p.visual.producer),["illustrator","video","photographer"])
+  const screenplay={script:"სიტყვა",onScreenText:[],treatment:"რეალური კადრი"}
+  assert.ok(await advanceScreenplay(run,state,reason(call=>{assert.equal(call.step,"video_script_p2");return screenplay})))
+  assert.equal(await advanceScreenplay(run,state,reason(()=>{throw Error()})),false)
+  await writePost(run,state,"p2",reason(call=>{
+    const copy=copyFixture();copy.variants.length=1
+    assert.deepEqual((call.input as {screenplay:unknown}).screenplay,screenplay)
+    assert.ok(call.validate?.(copy).length)
+    copy.variants[0]!.script=screenplay.script
+    return copy
+  }))
+})
+
+test("only a binary video pause changes the specialist's choices, with separate support for reels and video posts",()=>{
+  for(const channel of ["facebook","instagram","linkedin"] as const){
+    assert.ok(editorialFormats(channel,false,true).includes("video"))
+    assert.equal(editorialFormats(channel,false,true).includes("reel"),channel!=="linkedin")
+    assert.ok(!editorialFormats(channel,true,true).some(f=>["reel","video_story","video"].includes(f)))
+  }
+  assert.ok(validateChannelDecision(answer([{...base,producer:"video"}],"გაცნობა"),null).length)
+  assert.ok(validateChannelDecision(answer([base],"გაცნობა"),0).length)
+})

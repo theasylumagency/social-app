@@ -225,12 +225,19 @@ test("shortfall defers the brief without borrowing and a real top-up resumes it 
   assert.deepEqual(calls,{director:0,renderer:0})
   await addVisualCredits(pool,access,{reason:"credit_purchase",delta:VIDEO_10S_CREDITS,grantKey:"purchased"})
   await pool.query("UPDATE weekly_video_production SET check_after=now()-interval '1 second'")
+  // The video alone fits, but its replacement would be unprotected.
+  const reserve=(await nextWeek())!.illustrationReserve!
+  assert.ok(reserve>0)
+  assert.equal(await dispatch(),false)
+  assert.equal((await wallet()).reservedCredits,0)
+  await addVisualCredits(pool,access,{reason:"credit_purchase",delta:reserve,grantKey:"illustrations"})
+  await pool.query("UPDATE weekly_video_production SET check_after=now()-interval '1 second'")
   assert.equal(await dispatch(),true)
   assert.equal(await tick(),true)
   assert.deepEqual(await debits(),[])
   assert.equal(await tick(),true)
   assert.deepEqual(await debits(),[-VIDEO_10S_CREDITS])
-  assert.equal((await wallet()).availableCredits,0)
+  assert.equal((await wallet()).availableCredits,reserve)
   assert.equal((await nextWeek())?.deferred,undefined)
 })
 

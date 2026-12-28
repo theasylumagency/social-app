@@ -127,6 +127,17 @@ test("weekly outlines: ownership, versioned edits, archive and review",{skip:!pr
     assert.deepEqual(saved?.plan?.items.map(i=>[i.date,i.channel]),[["2026-12-18","instagram"],["2026-12-18","facebook"]])
     assert.equal((await week())?.version,saved?.version)
     assert.equal((await week())?.changes.length,1)
+    // A reviewed studio plan replaces the generic suggestion in the calendar
+    // without creating another cabinet approval or claiming publication.
+    const fromTeam={editorial:{confirmation:{result:"შედეგი"}},outline:{summary:"შეჯამება",cadenceReason:"მიზანი",channelReason:"არხი",
+      posts:[{title:"გუნდის არჩევანი",format:"text",channels:[{channel:"facebook"}],dayOffset:4,why:"ერთი დეტალი"}]}}
+    await pool.query("UPDATE weekly_planning_runs SET status='approved' WHERE id=$1",[id])
+    await pool.query("UPDATE weekly_post_batches SET step='ready',approved_at=now(),approved_by_user_id='u',payload=$2 WHERE run_id=$1",[id,fromTeam])
+    const adopted=await week()
+    assert.equal(adopted?.accepted,true)
+    assert.deepEqual(adopted?.plan?.items.map(i=>i.title),["გუნდის არჩევანი"])
+    assert.equal(adopted?.changes.length,1)
+    assert.deepEqual(adopted?.published,[])
   })
   await pool.query("UPDATE sandbox_checkouts SET cycle_end=now()")
   assert.equal(await run(),null)

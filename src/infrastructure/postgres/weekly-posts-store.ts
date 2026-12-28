@@ -20,7 +20,7 @@ export async function beginWeeklyPosts(pool: Pool, ownerId: string, runId: strin
     await c.query("BEGIN")
     const r = await c.query(`SELECT r.id FROM weekly_planning_runs r WHERE ${access} AND ${draftOperation(ownerId).sql} AND r.id=$2 AND r.version=$3 AND r.status IN ('ready','approved') AND NOT EXISTS(SELECT 1 FROM weekly_planning_runs n WHERE n.brand_id=r.brand_id AND n.week_start=r.week_start AND n.version>r.version) FOR UPDATE`, [ownerId, runId, version, ...draftOperation(ownerId).params])
     if (!r.rowCount) throw Error("მხოლოდ მიმდინარე დასრულებული გეგმის პოსტების მომზადებაა შესაძლებელი.")
-    if (typeof retry !== "object") await c.query("INSERT INTO weekly_post_batches(run_id,status,step,payload) VALUES($1,'queued','outline',$2::jsonb) ON CONFLICT(run_id) DO NOTHING", [runId, JSON.stringify(emptyPosts())])
+    if (typeof retry !== "object") await c.query("INSERT INTO weekly_post_batches(run_id,status,step,payload) VALUES($1,'queued','outline',$2::jsonb) ON CONFLICT(run_id) DO NOTHING", [runId, JSON.stringify({...emptyPosts(),...(studioBrand()&&!freeGrant()?{studioReview:true}:{})})])
     if (studioBrand() && !freeGrant() && !retry) {
       // Reuse the durable F1 outline, including all receipts and conditions.
       await c.query(`UPDATE weekly_post_batches SET status='queued', step='writing',
@@ -52,10 +52,11 @@ export async function beginWeeklyPosts(pool: Pool, ownerId: string, runId: strin
 }
 export async function claimWeeklyPosts(pool: Pool, ownerId: string, runId: string) {
   const token = randomUUID()
-  const rows = await pool.query<Row>(`UPDATE weekly_post_batches p SET status='running',lease_token=$3,lease_until=now()+interval '${OPERATOR_LEASE_MS} milliseconds',updated_at=now() FROM weekly_planning_runs r WHERE r.id=p.run_id AND ${access} AND ${draftOperation(ownerId).sql} AND r.id=$2 AND r.status IN ('ready','approved') AND NOT EXISTS(SELECT 1 FROM weekly_planning_runs n WHERE n.brand_id=r.brand_id AND n.week_start=r.week_start AND n.version>r.version) AND EXISTS(SELECT 1 FROM auth_user u WHERE u.id=$1 AND u."emailVerified"=true) AND (p.status='queued' OR (p.status='running' AND p.lease_until<now())) RETURNING p.*`, [ownerId, runId, token, ...draftOperation(ownerId).params])
+  const rows = await pool.query<Row>(`UPDATE weekly_post_batches p SET status='running',lease_token=$3,lease_until=now()+interval '${OPERATOR_LEASE_MS} milliseconds',updated_at=now() FROM weekly_planning_runs r WHERE r.id=p.run_id AND ${access} AND ${draftOperation(ownerId).sql} AND r.id=$2 AND r.status IN ('ready','approved') AND NOT EXISTS(SELECT 1 FROM weekly_planning_runs n WHERE n.brand_id=r.brand_id AND n.week_start=r.week_start AND n.version>r.version) AND EXISTS(SELECT 1 FROM auth_user u WHERE u.id=$1 AND u."emailVerified"=true) AND p.payload->>'studioPause' IS DISTINCT FROM 'true' AND (p.status='queued' OR (p.status='running' AND p.lease_until<now())) RETURNING p.*`, [ownerId, runId, token, ...draftOperation(ownerId).params])
   return rows.rows[0] ? { batch: fromRow(rows.rows[0]), token } : null
 }
 export async function saveWeeklyPosts(pool: Pool, runId: string, token: string, payload: PostsPayload, step: PostsBatch["step"]) {
+  if (payload.studioReview && !payload.studioReviewed && step==="writing" && payload.outline && !payload.outlineOnly) payload.studioPause=true
   const r = await pool.query("UPDATE weekly_post_batches SET payload=$3::jsonb,step=$4,status=$5,lease_token=NULL,lease_until=NULL,error=NULL,updated_at=now() WHERE run_id=$1 AND lease_token=$2 RETURNING run_id", [runId, token, JSON.stringify(payload), step, step === "ready" || payload.outlineOnly ? "ready" : "queued"])
   return !!r.rowCount
 }
@@ -128,17 +129,38 @@ export async function mutatePostAsset(pool: Pool, ownerId: string, runId: string
 }
 
 /** Read only earlier versions for the same authorized brand. Recalled text is never a source of facts. */
-export async function priorBank(pool: Pool, ownerId: string, brandId: string, runId: string) {
+export async function priorBank(pool: Pool, ownerId: string, brandId: string, runId: string, priorWeeksOnly=false) {
   const rows = await pool.query<{bank: NonNullable<PostsPayload["ideaBank"]>; selected: string[] | null}>(`
     SELECT p.payload->'ideaBank' bank, ARRAY(SELECT post->>'creativeDirectionKey'
       FROM jsonb_array_elements(p.payload#>'{outline,posts}') post WHERE post->>'creativeDirectionKey' IS NOT NULL) selected
     FROM weekly_planning_runs r JOIN weekly_post_batches p ON p.run_id=r.id
     JOIN weekly_planning_runs cur ON cur.id=$3 AND cur.brand_id=r.brand_id AND cur.owner_user_id=r.owner_user_id
     WHERE ${access} AND r.brand_id=$2 AND (r.week_start,r.version)<(cur.week_start,cur.version)
+    AND (NOT $4::boolean OR (r.week_start<cur.week_start AND r.status IN ('approved','ready') AND p.status='ready'))
     AND jsonb_typeof(p.payload->'ideaBank')='array'
-    ORDER BY r.week_start DESC, r.version DESC`,[ownerId, brandId, runId])
+    ORDER BY r.week_start DESC, r.version DESC`,[ownerId, brandId, runId,priorWeeksOnly])
   return {
     history:rows.rows.flatMap(r=>r.bank),
     usedIds:rows.rows.flatMap(r=>r.bank.filter(b=>r.selected?.includes(b.key)).map(b=>b.id)),
   }
+}
+
+/** Saved unused concepts belong to this owner and brand. A new attempt for
+ * the same week must not be primed by abandoned or superseded attempts. */
+export async function priorEditorialIdeas(pool:Pool,ownerId:string,brandId:string,runId:string) {
+  const result=await pool.query<{ideas:unknown[]; week:string}>(`SELECT DISTINCT ON (r.week_start)
+      r.week_start::text AS week, p.payload#>'{editorial,reserve}' AS ideas
+    FROM weekly_planning_runs r JOIN weekly_post_batches p ON p.run_id=r.id
+    JOIN weekly_planning_runs cur ON cur.id=$3 AND cur.brand_id=r.brand_id AND cur.owner_user_id=r.owner_user_id
+    WHERE ${access} AND r.brand_id=$2 AND r.week_start<cur.week_start
+      AND r.status IN ('ready','approved') AND p.status='ready'
+      AND jsonb_typeof(p.payload#>'{editorial,reserve}')='array'
+    ORDER BY r.week_start DESC,r.version DESC LIMIT 12`,[ownerId,brandId,runId])
+  const fresh=result.rows.flatMap(row=>row.ideas.map(idea=>({week:row.week,idea})))
+  const archived=await priorBank(pool,ownerId,brandId,runId,true)
+  const used=new Set(archived.usedIds)
+  const historic=archived.history.filter(i=>i.brandId===brandId && !i.archivedAt && !used.has(i.id)
+    && i.verdict.state!=="blocked" && i.verdict.state!=="in_review")
+    .map(i=>({concept:i.raw,condition:"გადაამოწმე ხელახლა. ამ ჩანაწერს ფაქტის დადასტურება არ შეუძლია."}))
+  return [...fresh,...historic].slice(0,40)
 }

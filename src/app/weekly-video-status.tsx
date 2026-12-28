@@ -23,7 +23,7 @@ function progress(task: VideoTask) {
 export function WeeklyVideoStatus({motion,count,brand,approved}:{
   motion?:VideoOverview | undefined; count:number; brand:string; approved:boolean
 }) {
-  if (!motion || (!count && !motion.tasks.length && !motion.production.deferred?.length)) return null
+  if (!motion || (!motion.production.videoPaused && !count && !motion.tasks.length && !motion.production.deferred?.length)) return null
   const { production:cap, tasks }=motion
   const price=videoCost(count), balance=cap.availableCredits
   return <section className="wk-sub wp-notice" aria-label="ვიდეოების წარმოება">
@@ -33,8 +33,11 @@ export function WeeklyVideoStatus({motion,count,brand,approved}:{
       <p>კრედიტები წარმოების დაწყებისას დაიჯავშნება და მხოლოდ მზა ვიდეოზე ჩამოგეჭრებათ. გამოქვეყნებას ცალკე თანხმობა სჭირდება.</p>
     </>}
     {balance!==null&&<p>ხელმისაწვდომია {balance} კრედიტი ყველა ბრენდისთვის.</p>}
-    {!approved && balance!==null && price>balance &&
-      <p>ამ გეგმისთვის გვაკლია {price-balance} კრედიტი. {renewalText(cap.renewalAt,cap.renewalConfirmed)} ბალანსის შევსებამდე გადაიდება მხოლოდ ის ვიდეოები, რომლებისთვისაც კრედიტები არ გვეყოფა.</p>}
+    {!!cap.illustrationReserve&&<p>ილუსტრაციებისთვის და ვიდეოების შესაძლო ჩანაცვლებისთვის საჭიროა {cap.illustrationReserve} კრედიტი. ეს თანხა ბალანსიდან არ ჩამოიჭრება.
+      {cap.forecastFromPlan&&" ისტორიის გარეშე დარჩენილი დღეები მიმდინარე გეგმით შევაფასეთ."}</p>}
+    {cap.videoPaused&&<p role="status">ამ კვირაში ვიდეოს შექმნა დროებით შეჩერებულია, რომ ილუსტრაციებისთვის კრედიტები დაგვრჩეს. {renewalText(cap.renewalAt,cap.renewalConfirmed)} სურვილის შემთხვევაში შეგიძლიათ შეავსოთ ბალანსი.</p>}
+    {!approved && balance!==null && price>0 && price+(cap.illustrationReserve??0)>balance &&
+      <p>ამ გეგმისთვის გვაკლია {price+(cap.illustrationReserve??0)-balance} კრედიტი. {renewalText(cap.renewalAt,cap.renewalConfirmed)} ბალანსის შევსებამდე გადაიდება მხოლოდ ის ვიდეოები, რომლებისთვისაც კრედიტები არ გვეყოფა.</p>}
     {tasks.some(needsPhotos)&&<p><a href="/cabinet?tab=content#reel-director">ფოტოების არჩევა ვიდეოების რეჟისორთან →</a> შეამოწმეთ, რომ არჩეულია ამ გეგმის ბრენდი.</p>}
     {tasks.some(t=>t.state==="waiting"&&t.referenceCount>0)&&<p>თუ ბალანსი პოსტისთვის დანიშნული დღის ბოლომდე შეივსება, დადასტურებული ფოტოებით ვიდეოს მომზადება ავტომატურად გაგრძელდება. ვადაგასულ ვიდეოზე კრედიტები აღარ დაიხარჯება.</p>}
     {!!cap.deferred?.length&&<details>

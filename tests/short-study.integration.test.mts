@@ -51,7 +51,7 @@ test("the short study ends with a post, resumes without paying twice and leaves 
     assert.ok(again)
     await runFreeResearch(pool, again)
     assert.deepEqual(steps(), ["study_post", "study_editor"])
-    assert.deepEqual(requests.map(r => r.model), ["gpt-6.3-astra", "gpt-6.2-sol"])
+    assert.deepEqual(requests.map(r => r.model), ["gpt-6.3-astra", "gpt-6.3-astra"])
   })
   await t.test("the report holds buyers, grounded competitors, a strategy and one edited post, without a week", async () => {
     const study = await getFreeStudy(pool, "first"), result = study?.result
@@ -101,7 +101,10 @@ test("the short study ends with a post, resumes without paying twice and leaves 
     assert.equal(body.strategy.status, "proposed")
     assert.equal(work.length, 1)
     await work[0]!()
-    assert.deepEqual(steps().slice(0, 1), ["audiences"])
+    assert.equal(steps()[0], "market_review")
+    assert.equal(requests[0]!.model,"gpt-6.3-astra")
+    assert.deepEqual(JSON.parse(requests[0]!.input).previousLeads,
+      study.result!.short!.competitors.map(({name,url})=>({name,url})))
     const week = await cabinetWeek(pool, "first", study.brandId!, currentWeek(), { action: "read" })
     assert.ok(week)
     assert.ok(week.plan)

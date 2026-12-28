@@ -1,3 +1,5 @@
+import { adviseStrategy, DIRECTOR_PROMPT, directorSchema } from "../blueprints/social/strategy/council"
+import { hasDraftSubscription } from "../infrastructure/postgres/studio-access"
 import { creativeProduction } from "../blueprints/social/weekly-planning/production"
 import { productionForWeek } from "../infrastructure/postgres/weekly-video-store"
 import { currentWeek } from "../application/dashboard/model"
@@ -11,7 +13,7 @@ import { STRATEGY_SCHEMA, validateStrategyProposal, type SocialStrategyProposal 
 import { SOCIAL_STRATEGY_PROMPT } from "../blueprints/social/strategy/prompt"
 import { STUDY_STRATEGY_PROMPT } from "../blueprints/social/study/prompts"
 import { createBrandReasoner } from "../infrastructure/models/brand-reasoning"
-import { modelFailure, studyModel } from "../infrastructure/models/runtime-policy"
+import { modelFailure, studyModel, OPERATOR_LEASE_MS, DEFAULT_ROLE_MODEL } from "../infrastructure/models/runtime-policy"
 
 /** The short study brings its own buyers and competitors. It has no weekly plan,
  * communication profiles or envelope, so the paid prompt does not apply to it. */
@@ -32,26 +34,51 @@ export async function runSocialStrategy(pool: Pool, ownerId: string, id: string,
       const saved = await pool.query("UPDATE social_strategies SET payload=$3::jsonb WHERE id=$1 AND lease_token=$2 AND lease_until>now()", [id, token, JSON.stringify(p)])
       if (!saved.rowCount) return
     }
-    const reason = createBrandReasoner(async (run) => { await pool.query("INSERT INTO social_strategy_model_runs(id,strategy_id,payload) VALUES($1,$2,$3::jsonb)", [run.id, id, JSON.stringify(run)]) }, study ? studyModel("strategy") : { model: process.env.OPENAI_PLANNING_MODEL?.trim() || "gpt-5.6-terra", reasoningEffort: "low" })
+    const reason = createBrandReasoner(async (run) => { await pool.query("INSERT INTO social_strategy_model_runs(id,strategy_id,payload) VALUES($1,$2,$3::jsonb)", [run.id, id, JSON.stringify(run)]) }, study ? studyModel("strategy") : { model: process.env.OPENAI_PLANNING_MODEL?.trim() || DEFAULT_ROLE_MODEL, reasoningEffort: "low" })
     const weeks = await readPrivatePlanningReviews(pool, ownerId, s.brandId)
     const languages = languageEvidence(p.sources, weeks, p.basis.payload.input.language)
     const socialSources = p.sources.map(({ channel,url,capturedAt,text,availability }) => ({ channel,url,capturedAt,text,availability }))
     const production = study ? undefined : await productionForWeek(pool, ownerId, s.brandId, currentWeek())
-    const proposal = await reason<SocialStrategyProposal>({
+    const week = currentWeek()
+    const context = {
+      ...creativeProduction(production),
+      ...(p.basis.payload.marketReview ? {marketReview:p.basis.payload.marketReview} : {}),
+      ...commercialContext(p.basis.payload), brand: p.basis.payload.understanding,
+      audiences: p.basis.payload.landscape, envelope: p.basis.payload.envelope, socialSources,
+      languageEvidence: languages, accountModes: accountModes(weeks, languages, week),
+      evidence: modelWeeks(weeks), week,
+    }
+    // A checkpoint is conditional on the same live lease, owner, and paid brand.
+    // No stale callback may write to a rolled-back or reassigned job.
+    const checkpoint = async () => {
+      if (!await hasDraftSubscription(pool, ownerId, s.brandId)) throw Error("MODEL_LOST_LEASE")
+      const saved = await pool.query(`UPDATE social_strategies SET payload=$3::jsonb,
+        lease_until=now()+($4*interval '1 millisecond'), updated_at=now()
+        WHERE id=$1 AND lease_token=$2 AND lease_until>now() AND status='running'
+          AND brand_id=$5 AND owner_user_id=$6`,
+        [id,token,JSON.stringify(p),OPERATOR_LEASE_MS,s.brandId,ownerId])
+      if (!saved.rowCount) throw Error("MODEL_LOST_LEASE")
+    }
+    const council = study ? undefined : p.council
+    const growth = council && await adviseStrategy(reason, council, context, checkpoint)
+    const proposed = await reason<SocialStrategyProposal & {weeklyGoal?: string; spend?: string; reviewWhen?: string}>({
       step: "social_strategy", ...(study ? { version: "study-strategy-v3", prompt: STUDY_STRATEGY_PROMPT } : {
-        version: "social-strategy-v6", prompt: SOCIAL_STRATEGY_PROMPT +
-          "\nWhen motion is available, consider where video advances the objective. Leave individual dates, volume, execution and credit allocation to the weekly team."
+        version: council ? "strategic-director-v1" : "social-strategy-v6", prompt: SOCIAL_STRATEGY_PROMPT +
+          "\nWhen motion is available, consider where video advances the objective. Leave individual dates, volume and execution to the channel specialists." +
+          (council ? "\n" + DIRECTOR_PROMPT : "")
       }),
       input: study ? { ...study.input, socialSources: socialSources.map(s => ({ ...s, text: s.text.slice(0, 4000) })) } : {
-        ...creativeProduction(production),
-        ...commercialContext(p.basis.payload), brand: p.basis.payload.understanding,
-        audiences: p.basis.payload.landscape, envelope: p.basis.payload.envelope,
-        socialSources,
-        languageEvidence: languages, accountModes: accountModes(weeks, languages, currentWeek()), previousProposal: currentProposal(p.previousProposal), revisionReason: p.reason,
-        founderComment: p.comment, evidence: modelWeeks(weeks),
+        ...context, previousProposal: currentProposal(p.previousProposal), revisionReason: p.reason,
+        founderComment: p.comment, ...(council ? {council} : {}),
       },
-      schema: STRATEGY_SCHEMA, validate: value => validateStrategyProposal(value as SocialStrategyProposal, p.sources!),
+      schema: council ? directorSchema(STRATEGY_SCHEMA) : STRATEGY_SCHEMA,
+      validate: value => validateStrategyProposal(value as SocialStrategyProposal, p.sources!),
     })
+    const {weeklyGoal, spend, reviewWhen, ...proposal} = proposed
+    if (council && growth && weeklyGoal && spend && reviewWhen) {
+      council.decision = {spend,reviewWhen}
+      proposal.weeklyBrief = {week, goal:weeklyGoal, audience:growth.audience, byChannel:growth.byChannel}
+    }
     p.proposal = attachLanguageEvidence(proposal, languages)
     await pool.query("UPDATE social_strategies SET status='proposed',payload=$3::jsonb,lease_token=NULL,lease_until=NULL,error=NULL,updated_at=now() WHERE id=$1 AND lease_token=$2 AND lease_until>now()", [id, token, JSON.stringify(p)])
   } catch (error) {

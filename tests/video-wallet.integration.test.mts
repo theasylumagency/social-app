@@ -65,7 +65,7 @@ test("video reservations serialize across brands, honor image holds, and never s
   const { pool, wallet, job, reserve, finish, leave } = await fixture(t)
   assert.equal(VIDEO_10S_CREDITS, 20)
   const budget = await readVideoBudget(pool, "pilot", first)
-  assert.deepEqual(budget,{availableCredits:600,includedCredits:600,purchasedCredits:0,quota:600,
+  assert.deepEqual(budget,{reserve:{total:0,forecast:0,planned:0,usingCurrent:false},availableCredits:600,includedCredits:600,purchasedCredits:0,quota:600,
     continues:true, periodEnd:(await wallet()).period!.end.toISOString()})
   assert.equal(await readVideoBudget(pool,"other",first),null)
   await leave(40)
@@ -140,4 +140,20 @@ test("a failed, superseded, deleted or timed-out video releases its hold without
   }
   assert.equal((await wallet()).history.filter(h=>h.reason==="video_success").length,0)
   assert.equal((await pool.query("SELECT 1 FROM sandbox_credit_orders")).rowCount,0)
+})
+
+test("a planned image on a second brand protects the shared wallet while two renders race",dbOnly,async t=>{
+  const {pool,job,reserve,wallet,leave}=await fixture(t)
+  await pool.query(`INSERT INTO cabinet_week_versions(owner_id,brand_id,week_start,source,reason,body,accepted)
+    SELECT 'pilot',$1,date_trunc('week',now() AT TIME ZONE 'Asia/Tbilisi')::date,'edited','test',
+      jsonb_build_object('items',jsonb_build_array(jsonb_build_object('date',to_char(now() AT TIME ZONE 'Asia/Tbilisi','YYYY-MM-DD'),'format','image'))),true`,[second])
+  const budget=await readVideoBudget(pool,"pilot",first)
+  assert.equal(budget!.reserve.planned,1)
+  const floor=budget!.reserve.total
+  await leave(floor+VIDEO_10S_CREDITS)
+  const [a,b]=await Promise.all([job(first),job(second)])
+  const attempts=await Promise.all([reserve(first,a),reserve(second,b)])
+  assert.equal(attempts.filter(Boolean).length,1)
+  assert.equal((await wallet()).availableCredits,floor)
+  assert.equal((await wallet()).reservedCredits,VIDEO_10S_CREDITS)
 })

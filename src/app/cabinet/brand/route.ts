@@ -1,3 +1,4 @@
+import { materialRequest } from "./materials"
 import { getReels,postReels } from "./reels"
 import { cabinetStudio } from "../../../infrastructure/postgres/cabinet-studio-store"
 import { cabinetInsights } from "../../../infrastructure/postgres/cabinet-insights-store"
@@ -24,6 +25,7 @@ import {GET as visualAsset} from "../../api/visuals/assets/route"
 import {POST as generate} from "../../api/visuals/generate/route"
 import {POST as attach} from "../../api/visuals/attach/route"
 export async function GET(request:Request){
+  if(new URL(request.url).searchParams.has("materials"))return materialRequest(request)
   if(new URL(request.url).searchParams.has("original")){
     const session=await currentSession()
     if(!session?.user.emailVerified)return new Response(null,{status:403})
@@ -37,6 +39,7 @@ export async function GET(request:Request){
 }
 
 export async function POST(request:Request){
+  if(new URL(request.url).searchParams.has("materials"))return materialRequest(request)
   if(new URL(request.url).searchParams.has("original")){
     const access=await authenticateAccountRequest(request)
     if(access.error)return access.error

@@ -1,5 +1,9 @@
+import { compareMarkets } from "../blueprints/social/brand-discovery/markets"
+import type { StudyCompetitor } from "../blueprints/social/study/model"
+import { studioBrand, freeGrant } from "../infrastructure/postgres/studio-access"
+import { ownerCorrection } from "../infrastructure/postgres/brand-materials-store"
 import { hasDraftSubscription as hasSubscription } from "../infrastructure/postgres/studio-access"
-import { MODEL_STAGE_RESERVE_MS, OPERATOR_WORKER_BUDGET_MS, modelFailure } from "../infrastructure/models/runtime-policy"
+import { DEFAULT_ROLE_MODEL, MODEL_STAGE_RESERVE_MS, OPERATOR_WORKER_BUDGET_MS, modelFailure } from "../infrastructure/models/runtime-policy"
 import type { Pool } from "pg"
 import type { DiscoveryStep } from "../blueprints/social/brand-discovery/model"
 import { advanceDiscovery } from "../application/brand-discovery/advance"
@@ -27,10 +31,28 @@ export async function runBrandDiscovery(pool: Pool, ownerId: string, id: string,
     if (!claim) return
     const { session, token } = claim
     try {
+      const paid = !!session.brandId && studioBrand()===session.brandId && !freeGrant()
+      const options = paid ? {model: process.env.OPENAI_BRAND_MODEL?.trim() || DEFAULT_ROLE_MODEL, ...models} : models
+      const reason = createBrandReasoner((run) => recordDiscoveryModelRun(pool, session, run), options)
       const next = await advanceDiscovery(session, {
         capture: captureBrandWebsite,
+        ...(session.brandId && session.step === "sources" ? {
+          correction: await ownerCorrection(pool, ownerId, session.brandId),
+        } : {}),
         researchDecisions: true,
-        reason: createBrandReasoner((run) => recordDiscoveryModelRun(pool, session, run), models),
+        reason,
+        ...(paid ? { market: async (payload,at)=>{
+          const prior=await pool.query<{leads:StudyCompetitor[]}>(`SELECT result#>'{short,competitors}' AS leads FROM free_studies
+            WHERE owner_id=$1 AND brand_id=$2 AND status='ready'`,[ownerId,session.brandId])
+          const leads=prior.rows[0]?.leads
+          const analyst=createBrandReasoner(run=>recordDiscoveryModelRun(pool,session,run),{model:process.env.OPENAI_BRAND_MODEL?.trim()||DEFAULT_ROLE_MODEL,reasoningEffort:"low"})
+          return compareMarkets(payload,analyst,Array.isArray(leads)?leads:[],at).catch(e=>{
+            // A missing lookup cannot authorize unsupported comparisons. A ledger
+            // failure is not a lookup failure and must stay visible to the worker.
+            if(modelFailure(e).kind==="unknown")throw e
+            return null
+          })
+        }} : {}),
       })
       if (!await finishDiscoveryStep(pool, session, token, next.payload, next.step) || next.step === "ready") return
     } catch (error) {

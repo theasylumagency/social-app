@@ -1,6 +1,7 @@
 "use client"
 
 import Image from "next/image"
+import { visualTeamPrompt } from "../../blueprints/social/weekly-planning/editorial"
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from "react"
 import type { PostAsset, PostOutline } from "../../blueprints/social/weekly-planning/posts"
 import type { VisualBalance, VisualGeneration } from "../../application/visuals/types"
@@ -39,7 +40,7 @@ export function VisualGenerationPanel({ runId, brandId, postKey, post, disabled,
 }) {
   const context = useContext(VisualsContext)
   const fieldId = useId()
-  const initialPrompt = (slot: number) => [post.title, post.visual.description, post.visual.frames[slot]].filter(Boolean).join("\n\n")
+  const initialPrompt = (slot: number) => [visualTeamPrompt[post.visual.producer ?? "none"], post.title, post.visual.description, post.visual.frames[slot]].filter(Boolean).join("\n\n")
   const [slot, setSlot] = useState(0)
   const [prompt, setPrompt] = useState(() => initialPrompt(0))
   const [busy, setBusy] = useState(false)

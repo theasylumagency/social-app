@@ -2,6 +2,7 @@ import {isPilotUser} from "../../lib/billing/orders"
 import { Usage } from "./usage"
 import { DraftVisuals } from "./draft-visuals"
 import { EditorialHistory } from "./editorial-history"
+import { BrandMaterials } from "./brand-materials"
 import { OriginalVideos } from "./original-videos"
 import { videoPilot } from "../../infrastructure/postgres/weekly-video-store"
 import "./original-videos.css"
@@ -202,6 +203,7 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
       {report&&editing&&<Portrait key={editing.id+report.evidence.observed} brandId={editing.id} siteState={editing.site_state} name={editing.name} notes={editing.notes}
         evidence={report.evidence} refresh={report.due||report.evidence.status==="checking"}/>}
 
+      {m&&editing&&!selected&&<BrandMaterials key={editing.id+"-materials"} brand={editing.id}/>}
       {m&&editing&&!selected&&videoPilot(user.id)&&<OriginalVideos key={editing.id+"-videos"} brand={editing.id} mode="brand"/>}
       {m&&editing&&!selected&&<WebsiteNote brand={editing} m={m} linked={!!ga.link}/>}
       {m&&mode!=="full"&&<details key={(editing?.id??"new")+(selected?.id??"")} className="portrait-fold" id="profile" open={!report||!!selected||!!query.issue||query.edit==="1"}>

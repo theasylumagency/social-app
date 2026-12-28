@@ -30,12 +30,12 @@ export function postChannels(run: PlanningRun, includePaused = false) {
 }
 
 export function postsContext(run: PlanningRun, retained?: PostSchedule["posts"]) {
-  const context = compilePlanningContext(run, retained)
+  const {userPriority:_priority,revisionNote:_revision,...context} = compilePlanningContext(run, retained)
   const focus = run.payload.focus
   const audienceKeys = focus ? [focus.primaryAudienceKey, ...focus.secondaryAudienceKeys] : context.audiences.map((a) => a.audienceKey)
   return { ...context,
     selectedBrandGoals: context.selectedBrandGoals.filter((g) => !run.payload.review || run.payload.review.brandGoalKeys.includes(g.goalKey)),
-    audiences: context.audiences.filter((a) => audienceKeys.includes(a.audienceKey)),
+    audiences: context.audiences.filter((a) => audienceKeys.includes(a.audienceKey)).map(({founderNote:_note,...audience})=>audience),
     communicationProfiles: context.communicationProfiles.filter((p) => audienceKeys.includes(p.audienceKey)),
     requestedCadence: run.payload.cadence ?? null, contentAudienceDirections: run.payload.adaptation, executionPolicy: { clientOriginalRequired: visualProductBrand(run.payload.basis.payload.understanding), channelsAreRecommendations: true, publishingEnabled: false, imageGenerationEnabled: false, founderUploadAvailable: true } }
 }
@@ -92,20 +92,26 @@ export async function advancePostSchedule(run: PlanningRun, reason: BrandReasone
   const committed = countPostChannels(kept)
   const openings = cadenceTotal(cadence) - cadenceTotal(committed)
   if (channelPlan.channels.some(c => c.count < (committed[c.channel] ?? 0))) throw Error("Invalid schedule progress")
-  const batchSize = Math.min(SCHEDULE_BATCH, openings)
+  const author = existing.editorial && channelPlan.channels.find(c=>c.count>(committed[c.channel] ?? 0))
+  const batchSize = Math.min(SCHEDULE_BATCH, author ? author.count-(committed[author.channel] ?? 0) : openings)
   const batched = !!existing.scheduleProgress || openings > batchSize
   // Interleave channels in proportion to the outstanding decisions. Never
   // allocate an array based on an untrusted count.
   const batchAdditions = { facebook: 0, instagram: 0, linkedin: 0 }
   const channels = channelPlan.channels.map(({ channel, count }) => ({ channel, count: count - (committed[channel] ?? 0) }))
   for (let i = 0; i < batchSize; i++) {
+    if (author) { batchAdditions[author.channel]++; continue }
     const score = (row: typeof channels[number]) => row.count / (batchAdditions[row.channel] + 1)
     const chosen = channels.filter(c => batchAdditions[c.channel] < c.count).reduce((a, b) => score(a) >= score(b) ? a : b)
     batchAdditions[chosen.channel]++
   }
   const target = { channels: channelPlan.channels.map(c => ({ ...c, count: (committed[c.channel] ?? 0) + batchAdditions[c.channel] })) }
   const combine = (v: PostSchedule): PostSchedule => {
-    const posts = spreadPostDays([...kept, ...v.posts], run.week, run.payload.plannedOn)
+    // Preserve actual decisions, including calendar opportunities and deliberate pauses.
+    // Sorting is safe before any copies or uploads exist.
+    const posts = existing.editorial && !existing.outline
+      ? [...kept,...v.posts].sort((x,y)=>x.dayOffset-y.dayOffset)
+      : spreadPostDays([...kept, ...v.posts], run.week, run.payload.plannedOn)
     // Never move a completed post (or invalidate an asset receipt) on a held-only retry.
     if (existing?.retainedReview) {
       const locked = existing.outline!.posts
@@ -159,18 +165,42 @@ export async function advancePostSchedule(run: PlanningRun, reason: BrandReasone
     measurement: row.components.measurement, status: row.verdict.state,
     family: families.indexOf(ideaFamily(row, bank)) + 1, preparation: planningConditions(row),
   }))
+  const selectedPlans=existing.editorial?.selections
+  const decisions=selectedPlans ? Object.fromEntries([...selected].map(key=>{
+    const row=selectedPlans[key]
+    if (!row) throw Error("Missing approved channel decision")
+    return [key,{format:row.format,producer:row.producer,share:row.share,
+      dayOffset:Math.round((Date.parse(row.date)-Date.parse(run.week))/86400000)}]
+  })) : null
+  const raw=postsContext(run,kept)
+  const scoped = author && decisions ? {
+    ...raw, socialStrategy: {objective:raw.socialStrategy?.objective,mustNotClaim:raw.socialStrategy?.plan.mustNotClaim},
+    channelContext: {channel:author.channel}, recentResults:[],recentSignals:[],evidenceReview:[],
+    channelBrief:existing.editorial?.briefs.channels[author.channel], decisions,
+    assignedAudience:raw.weeklyBrief?.byChannel.find(c=>c.channel===author.channel)?.audience ?? raw.weeklyBrief?.audience,
+    weeklyBrief:undefined, previousVersion:undefined,
+  } : raw
   const result = await reason<PostSchedule>({
     step: "post_schedule", version: directed ? "directed-schedule-v2" : f1 ? "founder-post-schedule-f1-v2" : "founder-post-schedule-v15",
-    prompt: (directed ? DIRECTED_SCHEDULE_PROMPT : POST_SCHEDULE_PROMPT) + (run.payload.production ? PRODUCTION_GUIDANCE : "") + "\n" + ACCOUNT_RULES + "\n" + SCHEDULE_CONTRAST_RULE + "\n" + CALENDAR_INSTRUCTIONS + (!directed && candidates.length ? PROVISIONAL_SCHEDULE : "") + (f1 ? "\n" + F1_SCHEDULE_PROMPT : ""),
-    input: { ...postsContext(run, kept), channelPlan, requestedCadence: cadence, retainedPosts,
+    prompt: (author ? "You are the " + author.channel + " specialist completing your own accepted channel plan after editorial coordination. Preserve decisions by key, especially the exact date offset, format, and chosen production role. Give the photographer, illustrator or both a direct brief. For a video supply the idea to the director and screenwriter without dictating a technique. Shared sources need consent. " : "") +
+      (directed ? DIRECTED_SCHEDULE_PROMPT : POST_SCHEDULE_PROMPT) + (run.payload.production ? PRODUCTION_GUIDANCE : "") + "\n" + ACCOUNT_RULES + "\n" + SCHEDULE_CONTRAST_RULE + "\n" + CALENDAR_INSTRUCTIONS + (!directed && candidates.length ? PROVISIONAL_SCHEDULE : "") + (f1 ? "\n" + F1_SCHEDULE_PROMPT : ""),
+    input: { ...scoped, channelPlan, requestedCadence: cadence, retainedPosts,
       ...(batched ? { batchAdditions, alreadyPlanned: committed } : {}),
       ...(f1 ? { minimumNewPurchaseSteps: minimumPurchaseSteps(kept, batchSize) } : {}),
       ...(available ? { creativeDirections: available.directions.map(d => withBuyer(d, available.input)), strategicReasons } : {}) },
-    schema: independentPostScheduleSchema(available, hasConditions, !!f1, batchSize, run.payload.production),
+    schema: independentPostScheduleSchema(available, hasConditions, !!f1, batchSize, run.payload.production ??
+      (author ? {aiVideo:false,instagramVideoStory:false,availableCredits:null,renewalAt:null,renewalConfirmed:false} : undefined)),
     validate: (v) => {
       const next = v as PostSchedule
       const value = combine(next)
       return [
+        ...next.posts.flatMap(p=>{
+          const chosen=decisions?.[p.creativeDirectionKey ?? ""]
+          if (!chosen) return []
+          return chosen.format===p.format && chosen.dayOffset===p.dayOffset &&
+            !(p.format==="image" && (chosen.producer==="photographer" && p.visual.kind!=="photo" || chosen.producer==="illustrator" && p.visual.kind!=="graphic"))
+            ? [] : ["Use the agreed date, format and corresponding visual team for each decision."]
+        }),
         ...validatePostSchedule(value, run.payload.directions.map((_, i) => `d${i + 1}`)),
         ...validateChannelExecutions(next.posts, value.posts, target),
         ...validateProductContrasts(next.posts, run.payload.basis.payload),
@@ -183,6 +213,10 @@ export async function advancePostSchedule(run: PlanningRun, reason: BrandReasone
       ]
     },
   })
+  if (decisions) for (const post of result.posts) {
+    const decision=decisions[post.creativeDirectionKey!]
+    if (decision) post.visual.producer=decision.producer
+  }
   const full = combine(result)
   if (validateChannelExecutions(result.posts, full.posts, target).length) throw Error("Incomplete schedule batch")
   if (openings > batchSize) {
@@ -217,10 +251,14 @@ export async function writePost(run: PlanningRun, payload: PostsPayload, key: st
   const directed = payload.creative?.mode === "directed"
   if (directed && !concept?.commission) throw Error("Missing creative commission")
   const conditions = draftPreparation(run, payload, key)
+  const screenplay=payload.editorial?.scripts?.[key]
   return reason<PostCopy>({
     step: `post_writer_${key}`, version: directed ? "directed-writer-v2" : "founder-post-writer-v11",
     prompt: (directed ? DIRECTED_WRITER_PROMPT : POST_WRITER_PROMPT) + "\n" + CALENDAR_INSTRUCTIONS + conditions.prompt,
     input: {
+      ...(screenplay?{screenplay}:{}),
+      ...(payload.editorial ? {channelBrief:payload.editorial.briefs.channels[post.channels[0]!.channel],
+        mandatory:payload.editorial.assignment?.[post.channels[0]!.channel]?.mandatory} : {}),
       ...conditions.input, editorialDay: planningDays(run.week)[post.dayOffset], ...compilePostGenerationContext(executionRun, post),
       ...postFacts(executionRun, payload, post),
       ...(concept ? { creativeDirection: {
@@ -237,6 +275,9 @@ export async function writePost(run: PlanningRun, payload: PostsPayload, key: st
     schema: POST_COPY_SCHEMA,
     validate: (v) => [
       ...validatePostCopy(v as PostCopy, post),
+      ...(screenplay && !payload.repairDrafts?.[key] ? (v as PostCopy).variants.flatMap(c=>
+        c.script===screenplay.script && JSON.stringify(c.onScreenText)===JSON.stringify(screenplay.onScreenText)
+          ? [] : ["Respect the approved video script and exact overlay text."]) : []),
       ...(v as PostCopy).variants.flatMap(variant => validateVariantOperatingRules(variant, executionRun.payload.operatingRules ?? [])),
       ...validatePlanningProse(v, [...keys(run), ...(payload.creative?.directions.map(d => d.key) ?? [])]),
     ],

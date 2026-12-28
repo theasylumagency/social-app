@@ -1,3 +1,4 @@
+import { editorialSummary } from "../../blueprints/social/weekly-planning/editorial"
 import { approveWeeklyVideos, videoOverview } from "./weekly-video-store"
 import { cadenceTotal } from "../../blueprints/social/weekly-planning/posts"
 import { planningEvidenceSnapshot } from "../../blueprints/social/weekly-planning/account-evidence"
@@ -86,7 +87,9 @@ export async function readPlanningView(pool: Pool, ownerId: string, brandId: str
   // A partly planned or reviewed week is not a client-facing result.
   for (const batch of [posts, approvedPosts]) {
     if (!batch) continue
+    if (batch.payload.editorial) batch.payload.editorialDecisions=editorialSummary(batch.payload)
     delete batch.payload.team
+    delete batch.payload.editorial
     delete batch.payload.scheduleProgress
     delete batch.payload.reviewProgress
   }
@@ -149,6 +152,10 @@ export async function beginWeeklyPlanning(pool: Pool, ownerId: string, input: Be
     if (previous) await c.query("UPDATE weekly_post_batches SET status='failed',lease_token=NULL,lease_until=NULL,error=$2,updated_at=now() WHERE run_id=$1 AND status IN ('queued','running')", [previous.id, "მომზადება გაგრძელდა ახალ ვერსიაში."])
     const created = await c.query<Row>(`INSERT INTO weekly_planning_runs(id,owner_user_id,brand_id,week_start,version,status,step,payload) VALUES($1,$2,$3,$4::date,$5,'queued','objective',$6::jsonb) RETURNING *,to_char(week_start,'YYYY-MM-DD') AS week`, [input.id, ownerId, input.brandId, input.week, nextVersion, JSON.stringify(payload)])
     await event(c, input.id, "started", { basisSessionId: foundation.sessionId, basisRevision: foundation.revision, priority: payload.priority, revisionNote: payload.revisionNote })
+    if (!grant && !input.parentId && studioBrand()===input.brandId) {
+      const old=await c.query("SELECT objective,updated_by,updated_at::text FROM weekly_briefs WHERE brand_id=$1 AND week_start=$2 FOR UPDATE",[input.brandId,input.week])
+      await event(c,input.id,"studio-start",{previous:old.rows[0]??null,priority:payload.priority??""})
+    }
     if (payload.priority) await c.query("INSERT INTO weekly_briefs(brand_id,week_start,objective,updated_by) VALUES($1,$2::date,$3,$4) ON CONFLICT(brand_id,week_start) DO UPDATE SET objective=excluded.objective,updated_by=excluded.updated_by,updated_at=now()", [input.brandId, input.week, payload.priority, ownerId])
     else await c.query("DELETE FROM weekly_briefs WHERE brand_id=$1 AND week_start=$2::date", [input.brandId, input.week])
     return fromRow(created.rows[0]!)

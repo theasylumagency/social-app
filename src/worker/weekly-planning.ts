@@ -1,7 +1,7 @@
 import { productionForWeek } from "../infrastructure/postgres/weekly-video-store"
 import { freeGrant } from "../infrastructure/postgres/studio-access"
 import { hasDraftSubscription as hasSubscription } from "../infrastructure/postgres/studio-access"
-import { MODEL_STAGE_RESERVE_MS, OPERATOR_WORKER_BUDGET_MS, modelFailure } from "../infrastructure/models/runtime-policy"
+import { DEFAULT_ROLE_MODEL, MODEL_STAGE_RESERVE_MS, OPERATOR_WORKER_BUDGET_MS, modelFailure } from "../infrastructure/models/runtime-policy"
 import type { Pool } from "pg"
 import { advanceWeeklyPlanning } from "../application/weekly-planning/advance"
 import { createBrandReasoner } from "../infrastructure/models/brand-reasoning"
@@ -16,7 +16,7 @@ export async function runWeeklyPlanning(pool: Pool, ownerId: string, id: string,
     try {
       const production = !freeGrant() && await productionForWeek(pool,ownerId,claim.run.brandId,claim.run.week)
       if (production) claim.run.payload.production = production
-      const next = await advanceWeeklyPlanning(claim.run, createBrandReasoner((run) => recordPlanningModelRun(pool, id, run), { model: process.env.OPENAI_PLANNING_MODEL?.trim() || process.env.OPENAI_BRAND_MODEL?.trim() || "gpt-5.6-terra", ...(claim.run.payload.founderPosts ? { reasoningEffort: "low" as const } : {}) }))
+      const next = await advanceWeeklyPlanning(claim.run, createBrandReasoner((run) => recordPlanningModelRun(pool, id, run), { model: process.env.OPENAI_PLANNING_MODEL?.trim() || process.env.OPENAI_BRAND_MODEL?.trim() || DEFAULT_ROLE_MODEL, ...(claim.run.payload.founderPosts ? { reasoningEffort: "low" as const } : {}) }))
       if (!await finishPlanningStep(pool, claim.run, claim.token, next.payload, next.step)) return
       if (next.step === "ready") return
     } catch (error) {

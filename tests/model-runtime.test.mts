@@ -8,13 +8,13 @@ const call: BrandModelCall = { step: "post_schedule", version: "test", prompt: "
 const answer = (value: unknown = { ok: true }, status = "completed") => new Response(JSON.stringify({ status, output: [{ content: [{ type: "output_text", text: JSON.stringify(value) }] }] }))
 
 test("post stages have independent model routing and safe absent/blank fallbacks", () => {
-  assert.equal(postStageModel("outline", {}), "gpt-5.6-terra")
-  assert.equal(postStageModel("writing", {}), "gpt-5.6-sol")
-  assert.equal(postStageModel("review", {}), "gpt-5.6-terra")
+  assert.equal(postStageModel("outline", {}), "gpt-6.3-astra")
+  assert.equal(postStageModel("writing", {}), "gpt-6.3-astra")
+  assert.equal(postStageModel("review", {}), "gpt-6.3-astra")
   const env = { OPENAI_POST_PLANNER_MODEL: "planner", OPENAI_POST_WRITER_MODEL: "writer", OPENAI_POST_REVIEW_MODEL: "reviewer", OPENAI_PLANNING_MODEL: "strategy" }
   assert.deepEqual([postStageModel("outline", env), postStageModel("writing", env), postStageModel("review", env)], ["planner", "writer", "reviewer"])
   assert.equal(postStageModel("outline", { ...env, OPENAI_POST_PLANNER_MODEL: " " }), "strategy")
-  assert.equal(postStageModel("writing", { OPENAI_PLANNING_MODEL: "strategy" }), "gpt-5.6-sol")
+  assert.equal(postStageModel("writing", { OPENAI_PLANNING_MODEL: "strategy" }), "gpt-6.3-astra")
 })
 
 test("timeouts, temporary network failures and specified HTTP statuses retry once with identical input", async () => {

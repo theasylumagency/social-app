@@ -1,3 +1,5 @@
+import { workspaceReserve } from "./illustration-reserve-store"
+import { videoAllowed } from "../../application/illustration-reserve"
 import type { Pool, PoolClient } from "pg"
 import { VIDEO_10S_CREDITS } from "../../application/subscriptions/catalog.mjs"
 import { lockedVisualWallet } from "./visual-credit-store"
@@ -10,6 +12,7 @@ export type VideoBudget = {
   /** True only for an already covered next month, e.g. within a paid year. */
   continues: boolean
   quota: number
+  reserve: Awaited<ReturnType<typeof workspaceReserve>>
 }
 
 // Every brand shares its workspace wallet. Serialize sync, images and video
@@ -29,7 +32,7 @@ async function lockedBudget(db: PoolClient, owner: string, brand: string): Promi
   if (!access) return null
   const { period, availableCredits, includedCredits, purchasedCredits } = await lockedVisualWallet(db, access)
   if (!period) return null
-  return { availableCredits, includedCredits, purchasedCredits, periodEnd: period.end.toISOString(),
+  return { reserve:await workspaceReserve(db,access.workspaceId,period.end), availableCredits, includedCredits, purchasedCredits, periodEnd: period.end.toISOString(),
     continues: period.continues, quota: period.quota }
 }
 
@@ -65,6 +68,8 @@ export async function reserveVideoCredits(db: PoolClient, owner: string, brand: 
 
   const wallet = await lockedVisualWallet(db, access)
   if (!wallet.period || wallet.availableCredits < VIDEO_10S_CREDITS) return false
+  const floor = await workspaceReserve(db, access.workspaceId, wallet.period.end)
+  if (!videoAllowed(wallet.availableCredits, floor.total)) return false
   let needed: number = VIDEO_10S_CREDITS
   for (const bucket of wallet.spendable) {
     if (bucket.fund === "demo") continue

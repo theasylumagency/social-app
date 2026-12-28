@@ -12,7 +12,7 @@ type Row = { id: string; brand_id: string; owner_user_id: string; revision: numb
 const owned = "s.owner_user_id=$1 AND EXISTS(SELECT 1 FROM brands b JOIN workspaces w ON w.id=b.workspace_id WHERE b.id=s.brand_id AND w.owner_user_id=$1)"
 const fromRow = (r: Row): SocialStrategy => ({ id: r.id, brandId: r.brand_id, ownerId: r.owner_user_id, revision: r.revision, status: r.status, payload: { ...r.payload, proposal: currentProposal(r.payload.proposal), previousProposal: currentProposal(r.payload.previousProposal) }, error: r.error, createdAt: r.created_at.toISOString(), updatedAt: r.updated_at.toISOString() })
 export async function readStrategyView(pool: Pool | PoolClient, ownerId: string, brandId: string): Promise<StrategyView> {
-  const r = await pool.query<Row>(`SELECT s.* FROM social_strategies s WHERE ${owned} AND s.brand_id=$2 ORDER BY revision DESC LIMIT 30`, [ownerId, brandId])
+  const r = await pool.query<Row>(`SELECT s.* FROM social_strategies s WHERE ${owned} AND s.brand_id=$2 AND s.payload->>'studioReverted' IS DISTINCT FROM 'true' ORDER BY revision DESC LIMIT 30`, [ownerId, brandId])
   const active = r.rows.find((r) => r.status === "approved")
   // The approved version may predate the latest 30 revisions.
   const approved = active ?? (await pool.query<Row>(`SELECT s.* FROM social_strategies s WHERE ${owned} AND s.brand_id=$2 AND s.status='approved'`, [ownerId, brandId])).rows[0]
@@ -41,13 +41,18 @@ export async function proposeStrategy(pool: Pool, ownerId: string, input: { id: 
     const duplicate = await c.query<Row>(`SELECT s.* FROM social_strategies s WHERE ${owned} AND s.id=$2 AND s.brand_id=$3`, [ownerId, input.id, input.brandId])
     if (duplicate.rowCount) return fromRow(duplicate.rows[0]!)
     const view = await readStrategyView(c, ownerId, input.brandId)
-    if (!input.parentId && view.latest) return view.latest
+    // A completed free report is a source for the paid team, never its final judgement.
+    const paidStudio = !grant && studioBrand() === input.brandId
+    const replacingPreview = paidStudio && !input.parentId && !!view.latest && !view.active &&
+      view.latest.status === "proposed" && view.latest.id === basis.sessionId &&
+      !view.latest.payload.basis.confirmedAt && !view.latest.payload.council
+    if (!input.parentId && view.latest && !replacingPreview) return view.latest
     if (input.parentId && (view.latest?.id !== input.parentId || ["queued", "running"].includes(view.latest.status))) throw Error("სტრატეგია შეიცვალა ან ჯერ მზადდება. განაახლეთ გვერდი.")
-    if (view.latest) assertStrategyRevision(view.latest.status === "approved" ? view.active : null, input.reason, input.comment)
+    if (view.latest && !replacingPreview) assertStrategyRevision(view.latest.status === "approved" ? view.active : null, input.reason, input.comment)
     const count = await c.query<{ n: number }>("SELECT count(*)::int n FROM social_strategies WHERE owner_user_id=$1 AND created_at>now()-interval '1 hour'", [ownerId])
     if (count.rows[0]!.n >= 8) throw Error("ბოლო საათში ბევრი რეკომენდაცია მოითხოვეთ. სცადეთ მოგვიანებით.")
-    const payload: StrategyPayload = { basis, sources: null, proposal: null, previousProposal: view.latest?.payload.proposal ?? view.latest?.payload.previousProposal ?? null, reason: view.latest ? input.reason as StrategyPayload["reason"] : null, comment: typeof input.comment === "string" ? input.comment.trim() : "", approvedAt: null }
-    const created = await c.query<Row>("INSERT INTO social_strategies(id,brand_id,owner_user_id,revision,status,payload) VALUES($1,$2,$3,$4,'queued',$5::jsonb) RETURNING *", [input.id, input.brandId, ownerId, (view.latest?.revision ?? 0) + 1, JSON.stringify(payload)])
+    const payload: StrategyPayload = { ...(paidStudio ? { council: {} } : {}), basis, sources: null, proposal: null, previousProposal: replacingPreview ? null : view.latest?.payload.proposal ?? view.latest?.payload.previousProposal ?? null, reason: view.latest && !replacingPreview ? input.reason as StrategyPayload["reason"] : null, comment: typeof input.comment === "string" ? input.comment.trim() : "", approvedAt: null }
+    const created = await c.query<Row>("INSERT INTO social_strategies(id,brand_id,owner_user_id,revision,status,payload) VALUES($1,$2,$3,$4,'queued',$5::jsonb) RETURNING *", [input.id, input.brandId, ownerId, (await c.query("SELECT coalesce(max(revision),0)+1 AS n FROM social_strategies WHERE brand_id=$1",[input.brandId])).rows[0].n, JSON.stringify(payload)])
     return fromRow(created.rows[0]!)
   })
 }

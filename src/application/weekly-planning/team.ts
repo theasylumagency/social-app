@@ -116,7 +116,8 @@ export function pendingTeamTasks(work:TeamWork): TeamTask[] {
     const missing = (["observer","associator"] as const).filter(role=>!get(work,role,key))
     const draft = get<Take>(work,"director",key)
     const check = get<BankIdea>(work,"check",key)
-    if (missing.length) tasks.push(...missing.map(stage=>({stage,key})))
+    if (work.channelAuthors && !draft) throw Error("Missing channel decision")
+    if (!work.channelAuthors && missing.length) tasks.push(...missing.map(stage=>({stage,key})))
     else if (!draft) tasks.push({stage:"director",key})
     else if (draft.followUp && !get(work,"more",key)) tasks.push({stage:"more",key})
     else if (draft.followUp && !get(work,"finish",key)) tasks.push({stage:"finish",key})
@@ -214,6 +215,13 @@ export async function performTeamTask(work:TeamWork, task:TeamTask, ctx:TeamCont
     return checkConcept(reason,ctx,work,key,finalTake(work,key)!.concept,commission,situation)
   }
   const prior = work.previousRepairs?.[key]?.at(-1)
+  if (work.channelAuthors && stage === "repair") {
+    return checked<Take>(reason,{step:"channel_repair", version:"channel-repair-v1",
+      prompt:"You are the author for the specified channel. Repair only the recorded factual, safety or feasibility issue. Preserve the goal and creative freedom. Make no new promises. Return followUp null.",
+      input:{...creativeBackground(input),commission:creativeJob(commission),situation,
+        original:prior?.take.concept ?? draft!.concept,issues:(prior?.review ?? get<BankIdea>(work,"check",key)!).verdict.findings},
+      schema:object({concept:text(1600,12),followUp:{type:"null"}})})
+  }
   const options=object({role:one(["observer","associator"]),question:text(300)})
   const followUp = stage==="director" ? {...options,type:["object","null"]} : {type:"null"}
   const style = work.directorStyle ?? "original"

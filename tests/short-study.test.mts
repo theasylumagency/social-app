@@ -17,12 +17,12 @@ import { createBrandReasoner, withoutCitations, type BrandModelRun } from "../sr
 import { studyModel } from "../src/infrastructure/models/runtime-policy"
 import { buyers, edit, market, sample, visited } from "./short-study-fixture"
 
-test("the strongest model works only on the strategy and the post", () => {
+test("Sol collects the free comparison and Astra handles the other stages", () => {
   const stages = ["reading", "market", "buyers", "strategy", "post", "editor"] as const
-  assert.deepEqual(stages.filter(s => studyModel(s, {}).model === "gpt-6.3-astra"), ["strategy", "post"])
-  assert.deepEqual(new Set(stages.filter(s => studyModel(s, {}).model === "gpt-6.2-sol")).size, 4)
+  assert.deepEqual(stages.filter(s => studyModel(s, {}).model === "gpt-6.3-astra"), ["reading", "buyers", "strategy", "post", "editor"])
+  assert.deepEqual(stages.filter(s => studyModel(s, {}).model === "gpt-6.2-sol"), ["market"])
   // The server's paid-plan models never leak into the free study.
-  assert.equal(studyModel("buyers", { OPENAI_BRAND_MODEL: "gpt-6.3-astra", OPENAI_PLANNING_MODEL: "gpt-6.3-astra" }).model, "gpt-6.2-sol")
+  assert.equal(studyModel("market", { OPENAI_BRAND_MODEL: "gpt-6.3-astra", OPENAI_PLANNING_MODEL: "gpt-6.3-astra" }).model, "gpt-6.2-sol")
   assert.equal(studyModel("post", { OPENAI_STUDY_HARD_MODEL: "gpt-6.2-sol" }).model, "gpt-6.2-sol")
 })
 

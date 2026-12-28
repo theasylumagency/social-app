@@ -29,6 +29,8 @@ export async function productionForWeek(db: Db, owner: string, brand: string, we
     ORDER BY due_date,approved_at`,[owner,brand,week])
   return {
     aiVideo: true, instagramVideoStory: !!pilot?.instagram?.businessVerified,
+    illustrationReserve:budget.reserve.total, forecastFromPlan:budget.reserve.usingCurrent,
+    videoPaused:budget.availableCredits<budget.reserve.total+VIDEO_10S_CREDITS,
     availableCredits: budget.availableCredits, videoCredits: VIDEO_10S_CREDITS,
     renewalAt: budget.periodEnd, renewalConfirmed: budget.continues,
     ...(history.rowCount ? {deferred:history.rows.map(r=>({...r,renewalAt:r.renewalAt?.toISOString()??null}))} : {}),
@@ -56,7 +58,7 @@ async function record(db: PoolClient, owner: string, brand: string, week: string
     WHERE owner_id=$1 AND brand_id=$2 AND week_start=$3 AND state IN ('pending','waiting')
       AND (run_id IS DISTINCT FROM $4::uuid OR revision_id IS DISTINCT FROM $5::bigint)`,
     [owner,brand,week,source.run??null,source.revision??null])
-  let available = cap.availableCredits ?? 0
+  let available = (cap.availableCredits ?? 0) - (cap.illustrationReserve??0)
   for (const b of briefs.sort((a,b)=>a.date.localeCompare(b.date))) {
     const content = b.concept.trim().slice(0,3000)
     const goal = b.goal.trim().slice(0,300)
@@ -90,7 +92,7 @@ export async function approveWeeklyVideos(db:PoolClient,run:PlanningRun,p:PostsP
     if (!copy || !canGenerateVideo(post,cap,run.payload.basis.payload.understanding)) return []
     return [{key, title:post.title, format:post.format, date:shift(run.week,post.dayOffset), goal:post.why,
       fallback:post.videoFallback || defaultFallback,
-      concept:[post.title,post.visual.description,...post.visual.frames,copy.script||"სიტყვების გარეშე",...copy.onScreenText].join("\n")}]
+      concept:[post.title,post.visual.description,...post.visual.frames,...[p.editorial?.scripts?.[key]?.treatment].filter(Boolean),copy.script||"სიტყვების გარეშე",...copy.onScreenText].join("\n")}]
   })
   await record(db,run.ownerId,run.brandId,run.week,{run:run.id},briefs,cap)
 }
@@ -163,7 +165,7 @@ export async function dispatchWeeklyVideo(pool: Pool, owner: string) {
       return await finish()
     }
     const budget = await studioProfile(db,owner,brand) && await readVideoBudget(db,owner,brand)
-    if (!budget || budget.availableCredits<task.credits) {
+    if (!budget || budget.availableCredits<task.credits+budget.reserve.total) {
       // A refill can arrive earlier than renewal. A forecast never authorizes
       // spending: the next tick will require real funds and a current plan.
       await db.query(`UPDATE weekly_video_production SET state='waiting',

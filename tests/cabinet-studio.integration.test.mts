@@ -16,7 +16,7 @@ import { strategyProposal } from "./social-strategy-fixture"
 import { completePlanningFixture } from "./weekly-planning-fixture"
 import { copyFixture, scheduleFixture } from "./weekly-posts-fixture"
 
-test("paid cabinet studio requires explicit decisions from research to drafts, with checkout isolation and no publishing",
+for(const rewind of [false,true])test((rewind?"independent rollback and re-run · ":"") + "paid cabinet studio requires explicit decisions from research to drafts, with checkout isolation and no publishing",
   { skip: !process.env.DATABASE_URL }, async t => {
   const original = { OPENAI_API_KEY: process.env.OPENAI_API_KEY, BILLING_MODE: process.env.BILLING_MODE,
     SOCIAL_STUDIO_ENABLED: process.env.SOCIAL_STUDIO_ENABLED }
@@ -101,9 +101,28 @@ test("paid cabinet studio requires explicit decisions from research to drafts, w
   assert.ok(discovery.session.payload.input.notes.includes(note))
   const research = await completeFixture(discovery.session)
   assert.equal(await finishDiscoveryStep(pool, discovery.session, discovery.token, research.payload, "ready"), true)
-  const ready = await read()
+  let ready = await read()
   assert.equal(ready.study?.summary, understanding.summary)
   assert.deepEqual(ready.study.goals.map(g => g.id), research.payload.goals.map(g => g.id))
+  if(rewind){
+    assert.equal(ready.undo,"study")
+    const previous=ready
+    assert.equal((await request("undo",{expected:ready.token,undo:"study"},"b")).status,409)
+    const draft=await advance("undo",ready,{undo:"study"})
+    assert.equal(draft.study?.status,"draft")
+    assert.equal(draft.study.summary,"")
+    assert.equal((await request("undo",{expected:previous.token,undo:"study"})).status,409)
+    const started=await advance("start",draft,start)
+    assert.ok(started.study)
+    const again=await claimDiscovery(pool,"u",started.study.id)
+    assert.ok(again)
+    const replay=await completeFixture(again.session)
+    assert.equal(await finishDiscoveryStep(pool,again.session,again.token,replay.payload,"ready"),true)
+    ready=await read()
+    assert.ok(ready.study)
+    assert.equal(dispatches,2)
+    dispatches--
+  }
   const goal = ready.study.goals.map(g => g.id)
   assert.equal((await request("confirm", { expected: queued.token, goal })).status, 409)
   assert.equal((await request("confirm", { expected: ready.token, goal: "missing-goal" })).status, 409)
@@ -128,9 +147,25 @@ test("paid cabinet studio requires explicit decisions from research to drafts, w
   const proposal = strategyProposal()
   await pool.query(`UPDATE social_strategies SET status='proposed',payload=$3,lease_token=NULL,lease_until=NULL,updated_at=now()
     WHERE id=$1 AND lease_token=$2`, [strategyId, claimed.token, { ...claimed.strategy.payload, sources: [], proposal }])
-  const proposed = await read()
+  let proposed = await read()
   assert.equal(proposed.strategy?.objective, proposal.objective)
   assert.equal((await request("week", { expected: proposed.token })).status, 409)
+  if(rewind){
+    assert.equal(proposed.undo,"strategy")
+    const old=await advance("undo",proposed,{undo:"strategy"})
+    assert.equal(old.strategy,null)
+    assert.equal(old.study?.status,"confirmed")
+    const active=await advance("strategy",old)
+    assert.ok(active.strategy)
+    assert.notEqual(active.strategy.id,strategyId)
+    const c=await withinStudio("u","a",()=>claimStrategy(pool,"u",active.strategy!.id))
+    assert.ok(c)
+    assert.equal(c.strategy.payload.previousProposal,null)
+    await pool.query("UPDATE social_strategies SET status='proposed',payload=$2,lease_token=NULL,lease_until=NULL,updated_at=now() WHERE id=$1",[active.strategy.id,{...c.strategy.payload,sources:[],proposal}])
+    proposed=await read()
+    assert.equal(dispatches,3)
+    dispatches--
+  }
   const accepted = await advance("accept", proposed)
   assert.equal(accepted.strategy?.status, "approved")
   assert.equal(accepted.plan, null)
@@ -140,7 +175,7 @@ test("paid cabinet studio requires explicit decisions from research to drafts, w
   const planning = await advance("week", accepted, { priority })
   assert.equal(planning.plan?.status, "queued")
   assert.equal(dispatches, 3)
-  const runId = planning.plan.id
+  let runId = planning.plan.id
   assert.equal(await claimPlanningRun(pool, "u", runId), null)
   assert.equal(await withinStudio("u", "b", () => claimPlanningRun(pool, "u", runId)), null)
   const run = await withinStudio("u", "a", () => claimPlanningRun(pool, "u", runId))
@@ -148,12 +183,30 @@ test("paid cabinet studio requires explicit decisions from research to drafts, w
   assert.equal(run.run.payload.priority, priority)
   const plan = await completePlanningFixture(run.run)
   assert.equal(await finishPlanningStep(pool, run.run, run.token, plan.payload, "ready"), true)
-  const planned = await read()
+  let planned = await read()
   assert.equal(planned.plan?.status, "ready")
   assert.ok(planned.plan.directions.length)
   assert.equal(planned.posts, null)
   assert.equal(dispatches, 3)
 
+  if(rewind){
+    assert.equal(planned.undo,"plan")
+    const before=await advance("undo",planned,{undo:"plan"})
+    assert.equal(before.plan,null)
+    assert.equal(before.strategy?.status,"approved")
+    assert.equal((await pool.query("SELECT 1 FROM weekly_briefs WHERE brand_id='a'")).rowCount,0)
+    const again=await advance("week",before)
+    assert.ok(again.plan)
+    assert.notEqual(again.plan.id,runId)
+    runId=again.plan.id
+    const newRun=await withinStudio("u","a",()=>claimPlanningRun(pool,"u",runId))
+    assert.ok(newRun)
+    const finished=await completePlanningFixture(newRun.run)
+    assert.ok(await finishPlanningStep(pool,newRun.run,newRun.token,finished.payload,"ready"))
+    planned=await read()
+    assert.equal(dispatches,4)
+    dispatches--
+  }
   const writing = await advance("posts", planned)
   assert.equal(writing.posts?.status, "queued")
   assert.equal(dispatches, 4)
@@ -171,8 +224,19 @@ test("paid cabinet studio requires explicit decisions from research to drafts, w
   const resumed = await advance("retry", failed)
   assert.equal(resumed.posts?.status, "queued")
   assert.equal(dispatches, 5)
-  const batch = await claimPosts()
+  let batch = await claimPosts()
   assert.ok(batch)
+  if(rewind){
+    assert.ok(await saveWeeklyPosts(pool,runId,batch.token,{...batch.batch.payload,outline:scheduleFixture()},"writing"))
+    const paused=await read()
+    assert.equal(paused.posts?.status,"review")
+    assert.equal(paused.undo,"outline")
+    assert.equal(await claimPosts(),null)
+    assert.equal((await request("write",{expected:resumed.token})).status,409)
+    await advance("write",paused)
+    batch=await claimPosts()
+    assert.ok(batch)
+  }
   const payload = { ...batch.batch.payload, outline: scheduleFixture(),
     copies: { p1: copyFixture(), p2: copyFixture(), p3: copyFixture() }, review: { summary: "შემოწმდა", issues: [] } }
   assert.equal(await saveWeeklyPosts(pool, runId, batch.token, payload, "ready"), true)
@@ -181,6 +245,20 @@ test("paid cabinet studio requires explicit decisions from research to drafts, w
   assert.equal(finished.posts?.status, "ready")
   assert.equal(finished.posts.items.length, 6)
   assert.equal(finished.posts.items[0]?.copy, copyFixture().variants[0]!.caption)
+  if(rewind){
+    process.env.OPENAI_API_KEY="test-only-studio-no-provider"
+    assert.equal(finished.undo,"copy")
+    const back=await advance("undo",finished,{undo:"copy"})
+    assert.equal(back.posts?.status,"review")
+    assert.equal(back.undo,"outline")
+    assert.equal(await claimPosts(),null)
+    assert.deepEqual((await pool.query("SELECT payload->'copies' copies FROM weekly_post_batches WHERE run_id=$1",[runId])).rows[0].copies,{})
+    const reset=await advance("undo",back,{undo:"outline"})
+    assert.equal(reset.posts,null)
+    assert.equal(reset.plan?.id,runId)
+    assert.equal((await request("undo",{expected:back.token,undo:"outline"})).status,409)
+    assert.equal((await pool.query("SELECT count(*)::int n FROM weekly_planning_events WHERE run_id=$1 AND kind='studio-posts-reverted'",[runId])).rows[0].n,2)
+  }
   assert.equal((await snapshot(await request("read", {}, "b"))).study, null)
   assert.deepEqual(await profiles(), before)
   assert.equal((await pool.query("SELECT body FROM brand_work_notes")).rows[0].body, "original strategy notes")
@@ -190,5 +268,5 @@ test("paid cabinet studio requires explicit decisions from research to drafts, w
   process.env.OPENAI_API_KEY = "test-only-studio-no-provider"
   assert.equal((await request("read")).status, 403)
   assert.equal((await request("start", start, "b")).status, 403)
-  assert.equal(dispatches, 5)
+  assert.equal(dispatches, rewind ? 6 : 5)
 })

@@ -6,6 +6,8 @@ export const MODEL_STAGE_RESERVE_MS = MODEL_CALL_MAX_MS + 29_000
 export const OPERATOR_WORKER_BUDGET_MS = 540_000
 export const OPERATOR_LEASE_MS = 600_000
 
+export const DEFAULT_ROLE_MODEL = "gpt-6.3-astra"
+
 type ModelEnvironment = Record<string, string | undefined>
 const configured = (env: ModelEnvironment, key: string) => env[key]?.trim() || undefined
 export const creativeExplorationEnabled = (env: ModelEnvironment = process.env) => configured(env, "SOCIAL_CREATIVE_ENABLED")?.toLowerCase() !== "false"
@@ -30,15 +32,15 @@ export function creativeStageModel(stage: "exploration" | "critic", env: ModelEn
   return configured(env, stage === "exploration" ? "OPENAI_CREATIVE_MODEL" : "OPENAI_CREATIVE_CRITIC_MODEL") ?? postStageModel(stage === "exploration" ? "writing" : "review", env)
 }
 export function postStageModel(step: "outline" | "writing" | "review" | "ready", env: ModelEnvironment = process.env) {
-  if (step === "writing") return configured(env, "OPENAI_POST_WRITER_MODEL") ?? "gpt-5.6-sol"
-  return configured(env, step === "outline" ? "OPENAI_POST_PLANNER_MODEL" : "OPENAI_POST_REVIEW_MODEL") ?? configured(env, "OPENAI_PLANNING_MODEL") ?? "gpt-5.6-terra"
+  if (step === "writing") return configured(env, "OPENAI_POST_WRITER_MODEL") ?? DEFAULT_ROLE_MODEL
+  return configured(env, step === "outline" ? "OPENAI_POST_PLANNER_MODEL" : "OPENAI_POST_REVIEW_MODEL") ?? configured(env, "OPENAI_PLANNING_MODEL") ?? DEFAULT_ROLE_MODEL
 }
 
-/** The free study pays for the strongest model only where the choice itself is hard. */
+/** Free research delegates only collection of local offers to Sol. Astra evaluates and writes. */
 export type StudyStage = "reading" | "market" | "buyers" | "strategy" | "post" | "editor"
 export function studyModel(stage: StudyStage, env: ModelEnvironment = process.env): { model: string; reasoningEffort: "low" | "medium" } {
-  const hard = stage === "strategy" || stage === "post"
-  return { model: hard ? configured(env, "OPENAI_STUDY_HARD_MODEL") ?? "gpt-6.3-astra" : configured(env, "OPENAI_STUDY_MODEL") ?? "gpt-6.2-sol",
+  const hard = stage !== "market"
+  return { model: hard ? configured(env, "OPENAI_STUDY_HARD_MODEL") ?? DEFAULT_ROLE_MODEL : configured(env, "OPENAI_STUDY_MODEL") ?? "gpt-6.2-sol",
     reasoningEffort: stage === "post" ? "medium" : "low" }
 }
 

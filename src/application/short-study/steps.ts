@@ -54,7 +54,7 @@ function sources(p: DiscoveryPayload, budget = 14000) {
 export async function researchMarket(p: DiscoveryPayload, reason: BrandReasoner, now: Date, ownerComparisons?: string): Promise<StudyMarket> {
   const u = known(p), own = p.input.website, conditions = conditionsOf(p)
   const found = await reason<Parameters<typeof groundMarket>[0]>({
-    step: "study_market", version: "study-market-v4", prompt: MARKET_PROMPT, schema: MARKET_SCHEMA,
+    step: "study_market", version: "study-market-v5", prompt: MARKET_PROMPT, schema: MARKET_SCHEMA,
     search: { maxCalls: 4, country: "GE" },
     ground: (value, visited) => groundMarket(value as Parameters<typeof groundMarket>[0], visited, own),
     input: { ...evidenceOf(p), today: localDate(now), business: { name: u.name, website: own, summary: u.summary, positioning: u.positioning },

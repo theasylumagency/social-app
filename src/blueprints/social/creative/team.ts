@@ -27,6 +27,7 @@ export type TeamTask = { stage: TeamStage; key: string }
 // Text here is neither a product claim nor a brand fact. It has no release authority.
 export type DirectorStyle = "original" | "bold" | "curious"
 export type TeamWork = {
+  channelAuthors?: true
   directorStyle?: DirectorStyle
   version: 1
   complete?: true

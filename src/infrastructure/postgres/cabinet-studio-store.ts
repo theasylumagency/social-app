@@ -1,3 +1,4 @@
+import { undoKind, reviewStudioStep } from "./studio-review"
 import { createHash, randomUUID } from "node:crypto"
 import type { Pool } from "pg"
 import { currentWeek } from "../../application/dashboard/model"
@@ -10,7 +11,7 @@ import { runWeeklyPlanning } from "../../worker/weekly-planning"
 import { runWeeklyPosts } from "../../worker/weekly-posts"
 import { readDiscovery, saveDiscoveryDraft, startDiscovery, confirmDiscovery, retryDiscovery } from "./brand-discovery-store"
 import { readStrategyView, proposeStrategy, approveStrategy, retryStrategy } from "./social-strategy-store"
-import { readPlanningView, beginWeeklyPlanning, retryPlanningRun } from "./weekly-planning-store"
+import { approvePlanningRun, readPlanningView, beginWeeklyPlanning, retryPlanningRun } from "./weekly-planning-store"
 import { beginWeeklyPosts } from "./weekly-posts-store"
 import { studioEnabled, studioProfile, withinStudio } from "./studio-access"
 
@@ -27,26 +28,31 @@ async function load(pool: Pool, owner: string, brand: string, week: string) {
   ])
   const dossier = planning.basis
   const study = open ?? (dossier && { id:dossier.sessionId, revision:dossier.revision, status:"confirmed" as const, payload:dossier.payload })
-  const strategy = view.latest
+  const preview = view.latest?.id!==planning.run?.id && view.latest?.id===study?.id && !!view.latest && !view.latest.payload.basis.confirmedAt && !view.latest.payload.council
+  const strategy = preview && study?.status==="confirmed" && view.latest?.status==="proposed" ? null : view.latest
   // A free study can have a provisional run even before the owner reviews
   // its basis. An interrupted run must not mask those two decisions.
   const provisional = strategy && strategy.id===study?.id && strategy.id===planning.run?.id
     && (study.status!=="confirmed" || strategy.status!=="approved")
-  const run = provisional ? null : planning.run
-  const posts = provisional || planning.posts?.payload.outlineOnly ? null : planning.posts
+  const run = provisional || (planning.run && planning.run.id===study?.id && (preview||strategy?.id!==study.id)) ? null : planning.run
+  const posts = !run || provisional || planning.posts?.payload.outlineOnly ? null : planning.posts ?? null
   const token = createHash("sha256").update(JSON.stringify([brand, week, study?.id, study?.revision, study?.status,
     open?.updatedAt, strategy?.id, strategy?.revision, strategy?.status, strategy?.updatedAt,
     run?.id, run?.version, run?.status, run?.updatedAt, posts?.status, posts?.updatedAt])).digest("hex")
   const held = heldDrafts(posts, studioEnabled() && creativeExplorationEnabled() && !planning.stale &&
     study?.status === "confirmed" && strategy?.status === "approved" && !!run && run.id === posts?.runId &&
     ["ready","approved"].includes(run.status) && !run.payload.review?.concerns.some(c => c.severity === "blocking"))
-  return { week, token, study, strategy, run, posts, planning, held }
+  return { week, token, study, strategy, run, posts, planning, held, preview }
 }
 type State = Awaited<ReturnType<typeof load>>
 
-function present({week, token, study, strategy, run, posts, planning, held}: State): StudioSnapshot {
+function present(state: State): StudioSnapshot {
+  const {week, token, study, strategy, run, posts, planning, held}=state
+  const canUndo=(!posts||posts.payload.studioReview)&&(!strategy||strategy.status!=="proposed"||strategy.payload.council)&&!state.preview
+    ?undoKind(state):null
   const plan = run?.payload.plan
-  const outline = posts?.status === "ready" ? posts.payload.outline : null
+  const paused=!!posts?.payload.studioPause
+  const outline = posts && (posts.status === "ready" || paused) ? posts.payload.outline : null
   const notes: string[] = []
   const items = outline?.posts.flatMap((post, index) => {
     const advice = post.consideration
@@ -57,25 +63,28 @@ function present({week, token, study, strategy, run, posts, planning, held}: Sta
         advice.series?.next, advice.series?.continueWhen, advice.series?.closeWhen].filter(Boolean).join(" · "))
     }
     const date = new Date(Date.parse(week + "T00:00:00Z") + post.dayOffset * 86400000).toISOString().slice(0,10)
+    if(paused)return post.channels.map(({channel})=>({channel,date,title:post.title,copy:post.why,visual:post.visual.description}))
     return (posts?.payload.copies["p"+(index+1)]?.variants ?? []).map(v => ({
       channel:v.channel, date, title:post.title, copy:[v.caption, ...v.frames.map(f => f.heading+"\n"+f.body),
         v.script, ...v.onScreenText].filter(Boolean).join("\n\n"), visual:post.visual.description,
     }))
   }) ?? []
   if (outline) notes.push(...(posts?.payload.review?.issues.map(i => i.message) ?? []))
-  return { week, token,
+  return { week, token, ...(canUndo?{undo:canUndo}:{}),
     study: study && { id:study.id, revision:study.revision, status:study.status, summary:study.payload.understanding?.summary ?? "",
       questions:study.payload.understanding?.openQuestions.map(q => q.question) ?? [],
       prices:study.payload.prices?.length ?? 0, goals:study.payload.goals.map(({id,title})=>({id,title})),
       error:study.status === "failed" ? unavailable : null },
     strategy:strategy && { id:strategy.id, revision:strategy.revision, status:strategy.status,
+      ...(strategy.payload.proposal?.weeklyBrief?{brief:strategy.payload.proposal.weeklyBrief}:{}),
       objective:strategy.payload.proposal?.objective ?? "", rationale:strategy.payload.proposal?.rationale ?? "",
       error:strategy.status === "failed" ? unavailable : null },
     plan:run && { id:run.id, version:run.version, status:run.status, objective:plan?.objective.objective ?? "",
       directions:plan?.contentDirections.map(d=>d.direction) ?? [],
       error:planning.stale && study?.status==="confirmed" && strategy?.status==="approved" ? "ამ გეგმის საფუძველი შეიცვალა. შეამოწმეთ სტრატეგია." :
         run.status === "failed" ? unavailable : null },
-    posts:posts ? { status:posts.status, ...(held ? {held} : {}), items, tasks:(planning.preparation ?? []).filter(t=>!t.answer)
+    posts:posts ? { status:paused?"review":posts.status, approved:!!posts.approvedAt,
+      decisions:posts.payload.editorialDecisions??[], ...(held ? {held} : {}), items, tasks:(planning.preparation ?? []).filter(t=>!t.answer)
       .map(t=>[t.deadline,t.action,t.fallback].filter(Boolean).join(" · ")), notes,
       error:posts.status === "failed" ? unavailable : null } : null,
   }
@@ -86,6 +95,7 @@ function present({week, token, study, strategy, run, posts, planning, held}: Sta
 const active = new Set<string>()
 function continueDraft(pool: Pool, owner: string, brand: string, state: State, dispatch: (work:()=>Promise<void>)=>void) {
   const { study, strategy, run, posts, planning } = state
+  if(posts?.payload.studioPause)return
   const job = study && busy(study.status) ? {id:study.id, work:runBrandDiscovery} :
     strategy && busy(strategy.status) ? {id:strategy.id, work:runSocialStrategy} :
     run && !planning.stale && busy(run.status) ? {id:run.id, work:runWeeklyPlanning} :
@@ -118,9 +128,15 @@ export async function cabinetStudio(pool: Pool, owner: string, form: FormData, d
     if (action !== "studio.read") {
       if (!studioEnabled()) return error(503, "კვლევის მომზადება დროებით მიუწვდომელია.")
       if (action !== "studio.start" && form.get("expected") !== state.token) return stale()
-      if ([study,strategy,run,posts].some(row => busy(row?.status))) return stale()
+      if ([study,strategy,run,...(posts?.payload.studioPause?[]:[posts])].some(row => busy(row?.status))) return stale()
       try {
-        if (action === "studio.start" && (!study || study.status==="draft") && !strategy && !run) {
+        if (action==="studio.undo" || action==="studio.write") {
+          if(action==="studio.undo" && (!present(state).undo||form.get("undo")!==present(state).undo))return stale()
+          if(action==="studio.write" && (!posts?.payload.studioPause || planning.stale))return stale()
+          await reviewStudioStep(pool,owner,brand,state,action==="studio.write")
+        } else if(action==="studio.approve" && run && !planning.stale && posts?.status==="ready" && !posts.approvedAt && form.get("approved")==="yes"){
+          await approvePlanningRun(pool,owner,run.id,run.version)
+        } else if (action === "studio.start" && (!study || study.status==="draft") && !strategy && !run) {
           const language = form.get("language")
           if (language !== "ka" && language !== "en") return error(400,"აირჩიეთ ენა.")
           const notes=[profile.name,profile.notes].filter(Boolean).join("\n")

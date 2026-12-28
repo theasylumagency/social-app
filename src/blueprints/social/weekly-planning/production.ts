@@ -3,8 +3,11 @@ import { needsClientOriginal, type VisualBrand } from "./visual-source"
 
 /** A planning snapshot only. Rendering always checks live eligibility and funds. */
 export type ProductionCapabilities = {
+  videoPaused?: boolean
   aiVideo: boolean
   instagramVideoStory: boolean
+  illustrationReserve?: number
+  forecastFromPlan?: boolean
   availableCredits: number | null
   videoCredits?: number
   renewalAt: string | null
@@ -26,8 +29,9 @@ export function canGenerateVideo(post: PostOutline, production?: ProductionCapab
 }
 
 // No wallet, pending requests, history or approval state travels to creative roles.
-export function creativeProduction(production?: Pick<ProductionCapabilities, "aiVideo" | "instagramVideoStory">) {
+export function creativeProduction(production?: Pick<ProductionCapabilities, "aiVideo" | "instagramVideoStory" | "videoPaused">) {
   if (!production) return {}
+  if (production.videoPaused) return { motion: { aiVideo:false, instagramVideoStory:false, brief:"ამ კვირაში ვიდეოს არ ვაკეთებთ." } }
   return { motion: {
     aiVideo: production.aiVideo,
     instagramVideoStory: production.instagramVideoStory,

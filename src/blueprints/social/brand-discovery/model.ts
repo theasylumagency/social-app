@@ -44,6 +44,7 @@ export type DiscoveryPayload = {
   assortment?: AssortmentMap
   prices?: PriceRecord[]
   buyerResearch?: BuyerResearch
+  marketReview?: import("./markets").MarketReview | null
   understanding: BrandUnderstanding | null
   evidence: DiscoveryEvidence[]
   hypotheses: AudienceHypothesis[]

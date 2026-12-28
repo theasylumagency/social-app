@@ -6,7 +6,7 @@ import { isWeek, weekLabel } from "../../application/dashboard/model"
 import type { StudioSnapshot } from "../../lib/brand/studio-model"
 
 type Props = { brandId: string; tab: "brand" | "strategy" | "week" | "content"; enabled: boolean }
-type Command = "read" | "start" | "confirm" | "strategy" | "accept" | "week" | "posts" | "retry" | "retry-held"
+type Command = "write" | "approve" | "read" | "start" | "confirm" | "strategy" | "accept" | "week" | "posts" | "retry" | "retry-held"
 type Change = Exclude<Command, "read">
 const titles = {
   brand: "ბრენდის სიღრმისეული კვლევა",
@@ -15,6 +15,7 @@ const titles = {
   content: "კვირის პოსტების მონახაზები",
 }
 const buttons: Record<Change, string> = {
+  write:"ტექსტების მომზადება", approve:"გეგმისა და ტექსტების დამტკიცება",
   start: "კვლევის დაწყება", confirm: "კვლევის დადასტურება", strategy: "სტრატეგიის მომზადება",
   accept: "ვეთანხმები სტრატეგიას", week: "კვირის დაგეგმვა", posts: "პოსტების მონახაზების მომზადება",
   retry: "ხელახლა ცდა", "retry-held": "მხოლოდ გადადებული ჩანაფიქრების ხელახლა მომზადება",
@@ -23,6 +24,7 @@ const labels = { study: "კვლევა", strategy: "სტრატეგ�
 const steps = ["study", "strategy", "plan", "posts"] as const
 type Step = typeof steps[number]
 const states: Record<string, string> = {
+  review:"არხების გეგმა მზადაა",
   draft: "დასაწყები", queued: "რიგშია", running: "მზადდება", failed: "შეჩერდა",
   proposed: "განსახილველი", ready: "მზადაა", confirmed: "დადასტურებულია", approved: "დამტკიცებულია",
   superseded: "წინა ვერსია", changesRequested: "დასაზუსტებელია",
@@ -40,6 +42,8 @@ function nextAction({ study, strategy, plan, posts }: StudioSnapshot): Change | 
   if (strategy.status === "proposed") return "accept"
   if (strategy.status !== "approved") return null
   if (!plan) return posts ? null : "week"
+  if(posts?.status==="review")return "write"
+  if(posts?.status==="ready" && !posts.approved && posts.items.length && !posts.tasks.length && !posts.held)return "approve"
   if (posts?.status === "ready" && posts.held?.canRetry && posts.held.items.length) return "retry-held"
   return !posts && ["ready", "approved"].includes(plan.status) ? "posts" : null
 }
@@ -50,6 +54,9 @@ function List({ rows }: { rows: string[] }) {
 
 function Drafts({ posts }: { posts: NonNullable<StudioSnapshot["posts"]> }) {
   return <>
+    {posts.approved&&<p>გეგმა და ტექსტები დამტკიცებულია. გამოქვეყნების უფლება ამ მოქმედებით არ გაცემულა.</p>}
+    {posts.status==="review"&&<p>არხების სპეციალისტებმა შეარჩიეს იდეები, ფორმატები და თარიღები. ქვემოთ ჩანს თითოეული არჩევანის მიზეზი. ტექსტები ჯერ არ დაგვიწერია.</p>}
+    {!!posts.decisions?.length&&<details><summary>როგორ მიიღეს გუნდებმა გადაწყვეტილებები</summary><List rows={posts.decisions}/></details>}
     {posts.held && <div className="rs-check">
       <h3>გადადებულია {posts.held.items.length} ჩანაფიქრი</h3>
       <List rows={posts.held.items.map(h => (isSocialChannel(h.channel) ? SOCIAL_CHANNEL_NAMES[h.channel] + " · " : "")
@@ -79,6 +86,9 @@ function Material({ view, step }: { view: StudioSnapshot; step: Step }) {
   if (step === "strategy" && strategy) return <>
     {strategy.objective && <h3>{strategy.objective}</h3>}
     {strategy.rationale && <p>{strategy.rationale}</p>}
+    {strategy.brief&&<><h3>კვირის მიზანი</h3><p>{strategy.brief.goal}</p>
+      <strong>აუდიტორია</strong><p>{strategy.brief.audience}</p>
+      <List rows={strategy.brief.byChannel.map(item=>item.channel+" · "+item.audience)}/></>}
   </>
   if (step === "plan" && plan) return <>
     {plan.objective && <h3>{plan.objective}</h3>}
@@ -139,7 +149,9 @@ function Action({ cmd, view, disabled, send }: {
       {cmd === "week" && <label>ამ კვირაში რას მივაქციოთ განსაკუთრებული ყურადღება? (სურვილისამებრ)
         <textarea name="priority" rows={3} maxLength={1200} placeholder="თუ ველს ცარიელს დატოვებ, შეთანხმებულ მიზანს დავეყრდნობით." />
       </label>}
-      {cmd === "posts" && <p>გეგმის მიხედვით მოვამზადებთ ტექსტებს და ჩამოვწერთ, რა დაგვჭირდება თითოეული პოსტისთვის.</p>}
+      {cmd === "posts" && <p>რედაქტორი მოამზადებს ბრიფს. კრეატიული დირექტორი და არხების სპეციალისტები შეარჩევენ იდეებს. ტექსტების მომზადებამდე განრიგს ერთად გადავხედავთ.</p>}
+      {cmd==="write"&&<p>არხების სპეციალისტები ცალ-ცალკე დაწერენ ტექსტებს და მოამზადებენ დავალებებს ფოტოგრაფის, ილუსტრატორის ან ვიდეოგუნდისთვის.</p>}
+      {cmd==="approve"&&<label><input type="checkbox" required name="approved" value="yes"/> გავეცანი განრიგსა და ტექსტებს. დამტკიცების შემდეგ ამ ვერსიის გაუქმება აქედან აღარ შემეძლება. ვიდეოს შექმნა და გამოქვეყნება ცალკე დასტურდება.</label>}
       {cmd === "retry-held" && <p>ხელახლა მომზადება AI-ის დამატებით გამოყენებას მოითხოვს და შეიძლება ხარჯი გამოიწვიოს. მომზადებული პოსტები უცვლელი დარჩება.</p>}
       <button className="cab-button" type="submit" disabled={disabled}>{buttons[cmd]}</button>
     </fieldset>
@@ -150,10 +162,10 @@ function Action({ cmd, view, disabled, send }: {
 // Reject late responses when a brand or section has been replaced.
 function Session({ brandId, tab, enabled }: Props) {
   const [view, setView] = useState<StudioSnapshot | null>(null)
-  const [pending, setPending] = useState<Command | null>("read")
+  const [pending, setPending] = useState<Command | "undo" | null>("read")
   const [error, setError] = useState("")
   const active = useRef<AbortController | null>(null)
-  const request = useCallback(async (cmd: Command, fields = new FormData()) => {
+  const request = useCallback(async (cmd: Command | "undo", fields = new FormData()) => {
     if (active.current || (cmd !== "read" && !enabled)) return
     const controller = new AbortController()
     active.current = controller
@@ -213,6 +225,17 @@ function Session({ brandId, tab, enabled }: Props) {
         : pending ? "იტვირთება…" : ""}
     </div>
     {view && <StepResults view={view} tab={tab} />}
+    {view?.undo && enabled && !working && <details className="rs-check" key={view.token+"undo"}>
+      <summary>ერთი ნაბიჯით უკან</summary>
+      <p>{{study:"გაუქმდება დაუდასტურებელი კვლევა. ბრენდის მონაცემები შენარჩუნდება.",strategy:"გაუქმდება სტრატეგიის წინადადება. დადასტურებული კვლევა შენარჩუნდება.",plan:"გაუქმდება ამ კვირის სამუშაო გეგმა. დამტკიცებული სტრატეგია შენარჩუნდება.",outline:"გაუქმდება არხების მონახაზები. კვირის მიზანი და გეგმა შენარჩუნდება.",copy:"გაუქმდება ტექსტების ეს ვერსია. არხების შეთანხმებულ განრიგს დავუბრუნდებით."}[view.undo]}</p>
+      <p>გაუქმებულ პასუხს გუნდი შემდეგ ცდაში ვერ ნახავს. უკვე გაწეული ხარჯი აღრიცხვაში დარჩება. ხელახალი ცდა ცალკე იწყება.</p>
+      <button type="button" className="cab-tool" disabled={!!pending||!!error} onClick={()=>{
+        const fields=new FormData()
+        fields.set("undo",view.undo!)
+        fields.set("expected",view.token)
+        void request("undo",fields)
+      }}>მხოლოდ ამ ეტაპის გაუქმება</button>
+    </details>}
     {!enabled && <p>ხელოვნური ინტელექტის სერვისი დროებით მიუწვდომელია. შენახული მასალების ნახვა შეგიძლია.</p>}
     {enabled && cmd && view && <Action key={cmd + view.token} view={view} cmd={cmd} disabled={!!pending || !!error}
       send={(action, fields) => {

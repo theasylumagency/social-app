@@ -1,0 +1,90 @@
+import type { DiscoveryPayload } from "../../blueprints/social/brand-discovery/model"
+import type { StrategyCouncil } from "../../blueprints/social/strategy/council"
+import type { Snapshot } from "../preview/website"
+
+type MaterialStudy = Pick<DiscoveryPayload, "sources"|"evidence"|"understanding"|"sourceWarnings"|"marketReview">
+export type Materials = {
+  name: string
+  notes: string
+  website: string
+  created: string
+  observed: string | null
+  site: Snapshot | null
+  study: { revision:number; at:string; status:string; payload:MaterialStudy } | null
+  correction: { revision:number; at:string; body:string } | null
+  originals: { id:string; title:string; at:string; kind:string }[]
+}
+export type MaterialView = {
+  version:string; body:string; markdown:string; growth:string | null
+  previous: { revision:number; at:string; body:string }[]
+}
+
+// All text in this file is data, including the founder's notes. Do not emit
+// active HTML, remote embeds or an arbitrary link from a copied page.
+const clean=(s:string)=>s.replace(/\s+/gu," ").trim().replace(/[\\`*_<>[\]#!|]/gu,"\\$&")
+function link(s:string) {
+  try {
+    const url=new URL(s)
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return ""
+    return "<"+url.href.replaceAll(">","%3E")+">"
+  } catch { return "" }
+}
+function date(iso:string) {
+  return new Date(iso).toLocaleDateString("en-CA",{timeZone:"Asia/Tbilisi"})
+}
+
+export function materialDocument(m:Materials):string {
+  const parts=["# "+clean(m.name)+" · ბრენდის სამუშაო ჩანაწერი"]
+  const study=m.study, c=m.correction
+  const updated=[m.created,study?.at,m.observed,c?.at,...m.originals.map(r=>r.at)].filter((s):s is string=>!!s).sort().at(-1)!
+  parts.push("განახლდა "+date(updated)+" · კვლევის ვერსია "+(study?.revision??0)+" · მფლობელის შესწორება "+(c?.revision??0))
+  parts.push("შიდა სამუშაო მასალა. ნიმუშად გამოყენებას და საჯაროდ გავრცელებას ცალ-ცალკე ვათანხმებთ. აქ მითითებული ფასი, მარაგი და ვადა გამოქვეყნებამდე გადაამოწმეთ.")
+  if(c?.body) {
+    parts.push("## მფლობელის დაზუსტება · "+date(c.at))
+    parts.push(c.body.split("\n").map(line=>"> "+clean(line)).join("\n"))
+    parts.push("მითითებულ საკითხებზე ამ დაზუსტებას ვეყრდნობით. თავდაპირველი წყაროები შედარებისთვის რჩება.")
+  }
+  parts.push("## ბრენდის პროფილი · "+date(m.created))
+  parts.push([clean(m.name),clean(m.notes),m.website ? link(/^https?:/i.test(m.website)?m.website:"https://"+m.website) : ""].filter(Boolean).join("\n\n"))
+  if(m.site&&m.observed){
+    parts.push("## საიტზე ნანახი · "+date(m.observed))
+    parts.push([m.site.name,m.site.description,...m.site.topics].filter(Boolean).map(clean).concat(link(m.site.url)).join("\n\n"))
+  }
+  const u=study?.payload.understanding
+  if (study&&u) {
+    parts.push("## გუნდის შეფასება · "+date(study.at)+(study.status==="confirmed"?" · შეთანხმებული საფუძველი":" · განსახილველი"))
+    parts.push([u.summary,u.businessModel,u.positioning,u.valueProposition].filter(Boolean).map(clean).join("\n\n"))
+    const sources=new Map(study.payload.sources.map(s=>[s.key,s]))
+    const rows=study.payload.evidence.flatMap(e=>{
+      const s=sources.get(e.sourceKey)
+      if(!s || !e.exactExcerpt || !s.text.includes(e.exactExcerpt)) return []
+      const reference=[clean(s.title),clean(s.key),date(s.capturedAt),s.url&&link(s.url)].filter(Boolean).join(" · ")
+      return ["- **"+clean(e.key)+"** · "+clean(e.statement)+"\n  - "+reference+"\n  - ამონარიდი — „"+clean(e.exactExcerpt)+"“"]
+    })
+    if(rows.length)parts.push("## მიგნებები და პირველწყაროები",rows.join("\n"))
+    if(u.voice?.principles.length)parts.push("## გუნდის დასკვნა მეტყველებაზე",u.voice.principles.map(line=>"- "+clean(line)).join("\n"))
+    const market=study.payload.marketReview
+    if(market)for(const [label,peers] of [["ადგილობრივი ალტერნატივები",market.local],["საერთაშორისო მაგალითები",market.international]] as const){
+      if(peers.length)parts.push("## "+label+" · "+date(market.checkedAt),peers.map(peer=>
+        "- "+[clean(peer.name),clean(peer.offer),clean(peer.price??"ფასი არ ჩანს"),clean(peer.contrast),link(peer.url)].join(" · ")).join("\n"))
+    }
+    const issues=[...study.payload.sourceWarnings,...u.openQuestions.map(q=>q.question+" "+q.whyItMatters)]
+    if(issues.length)parts.push("## ღია საკითხები",issues.map(line=>"- "+clean(line)).join("\n"))
+  } else parts.push("კვლევის დასკვნა ჯერ არ გვაქვს. ბრენდის პროფილისა და არსებული წყაროების განახლება უკვე შეიძლება.")
+  if(m.originals.length)parts.push("## ბოლო მასალები",m.originals.map(row=>"- "+[row.kind,clean(row.title),date(row.at),row.id].join(" · ")).join("\n"))
+  return parts.join("\n\n")+"\n"
+}
+
+export function growthDocument(name:string, council:StrategyCouncil | null, status:string):string | null {
+  const g=council?.growth
+  if(!g || !council?.asOf || !council.decision) return null
+  const body=["# "+clean(name)+" · სოციალური ქსელების აუდიტორია და ზრდა",
+    date(council.asOf)+" · "+(status==="approved"?"სტრატეგია შეთანხმებულია":"სტრატეგია განსახილველია"),
+    "ეს რეკომენდაცია თანხის დახარჯვის უფლებას არ იძლევა.",
+    "## ვის მივმართავთ",clean(g.audience),g.byChannel.map(x=>"- "+x.channel+" · "+clean(x.audience)).join("\n"),
+    "## მიზანი და შუალედური შედეგები",clean(g.pathway),clean(g.milestones),clean(g.measurement),
+    "## საწყისი შეფასება", "ცდისთვის — "+clean(g.trialSpend),"მთლიანი მიზნისთვის — "+clean(g.goalSpend)]
+  if(council.challenges)body.push("## დამოუკიდებელი შეფასება",clean(council.challenges.weakPoint),clean(council.challenges.lowerCost))
+  body.push("## დირექტორის რეკომენდაცია",clean(council.decision.spend),clean(council.decision.reviewWhen))
+  return body.join("\n\n")+"\n"
+}

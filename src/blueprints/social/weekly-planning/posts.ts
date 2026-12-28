@@ -48,14 +48,16 @@ export type PostOutline = {
   directionKey: string; dayOffset: number; title: string; why: string; format: PostFormat
   channels: { channel: PostChannel; reason: string }[]
   brief: { job: string; takeaway: string; points: string[]; mustNotSay: string[] }
-  visual: { source?: import("./visual-source").VisualSource; kind: "none" | "graphic" | "photo" | "slides" | "video"; description: string; aspectRatio: "none" | "1:1" | "4:5" | "9:16" | "16:9"; frames: string[] }
+  visual: { producer?: import("./editorial").VisualTeam; source?: import("./visual-source").VisualSource; kind: "none" | "graphic" | "photo" | "slides" | "video"; description: string; aspectRatio: "none" | "1:1" | "4:5" | "9:16" | "16:9"; frames: string[] }
 }
 export type PostVariant = { channel: PostChannel; caption: string; frames: { heading: string; body: string }[]; script: string; onScreenText: string[] }
 export type PostCopy = { variants: PostVariant[] }
 export type PostSchedule = { summary: string; cadenceReason: string; channelReason: string; posts: PostOutline[] }
 export type PostsReview = { summary: string; issues: { postKey: string; severity: "blocking" | "advisory"; message: string }[]; editorial?: PostEditorialReview; creative?: CreativeReview }
 export type PostRepairFeedback = { issues: PostsReview["issues"]; instructions: string[] }
-export type PostsPayload = { outline: PostSchedule | null; copies: Record<string, PostCopy>; repairDrafts?: Record<string, PostCopy>; review: PostsReview | null; repairs: number; cadence?: PostCadence
+export type PostsPayload = { studioReview?: boolean;studioPause?:boolean;studioReviewed?:boolean; outline: PostSchedule | null; copies: Record<string, PostCopy>; repairDrafts?: Record<string, PostCopy>; review: PostsReview | null; repairs: number; cadence?: PostCadence
+  editorial?: import("./editorial").EditorialWeek
+  editorialDecisions?: string[]
   /** Private checkpoints. Neither is an executable schedule or a completed review. */
   scheduleProgress?: PostSchedule
   reviewProgress?: { completed: number; review: PostsReview }

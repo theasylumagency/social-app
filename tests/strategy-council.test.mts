@@ -1,0 +1,141 @@
+import { verifiedPeers } from "../src/blueprints/social/brand-discovery/markets"
+import { advanceDiscovery } from "../src/application/brand-discovery/advance"
+import { emptyDiscovery, type DiscoverySession } from "../src/blueprints/social/brand-discovery/model"
+import { fixtureReasoner, understanding } from "./brand-discovery-fixture"
+import assert from "node:assert/strict"
+import { randomUUID } from "node:crypto"
+import { readdir, readFile } from "node:fs/promises"
+import test from "node:test"
+import { Pool } from "pg"
+import { independentFacts } from "../src/blueprints/social/strategy/council"
+import { planningEvidenceSnapshot } from "../src/blueprints/social/weekly-planning/account-evidence"
+import { claimDiscovery, confirmDiscovery, finishDiscoveryStep, saveDiscoveryDraft, startDiscovery } from "../src/infrastructure/postgres/brand-discovery-store"
+import { editMaterials, MaterialConflict, ownerCorrection, readMaterials } from "../src/infrastructure/postgres/brand-materials-store"
+import { withinStudio } from "../src/infrastructure/postgres/studio-access"
+import { readStrategyView, proposeStrategy, retryStrategy } from "../src/infrastructure/postgres/social-strategy-store"
+import { runSocialStrategy } from "../src/worker/social-strategy"
+import { completeFixture, note } from "./brand-discovery-fixture"
+import { strategyProposal } from "./social-strategy-fixture"
+import { provider } from "./short-study-fixture"
+
+test("an independent estimate omits spending preference, preserves product prices and commercial constraints",()=>{
+  const clean=independentFacts({price:240, observation:"მიწოდება 2 დღეში. ბიუჯეტი ათასი ლარია.",
+    terms:["შეკვეთას ერთი დღე სჭირდება.","რეკლამისთვის ფული არ მაქვს."],adSpend:900,
+    founderNote:"1300 GEL", parent:{previousProposal:{budget:"yes"}}, availableBudget:false})
+  assert.deepEqual(clean,{price:240,observation:"მიწოდება 2 დღეში.",terms:["შეკვეთას ერთი დღე სჭირდება."],parent:{}})
+})
+
+test("paid cabinet preserves amendments, retries the missing strategist only, and shares the assigned audience without an estimate",
+ {skip:!process.env.DATABASE_URL}, async t=>{
+  const env={BILLING_MODE:process.env.BILLING_MODE,OPENAI_API_KEY:process.env.OPENAI_API_KEY}
+  process.env.BILLING_MODE="flitt-sandbox"
+  process.env.OPENAI_API_KEY="test-only"
+  const restore=globalThis.fetch
+  t.after(()=>{globalThis.fetch=restore
+    for(const [k,v] of Object.entries(env))if(v===undefined)delete process.env[k];else process.env[k]=v
+  })
+  const connectionString=process.env.DATABASE_URL
+  const admin=new Pool({connectionString})
+  const schema="strategy_team_"+randomUUID().replaceAll("-","")
+  await admin.query("CREATE SCHEMA "+schema)
+  const db=new Pool({connectionString,options:"-c search_path="+schema})
+  t.after(async()=>{await db.end(); await admin.query("DROP SCHEMA "+schema+" CASCADE");await admin.end()})
+  const path=new URL("../db/migrations/",import.meta.url)
+  for(const f of (await readdir(path)).filter(f=>f.endsWith(".sql")).sort())
+    await db.query(await readFile(new URL(f,path),"utf8"))
+  await db.query(`
+    INSERT INTO auth_user(id,name,email,"emailVerified") VALUES ('u','User','u@example.test',true),('v','Other','v@example.test',true);
+    INSERT INTO workspaces(id,owner_user_id) VALUES ('w','u'),('other','v');
+    INSERT INTO brands(id,created_at,workspace_id) VALUES ('a',now(),'w'),('b',now(),'w');
+    INSERT INTO sandbox_checkouts(id,workspace_id,plan,period,amount,state,cycle_start,cycle_end,access_plan,access_period)
+      VALUES ('c','w','studio','month',100,'approved',now(),now()+interval '1 month','studio','month');
+    INSERT INTO brand_profiles(brand_id,name) VALUES ('a','Workshop'),('b','Other brand');
+  `)
+  assert.equal(await readMaterials(db,"v","a"),null)
+  const first=await readMaterials(db,"u","a")
+  assert.match(first!.markdown,/Workshop/)
+  const body="ახალი ვადა სამი დღეა. ![embed](https://example.org) <script>"
+  const edited=await editMaterials(db,"u","a",body,first!.version)
+  assert.ok(!edited.markdown.includes("![embed]") && !edited.markdown.includes("<script>"))
+  assert.equal((await ownerCorrection(db,"u","a"))?.text,body)
+  assert.equal((await ownerCorrection(db,"v","a")),null)
+  assert.equal((await readMaterials(db,"u","b"))?.body,"")
+  await assert.rejects(()=>editMaterials(db,"u","a","overwrite",first!.version),MaterialConflict)
+  const input={website:"",notes:note,language:"ka" as const}
+  const draft=await saveDiscoveryDraft(db,"u",randomUUID(),input,"a")
+  await startDiscovery(db,"u",draft.id,draft.revision,input)
+  const lease=(await claimDiscovery(db,"u",draft.id))!
+  const complete=await completeFixture(lease.session)
+  await finishDiscoveryStep(db,lease.session,lease.token,complete.payload,"ready")
+  await withinStudio("u","a",()=>confirmDiscovery(db,"u",draft.id,draft.revision,[],"ka"))
+  const ready=await readMaterials(db,"u","a")
+  assert.equal(ready?.body,body)
+  assert.match(ready!.markdown,/Workshop repairs leather/)
+  await assert.rejects(()=>editMaterials(db,"u","a","stale",edited.version),MaterialConflict)
+  const asks:Parameters<typeof provider>[0]=[]
+  const opinion={decision:"brand first choice",basis:"public evidence",tradeoff:"cost of choice",reversibleTest:"one reversible test"}
+  const audience="პირველი შეფასების მსურველები"
+  const growth={audience,byChannel:["facebook","linkedin","instagram"].map(channel=>({channel,audience:channel+" audience"})),
+    pathway:"commercial action",milestones:"dated markers",trialSpend:"first estimate",goalSpend:"complete estimate",measurement:"how to measure"}
+  const plan=strategyProposal()
+  plan.channels.push({channel:"linkedin",action:"doNotUse",role:"prospects",reason:"unknown"})
+  plan.reconnaissance.push({channel:"linkedin",status:"unknown",observation:"unknown",sourceUrl:null,excerpt:null})
+  const mocks={
+    brand_strategist:()=>opinion,
+    independent_strategist:()=>({...opinion,decision:"independent first choice"}),
+    growth_strategist:()=>growth,
+    independent_spend_review:()=>({weakPoint:"assumptions",lowerCost:"alternative"}),
+    social_strategy:()=>({...plan,weeklyGoal:"weekly goal",spend:"recommended range",reviewWhen:"review next week"})
+  }
+  // Transition from the saved free preview without fabricating owner approval.
+  const basis={sessionId:draft.id,revision:draft.revision,confirmedAt:"",payload:complete.payload}
+  await db.query("INSERT INTO social_strategies(id,brand_id,owner_user_id,revision,status,payload) VALUES($1,'a','u',1,'proposed',$2)",
+    [draft.id,{basis,proposal:plan}])
+  const job=await withinStudio("u","a",()=>proposeStrategy(db,"u",{id:randomUUID(),brandId:"a"}))
+  assert.equal(job.revision,2)
+  const run=()=>withinStudio("u","a",()=>runSocialStrategy(db,"u",job.id))
+  globalThis.fetch=provider(asks,{...mocks,growth_strategist:()=>undefined})
+  await run()
+  const failed=(await readStrategyView(db,"u","a")).latest!
+  assert.equal(failed.status,"failed")
+  assert.deepEqual(failed.payload.council?.brand,opinion)
+  assert.ok(!asks[1]?.input.includes("brand first choice"))
+  assert.match(asks[2]!.input,/independent first choice/)
+  await withinStudio("u","a",()=>retryStrategy(db,"u","a",job.id))
+  globalThis.fetch=provider(asks,mocks)
+  await run()
+  const done=(await readStrategyView(db,"u","a")).latest!
+  assert.equal(done.status,"proposed")
+  assert.equal(asks.length,6)
+  assert.equal(done.payload.proposal?.weeklyBrief?.audience,audience)
+  assert.equal(done.payload.proposal!.weeklyBrief?.goal,"weekly goal")
+  const weekly=planningEvidenceSnapshot(done,[],new Date().toISOString(),"2026-12-28")
+  assert.ok(!JSON.stringify(weekly).includes("first estimate"))
+  assert.match((await readMaterials(db,"u","a"))!.growth!,/first estimate/)
+  assert.equal((await readMaterials(db,"u","b"))?.growth,null)
+  assert.equal((await db.query("SELECT count(*)::int n FROM social_strategy_model_runs")).rows[0].n,6)
+})
+
+test("paid market review excludes unvisited pages and is not repeated when audience work continues",async()=>{
+  const peer={name:"local",price:"10 GEL",url:"https://other.ge/offer",offer:"test",contrast:"one"}
+  const extra={...peer,name:"invented",url:"https://other.ge/unvisited"}
+  const own={...peer,name:"same",url:"https://own.ge"}
+  const result=verifiedPeers({local:[peer,extra,own],international:[peer]},["https://other.ge/offer?utm_source=openai",own.url],own.url)
+  assert.deepEqual(result,{local:[peer],international:[]})
+  const session:DiscoverySession={id:randomUUID(),brandId:"sample",ownerId:"owner",revision:1,
+    status:"running",step:"sources",error:null,updatedAt:new Date().toISOString(),leaseUntil:null,
+    payload:emptyDiscovery({notes:note,language:"ka",website:""})}
+  let count=0
+  const deps={reason:fixtureReasoner(),capture:async()=>[],correction:{key:"correction",text:"customer amendment",title:"owner",url:null,capturedAt:"2026-12-20T00:00:00Z"},
+    market:async()=>{count++;return {...result,checkedAt:new Date().toISOString()}}}
+  const source=await advanceDiscovery(session,deps)
+  assert.equal(source.payload.sources.at(-1)?.key,"correction")
+  const basis=await advanceDiscovery({...session,...source},deps)
+  assert.equal(basis.payload.understanding?.name,understanding.name)
+  const saved=await advanceDiscovery({...session,...basis},deps)
+  assert.equal(saved.step,"audiences")
+  assert.equal(saved.payload.marketReview?.local[0]?.name,"local")
+  const next=await advanceDiscovery({...session,...saved},deps)
+  assert.equal(next.step,"profiles")
+  assert.equal(count,1)
+})

@@ -33,7 +33,7 @@ const checked = (respond: (call: BrandModelCall) => unknown): BrandReasoner => a
   return result as T
 }
 
-test("strategy can revisit a deferred video and plan beyond the current balance without a production request", async () => {
+test("strategy and authors receive capabilities without wallet amounts or private history", async () => {
   const initial = await planningFixture()
   initial.payload.production = production
   const calls: BrandModelCall[] = []
@@ -42,10 +42,8 @@ test("strategy can revisit a deferred video and plan beyond the current balance 
   assert.match(calls[0]!.prompt, /no video quota/)
   const ctx = channelPlanningContext(run)
   assert.deepEqual((calls[0]!.input as typeof ctx).production, ctx.production)
-  assert.equal(ctx.production?.availableCredits, 0)
-  assert.equal(ctx.production?.videoCredits, VIDEO_10S_CREDITS)
-  assert.equal(ctx.production?.renewalConfirmed, false)
-  assert.deepEqual(ctx.production?.deferred, production.deferred)
+  assert.doesNotMatch(JSON.stringify(ctx.production), /Credits|renewalAt|deferred|balance|private prior/i)
+  assert.deepEqual(ctx.production,{aiVideo:true,instagramVideoStory:true,clipSeconds:10,aspectRatio:"9:16"})
   const pending = emptyPosts()
   run.payload.cadence = { facebook: 10, instagram: 0 }
   let produced = 0
@@ -53,7 +51,7 @@ test("strategy can revisit a deferred video and plan beyond the current balance 
     assert.equal(call.step, "post_schedule")
     assert.doesNotMatch(call.prompt, /A reel needs real filming|Prefer feasible text/)
     const input = call.input as { batchAdditions: { facebook: number }; production: { plannedVideoCredits: number } }
-    assert.equal(input.production.plannedVideoCredits, VIDEO_10S_CREDITS * produced)
+    assert.doesNotMatch(JSON.stringify(input),/plannedVideoCredits|availableCredits|videoCredits|private prior/)
     const posts = Array.from({ length: input.batchAdditions.facebook }, () => {
       const p = newVideo(++produced % 2 ? "reel" : "video")
       p.title += " #" + produced

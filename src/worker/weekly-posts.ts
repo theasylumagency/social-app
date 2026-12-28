@@ -1,3 +1,5 @@
+import { advanceEditorial, advanceScreenplay } from "../application/weekly-planning/editorial"
+import { priorEditorialIdeas } from "../infrastructure/postgres/weekly-posts-store"
 import { productionForWeek } from "../infrastructure/postgres/weekly-video-store"
 import { advanceTeam, finishTeam, startTeam } from "../application/weekly-planning/team"
 import { auditOmissions, advanceAssessment, freshF1, nextWave, exploreF1 } from "../application/weekly-planning/f1"
@@ -62,7 +64,14 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
       }
       if (step === "outline") {
         if (!payload.channelPlan) {
-          payload.channelPlan = await createChannelPlan(run, reason, payload)
+          const available = postChannels(run)
+          if (payload.editorial && (grant || !creativeTeamEnabled())) throw Error("Editorial protocol paused")
+          if (!grant && creativeTeamEnabled() && !payload.creative && !payload.team && !payload.f1 && !payload.situationWork &&
+              available.length && Date.parse(run.payload.plannedOn) <= Date.parse(run.week) + 6 * 86400000) {
+            await advanceEditorial(run, payload, role => createBrandReasoner(r=>recordPlanningModelRun(pool,id,r),
+              role==="author" ? {model:postStageModel("writing"),reasoningEffort:"low"} : teamModel(role==="director"?"director":"brief")),
+              ()=>priorEditorialIdeas(pool,ownerId,run.brandId,id))
+          } else payload.channelPlan = await createChannelPlan(run, reason, payload)
           if (!await saveWeeklyPosts(pool, id, claim.token, payload, "outline")) throw Error("MODEL_LOST_LEASE")
           continue
         }
@@ -74,7 +83,7 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
           return
         }
         if (inTeam || (exploring && !grant && !payload.situationWork && !payload.f1 && creativeTeamEnabled())) {
-          if (!payload.audienceResearch && !payload.creative) {
+          if (!payload.audienceResearch && !payload.creative && !payload.team?.channelAuthors) {
             payload.audienceResearch = await researchAudienceSituations(run.payload.basis, reason)
           } else if (!payload.team || payload.team.complete) {
             const input = payload.creative?.input ?? compileCreativeInput(
@@ -187,6 +196,10 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
           : "ამ კვირაში პოსტები არ იგეგმება. თითოეული არხის მიზეზი გეგმაშია მითითებული.", issues: [] }
       }
       else if (step === "writing") {
+        if (payload.editorial && await advanceScreenplay(run,payload,reason)) {
+          if (!await saveWeeklyPosts(pool,id,claim.token,payload,step)) throw Error("MODEL_LOST_LEASE")
+          continue
+        }
         const pending = payload.outline!.posts.map((_, i) => `p${i + 1}`).filter((key) => !payload.copies[key]).slice(0, 3)
         const results = await Promise.allSettled(pending.map(async (key) => {
           const copy = await writePost(run, payload, key, reason)
@@ -201,7 +214,14 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
         const critic = payload.creative?.mode === "directed" ? undefined :
           createBrandReasoner((r) => recordPlanningModelRun(pool, id, r), { model: creativeStageModel("critic"), reasoningEffort: "low" })
         const review = await advancePostReview(run, payload, reason, critic)
-        if (review) step = applyPostReview(payload, review)
+        if (review) {
+          step = applyPostReview(payload, review)
+          // An unmet client obligation is not a writing defect. Keep the drafts
+          // inspectable and block approval without a pointless paid rewrite.
+          const unmet = payload.editorial?.confirmation?.unresolved
+          if (step==="ready" && unmet && !review.issues.some(i=>i.message===unmet))
+            review.issues.push({postKey:"p1",severity:"blocking",message:unmet})
+        }
         if (step === "ready") delete payload.retainedReview
       }
       if (!await saveWeeklyPosts(pool, id, claim.token, payload, step)) throw Error("MODEL_LOST_LEASE")

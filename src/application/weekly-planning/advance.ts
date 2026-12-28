@@ -1,4 +1,4 @@
-import { planningProduction, PRODUCTION_GUIDANCE } from "./production"
+import { productionBrief, PRODUCTION_GUIDANCE } from "./production"
 import { SOCIAL_CHANNEL_NAMES } from "../../core/domain/operating-policy"
 import { ACCOUNT_RULES, modelWeeks, planningModes } from "../../blueprints/social/strategy/small-account"
 import { currentProposal } from "../../blueprints/social/strategy/language"
@@ -12,7 +12,7 @@ import type { BrandReasoner } from "../../infrastructure/models/brand-reasoning"
 import type { WeeklyExperimentDecision, WeeklyPlan } from "../../blueprints/social/weekly-plan"
 import { assembleWeeklyPlan } from "../../blueprints/social/weekly-plan-assembly"
 import { submitWeeklyPlanForReview } from "../../blueprints/social/weekly-plan-lifecycle"
-import { validatePlanningProse } from "../../blueprints/social/weekly-planning/validation"
+import { privateNoteIssues, validatePlanningProse } from "../../blueprints/social/weekly-planning/validation"
 import { recentEditorialWork } from "../../blueprints/social/weekly-planning/sequence"
 import { compileLandscapeContext } from "../brand-discovery/advance"
 import { COMPACT_STRATEGY_PROMPT, COMPACT_STRATEGY_SCHEMA, validateCompactStrategy, type CompactStrategy } from "../../blueprints/social/weekly-planning/compact-strategy"
@@ -24,13 +24,18 @@ export function compilePlanningContext(run: PlanningRun, retained?: readonly imp
   const p = run.payload
   const basis = p.basis.payload
   const strategy = currentProposal(p.socialStrategy?.payload.proposal)
+  const handoff = strategy?.weeklyBrief
+  if (strategy && handoff && handoff.week!==run.week) {
+    // A fresh week inherits audience ownership but generates its own goal.
+    strategy.weeklyBrief = {...handoff,goal:""}
+  }
   const evidence = modelWeeks(p.evidence ?? [])
   const landscape = compileLandscapeContext(basis)
   const refs = planningAudienceRefs(p)
   const envelope = basis.envelope!
   const end = new Date(`${run.week}T12:00:00Z`); end.setUTCDate(end.getUTCDate() + 6)
   return {
-    ...planningProduction(p.production, retained),
+    ...productionBrief(p.production),
     ...landscape, productMeasurements: productMeasurements(basis),
     culturalCalendar: culturalContext(run.week), editorialDays: planningDays(run.week),
     selectedBrandGoals: p.socialStrategy?.payload.proposal ? [{ goalKey: "g1", title: p.socialStrategy.payload.proposal.objective, desiredChange: p.socialStrategy.payload.proposal.plan.audienceChange, rationale: p.socialStrategy.payload.proposal.rationale, progressSignals: p.socialStrategy.payload.proposal.measurement.map((m) => m.signal) }] : basis.goals.filter((g) => basis.feedback.selectedGoalIds?.includes(g.id)).map((g, i) => ({ goalKey: `g${i + 1}`, title: g.title, desiredChange: g.desiredChange, rationale: g.rationale, progressSignals: g.progressSignals })),
@@ -45,6 +50,7 @@ export function compilePlanningContext(run: PlanningRun, retained?: readonly imp
     userPriority: p.priority || null, revisionNote: p.revisionNote || null,
     previousVersion: p.previousVersion, priorPlans: p.priorWeeks,
     recentEditorialWork: recentEditorialWork(p, run.week),
+    ...(strategy?.weeklyBrief ? {weeklyBrief:strategy.weeklyBrief} : {}),
     socialStrategy: strategy, accountModes: p.accountModes ?? planningModes(p.evidence ?? [], strategy, run.week),
     strategyVersion: p.socialStrategy ? { id: p.socialStrategy.id, revision: p.socialStrategy.revision, approvedAt: p.socialStrategy.payload.approvedAt } : null,
     recentResults: evidence.filter((e) => e.availability === "available"),
@@ -84,10 +90,10 @@ export async function advanceWeeklyPlanning(run: PlanningRun, reason: BrandReaso
   const context = compilePlanningContext({ ...run, payload: p })
   const audienceKeys = context.audiences.map((a) => a.audienceKey)
   const proseKeys = [...audienceKeys, ...context.selectedBrandGoals.map((g) => g.goalKey), ...context.contentDirections.map((d) => d.contentDirectionKey)]
-  const runModel: BrandReasoner = (call) => reason({ ...call, validate: (value) => [...(call.validate?.(value) ?? []), ...validatePlanningProse(value, proseKeys)] })
+  const runModel: BrandReasoner = (call) => reason({ ...call, validate: (value) => [...(call.validate?.(value) ?? []), ...validatePlanningProse(value, proseKeys), ...privateNoteIssues(value,[p.priority,p.revisionNote])] })
   if (run.step === "ready") return { payload: p, step: "ready" }
   // Old in-flight stage names resume through one complete weekly proposal. No serial sub-planners.
-  const s = await runModel<CompactStrategy>({ step: "weekly_strategy", version: "current-week-v9", prompt: COMPACT_STRATEGY_PROMPT + (p.production ? PRODUCTION_GUIDANCE : "") + "\n" + ACCOUNT_RULES + "\n" + CONTRAST_RULE + "\n" + CALENDAR_INSTRUCTIONS, input: context, schema: COMPACT_STRATEGY_SCHEMA, validate: (v) => validateCompactStrategy(v as CompactStrategy, audienceKeys) })
+  const s = await runModel<CompactStrategy>({ step: "weekly_strategy", version: "current-week-v10", prompt: "As weekly editor derive this operational brief. Use weeklyBrief.goal when supplied for the current week and its selected audience. Keep recommendations optional and format decisions with each specialist. Only you receive priority and revision text. Reformulate it privately. Never quote the owner in the output. " + COMPACT_STRATEGY_PROMPT + (p.production ? PRODUCTION_GUIDANCE : "") + "\n" + ACCOUNT_RULES + "\n" + CONTRAST_RULE + "\n" + CALENDAR_INSTRUCTIONS, input: context, schema: COMPACT_STRATEGY_SCHEMA, validate: (v) => validateCompactStrategy(v as CompactStrategy, audienceKeys) })
   p.objective = s.weeklyObjective; p.focus = s.focus; p.directions = s.directions; p.adaptation = s.audienceDirections; p.experiment = s.experimentDecision
   // Structural checks ran on the proposal. Factual/voice/editorial review belongs to the actual copy.
   const progressSignals = context.socialStrategy?.measurement.map(m => m.signal) ?? []
