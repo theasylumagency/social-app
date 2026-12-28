@@ -32,6 +32,6 @@ export function creativeProduction(production?: Pick<ProductionCapabilities, "ai
     aiVideo: production.aiVideo,
     instagramVideoStory: production.instagramVideoStory,
     ...(production.aiVideo ? { clipSeconds: 10, aspectRatio: "9:16",
-      brief: "Illustrative motion can start from an idea alone or an approved reference. Use it when movement helps the idea. Real demonstrations and customer evidence require genuine material." } : {}),
+      brief: "Planning can start from an idea alone. The video team prepares or selects 1–3 approved reference images before each Omni generation. Use it when movement helps the idea. Real demonstrations and customer evidence require genuine material." } : {}),
   } }
 }

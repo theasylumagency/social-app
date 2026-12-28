@@ -9,7 +9,7 @@ import { readMovie,reelAccess,reelPhoto,reelTransaction,type Profile } from "../
 
 type Deps={reason?:BrandReasoner;render?:typeof renderOmni;observe?:typeof observeOmni}
 type Job={
-  id:string;owner_id:string;brand_id:string;concept:string;goal:string;profile:Profile & { weeklySource?:boolean };photo_id:string|null;reference_jpeg:Buffer|null
+  id:string;owner_id:string;brand_id:string;concept:string;goal:string;profile:Profile & { weeklySource?:boolean };photo_id:string|null;photo_id_2:string|null;photo_id_3:string|null;reference_jpeg:Buffer|null
   state:"directing"|"rendering"|"ready";direction:ReelDirection;omni_prompt:string
 }
 // A claim is durable before any network request. A crashed worker must never
@@ -45,12 +45,19 @@ async function googleMeter(db:PoolClient,job:Job,meter:OmniMeter,outcome:"ok"|"f
     [(video?"reel-video-":"reel-review-")+job.id,job.owner_id,job.brand_id,video?"reel_video":"reel_review",
       video?omniModel:observerModel,outcome,costUsd!==null||typeof usage.total_input_tokens==="number",JSON.stringify(usage),costUsd])
 }
+function references(j: Job) {
+  const ids = [j.photo_id,j.photo_id_2,j.photo_id_3].filter((id): id is string => !!id)
+  return { ids, count: ids.length + Number(!!j.reference_jpeg) }
+}
+
 async function direct(pool:Pool,j:Job,brand:string,deps:Deps,automated:boolean) {
+  const {count}=references(j)
+  if (automated && !count) throw new OmniError("invalid_input")
   const history=await pool.query<ReelMemory>(`SELECT brand_id AS "brandId",concept,direction,state,
       observation,inspection_note AS "inspectionNote",feedback,audience,failure
     FROM reel_jobs WHERE owner_id=$1 AND brand_id=$2 AND id<>$3 AND state IN ('ready','failed','unknown','script')
     ORDER BY created_at DESC LIMIT 8`,[j.owner_id,j.brand_id,j.id])
-  const call=reelDirectionCall({...j.profile,brandId:j.brand_id,brand,concept:j.concept,goal:j.goal,photo:!!(j.photo_id||j.reference_jpeg),history:history.rows})
+  const call=reelDirectionCall({...j.profile,brandId:j.brand_id,brand,concept:j.concept,goal:j.goal,photo:count>0,referenceCount:count,history:history.rows})
   const reason=deps.reason??createBrandReasoner(r=>textMeter(pool,j,r),{
     ...teamModel("director"),singleAttempt:true,maxOutputTokens:4800,
   })
@@ -58,14 +65,18 @@ async function direct(pool:Pool,j:Job,brand:string,deps:Deps,automated:boolean) 
   if(call.validate(result).length)throw Error("invalid direction")
   await pool.query(`UPDATE reel_jobs SET state=CASE WHEN $5 THEN 'render' ELSE 'script' END,
     rendered_request_at=CASE WHEN $5 THEN now() ELSE NULL END,direction=$2,omni_prompt=$3,flow_prompt=$4,updated_at=now()
-    WHERE id=$1 AND state='directing'`,[j.id,result,omniPrompt(result,!!(j.photo_id||j.reference_jpeg)),flowPrompt(result,!!(j.photo_id||j.reference_jpeg),j.profile.flowVoice),automated])
+    WHERE id=$1 AND state='directing'`,[j.id,result,omniPrompt(result,count),flowPrompt(result,count,j.profile.flowVoice),automated])
 }
 async function render(pool:Pool,j:Job,deps:Deps) {
-  // Render only the immutable script and asset referenced by the approved job.
-  const photo=j.reference_jpeg?{data:j.reference_jpeg,mimeType:"image/jpeg"}:
-    j.photo_id?{data:await reelPhoto(pool,j.owner_id,j.brand_id,j.photo_id),mimeType:"image/webp"}:null
-  if(omniPrompt(j.direction,!!photo)!==j.omni_prompt) throw Error("stale script")
-  const clip=await (deps.render??renderOmni)({prompt:j.omni_prompt,...(photo?{photo}:{})})
+  // Resolve every approved asset in order. Never downgrade an incomplete request.
+  const {ids,count}=references(j)
+  if (!count || count>3 || omniPrompt(j.direction,count)!==j.omni_prompt) throw new OmniError("invalid_input")
+  const photos=j.reference_jpeg ? [{data:j.reference_jpeg,mimeType:"image/jpeg"}] : []
+  for (const id of ids) {
+    const data=await reelPhoto(pool,j.owner_id,j.brand_id,id).catch(()=>{throw new OmniError("invalid_input")})
+    photos.push({data,mimeType:"image/webp"})
+  }
+  const clip=await (deps.render??renderOmni)({prompt:j.omni_prompt,photos})
   await reelTransaction(pool,async db=>{
     await googleMeter(db,j,clip,"ok")
     const saved=await db.query(`UPDATE reel_jobs SET state='ready',audio=$2,seconds=$3,cost_usd=$4,updated_at=now()
@@ -100,7 +111,8 @@ export async function runReelTick(pool:Pool,owner:string,deps:Deps={}):Promise<b
     const google=e instanceof OmniError?e:null
     const unknown=authorized&&(google?google.code==="transport"||Number(google.httpStatus)>=500:
       !(e instanceof Error&&e.message.startsWith("MODEL_CONTRACT")))
-    const message=e instanceof Error&&e.message==="VIDEO_PLAN_CHANGED"?
+    const message=google?.code==="invalid_input"?
+      "შეამოწმე სცენარი და 1–3 რეფერენსი. ვიდეოს მოთხოვნა არ გაგზავნილა.":e instanceof Error&&e.message==="VIDEO_PLAN_CHANGED"?
       "გეგმა შეიცვალა ან ვადა გავიდა. ვიდეოს კრედიტები არ ჩამოგჭრიათ.":!authorized?"ბრენდის წვდომა ან გამოწერა შეიცვალა.":google?.code==="invalid_output"?
       "მიღებული ფაილი შემოწმებას ვერ გადის. ხარჯი შესაძლოა უკვე გაწეულია.":j.state==="directing"?
       "სცენარის მომზადება ვერ დასრულდა. მოთხოვნას ავტომატურად აღარ გავიმეორებთ.":

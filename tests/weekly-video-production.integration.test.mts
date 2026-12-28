@@ -3,10 +3,11 @@ import { randomUUID } from "node:crypto"
 import { readFile, readdir } from "node:fs/promises"
 import test, { type TestContext } from "node:test"
 import { Pool } from "pg"
+import sharp from "sharp"
 import { shift } from "../src/application/analytics/brand-overview"
 import { VIDEO_10S_CREDITS } from "../src/application/subscriptions/catalog.mjs"
 import type { ReelDirection } from "../src/blueprints/social/reels"
-import { reelTransaction } from "../src/infrastructure/postgres/reel-store"
+import { reelAction, reelTransaction, reelView, ReelError } from "../src/infrastructure/postgres/reel-store"
 import { addVisualCredits, readVisualWallet } from "../src/infrastructure/postgres/visual-credit-store"
 import {
   approveCabinetVideos, approveWeeklyVideos, dispatchWeeklyVideo, productionForWeek, videoOverview,
@@ -20,6 +21,7 @@ import { copyFixture, scheduleFixture } from "./weekly-posts-fixture"
 const dbOnly = { skip: !process.env.DATABASE_URL }
 const owner = "pilot"
 const access = { userId:owner, workspaceId:"shared" }
+const denied = (error: unknown) => error instanceof ReelError && [400,403,409].includes(error.status)
 const direction: ReelDirection = {
   anchor:"თითის შეხება სახელურთან", signature:"ხელს კამერით ახლოდან მივყვებით.",
   shots:[{seconds:10,action:"ხელი სახელურს ფრთხილად ეხება.",visual:"კამერა თითს ჭიქის სახელურამდე მიჰყვება.",sound:"მაგიდის ჭრიალი"}],
@@ -76,14 +78,35 @@ async function fixture(t: TestContext) {
       VALUES($1,'shared',$2,'manual_adjustment','prior-test-usage','allowance',$3)`,
     [randomUUID(),-includedCredits,period!.start])
   }
+  const photo = async (background="blue",source=brand) => {
+    const id = randomUUID()
+    const content = await sharp({create:{width:90,height:160,channels:3,background}}).webp().toBuffer()
+    await pool.query(`INSERT INTO visual_generations
+      (id,workspace_id,brand_id,request_id,request_fingerprint,prompt,model,quality,aspect_ratio,request_kind,status,completed_at)
+      SELECT $1,workspace_id,id,gen_random_uuid(),'photo','fixture','test','low','9:16','generate','succeeded',now()
+      FROM brands WHERE id=$2`,[id,source])
+    await pool.query("INSERT INTO visual_assets(generation_id,content,width,height) VALUES($1,$2,90,160)",[id,content])
+    return {id,content}
+  }
+  const pending = async (title=item.title) => {
+    const task = (await reelView(pool,owner,brand)).weekly.find(q=>q.title===title)
+    assert.ok(task)
+    return task.id
+  }
+  const bind = (id:string,photoIds:string[],extra:Record<string,unknown>={}) => reelAction(pool,owner,{
+    action:"references",brand,id,photoIds,approve:true,credits:VIDEO_10S_CREDITS,...extra,
+  })
+  const choose = async () => bind(await pending(),[(await photo()).id])
   const calls = {director:0,renderer:0}
+  const rendered:Buffer[][] = []
   const tick = () => runReelTick(pool,owner,{
     reason:async <T,>() => {
       calls.director++
       return structuredClone(direction) as T
     },
-    render:async () => {
+    render:async input => {
       calls.renderer++
+      rendered.push(input.photos?.map(p=>p.data)??[])
       return {video:Buffer.alloc(384,42), audio:false, seconds:10, width:720, height:1280, costUsd:0.2,
         usage:{total_input_tokens:100,total_output_tokens:57920,total_thought_tokens:0,total_tokens:58020}}
     },
@@ -92,11 +115,12 @@ async function fixture(t: TestContext) {
   const overview = async () => (await videoOverview(pool,owner,brand,week))!
   const dispatch = () => dispatchWeeklyVideo(pool,owner)
   const debits = async () => (await wallet()).history.filter(h=>h.reason==="video_success").map(h=>h.delta)
-  return {pool, brand, week, item, revision, wallet, emptyWallet, calls, tick, dispatch, overview, debits}
+  return {pool, brand, week, item, revision, wallet, emptyWallet, calls, tick, dispatch, overview, debits,
+    photo,pending,bind,choose,rendered}
 }
 
-test("approval automatically directs and renders sequential films and charges once per saved movie",dbOnly,async t=>{
-  const {item,revision,wallet,calls,tick,dispatch,overview,debits} = await fixture(t)
+test("each confirmed selection unlocks one weekly film and dispatch skips earlier unassigned briefs",dbOnly,async t=>{
+  const {item,revision,wallet,calls,tick,dispatch,overview,debits,photo,pending,bind,rendered} = await fixture(t)
   const plan:Placement[] = [item,{...item,title:"ჭიქის სახელოსნო",format:"video"},
     {...item,title:"ფოტო",format:"image"},{...item,title:"ინტერვიუ",format:"video",videoSource:"original"}]
   const before = (await wallet()).availableCredits
@@ -104,18 +128,30 @@ test("approval automatically directs and renders sequential films and charges on
   assert.equal(await dispatch(),false)
   await revision(plan)
   assert.deepEqual((await overview()).tasks.map(q=>q.state),["pending","pending"])
+  assert.deepEqual((await overview()).tasks.map(q=>q.referenceCount),[0,0])
+  assert.equal(await dispatch(),false)
   assert.equal((await wallet()).reservedCredits,0)
   assert.equal(await tick(),false)
+  assert.deepEqual(calls,{director:0,renderer:0})
+  const [a,b,c] = await Promise.all([photo("red"),photo("green"),photo("blue")])
+  const selections = [[c,a,b],[b,a]]
   for (let i=0;i<2;i++) {
+    const post = 2-i
+    const selected = selections[i]!
+    const id = await pending(plan[post-1]!.title)
+    await bind(id,selected.map(p=>p.id))
+    assert.equal((await overview()).tasks.find(q=>q.postKey==="p"+post)?.referenceCount,selected.length)
+    assert.equal((await wallet()).reservedCredits,0)
     const race = await Promise.all([dispatch(),dispatch()])
     assert.equal(race.filter(Boolean).length,1)
     assert.equal((await wallet()).reservedCredits,VIDEO_10S_CREDITS)
     assert.equal(await tick(),true)
-    assert.equal((await overview()).tasks.find(q=>q.postKey==="p"+(i+1))?.stage,"render")
+    assert.equal((await overview()).tasks.find(q=>q.postKey==="p"+post)?.stage,"render")
     assert.equal(await dispatch(),false)
     assert.equal((await debits()).length,i)
     assert.equal(await tick(),true)
-    assert.equal((await overview()).tasks.find(q=>q.postKey==="p"+(i+1))?.stage,"ready")
+    assert.equal((await overview()).tasks.find(q=>q.postKey==="p"+post)?.stage,"ready")
+    assert.deepEqual(rendered[i],selected.map(p=>p.content))
     assert.equal((await wallet()).reservedCredits,0)
     assert.equal((await wallet()).availableCredits,before-(i+1)*VIDEO_10S_CREDITS)
   }
@@ -126,11 +162,56 @@ test("approval automatically directs and renders sequential films and charges on
   assert.deepEqual(await debits(),[-VIDEO_10S_CREDITS,-VIDEO_10S_CREDITS])
 })
 
+test("weekly references require a current, same-brand, explicit, one-time approval",dbOnly,async t=>{
+  const {pool,brand,revision,pending,bind,photo,dispatch,tick,wallet,calls,overview} = await fixture(t)
+  await revision()
+  const id = await pending()
+  const sibling = randomUUID()
+  await pool.query("INSERT INTO brands(id,workspace_id,created_at) VALUES ($1,'shared',now())",[sibling])
+  const first = (await photo()).id, second = (await photo("red")).id
+  const foreign = (await photo("green",sibling)).id
+  for (const ids of [[],[first,first],[first,foreign],[first,randomUUID()],[first,second,randomUUID(),randomUUID()]])
+    await assert.rejects(bind(id,ids),denied)
+  await assert.rejects(bind(id,[first],{approve:false}),denied)
+  await assert.rejects(bind(id,[first],{credits:VIDEO_10S_CREDITS+1}),denied)
+  assert.equal(await dispatch(),false)
+  assert.equal(await tick(),false)
+  const race = await Promise.allSettled([bind(id,[first]),bind(id,[second])])
+  assert.equal(race.filter(r=>r.status==="fulfilled").length,1)
+  await assert.rejects(bind(id,[first]),denied)
+  assert.deepEqual((await reelView(pool,owner,brand)).weekly,[])
+  await revision()
+  assert.notEqual(await pending(),id)
+  await assert.rejects(bind(id,[first]),denied)
+  assert.equal((await overview()).tasks[0]?.referenceCount,0)
+  assert.equal(await dispatch(),false)
+  assert.equal(await tick(),false)
+  assert.equal((await wallet()).reservedCredits,0)
+  assert.deepEqual(calls,{director:0,renderer:0})
+})
+
+test("if one asset disappears before dispatch the whole selection must be confirmed again",dbOnly,async t=>{
+  const {pool,revision,pending,bind,photo,dispatch,tick,wallet,calls,overview,debits} = await fixture(t)
+  await revision()
+  const id = await pending()
+  const a = await photo(), b = await photo("green")
+  await bind(id,[a.id,b.id])
+  await pool.query("DELETE FROM visual_assets WHERE generation_id=$1",[b.id])
+  assert.equal(await dispatch(),false)
+  assert.equal((await overview()).tasks[0]?.referenceCount,0)
+  assert.equal(await pending(),id)
+  assert.equal((await wallet()).reservedCredits,0)
+  assert.equal(await tick(),false)
+  assert.deepEqual(await debits(),[])
+  assert.deepEqual(calls,{director:0,renderer:0})
+})
+
 test("shortfall defers the brief without borrowing and a real top-up resumes it on recheck",dbOnly,async t=>{
-  const {pool,brand,week,item,revision,wallet,emptyWallet,calls,tick,dispatch,overview,debits} = await fixture(t)
+  const {pool,brand,week,item,revision,wallet,emptyWallet,calls,tick,dispatch,overview,debits,choose} = await fixture(t)
   await emptyWallet()
   await revision()
   assert.equal((await overview()).tasks[0]?.state,"waiting")
+  await choose()
   assert.equal(await dispatch(),false)
   assert.equal(await tick(),false)
   assert.equal((await wallet()).reservedCredits,0)
@@ -153,12 +234,14 @@ test("shortfall defers the brief without borrowing and a real top-up resumes it 
   assert.equal((await nextWeek())?.deferred,undefined)
 })
 
-test("a missed placement expires instead of rendering after its date",dbOnly,async t=>{
-  const {pool,week,revision,calls,tick,dispatch,debits} = await fixture(t)
+test("a missed placement expires even without photos and rejects late approvals",dbOnly,async t=>{
+  const {pool,week,revision,calls,tick,dispatch,debits,pending,bind,photo} = await fixture(t)
   await revision()
+  const id = await pending()
   const past = shift(week,-14)
   await pool.query("UPDATE cabinet_week_versions SET week_start=$1",[past])
   await pool.query("UPDATE weekly_video_production SET week_start=$1,due_date=$1",[past])
+  await assert.rejects(bind(id,[(await photo()).id]),denied)
   assert.equal(await dispatch(),false)
   assert.equal((await pool.query("SELECT state FROM weekly_video_production")).rows[0].state,"expired")
   assert.equal(await tick(),false)
@@ -167,9 +250,10 @@ test("a missed placement expires instead of rendering after its date",dbOnly,asy
 })
 
 test("a draft superseding approval between direction and render releases the hold without a provider call",dbOnly,async t=>{
-  const {revision,wallet,calls,tick,dispatch,overview,debits} = await fixture(t)
+  const {revision,wallet,calls,tick,dispatch,overview,debits,choose} = await fixture(t)
   const before = (await wallet()).availableCredits
   await revision()
+  await choose()
   assert.equal(await dispatch(),true)
   assert.equal(await tick(),true)
   assert.equal((await overview()).tasks[0]?.stage,"render")
@@ -184,10 +268,11 @@ test("a draft superseding approval between direction and render releases the hol
 })
 
 test("a still-current approved placement resumes when the next month's allowance actually arrives",dbOnly,async t=>{
-  const {pool,revision,wallet,emptyWallet,calls,dispatch,tick,overview,debits} = await fixture(t)
+  const {pool,revision,wallet,emptyWallet,calls,dispatch,tick,overview,debits,choose} = await fixture(t)
   const quota = (await wallet()).includedCredits
   await emptyWallet()
   await revision()
+  await choose()
   assert.equal((await overview()).tasks[0]?.confirmed,true)
   assert.equal(await dispatch(),false)
   assert.equal((await wallet()).availableCredits,0)
@@ -245,11 +330,15 @@ test("an approved full weekly batch renders a shared illustrative Reel once and 
   assert.equal(tasks.length,1)
   assert.equal(tasks[0]?.title,post.title)
   assert.equal(tasks[0]?.fallback,post.videoFallback)
+  assert.equal(await dispatch(),false)
+  const photo = await f.photo()
+  await f.bind(await f.pending(post.title),[photo.id])
   assert.equal(await dispatch(),true)
   assert.equal(await tick(),true)
   assert.deepEqual(await debits(),[])
   assert.equal(await tick(),true)
   assert.equal((await overview()).tasks[0]?.stage,"ready")
+  assert.deepEqual(f.rendered,[[photo.content]])
   assert.equal(await dispatch(),false)
   assert.deepEqual(calls,{director:1,renderer:1})
   assert.deepEqual(await debits(),[-VIDEO_10S_CREDITS])
@@ -267,10 +356,12 @@ test("a stale credit quote in an approved weekly batch cannot start paid product
 test("a newer planning version makes the earlier weekly batch ineligible for dispatch",dbOnly,async t=>{
   const f = await fixture(t)
   const {pool,brand,week,overview,dispatch,wallet,tick,calls} = f
-  const {run} = await approvedBatch(f)
+  const {run,post} = await approvedBatch(f)
+  const id = await f.pending(post.title)
   assert.equal((await overview()).tasks[0]?.state,"pending")
   await pool.query(`INSERT INTO weekly_planning_runs(id,owner_user_id,brand_id,week_start,version,status,step,payload)
     VALUES ($1,$2,$3,$4,2,'ready','ready',$5)`,[randomUUID(),owner,brand,week,run.payload])
+  await assert.rejects(f.bind(id,[(await f.photo()).id]),denied)
   assert.equal(await dispatch(),false)
   assert.deepEqual((await overview()).tasks,[])
   assert.equal((await wallet()).reservedCredits,0)

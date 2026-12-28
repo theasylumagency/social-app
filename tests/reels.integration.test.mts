@@ -96,9 +96,9 @@ async function fixture(t: TestContext) {
   const race = () => Promise.all(Array.from({length:3},tick))
   const view = () => reelView(pool,owner,brand)
   const act = (command:unknown) => reelAction(pool,owner,command)
-  const photo = async (id: string) => {
+  const photo = async (id: string,background="blue") => {
     const generation = randomUUID()
-    const content = await sharp({create:{width:90,height:160,channels:3,background:"blue"}}).webp().toBuffer()
+    const content = await sharp({create:{width:90,height:160,channels:3,background}}).webp().toBuffer()
     await pool.query(`INSERT INTO visual_generations
       (id,workspace_id,brand_id,request_id,request_fingerprint,prompt,model,quality,aspect_ratio,request_kind,status,completed_at)
       SELECT $1,workspace_id,id,gen_random_uuid(),'photo','fixture','test','low','9:16','generate','succeeded',now() FROM brands WHERE id=$2`,
@@ -153,7 +153,7 @@ test("one consent per paid phase under races, pinned voice, private movie and se
   assert.ok(renders[0]?.prompt.includes(direction.voice))
   assert.ok(renders[0]?.prompt.includes(direction.shots[0]!.action!))
   assert.doesNotMatch(renders[0]!.prompt,/@Voice|Charon|Leda|შემდეგი ვიდეოს ხმა/u)
-  assert.deepEqual(renders[0]?.photo?.data,asset.content)
+  assert.deepEqual(renders[0]?.photos?.[0]?.data,asset.content)
   assert.equal((await view()).items[0]?.state,"ready")
   assert.deepEqual(await readMovie(pool,owner,brand,id),movie)
   for (const [user,b] of [[owner,sibling],[other,foreign],[other,brand]] as const) {
@@ -247,8 +247,8 @@ test("a crash after claiming a paid call marks the outcome unknown without re-di
 })
 
 test("a low balance keeps the manual script and requires a fresh click even after a refill",database,async t=>{
-  const {pool,act,tick,view,renders} = await fixture(t)
-  await act(direct())
+  const {pool,act,tick,view,renders,photo} = await fixture(t)
+  await act({...direct(),photoId:(await photo(brand)).generation})
   await tick()
   const id=(await view()).items[0]!.id
   await pool.query(`INSERT INTO visual_credit_ledger(id,workspace_id,delta,reason,grant_key,fund,allowance_start)
@@ -281,4 +281,45 @@ test("the director can access all current-week ideas and scripts across video fo
   assert.deepEqual(data.concepts.map(c=>c.concept),items.map(i=>i.title))
   assert.equal(data.items.length,101)
   assert.equal(data.budget?.availableCredits,600)
+})
+
+test("selections are ordered, idempotent, tenant-bound and immutable through render",database,async t=>{
+  const {act,photo,tick,view,renders,pool}=await fixture(t)
+  const [a,b,c,other]=await Promise.all([photo(brand,"red"),photo(brand,"green"),photo(brand),photo(sibling)])
+  const {photoId:_,...base}=direct()
+  const ids=[b.generation,c.generation,a.generation]
+  for (const photoIds of [[],[...ids,a.generation],[a.generation,a.generation.toUpperCase()],[a.generation,other.generation],["bad"]])
+    await assert.rejects(act({...base,photoIds}),denied)
+  await assert.rejects(act({...base,photoId:null,photoIds:ids}),denied)
+  await act({...base,photoIds:ids})
+  await act({...base,photoIds:ids})
+  await assert.rejects(act({...base,photoIds:[...ids].reverse()}),denied)
+  await tick()
+  const job=(await view()).items[0]!
+  assert.deepEqual(job.photoIds,ids)
+  const request={action:"render",brand,id:job.id,approve:true,credits:20}
+  await assert.rejects(act({...request,photoIds:[ids[0]]}),denied)
+  await act(request)
+  await tick()
+  assert.deepEqual(renders[0]?.photos?.map(p=>p.data),[b.content,c.content,a.content])
+  assert.equal(renders.length,1)
+  assert.equal((await pool.query("SELECT sum(delta)::int AS total FROM visual_credit_ledger WHERE video_job_id=$1",[job.id])).rows[0].total,-20)
+})
+
+test("a saved script needs references before debit, and losing one aborts the entire render",database,async t=>{
+  const {act,photo,tick,view,renders,pool}=await fixture(t)
+  await act(direct())
+  await tick()
+  const id=(await view()).items[0]!.id
+  const request={action:"render",brand,id,approve:true,credits:20}
+  await assert.rejects(act(request),denied)
+  assert.equal((await pool.query("SELECT 1 FROM reel_credit_reservations")).rowCount,0)
+  const a=await photo(brand),b=await photo(brand,"red")
+  await act({...request,photoIds:[a.generation,b.generation]})
+  await pool.query("DELETE FROM visual_assets WHERE generation_id=$1",[b.generation])
+  await tick()
+  assert.equal(renders.length,0)
+  assert.equal((await view()).items[0]?.state,"failed")
+  assert.equal((await pool.query("SELECT 1 FROM reel_credit_reservations")).rowCount,0)
+  assert.equal((await pool.query("SELECT 1 FROM visual_credit_ledger WHERE video_job_id=$1",[id])).rowCount,0)
 })

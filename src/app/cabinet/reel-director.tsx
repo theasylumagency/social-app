@@ -12,15 +12,17 @@ type Memory={feedback:string; observation:string; audience:string}
 type Brief={concept:string; goal:string}
 export type ReelItem=Memory & {
   id:string; createdAt:string; state:"queued"|"directing"|"script"|"render"|"rendering"|"ready"|"failed"|"unknown"
-  concept:string; photoId:string|null; direction:Direction|null; flowPrompt:string
+  concept:string; photoId:string|null; photoIds?:string[]; embeddedReference?:boolean; direction:Direction|null; flowPrompt:string
   costUsd:number|null; failure:string|null; audio:boolean|null; chargedCredits:number
   inspection:"queued"|"running"|"done"|"failed"|"unknown"|null; inspectionNote:string|null
 }
 type Budget={availableCredits:number;periodEnd:string;continues:boolean}
-export type ReelSnapshot=Profile & {concepts:Brief[];items:ReelItem[];budget:Budget|null}
+type WeeklyBrief={id:string;title:string;concept:string;date:string}
+export type ReelSnapshot=Profile & {weekly?:WeeklyBrief[];available?:string[];concepts:Brief[];items:ReelItem[];budget:Budget|null}
 type Command=({action:"profile"} & Profile) | ({action:"feedback";id:string} & Memory)
-  | ({action:"direct";photoId:string|null;approve:true} & Brief) | {action:"inspect";id:string;approve:true}
-  | {action:"render";id:string;approve:true;credits:number}
+  | ({action:"direct";approve:true} & Brief & ({photoIds:string[]}|{photoId:null})) | {action:"inspect";id:string;approve:true}
+  | {action:"references";id:string;photoIds:string[];approve:true;credits:number}
+  | {action:"render";photoIds?:string[];id:string;approve:true;credits:number}
 type Send=(command:Command)=>void
 const path="/cabinet/brand?reel="
 const photo=(id:string)=>"/cabinet/brand?visual=asset&id="+encodeURIComponent(id)
@@ -34,8 +36,9 @@ const date=new Intl.DateTimeFormat("en-GB",{day:"2-digit",month:"2-digit",hour:"
 const goal="ყურადღების მიქცევა და ბრენდის გვერდის დათვალიერების სურვილი"
 
 const approvals={
+  references:["ვადასტურებ ამ გამოსახულებებით კვირის ვიდეოს შექმნას.",`არჩეული მასალა გადაეცემა Google-ს. დადასტურებული გეგმის ფარგლებში ერთი ვიდეოს მომზადება ავტომატურად დაიწყება, როცა ${VIDEO_10S_CREDITS} კრედიტი ხელმისაწვდომი იქნება.`,"რეფერენსების დადასტურება"],
   direct:["ვადასტურებ ერთი სცენარის მომზადებას.","სცენარს OpenAI მოამზადებს. ამ სცენარით ვიდეოს შექმნას ცალკე დაადასტურებ. სცენარზე კრედიტები არ იხარჯება.","სცენარის მომზადება"],
-  render:["ვადასტურებ ამ სცენარით ერთი ვიდეოს შექმნას.",`ვიდეოს მომზადებისას ${VIDEO_10S_CREDITS} კრედიტი დაიჯავშნება. კრედიტები მხოლოდ მაშინ ჩამოგეჭრება, როცა ვიდეო მზად იქნება.`,`ვიდეოს შექმნა · ${VIDEO_10S_CREDITS} კრედიტი`],
+  render:["ვადასტურებ ამ სცენარით ერთი ვიდეოს შექმნას.",`არჩეული გამოსახულებები გადაეცემა Google-ს. ვიდეოს მომზადებისას ${VIDEO_10S_CREDITS} კრედიტი დაიჯავშნება. კრედიტები მხოლოდ მაშინ ჩამოგეჭრება, როცა ვიდეო მზად იქნება.`,`ვიდეოს შექმნა · ${VIDEO_10S_CREDITS} კრედიტი`],
   inspect:["ვადასტურებ ვიდეოს ერთჯერად შეფასებას.","Google-ს ვიდეოსა და სცენარს გადასამოწმებლად გადავცემთ. შეფასებაზე კრედიტები არ იხარჯება.","ვიდეოს შეფასება"],
 } as const
 function Approve({action,blocked,confirm}:{action:keyof typeof approvals;blocked:boolean;confirm:()=>void}){
@@ -89,26 +92,52 @@ function BrandStyle({profile,draft,edit,disabled,send}:{
   </details>
 }
 
+function References({images,ids,pick,disabled}:{images:string[];ids:string[];pick:(ids:string[])=>void;disabled:boolean}){
+  if(!images.length)return <small role="status">ვიდეოსთვის საჭიროა 1–3 გამოსახულება. ჯერ მოამზადე ვიზუალი პოსტებში და განაახლე სტატუსი.</small>
+  return <fieldset className="reel-photos" disabled={disabled}>
+    <legend>აირჩიე 1–3 გამოსახულება · არჩეულია {ids.length}</legend>
+    {images.map((id,i)=>{
+      const index=ids.indexOf(id)
+      return <button type="button" key={id} aria-pressed={index>=0} disabled={index<0&&ids.length>=3}
+        onClick={()=>pick(index>=0?ids.filter(x=>x!==id):[...ids,id])}>
+        <Image unoptimized src={photo(id)} width={80} height={80} alt={"ფოტო "+(i+1)}/>
+        {index>=0?`✓ ${index+1}`:"არჩევა"}
+      </button>
+    })}
+  </fieldset>
+}
+function WeeklyReferences({brief,images,disabled,send}:{brief:WeeklyBrief;images:string[];disabled:boolean;send:Send}){
+  const [ids,pick]=useState<string[]>([])
+  const valid=ids.length>0&&ids.length<=3&&ids.every(id=>images.includes(id))
+  return <details className="reel-fold">
+    <summary>{brief.date} · {brief.title} · ელოდება რეფერენსს</summary>
+    <p className="reel-speech">{brief.concept}</p>
+    <References images={images} ids={ids} pick={pick} disabled={disabled}/>
+    <Approve key={ids.join()} action="references" blocked={disabled||!valid}
+      confirm={()=>send({action:"references",id:brief.id,photoIds:ids,approve:true,credits:VIDEO_10S_CREDITS})}/>
+  </details>
+}
+
 function NewReel({source,seeds,disabled,send,profileKey}:{source:Props;seeds:Brief[];disabled:boolean;send:Send;profileKey:string|null}){
   const [concept,write]=useState(seeds[0]?.concept||source.concept)
   const [target,aim]=useState(seeds[0]?.goal||goal)
-  const [photoId,pick]=useState<string|null>(null)
-  const [images,options]=useState(source.attached)
-  const approvedImage=photoId&&images.includes(photoId)?photoId:null
-  const input={concept:concept.trim(),goal:target.trim(),photoId:approvedImage}
-  const blocked=disabled||!input.concept||concept.length>3000||target.length>300
+  const [photoIds,pick]=useState<string[]>([])
+  const [extra,options]=useState<string[]>([])
+  const images=[...new Set([...source.attached,...extra])]
+  const input={concept:concept.trim(),goal:target.trim(),...(photoIds.length?{photoIds}:{photoId:null})}
+  const blocked=disabled||photoIds.length>3||!photoIds.every(id=>images.includes(id))||!input.concept||concept.length>3000||target.length>300
   function copyDraft(){
     const field=document.querySelector<HTMLTextAreaElement>("#weekly-copy")
     if(field?.value.trim()||!field){write(field?.value??source.concept);aim(goal)}
     const chosen=Array.from(field?.form?.querySelectorAll<HTMLInputElement>('input[name="visual"]')??[],i=>i.value)
     options([...new Set([...source.attached,...chosen])])
-    pick(null)
+    pick([])
   }
   return <div className="reel-stack">
     <div className="reel-row">
       {seeds.length>0&&<select aria-label="კვირის ჩანაფიქრის არჩევა" disabled={disabled} value="" onChange={e=>{
         const seed=seeds[+e.target.value]
-        if(seed){write(seed.concept);aim(seed.goal||goal);pick(null)}
+        if(seed){write(seed.concept);aim(seed.goal||goal);pick([])}
       }}>
         <option value="" disabled>კვირის ჩანაფიქრის არჩევა</option>
         {seeds.map((seed,i)=><option key={i} value={i}>{i+1}. {seed.concept.slice(0,65)}</option>)}
@@ -123,13 +152,8 @@ function NewReel({source,seeds,disabled,send,profileKey}:{source:Props;seeds:Bri
       <textarea value={target} rows={2} maxLength={300} disabled={disabled} onChange={e=>aim(e.target.value)}/>
     </label>
     {target.length>300&&<small role="alert">მიზანი შეამოკლე 300 სიმბოლომდე.</small>}
-    {images.length>0?<fieldset className="reel-photos" disabled={disabled}>
-      <legend>საწყისი ფოტო · სურვილისამებრ</legend>
-      {images.map((id,i)=><button type="button" key={id} aria-pressed={id===approvedImage} onClick={()=>pick(id===approvedImage?null:id)}>
-        <Image unoptimized src={photo(id)} width={80} height={80} alt={"ფოტო "+(i+1)}/>
-        {id===approvedImage?"✓ არჩეულია":"არჩევა"}
-      </button>)}
-    </fieldset>:<small>თუ ფოტო გჭირდება, პოსტის ვიზუალებში აირჩიე და გადმოიტანე კვირის ჩანაწერთან ერთად.</small>}
+    <small>სცენარის მომზადება შეგიძლია იდეით დაიწყო. ვიდეოს შექმნამდე 1–3 რეფერენსი დაგჭირდება.</small>
+    <References images={images} ids={photoIds} pick={pick} disabled={disabled}/>
     {profileKey===null?<small role="status">ჯერ შეინახე ან გააუქმე ბრენდის ხელწერის ცვლილება.</small>:
       <Approve key={JSON.stringify([input,profileKey])} blocked={blocked} action="direct" confirm={()=>send({...input,action:"direct",approve:true})}/>}
   </div>
@@ -185,9 +209,12 @@ function Feedback({row,send,disabled}:{row:ReelItem;send:Send;disabled:boolean})
 }
 
 const itemNotes=(r:ReelItem)=>JSON.stringify([r.id,r.feedback,r.audience,r.observation])
-function Result({row,brand,disabled,send,canPay,budget}:{row:ReelItem;brand:string;disabled:boolean;send:Send;canPay:boolean;budget:Budget|null}){
+function Result({row,brand,disabled,send,canPay,budget,images}:{images:string[];row:ReelItem;brand:string;disabled:boolean;send:Send;canPay:boolean;budget:Budget|null}){
   const url=path+"video&brand="+encodeURIComponent(brand)+"&id="+encodeURIComponent(row.id)
   const ready=row.state==="ready"
+  const [ids,pick]=useState<string[]>([])
+  const needsImages=!row.photoId&&!row.embeddedReference
+  const missing=needsImages&&(!ids.length||ids.length>3||!ids.every(id=>images.includes(id)))
   return <div className="reel-stack">
     <div className="reel-row">
       <strong role="status">{labels[row.state]}</strong>
@@ -217,7 +244,8 @@ function Result({row,brand,disabled,send,canPay,budget}:{row:ReelItem;brand:stri
     </p>}
     <details className="reel-fold">
       <summary>საწყისი ჩანაფიქრი</summary>
-      {row.photoId&&<Image unoptimized src={photo(row.photoId)} alt="საწყისი ფოტო" width={100} height={100}/>}
+      {(row.photoIds??(row.photoId?[row.photoId]:[])).map((id,i)=>
+        <Image key={id} unoptimized src={photo(id)} alt={"რეფერენსი "+(i+1)} width={100} height={100}/>)}
       <p className="reel-speech">{row.concept}</p>
     </details>
     {row.direction&&(row.state==="script"?<>
@@ -226,8 +254,9 @@ function Result({row,brand,disabled,send,canPay,budget}:{row:ReelItem;brand:stri
         ვიდეოს შესაქმნელად კიდევ {VIDEO_10S_CREDITS-budget.availableCredits} კრედიტი გჭირდება. სცენარი შენახულია.
         {" "}{budget.continues?"კრედიტები განახლდება":"გამოწერის გაგრძელების შემთხვევაში კრედიტები განახლდება"} {date.format(new Date(budget.periodEnd))} (თბილისის დრო).
       </p>}
-      <Approve blocked={!canPay||!budget||budget.availableCredits<VIDEO_10S_CREDITS} action="render"
-        confirm={()=>send({action:"render",id:row.id,approve:true,credits:VIDEO_10S_CREDITS})}/>
+      {needsImages&&<References images={images} ids={ids} pick={pick} disabled={disabled}/>}
+      <Approve key={ids.join()} blocked={missing||!canPay||!budget||budget.availableCredits<VIDEO_10S_CREDITS} action="render"
+        confirm={()=>send({action:"render",id:row.id,approve:true,credits:VIDEO_10S_CREDITS,...(needsImages?{photoIds:ids}:{})})}/>
     </>:<details className="reel-fold"><summary>სცენარი და ხმა</summary><Script direction={row.direction}/></details>)}
     {row.flowPrompt&&<Flow prompt={row.flowPrompt}/>}
   </div>
@@ -284,6 +313,7 @@ function Workspace(props:Props){
       fail("");markStale(false)
       if(command?.action==="direct"){intent.current=null;select(null)}
       if(command?.action==="profile"){edit(null);notify("ბრენდის ხელწერა შენახულია.")}
+      if(command?.action==="references")notify("რეფერენსები შენახულია. დადასტურებული ვიდეოს სტატუსი კვირის გეგმაში გამოჩნდება.")
       if(command?.action==="feedback")notify("შეფასება ამ ბრენდის მეხსიერებაში შეინახა.")
     }catch{
       if(!controller.signal.aborted){
@@ -310,7 +340,8 @@ function Workspace(props:Props){
   const disabled=saving||stale
   const send:Send=command=>{if(!disabled)void request(command)}
   function switchTo(value:string){select(value);notify("")}
-  return <section aria-labelledby={heading} className="cab-panel reel-panel">
+  const images=[...new Set([...props.attached,...(data?.available??[])])]
+  return <section id="reel-director" aria-labelledby={heading} className="cab-panel reel-panel">
     <div className="reel-row">
       <div><h2 id={heading}>ვიდეოებისა და რილსების რეჟისორი</h2>
         <small>10 წამი · 9:16 · {VIDEO_10S_CREDITS} კრედიტი · ვიდეო ავტომატურად არ გამოქვეყნდება.</small>
@@ -320,6 +351,7 @@ function Workspace(props:Props){
     </div>
     {error&&<p className="cab-alert" role="alert">{error}</p>}
     {data&&<>
+      {data.weekly?.map(brief=><WeeklyReferences key={brief.id+":"+images.join()} brief={brief} images={images} disabled={disabled} send={send}/>)}
       {data.items.length>0&&<div className="reel-row">
         {(data.items.length>1||!selectedItem)?<select aria-label="რილსების ისტორია" disabled={saving} value={selectedItem?.id??"new"} onChange={e=>switchTo(e.target.value)}>
           <option value="new" disabled>ახალი რილსი</option>
@@ -328,10 +360,10 @@ function Workspace(props:Props){
         {selectedItem&&<button type="button" className="cab-tool" disabled={disabled||active} onClick={()=>switchTo("new")}>ახალი რილსი</button>}
       </div>}
       {active&&(!selectedItem||!pending(selectedItem))&&<small role="status">ამ ბრენდის სხვა რილსი მზადდება. დაელოდე მის დასრულებას.</small>}
-      {selectedItem&&<Result key={selectedItem.id} brand={brand} row={selectedItem} send={send} disabled={disabled} budget={stale?null:data.budget} canPay={!disabled&&!active}/>}
+      {selectedItem&&<Result images={images} key={selectedItem.id} brand={brand} row={selectedItem} send={send} disabled={disabled} budget={stale?null:data.budget} canPay={!disabled&&!active}/>}
       <BrandStyle key={profileKey} profile={data} draft={draft} edit={value=>{edit(value);notify("")}} disabled={disabled} send={send}/>
       {message&&<p role="status">{message}</p>}
-      {!selectedItem&&<NewReel source={props} seeds={data.concepts} disabled={disabled||active} send={send}
+      {!selectedItem&&<NewReel source={{...props,attached:images}} seeds={data.concepts} disabled={disabled||active} send={send}
         profileKey={draft&&styleKey(draft)!==profileKey?null:profileKey}/>}
     </>}
   </section>

@@ -8,6 +8,8 @@ import { OmniError, omniModel, omniVoices, renderOmni, testOmniAccess } from "..
 import { omniMeter } from "../src/infrastructure/omni/meter.js"
 
 const prompt = "კამერა უახლოვდება ფანჯარას. გვესმის თბილი ხმა ქართულად."
+const reference = async (background="blue")=>({mimeType:"image/webp",
+  data:await sharp({create:{width:4,height:4,channels:3,background}}).webp().toBuffer()})
 const usage = {
   total_input_tokens: 1101, total_output_tokens: 57920, total_thought_tokens: 100, total_tokens: 59121,
   input_tokens_by_modality: [{ modality: "image", tokens: 1000 }, { modality: "text", tokens: 101 }],
@@ -58,14 +60,15 @@ test("one non-stored native Interactions request, preserved Georgian and referen
   assert.deepEqual(r, {video:clip(), audio:true, width:720, height:1280, seconds:10, usage, costUsd:0.6975915})
 })
 
-test("text-only prompt, no invented voice controls, usage missing stays unknown", async t => {
+test("one reference, no invented voice controls, usage missing stays unknown", async t => {
   const requests = fake(t, () => ({body: {...output(part(clip(720,10000,false))),usage:undefined}}))
-  const r = await renderOmni({prompt})
+  const ref=await reference()
+  const r = await renderOmni({prompt,photos:[ref]})
   assert.equal(r.audio, false)
   assert.equal(r.costUsd, null)
   assert.deepEqual(omniVoices, [])
   const request = JSON.parse(requests[0]!.body!.toString())
-  assert.equal(request.input, prompt)
+  assert.deepEqual(request.input,[{type:"image",mime_type:ref.mimeType,data:ref.data.toString("base64")},{type:"text",text:prompt}])
   assert.equal(request.generation_config, undefined)
   assert.equal(request.response_format.voice, undefined)
 })
@@ -73,13 +76,29 @@ test("text-only prompt, no invented voice controls, usage missing stays unknown"
 test("invalid photo, unrecognized voice, blank prompt or bad key never reach the wire", async t => {
   const requests = fake(t, () => ({body:{}}))
   const data = await sharp({create:{width:3,height:3,channels:3,background:"blue"}}).jpeg().toBuffer()
+  const ref=await reference()
   for (const bad of [
+    {prompt}, {prompt,photos:[]}, {prompt,photos:[ref,ref,ref,ref]}, {prompt,photos:[ref,null]},
+    {prompt,photo:ref,photos:[ref]}, {prompt,photos:[ref,{...ref,data:Buffer.alloc(0)}]},
+    {prompt,photo:ref,voice:"Kore"}, {prompt:" ",photos:[ref]},
     {prompt,voice:"Kore"}, {prompt:"  "}, {prompt,photo:{mimeType:"image/png",data}},
     {prompt,photo:{mimeType:"image/jpeg",data:data.subarray(0, data.length-20)}},
-  ]) await assert.rejects(renderOmni(bad), {code:"invalid_input"})
+  ]) await assert.rejects(renderOmni(bad as Parameters<typeof renderOmni>[0]), {code:"invalid_input"})
   process.env.GEMINI_API_KEY = key+"\r\nsecret"
-  await assert.rejects(renderOmni({prompt}), {code:"configuration"})
+  await assert.rejects(renderOmni({prompt,photos:[await reference()]}), {code:"configuration"})
   assert.equal(requests.length, 0)
+})
+
+test("two or three ordered references share one render, with no dropped parts",async t=>{
+  const requests=fake(t,()=>({body:output(part())}))
+  const refs=await Promise.all(["red","green","blue"].map(reference))
+  for(const count of [2,3]){
+    const photos=refs.slice(0,count)
+    await renderOmni({prompt,photos})
+    const data=JSON.parse(requests[count-2]!.body!.toString())
+    assert.deepEqual(data.input,[...photos.map(p=>({type:"image",mime_type:p.mimeType,data:p.data.toString("base64")})),{type:"text",text:prompt}])
+  }
+  assert.equal(requests.length,2)
 })
 
 test("invalid media preserves the meter and never triggers a second paid request", async t => {
@@ -93,7 +112,7 @@ test("invalid media preserves the meter and never triggers a second paid request
   ]
   let i = 0
   const requests = fake(t, () => ({body:bad[i]}))
-  for (; i<bad.length; i++) await assert.rejects(renderOmni({prompt}), {code:"invalid_output",costUsd:0.6975915})
+  for (; i<bad.length; i++) await assert.rejects(renderOmni({prompt,photos:[await reference()]}), {code:"invalid_output",costUsd:0.6975915})
   assert.equal(requests.length, bad.length)
 })
 
@@ -122,7 +141,7 @@ test("HTTP, provider and transport errors stay redacted and never retry or redir
     return {status, body: {status:"failed", error: {message:key}, usage:{...usage,debug:key}}}
   })
   for (status of [429,302,503,200,0]) {
-    await assert.rejects(renderOmni({prompt}), error => {
+    await assert.rejects(renderOmni({prompt,photos:[await reference()]}), error => {
       assert.ok(error instanceof OmniError)
       assert.equal(error.code, status ? "provider" : "transport")
       assert.equal(error.httpStatus, status || null)

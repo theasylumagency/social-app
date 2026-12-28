@@ -5,7 +5,7 @@ import type { Placement } from "../lib/brand/week"
 export type VideoTask = {
   postKey: string; title: string; date: string; fallback: string; renewalAt: string | null; confirmed: boolean
   state: "pending" | "waiting" | "expired" | "linked"
-  job: string | null; stage: string | null
+  job: string | null; stage: string | null; referenceCount: number
 }
 export type VideoOverview = { production: ProductionCapabilities; tasks: VideoTask[] }
 

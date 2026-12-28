@@ -4,7 +4,10 @@ import { omniMeter, type OmniMeter } from "./meter"
 import { inspectOmniVideo } from "./mp4"
 
 export type { OmniMeter }
-export type OmniInput = { prompt: string; photo?: { data: Buffer; mimeType: string }; voice?: string }
+export type OmniPhoto = { data: Buffer; mimeType: string }
+export type OmniInput = { prompt: string; voice?: string } & (
+  { photos: readonly OmniPhoto[]; photo?: never } | { photo: OmniPhoto; photos?: never }
+)
 export type OmniResult = OmniMeter & {
   video: Buffer; audio: boolean; seconds: number; width: number; height: number
 }
@@ -13,11 +16,11 @@ const MiB = 1024 * 1024
 // https://aistudio.google.com/docs/omni#limitations
 // Google TTS names don't select a voice in Omni's video endpoint.
 export const omniVoices: readonly string[] = Object.freeze([])
-async function prepare({ prompt, photo, voice }: OmniInput) {
-  if (voice !== undefined || typeof prompt !== "string" || !prompt.trim() || prompt.length > 16_000) {
-    throw new OmniError("invalid_input")
-  }
-  if (photo) {
+export async function validateOmniPhotos(photos: readonly OmniPhoto[]) {
+  if (!Array.isArray(photos) || photos.length < 1 || photos.length > 3) throw new OmniError("invalid_input")
+
+  for (const photo of photos) {
+    if (!photo || typeof photo !== "object") throw new OmniError("invalid_input")
     const { data, mimeType } = photo
     if (!Buffer.isBuffer(data) || !data.length || data.length > 8 * MiB ||
         !["image/jpeg", "image/png", "image/webp"].includes(mimeType)) throw new OmniError("invalid_input")
@@ -28,12 +31,22 @@ async function prepare({ prompt, photo, voice }: OmniInput) {
       await image.resize(1, 1).raw().toBuffer()
     } catch { throw new OmniError("invalid_input") }
   }
+}
+
+export async function prepareOmniRequest(input: OmniInput) {
+  const { prompt, photo, voice } = input
+  if (voice !== undefined || typeof prompt !== "string" || !prompt.trim() || prompt.length > 16_000) {
+    throw new OmniError("invalid_input")
+  }
+  if (photo !== undefined && input.photos !== undefined) throw new OmniError("invalid_input")
+  const photos = photo !== undefined ? [photo] : input.photos
+  await validateOmniPhotos(photos)
   return Buffer.from(JSON.stringify({
     model: omniModel,
-    input: photo ? [
-      { type: "image", mime_type: photo.mimeType, data: photo.data.toString("base64") },
+    input: [
+      ...photos.map(p => ({ type: "image", mime_type: p.mimeType, data: p.data.toString("base64") })),
       { type: "text", text: prompt },
-    ] : prompt,
+    ],
     response_format: { type: "video", aspect_ratio: "9:16", resolution: "720p", duration: "10s" },
     background: false, stream: false, store: false,
   }))
@@ -46,7 +59,7 @@ export async function testOmniAccess(): Promise<boolean> {
 }
 
 export async function renderOmni(input: OmniInput): Promise<OmniResult> {
-  const doc = await call(await prepare(input))
+  const doc = await call(await prepareOmniRequest(input))
   const meter = omniMeter(doc.usage)
   try {
     // The REST API returns steps. Only inspect the model output, not echoed sources.

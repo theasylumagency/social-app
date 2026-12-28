@@ -1,10 +1,15 @@
 import assert from "node:assert/strict"
-import test from "node:test"
+import test, {type TestContext} from "node:test"
 import {act,createElement,StrictMode} from "react"
 import {JSDOM} from "jsdom"
 import {ReelDirector,type ReelItem,type ReelSnapshot} from "../src/app/cabinet/reel-director"
 
-test("reels require distinct approvals, replay the same uncertain request and isolate brand history",async t=>{
+const direction:NonNullable<ReelItem["direction"]>={
+  anchor:"ლურჯი ხაზი",shots:[{seconds:10,visual:"თიხა",sound:"ქარი"}],
+  delivery:"მშვიდად",voice:"დაბალი",speech:"გამარჯობა",signature:"შუქი",review:"დარჩა ჟესტი?",
+}
+
+async function fixture(t:TestContext,simulateFailures=false){
   const dom=new JSDOM('<form><textarea id="weekly-copy">კვირის ჩანაწერი</textarea><input name="visual" value="asset"></form><div id="root"></div>',{url:"https://app.unda.pro/cabinet"})
   const w=dom.window,doc=w.document
   const target=doc.getElementById("root")!
@@ -17,7 +22,7 @@ test("reels require distinct approvals, replay the same uncertain request and is
   }
   const balance={availableCredits:19,periodEnd:"2027-02-12T00:00:00Z",continues:false}
   const view:ReelSnapshot={budget:balance,concepts:[{concept:"ჭიქები",goal:"სურვილი"}],items:[],signature:"",voice:"",flowVoice:""}
-  let lost=true,spentElsewhere=true
+  let lost=simulateFailures,spentElsewhere=simulateFailures
   const timers=new Set<()=>void>()
   const nativeTimer=setTimeout,nativeClear=clearTimeout
   const globals={window:w,document:doc,navigator:w.navigator,self:w,IS_REACT_ACT_ENVIRONMENT:true,
@@ -42,13 +47,17 @@ test("reels require distinct approvals, replay the same uncertain request and is
       if(body.action==="profile")view.flowVoice=body.flowVoice
       if(body.action==="direct"){
         if(lost){lost=false;throw Error("lost response")}
+        row.photoId=body.photoIds?.[0]??null
+        row.photoIds=body.photoIds??[]
         view.items=[row]
       }
+      if(body.action==="references")view.weekly=(view.weekly??[]).filter(brief=>brief.id!==body.id)
       if(body.action==="render"){
         if(spentElsewhere){
           spentElsewhere=false
           return new Response(null,{status:402})
         }
+        if(body.photoIds){row.photoId=body.photoIds[0];row.photoIds=body.photoIds}
         row.state="render"
       }
       if(body.action==="feedback")row.feedback=body.feedback
@@ -83,6 +92,17 @@ test("reels require distinct approvals, replay the same uncertain request and is
     for(const fn of timers){timers.delete(fn);fn()}
   })
   const refresh=()=>click("სტატუსის განახლება")
+  const photo=(index:number,scope:Element=target)=>{
+    const b=scope.querySelector(`.reel-photos img[alt="ფოტო ${index}"]`)?.closest("button")
+    assert.ok(b,"photo "+index)
+    return b
+  }
+  const pick=async(index:number,scope:Element=target)=>act(async()=>photo(index,scope).click())
+  return {w,target,commands,reads,row,balance,view,timers,render,button,click,consent,agree,tick,refresh,photo,pick}
+}
+
+test("reels require distinct approvals, replay the same uncertain request and isolate brand history",async t=>{
+  const {w,target,commands,reads,row,balance,timers,render,button,click,consent,agree,tick,refresh}=await fixture(t,true)
   await render("brand:a")
   assert.deepEqual(reads,["/cabinet/brand?reel=list&brand=brand%3Aa"])
   assert.equal(commands.length,0)
@@ -111,12 +131,11 @@ test("reels require distinct approvals, replay the same uncertain request and is
   assert.ok(commands[1]?.requestId)
   assert.equal(commands[1]?.approve,true)
   assert.equal(commands[1]?.concept,"კვირის ჩანაწერი")
-  assert.equal(commands[1]?.photoId,"asset")
+  assert.deepEqual(commands[1]?.photoIds,["asset"])
+  assert.deepEqual(commands[2]?.photoIds,["asset"])
+  assert.equal(commands[1]?.photoId,undefined)
   row.state="script"
-  row.direction={
-    anchor:"ლურჯი ხაზი",shots:[{seconds:10,visual:"თიხა",sound:"ქარი"}],
-    delivery:"მშვიდად",voice:"დაბალი",speech:"გამარჯობა",signature:"შუქი",review:"დარჩა ჟესტი?",
-  }
+  row.direction=direction
   row.flowPrompt="Test prompt"
   await tick()
   assert.equal(timers.size,0)
@@ -175,4 +194,89 @@ test("reels require distinct approvals, replay the same uncertain request and is
   await render("b")
   assert.equal(target.textContent,"")
   assert.equal(timers.size,0)
+})
+
+test("directing keeps selection order, caps at three and resets consent on each change",async t=>{
+  const {view,commands,render,photo,pick,agree,consent,click,button,target}=await fixture(t)
+  view.available=["a","b","c","d"]
+  await render("brand:a")
+  await pick(3)
+  await agree()
+  await pick(1)
+  assert.equal(consent().checked,false)
+  await pick(4)
+  assert.equal(photo(2).disabled,true)
+  await pick(2)
+  assert.equal(photo(2).getAttribute("aria-pressed"),"false")
+  assert.deepEqual([3,1,4].map(i=>photo(i).textContent),["✓ 1","✓ 2","✓ 3"])
+  await agree()
+  await pick(1)
+  assert.equal(consent().checked,false)
+  assert.equal(photo(4).textContent,"✓ 2")
+  assert.equal(photo(2).disabled,false)
+  await pick(2)
+  assert.equal(button("სცენარის მომზადება").disabled,true)
+  assert.equal(commands.length,0)
+  await agree()
+  await click("სცენარის მომზადება")
+  assert.equal(commands.length,1)
+  assert.equal(commands[0]?.action,"direct")
+  assert.deepEqual(commands[0]?.photoIds,["c","d","b"])
+  assert.deepEqual([...target.querySelectorAll('img[alt^="რეფერენსი"]')].map(img=>img.getAttribute("src")),
+    ["c","d","b"].map(id=>"/cabinet/brand?visual=asset&id="+id))
+})
+
+test("a saved script without references cannot render until photos and fresh consent are supplied",async t=>{
+  const {view,row,balance,commands,render,pick,agree,consent,click,button}=await fixture(t)
+  balance.availableCredits=20
+  view.available=["a","b"]
+  Object.assign(row,{state:"script",direction,photoId:null,photoIds:[]})
+  view.items=[row]
+  await render("brand:a")
+  assert.equal(consent().disabled,true)
+  assert.equal(button("ვიდეოს შექმნა").disabled,true)
+  await agree()
+  await click("ვიდეოს შექმნა")
+  assert.equal(commands.length,0)
+  await pick(2)
+  await agree()
+  assert.equal(button("ვიდეოს შექმნა").disabled,false)
+  await pick(2)
+  assert.equal(consent().disabled,true)
+  await pick(2)
+  await agree()
+  await pick(1)
+  assert.equal(consent().checked,false)
+  await click("ვიდეოს შექმნა")
+  assert.equal(commands.length,0)
+  await agree()
+  await click("ვიდეოს შექმნა")
+  assert.deepEqual(commands,[{action:"render",brand:"brand:a",id:row.id,photoIds:["b","a"],approve:true,credits:20}])
+})
+
+test("weekly references bind only the selected brief with ordered photos and separate credit consent",async t=>{
+  const {view,target,commands,render,pick,click,button}=await fixture(t)
+  view.available=["a","b","c"]
+  const brief={id:"brief.1",date:"2027-02-01",title:"სათაური",concept:"ჩანაფიქრი"}
+  view.weekly=[brief]
+  await render("brand:a")
+  const confirm="რეფერენსების დადასტურება"
+  const weekly=button(confirm).closest("details")!
+  await act(async()=>weekly.querySelector("summary")!.click())
+  const consent=()=>weekly.querySelector<HTMLInputElement>('input[type="checkbox"]')!
+  assert.equal(consent().disabled,true)
+  assert.equal(button(confirm).disabled,true)
+  await pick(2,weekly)
+  await act(async()=>consent().click())
+  await pick(3,weekly)
+  assert.equal(consent().checked,false)
+  assert.equal(button(confirm).disabled,true)
+  await pick(1,weekly)
+  assert.equal(commands.length,0)
+  await act(async()=>consent().click())
+  await click(confirm)
+  assert.deepEqual(commands,[{action:"references",brand:"brand:a",id:brief.id,photoIds:["b","c","a"],approve:true,credits:20}])
+  assert.equal(target.contains(weekly),false)
+  assert.match(target.textContent!,/რეფერენსები შენახულია/)
+  assert.equal(button("სცენარის მომზადება").disabled,true)
 })

@@ -33,6 +33,7 @@ export type ReelBrief = {
   goal?: string
   signature?: string
   photo?: boolean
+  referenceCount?: number
   voice?: string
   flowVoice?: string
   /** Already authorized records, newest first. */
@@ -156,6 +157,7 @@ export function reelDirectionCall(brief: ReelBrief) {
     step: "creative_director", version: "reel-filmmaker-v2", prompt: filmmaker,
     input: {
       brand: brief.brand, goal: brief.goal ?? "", photo: brief.photo ?? false,
+      ...(brief.referenceCount ? { referenceCount: brief.referenceCount } : {}),
       signature: brief.signature ?? "", preferredVoice,
       flowVoiceSelected: Boolean(selected),
       ...(preferredVoice ? {} : { voicePalette: [...new Set(flowVoices.map(v => v.description))] }),
@@ -167,7 +169,7 @@ export function reelDirectionCall(brief: ReelBrief) {
   }
 }
 
-function compose(d: ReelDirection, photo: boolean, flowVoice?: string) {
+function compose(d: ReelDirection, photo: boolean | number, flowVoice?: string) {
   if (validateReelDirection(d).length) throw Error("Invalid reel direction")
   let time = 0
   const shots = d.shots.map(s => {
@@ -184,12 +186,13 @@ function compose(d: ReelDirection, photo: boolean, flowVoice?: string) {
   // Review notes, private feedback, brand history and decisions never go to the video provider.
   return [
     "შექმენი ერთი 10-წამიანი ვერტიკალური ვიდეო, 9:16, 720p.",
-    ...(photo ? ["გამოიყენე თანდართული ფოტო ვიზუალურ ნიმუშად. შეინარჩუნე გამოსახული საგნების ფორმა, ფერები და პროპორციები."] : []),
+    ...(typeof photo === "number" && photo > 1 ?
+      [`გამოიყენე თანდართული ${photo} გამოსახულება ვიზუალურ ნიმუშებად. შეინარჩუნე საგნების ფორმა, ფერები და პროპორციები. გაითვალისწინე მითითებული თანმიმდევრობა.`] : photo ? ["გამოიყენე თანდართული ფოტო ვიზუალურ ნიმუშად. შეინარჩუნე გამოსახული საგნების ფორმა, ფერები და პროპორციები."] : []),
     d.shots.length === 1 ? "ერთი უწყვეტი კადრი, ჭრის გარეშე." : "მიყევი მითითებულ მონტაჟსა და დროს.",
     ...shots, ...speech, "მუსიკის, სუბტიტრებისა და დამატებითი წარწერების გარეშე.",
   ].join("\n")
 }
 
-export const omniPrompt = (direction: ReelDirection, photo = false) => compose(direction, photo)
-export const flowPrompt = (direction: ReelDirection, photo: boolean, flowVoice: string) =>
+export const omniPrompt = (direction: ReelDirection, photo: boolean | number = false) => compose(direction, photo)
+export const flowPrompt = (direction: ReelDirection, photo: boolean | number, flowVoice: string) =>
   compose(direction, photo, flowVoice)

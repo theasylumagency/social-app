@@ -39,7 +39,7 @@ export async function postReels(request:Request) {
   catch{return new Response(null,{status:400,headers})}
   try{
     const pool=getDatabasePool()
-    if(["direct","render","inspect"].includes(raw?.action)&&!(await pool.query(
+    if(["direct","render","inspect","references"].includes(raw?.action)&&!(await pool.query(
       "SELECT 1 FROM reel_worker WHERE owner_id=$1 AND last_seen>now()-interval '90 seconds'",[owner])).rowCount)throw new ReelError(503)
     await reelAction(pool,owner,raw)
     return Response.json(await reelView(pool,owner,raw.brand.trim()),{headers})
