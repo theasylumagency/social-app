@@ -10,6 +10,7 @@ src/app/cabinet/week.tsx
 src/infrastructure/meta/facebook-reel.ts
 src/infrastructure/omni/mp4.ts
 src/infrastructure/omni/original-video.ts
+src/infrastructure/postgres/cabinet-strategy-store.ts
 src/infrastructure/postgres/cabinet-week-store.ts
 src/infrastructure/postgres/channel-store.ts
 src/infrastructure/postgres/facebook-store.ts
@@ -22,6 +23,7 @@ src/infrastructure/web/original-schedule.ts
 src/instrumentation.ts
 src/lib/brand/week.ts
 src/worker/originals.ts
+tests/cabinet-week.integration.test.mts
 tests/channel-actions.test.mts
 tests/channel-store.integration.test.mts
 tests/channel-view.test.mts

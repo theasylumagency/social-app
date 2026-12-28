@@ -60,6 +60,14 @@ test("weekly outlines: ownership, versioned edits, archive and review",{skip:!pr
   assert.equal(a!.plan?.strategy,active.current!.id)
   assert.equal(a!.changes.length,1)
   assert.equal(a!.version,b!.version)
+  // The week and strategy views can be open in different browser tabs.
+  // Repeated overlapping reads must keep the same single approved outline.
+  for(let i=0;i<5;i++){
+    const [week,other,screen]=await Promise.all([run(),run(),strategy({action:"read"})])
+    assert.equal(week!.version,a!.version)
+    assert.equal(other!.changes.length,1)
+    assert.equal(screen!.current!.id,active.current!.id)
+  }
   assert.equal((await run(undefined,"2026-12-21"))!.changes.length,0)
   const item=a!.plan!.items[0]!
   const placements=Array.from({length:100},(_,i)=>({...item,title:"Post "+(i+1)}))

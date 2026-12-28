@@ -97,6 +97,9 @@ export async function cabinetStrategy(pool:Pool,owner:string,brand:string,cmd:St
   const db=await pool.connect()
   try{
     await db.query("BEGIN")
+    // Weekly editing and private media lock workspace before brand. A
+    // concurrent strategy read must not hold the brand while waiting on it.
+    await db.query("SELECT id FROM workspaces WHERE owner_user_id=$1 AND id=(SELECT workspace_id FROM brands WHERE id=$2) FOR UPDATE",params)
     const live=(await db.query(scope+" FOR UPDATE OF b,w",params)).rows[0]
     if(!live){await db.query("ROLLBACK");return null}
     if(fingerprint(live)!==fingerprint(profile)||fingerprint(await overviewAccounts(db,owner,brand))!==fingerprint(accounts))throw new StrategyConflict()
