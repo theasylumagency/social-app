@@ -10,21 +10,21 @@ import {beginWeeklyPosts,readWeeklyPosts} from "../../infrastructure/postgres/we
 import {currentWeek} from "../../application/dashboard/model"
 import {runBrandDiscovery} from "../../worker/brand-discovery"
 import {runSocialStrategy,type StudyStrategyInput} from "../../worker/social-strategy"
-import {runShortStudy} from "../../worker/short-study"
+import {runShortStudy,runDiagnosis} from "../../worker/short-study"
 import {studyModel} from "../../infrastructure/models/runtime-policy"
 import type {StudyWork} from "../../blueprints/social/study/model"
 import {runWeeklyPlanning} from "../../worker/weekly-planning"
 import {runWeeklyPosts} from "../../worker/weekly-posts"
 import {serialized} from "../billing/orders"
 import {domain,inspect,type Snapshot} from "../preview/website"
-import {initialFrame,type StudyInput,type StudyResult} from "./initial-study"
-import {canStartStudy,validateStudy} from "./free-study"
+import {initialFrame,studyEvidence,type StudyInput,type StudyResult} from "./initial-study"
+import {canStartStudy,validateStudy,type DiagnosisReport} from "./free-study"
 import {lastSunday} from "./strategy"
 import {researchReport,shortStudyReport} from "./research-report"
 
-type Job={owner:string;workspace:string;brand:string;id:string;token:string;input:StudyInput;short?:boolean;work?:StudyWork}
+type Job={owner:string;workspace:string;brand:string;id:string;token:string;input:StudyInput;short?:boolean;diagnosis?:boolean;work?:StudyWork}
 // A flow without a kind belongs to the longer study that was already running.
-type Flow={id:string;stage:string;previous?:StudyResult;kind?:"short";work?:StudyWork}
+type Flow={id:string;stage:string;previous?:StudyResult;kind?:"short"|"diagnosis";work?:StudyWork}
 type Row={brand_id:string|null;input:StudyInput&{flow?:Flow};result:StudyResult|null;error:string;status:string;stale:boolean}
 const lease="interval '12 minutes'"
 
@@ -55,7 +55,7 @@ export async function queueFreeResearch(pool:Pool,owner:string,action:"start"|"r
     const input=validateStudy({...base,notes:[base.notes,extra].filter(Boolean).join("\n")})
     if(!input||old&&input.website!==old.input.website)return null
     const brand=old?.brand_id??"brand:"+randomUUID(), token=randomUUID()
-    const flow:Flow=old?.input.flow??{id:randomUUID(),stage:"discovery",kind:"short",...(old?.result?{previous:old.result}:{})}
+    const flow:Flow=old?.input.flow??{id:randomUUID(),stage:"discovery",kind:"diagnosis",...(old?.result?{previous:old.result}:{})}
     if(old?.brand_id){
       const matches=await db.query(`SELECT 1 FROM brands b JOIN brand_profiles p ON p.brand_id=b.id
         WHERE b.id=$1 AND b.workspace_id=$2 AND NOT p.archived AND p.website=$3 AND p.name=$4 AND p.notes=$5
@@ -79,11 +79,11 @@ export async function queueFreeResearch(pool:Pool,owner:string,action:"start"|"r
       WHERE owner_id=$1 AND workspace_id=$2`,args)
     else await db.query(`INSERT INTO free_studies(owner_id,workspace_id,brand_id,input,status,attempt_id,lease_until)
       VALUES($1,$2,$3,$4,'running',$5,now()+${lease})`,args)
-    return {owner,workspace,brand,id:flow.id,token,input,short:flow.kind==="short",work:flow.work??{}}
+    return {owner,workspace,brand,id:flow.id,token,input,short:flow.kind==="short"||flow.kind==="diagnosis",diagnosis:flow.kind==="diagnosis",work:flow.work??{}}
   })
 }
 
-const workers={runShortStudy,runBrandDiscovery,runSocialStrategy,runWeeklyPlanning,runWeeklyPosts,inspect}
+const workers={runDiagnosis,runShortStudy,runBrandDiscovery,runSocialStrategy,runWeeklyPlanning,runWeeklyPosts,inspect}
 const budget=3600000
 export async function runFreeResearch(pool:Pool,job:Job,overrides:Partial<typeof workers>={}){
   const tasks={...workers,...overrides}
@@ -141,7 +141,7 @@ export async function runFreeResearch(pool:Pool,job:Job,overrides:Partial<typeof
         return s.payload.proposal
       }
       const session=d
-      let report:(site:Snapshot|null)=>StudyResult
+      let report:(site:Snapshot|null)=>StudyResult|DiagnosisReport
       if(job.short){
         const work={...job.work}
         const save=async(patch:StudyWork)=>{
@@ -150,10 +150,17 @@ export async function runFreeResearch(pool:Pool,job:Job,overrides:Partial<typeof
             [owner,token,JSON.stringify(work)])
           if(!saved.rowCount)throw Error("Expired study")
         }
+        if(job.diagnosis){
+          const diagnosis=await tasks.runDiagnosis(pool,{session,work,touch,save,
+            ...(input.ownerComparisons?{ownerComparisons:input.ownerComparisons}:{})})
+          report=site=>({engine:"diagnosis",...diagnosis,summary:diagnosis.presentation.lead,
+            evidence:studyEvidence(input,site,new Date())})
+        }else{
         const {strategy,...stages}=await tasks.runShortStudy(pool,{session,topic:input.topic??"",
           ...(input.ownerComparisons?{ownerComparisons:input.ownerComparisons}:{}),
           voice:input.voice==="formal"||input.voice==="informal"?input.voice:"",work,touch,save,propose:proposed})
         report=site=>shortStudyReport(input,site,session,strategy,stages,new Date())
+        }
       }else{
         await touch("strategy")
         const strategy=await proposed()
@@ -199,6 +206,7 @@ export async function runFreeResearch(pool:Pool,job:Job,overrides:Partial<typeof
           VALUES($1,$2,'ready',now(),$3) ON CONFLICT(brand_id) DO UPDATE
           SET state='ready',observed_at=now(),attempted_at=now(),snapshot=excluded.snapshot,host=excluded.host`,
           [brand,input.website,site])
+        if(result.engine==="diagnosis")return
         const now=new Date()
         await db.query(`INSERT INTO cabinet_strategy_events(brand_id,actor_id,kind,period_end,account_set,plan,frame,reason)
           VALUES($1,$2,'proposal',$3,'initial-study',$4,$5,$6)`,[brand,owner,lastSunday(now),result.plan,initialFrame(now),

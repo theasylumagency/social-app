@@ -1,3 +1,10 @@
+import { readChannelStudy, retryChannelStudy, runChannelStudy } from "../src/infrastructure/postgres/channel-study"
+import { approveStrategy } from "../src/infrastructure/postgres/social-strategy-store"
+import { completeCouncilProse } from "../src/blueprints/social/strategy/council"
+import { operatingStrategySchema, validateStrategyProposal } from "../src/blueprints/social/strategy/model"
+import { validateSchema } from "../src/blueprints/social/brand-discovery/validation"
+import type { BrandModelCall, BrandReasoner } from "../src/infrastructure/models/brand-reasoning"
+import { channelReasoner, connectedFixture } from "./channel-study-fixture"
 import { verifiedPeers } from "../src/blueprints/social/brand-discovery/markets"
 import { advanceDiscovery } from "../src/application/brand-discovery/advance"
 import { emptyDiscovery, type DiscoverySession } from "../src/blueprints/social/brand-discovery/model"
@@ -78,6 +85,7 @@ test("paid cabinet preserves amendments, retries the missing strategist only, an
   const growth={audience,byChannel:["facebook","linkedin","instagram"].map(channel=>({channel,audience:channel+" audience"})),
     pathway:"commercial action",milestones:"dated markers",trialSpend:"first estimate",goalSpend:"complete estimate",measurement:"how to measure"}
   const plan=strategyProposal()
+  plan.channels.forEach(c => { c.action="continue" })
   plan.channels.push({channel:"linkedin",action:"doNotUse",role:"prospects",reason:"unknown"})
   plan.reconnaissance.push({channel:"linkedin",status:"unknown",observation:"unknown",sourceUrl:null,excerpt:null})
   const mocks={
@@ -91,6 +99,7 @@ test("paid cabinet preserves amendments, retries the missing strategist only, an
   const basis={sessionId:draft.id,revision:draft.revision,confirmedAt:"",payload:complete.payload}
   await db.query("INSERT INTO social_strategies(id,brand_id,owner_user_id,revision,status,payload) VALUES($1,'a','u',1,'proposed',$2)",
     [draft.id,{basis,proposal:plan}])
+  await withinStudio("u","a",()=>connectedFixture(db,"u","a",["facebook","instagram","linkedin"]))
   const job=await withinStudio("u","a",()=>proposeStrategy(db,"u",{id:randomUUID(),brandId:"a"}))
   assert.equal(job.revision,2)
   const run=()=>withinStudio("u","a",()=>runSocialStrategy(db,"u",job.id))
@@ -114,6 +123,44 @@ test("paid cabinet preserves amendments, retries the missing strategist only, an
   assert.match((await readMaterials(db,"u","a"))!.growth!,/first estimate/)
   assert.equal((await readMaterials(db,"u","b"))?.growth,null)
   assert.equal((await db.query("SELECT count(*)::int n FROM social_strategy_model_runs")).rows[0].n,6)
+  await t.test("changing connections fences the proposal and independently checkpoints evidence for both direct Meta destinations", async () => {
+    await db.query(`
+      UPDATE social_provider_account_bindings SET connection_status='disconnected' WHERE brand_id='a';
+      INSERT INTO facebook_spaces(space,owner_id,brand_id,page,ciphertext,iv,tag)
+      VALUES (repeat('a',32)::bytea,'u','a','{"id":"12345","name":"Private name","businessId":"111","businessName":"Private company"}',
+        'x'::bytea, repeat('b',12)::bytea,repeat('c',16)::bytea);
+      INSERT INTO ig_trial_connections(owner_id,brand_id,page_id,account,ciphertext,iv,tag)
+      VALUES ('u','a','12345','{"id":"78910","username":"privatehandle"}','x'::bytea,repeat('b',12)::bytea,repeat('c',16)::bytea);
+      INSERT INTO facebook_posts(id,space,page,message,content_hash,status,claimed_at,published_at,post_id,result,measured_at)
+      SELECT gen_random_uuid(),space,page,'private post',repeat('a',32)::bytea,'published',now(),now(),'12345_22',
+        '{"reach":37,"views":null,"personal":"sensitive text"}',now() FROM facebook_spaces WHERE owner_id='u'`)
+    await withinStudio("u","a",async()=>{
+      const state=()=>readChannelStudy(db,"u","a")
+      assert.equal((await state())?.status,"queued")
+      await assert.rejects(()=>approveStrategy(db,"u","a",done.id,done.revision))
+      const calls:BrandModelCall[]=[]
+      const fake=channelReasoner(calls)
+      const failOne: BrandReasoner=async <T,>(call:BrandModelCall)=>{
+        if (call.step==="channel_research_instagram") throw Error("simulated interruption")
+        return fake<T>(call)
+      }
+      await runChannelStudy(db,"u","a",failOne)
+      assert.equal((await state())?.status,"failed")
+      assert.equal((await state())?.reports.length,2)
+      await retryChannelStudy(db,"u","a")
+      await runChannelStudy(db,"u","a",fake)
+      const ready=await state()
+      assert.equal(ready?.status,"ready")
+      assert.deepEqual(ready.active,["facebook","instagram"])
+      assert.equal(calls.length,3)
+      assert.match(JSON.stringify(calls.find(c=>c.step==="channel_research_facebook")?.input),/"reach":37/)
+      assert.doesNotMatch(JSON.stringify(calls.find(c=>c.step==="channel_research_instagram")?.input),/"reach":37/)
+      assert.doesNotMatch(JSON.stringify(calls),/privatehandle|Private name|private post|sensitive text/)
+      await db.query("DELETE FROM ig_trial_connections WHERE brand_id='a'")
+      assert.deepEqual((await state())?.active,["facebook"])
+      assert.equal((await state())?.status,"queued")
+    })
+  })
 })
 
 test("paid market review excludes unvisited pages and is not repeated when audience work continues",async()=>{
@@ -138,4 +185,17 @@ test("paid market review excludes unvisited pages and is not repeated when audie
   const next=await advanceDiscovery({...session,...saved},deps)
   assert.equal(next.step,"profiles")
   assert.equal(count,1)
+})
+
+test("single-network strategy is valid, other destinations and clipped decisions are rejected",()=>{
+  const plan=strategyProposal()
+  plan.channels=plan.channels.slice(0,1)
+  plan.channels[0]!.action="continue"
+  plan.reconnaissance=plan.reconnaissance.slice(0,1)
+  assert.deepEqual(validateSchema(plan,operatingStrategySchema(["facebook"])),[])
+  assert.deepEqual(validateStrategyProposal(plan,[],["facebook"]),[])
+  assert.ok(validateStrategyProposal(plan,[],["instagram"]).length)
+  const decision="ა".repeat(800)
+  assert.ok(completeCouncilProse({decision}).length)
+  assert.deepEqual(completeCouncilProse({decision:decision+"."}),[])
 })

@@ -1,3 +1,4 @@
+import { directPresentation, sourcePresentation } from "../blueprints/social/brand-discovery/presentation"
 import { compareMarkets } from "../blueprints/social/brand-discovery/markets"
 import type { StudyCompetitor } from "../blueprints/social/study/model"
 import { studioBrand, freeGrant } from "../infrastructure/postgres/studio-access"
@@ -41,8 +42,20 @@ export async function runBrandDiscovery(pool: Pool, ownerId: string, id: string,
         } : {}),
         researchDecisions: true,
         reason,
-        ...(paid ? { market: async (payload,at)=>{
-          const prior=await pool.query<{leads:StudyCompetitor[]}>(`SELECT result#>'{short,competitors}' AS leads FROM free_studies
+        ...(paid ? {
+          present: async (payload, revision, at) => {
+            try {
+              return await directPresentation(payload, revision, at, reason)
+            } catch (error) {
+              const { kind } = modelFailure(error)
+              // Never hide a failed usage write, lost lease or programming error.
+              if (kind === "lost_lease" || (kind === "unknown" && !(error instanceof Error && error.message === "AI_ANALYSIS_UNAVAILABLE"))) throw error
+              console.warn("Director unavailable, retaining the verified research", { kind })
+              return sourcePresentation(payload, revision, at)
+            }
+          },
+          market: async (payload,at)=>{
+          const prior=await pool.query<{leads:StudyCompetitor[]}>(`SELECT coalesce(result->'competitors',result#>'{short,competitors}') AS leads FROM free_studies
             WHERE owner_id=$1 AND brand_id=$2 AND status='ready'`,[ownerId,session.brandId])
           const leads=prior.rows[0]?.leads
           const analyst=createBrandReasoner(run=>recordDiscoveryModelRun(pool,session,run),{model:process.env.OPENAI_BRAND_MODEL?.trim()||DEFAULT_ROLE_MODEL,reasoningEffort:"low"})

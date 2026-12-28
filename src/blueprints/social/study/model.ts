@@ -19,7 +19,7 @@ export type StudyIdea = { title: string; idea: string; anchor: string }
 export type StudySample = { ideas: StudyIdea[]; chosen: number; post: StudyPost }
 
 /** Checkpoints of one study. A retry never repeats a finished paid stage. */
-export type StudyWork = { market?: StudyMarket | null; buyers?: StudyBuyers; sample?: StudySample; edited?: boolean }
+export type StudyWork = { presentation?: import("../brand-discovery/presentation").PresentationDocument; market?: StudyMarket | null; buyers?: StudyBuyers; sample?: StudySample; edited?: boolean }
 
 export type ShortReport = {
   conflicts?: { title: string; url: string; excerpts: string[] }[]

@@ -116,3 +116,41 @@ export async function reviewStudioStep(pool:Pool,owner:string,brand:string,s:Inp
   }catch(error){await c.query("ROLLBACK");throw error}
   finally{c.release()}
 }
+
+// Only a complete owner-visible report is selectable. Its private basis is never
+// returned to the client. A confirmed or running session cannot be replaced.
+export async function savedPresentations(pool: Pool, owner:string, brand:string, id:string) {
+  const result = await pool.query<{revision:number;document:NonNullable<DiscoveryPayload["presentation"]>}>(`
+    SELECT e.revision,e.payload->'presentation' AS document FROM brand_discovery_events e
+    JOIN brand_discovery_sessions d ON d.id=e.session_id
+    WHERE d.owner_user_id=$1 AND d.brand_id=$2 AND d.id=$3 AND e.kind='studio-reverted'
+      AND e.payload#>>'{presentation,version}'='1' AND e.revision<d.revision
+      AND e.payload->'input'=d.payload->'input' ORDER BY e.revision DESC LIMIT 12`,[owner,brand,id])
+  return result.rows
+}
+
+export async function restorePresentation(pool:Pool,owner:string,brand:string,study:Entry,prior:number){
+  const c=await pool.connect()
+  try{
+    await c.query("BEGIN")
+    await c.query("SELECT pg_advisory_xact_lock(hashtext($1))",["brand-confirm:"+brand])
+    const profile=await studioProfile(c,owner,brand)
+    const q=await c.query<{revision:number;payload:DiscoveryPayload}>(`SELECT d.revision,e.payload
+      FROM brand_discovery_sessions d JOIN brand_discovery_events e ON e.session_id=d.id
+      WHERE d.owner_user_id=$1 AND d.brand_id=$2 AND d.id=$3 AND d.status='draft' AND d.lease_token IS NULL
+      AND date_trunc('milliseconds',d.updated_at)=$4 AND e.kind='studio-reverted' AND e.revision=$5
+      AND e.revision<d.revision AND e.payload->'input'=d.payload->'input'
+      AND NOT EXISTS(SELECT 1 FROM brand_dossiers b WHERE b.session_id=d.id) FOR UPDATE OF d`,
+      [owner,brand,study.id,study.updatedAt,prior])
+    requireRow(q.rowCount)
+    const {revision,payload:p}=q.rows[0]!
+    if(!profile||!p.presentation||!p.understanding||!p.envelope||!p.landscape||p.envelope.landscapeVersion!==prior||
+      p.input.website!==profile.website||p.input.notes!==[profile.name,profile.notes].filter(Boolean).join("\n").trim())throw Error("changed basis")
+    p.landscape={...p.landscape,version:revision}
+    p.profiles=p.profiles.map(row=>({...row,landscapeVersion:revision}))
+    p.envelope={...p.envelope,landscapeVersion:revision}
+    await c.query("UPDATE brand_discovery_sessions SET payload=$2,status='ready',step='ready',updated_at=clock_timestamp() WHERE id=$1",[study.id,p])
+    await c.query("INSERT INTO brand_discovery_events(session_id,revision,kind,payload) VALUES($1,$2,'presentation-restored',$3)",[study.id,revision,{prior}])
+    await c.query("COMMIT")
+  }catch(error){await c.query("ROLLBACK");throw error}finally{c.release()}
+}

@@ -1,0 +1,8 @@
+#!/bin/bash
+# Cabinet-only release and independent test reset. Run from a reviewed Git checkout.
+set -euo pipefail
+cd -- "$(dirname -- "$0")"
+if [[ "${1:-check}" == manifest ]]; then
+  exec python3 -I -B u29.py "$@"
+fi
+exec sudo python3 -I -B u29.py "$@"

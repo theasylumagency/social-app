@@ -36,6 +36,14 @@ export async function editWorkspace(pool:Pool,owner:string,form:FormData){
       return (await c.query("UPDATE brand_profiles SET archived=true WHERE brand_id=$1",[id])).rowCount?id:null
     }
     if(!m)return null
+    const nonce=field("creation")
+    if(nonce&&!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(nonce))return null
+    if(!id&&action==="save"&&nonce){
+      const prior=await c.query(`SELECT 1 FROM brands b JOIN brand_profiles p ON b.id=p.brand_id
+        WHERE b.workspace_id=$1 AND b.id=$2 AND NOT p.archived AND p.name=$3 AND p.website=$4 AND p.notes=$5`,
+        [workspaceId,"brand:"+nonce,field("name"),brandWebsite(field("website")),field("notes")])
+      if(prior.rowCount)return "brand:"+nonce
+    }
     const max=brandLimit(m)
     if((!brand||action==="restore")&&(await c.query("SELECT 1 FROM personal_offers WHERE workspace_id=$1 AND status='processing'",[workspaceId])).rowCount)return null
     if((!brand||action==="restore")&&await brandCount(c,workspaceId)>=max)return null
@@ -85,7 +93,7 @@ export async function editWorkspace(pool:Pool,owner:string,form:FormData){
     if(!name||name.length>100||website===null||notes.length>1400)return null
     const state=siteState(field("site_state"),website)
     if(!state)return null
-    const target=id||"brand:"+randomUUID()
+    const target=id||"brand:"+(nonce||randomUUID())
     if(!brand){
       const {rows:[count]}=await c.query("SELECT count(*)::int AS n FROM brands WHERE workspace_id=$1",[workspaceId])
       if(count.n>=50)return null

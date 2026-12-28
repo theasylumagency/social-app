@@ -22,6 +22,17 @@ function Idea({item}:{item:StudyPlacement}){
 export function StudyBriefing({study,paid=false}:{study:FreeStudy;paid?:boolean}){
   const r=study.result
   if(!r)return null
+  if(r.engine==="diagnosis")return <section className="ub-brief">
+    <div className="ub-lead">
+      <span>{study.name} · ბრენდის კვლევა</span>
+      <h2>{r.presentation.title}</h2>
+      <p>{r.presentation.lead}</p>
+      <div className="ub-links">
+        <Link href={paid?"/research?view=initial":"/research"} prefetch={false}>კვლევის ნახვა →</Link>
+        {paid&&<Link href="/cabinet?tab=brand#research">კვლევის გაგრძელება →</Link>}
+      </div>
+    </div>
+  </section>
   const short=r.short
   const buyer=short?{question:short.buyers[0]!.question,firstTest:short.buyers[0]!.answer}:r.research?.buyers[0]
   const idea=r.week.items[0]
@@ -79,7 +90,7 @@ export function PaidBriefing(props:PaidProps){
 
 function Work({brand,brandName,notes,website,study,week,today,data}:PaidProps){
   const saved=study?.brandId===brand&&study.status==="ready"&&study.result?study:null
-  const original=saved?.result
+  const original=saved?.result?.engine==="diagnosis"?null:saved?.result
   const drafts=data?.drafts??[]
   const placements=Array.isArray(data?.items)?data.items:original?.start===week&&data?.focus?original.week.items:[]
   const next=placements.filter(item=>item.date>=today).sort((a,b)=>a.date.localeCompare(b.date))[0]
@@ -112,7 +123,7 @@ function Work({brand,brandName,notes,website,study,week,today,data}:PaidProps){
         <Link href="/cabinet?tab=week">კვირის გეგმა →</Link>
       </section>}
       {original&&<section>
-        <span>პირველი კვლევა · {saved.name}</span>
+        <span>პირველი კვლევა · {saved?.name}</span>
         <h3>{original.short?.buyers[0]?.question||original.research?.buyers[0]?.question||original.week.focus}</h3>
         <div className="ub-links">
           <Link href="/research?view=initial" prefetch={false}>სრული კვლევა →</Link>

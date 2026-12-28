@@ -20,6 +20,7 @@ import type { BrandId, IsoDateTime } from "../../core/domain"
 import { compileBrandVoice } from "../../blueprints/social/brand-voice"
 
 export type DiscoveryAdvanceDependencies = {
+  present?: (payload: DiscoveryPayload, revision: number, at: string) => Promise<import("../../blueprints/social/brand-discovery/presentation").PresentationDocument>
   market?: (payload: DiscoveryPayload, at: string)=>Promise<import("../../blueprints/social/brand-discovery/markets").MarketReview | null>
   correction?: DiscoverySource | null; reason: BrandReasoner; researchDecisions?: boolean; capture: (url: string) => Promise<readonly WebsiteCorpusPage[]>; now?: () => string }
 
@@ -55,6 +56,9 @@ export function compileLandscapeContext(payload: DiscoveryPayload) {
 export async function advanceDiscovery(session: DiscoverySession, deps: DiscoveryAdvanceDependencies): Promise<{ payload: DiscoveryPayload; step: DiscoverySession["step"] }> {
   const p = structuredClone(session.payload)
   const now = (deps.now?.() ?? new Date().toISOString()) as IsoDateTime
+  // Recomputed research invalidates its old reading. Keep a completed document
+  // immutable on replay and never regenerate it on read or confirmation.
+  if (session.step !== "goals" && session.step !== "ready") delete p.presentation
   const brandId = (session.brandId ?? `brand:${session.id}`) as BrandId
   const prefix = `${session.id}:${session.revision}`
   if (session.step === "sources") {
@@ -169,8 +173,12 @@ export async function advanceDiscovery(session: DiscoverySession, deps: Discover
     const proposal = await deps.reason<CommunicationEnvelopeModelOutput>({ step: "envelope", version: "communication-envelope-v2", prompt: COMMUNICATION_ENVELOPE_SYSTEM_PROMPT, input: { ...context, profiles }, schema: COMMUNICATION_ENVELOPE_OUTPUT_SCHEMA })
     p.envelope = { ...proposal.envelope, id: `envelope:${prefix}` as CommunicationEnvelope["id"], brandId, landscapeVersion: session.revision, profileIds: p.profiles.map((profile) => profile.id), generatedAt: now } as CommunicationEnvelope
     p.goals = []; p.feedback.selectedGoalIds = []
-    return { payload: p, step: "ready" }
+    // Use the existing final lease for presentation. No goal or strategy is
+    // chosen here. The short study never supplies this paid dependency.
+    return { payload: p, step: deps.present ? "goals" : "ready" }
   }
-  // Legacy queued goal stages finish without another paid call.
+  if (session.step === "goals" && deps.present && !p.presentation && p.envelope && p.understanding) {
+    p.presentation = await deps.present(p, session.revision, now)
+  }
   return { payload: p, step: "ready" }
 }

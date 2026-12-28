@@ -191,3 +191,12 @@ test("the research corpus retains the public metadata used in the preliminary br
   assert.match(pages[0]!.text,/River Design/)
   assert.match(pages[0]!.text,/ავეჯი მცირე ბინებისთვის/)
 })
+
+test("modular catalogue cards keep a labelled price with its own product, never delivery or installment", async () => {
+  const card=(name:string,amount:string)=>`<article><a class="m_cardLink" href="/p/tool"><span class="x_name">${name}</span>
+    <div><span class="pr_price "><span class="pr_current"><span class="sr-only">ფასი:</span>${amount}</span></span>
+    <span>დროებით არ გვაქვს</span></div></a></article>`
+  const pages=await capture('<a href="/catalog/tools">Tools</a>',{"/catalog/tools":
+    '<div>უფასო მიწოდება 300 ₾-დან</div>'+card("Tool 103","1299 ₾")+card("Tool 104","1 440 ₾")+card("Finance","99 ₾ თვეში")+card("Old","<del>200 ₾</del>90 ₾")})
+  assert.deepEqual(pages.flatMap(page=>page.prices?.map(p=>[p.name,p.amount])??[]),[["Tool 103","1299"],["Tool 104","1440"]])
+})

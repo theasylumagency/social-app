@@ -1,3 +1,4 @@
+import { requireChannelStudy } from "./channel-study"
 import type { Pool, PoolClient } from "pg"
 import { randomUUID } from "node:crypto"
 import { assertStrategyRevision, type SocialStrategy, type StrategyPayload, type StrategyView, type WeekEvidence } from "../../blueprints/social/strategy/model"
@@ -41,17 +42,19 @@ export async function proposeStrategy(pool: Pool, ownerId: string, input: { id: 
     const duplicate = await c.query<Row>(`SELECT s.* FROM social_strategies s WHERE ${owned} AND s.id=$2 AND s.brand_id=$3`, [ownerId, input.id, input.brandId])
     if (duplicate.rowCount) return fromRow(duplicate.rows[0]!)
     const view = await readStrategyView(c, ownerId, input.brandId)
+    const state = grant ? null : await requireChannelStudy(c,ownerId,input.brandId)
+    if (state && (state.basis.sessionId !== basis.sessionId || state.basis.revision !== basis.revision))
+      throw Error("ბრენდის მონაცემები შეიცვალა. განაახლეთ გვერდი.")
     // A completed free report is a source for the paid team, never its final judgement.
     const paidStudio = !grant && studioBrand() === input.brandId
-    const replacingPreview = paidStudio && !input.parentId && !!view.latest && !view.active &&
-      view.latest.status === "proposed" && view.latest.id === basis.sessionId &&
-      !view.latest.payload.basis.confirmedAt && !view.latest.payload.council
+    const replacingPreview = !!state && !input.parentId && !!view.latest &&
+      view.latest.payload.channelStudy?.key !== state.report.key
     if (!input.parentId && view.latest && !replacingPreview) return view.latest
     if (input.parentId && (view.latest?.id !== input.parentId || ["queued", "running"].includes(view.latest.status))) throw Error("სტრატეგია შეიცვალა ან ჯერ მზადდება. განაახლეთ გვერდი.")
     if (view.latest && !replacingPreview) assertStrategyRevision(view.latest.status === "approved" ? view.active : null, input.reason, input.comment)
     const count = await c.query<{ n: number }>("SELECT count(*)::int n FROM social_strategies WHERE owner_user_id=$1 AND created_at>now()-interval '1 hour'", [ownerId])
     if (count.rows[0]!.n >= 8) throw Error("ბოლო საათში ბევრი რეკომენდაცია მოითხოვეთ. სცადეთ მოგვიანებით.")
-    const payload: StrategyPayload = { ...(paidStudio ? { council: {} } : {}), basis, sources: null, proposal: null, previousProposal: replacingPreview ? null : view.latest?.payload.proposal ?? view.latest?.payload.previousProposal ?? null, reason: view.latest && !replacingPreview ? input.reason as StrategyPayload["reason"] : null, comment: typeof input.comment === "string" ? input.comment.trim() : "", approvedAt: null }
+    const payload: StrategyPayload = { ...(paidStudio ? { council: {} } : {}), ...(state ? {channelStudy:state.report} : {}), basis:state?.basis ?? basis, sources: null, proposal: null, previousProposal: replacingPreview ? null : view.latest?.payload.proposal ?? view.latest?.payload.previousProposal ?? null, reason: view.latest && !replacingPreview ? input.reason as StrategyPayload["reason"] : null, comment: typeof input.comment === "string" ? input.comment.trim() : "", approvedAt: null }
     const created = await c.query<Row>("INSERT INTO social_strategies(id,brand_id,owner_user_id,revision,status,payload) VALUES($1,$2,$3,$4,'queued',$5::jsonb) RETURNING *", [input.id, input.brandId, ownerId, (await c.query("SELECT coalesce(max(revision),0)+1 AS n FROM social_strategies WHERE brand_id=$1",[input.brandId])).rows[0].n, JSON.stringify(payload)])
     return fromRow(created.rows[0]!)
   })
@@ -62,6 +65,9 @@ export async function approveStrategy(pool: Pool, ownerId: string, brandId: stri
     const s = view.latest
     if (!s || s.id !== id || s.revision !== revision || !["proposed", "approved"].includes(s.status) || !s.payload.proposal) throw Error("დასადასტურებელი რეკომენდაცია შეიცვალა.")
     if (s.status === "approved") return
+    const { report } = await requireChannelStudy(c,ownerId,brandId,s)
+    if (s.payload.proposal.channels.some(row => !report.active.some(channel => row.channel===channel)))
+      throw Error("სტრატეგიაში დაუკავშირებელი არხია. განაახლეთ რეკომენდაცია.")
     const basis = await c.query<{ session_id: string; revision: number }>("SELECT session_id,revision FROM brand_dossiers WHERE brand_id=$1 ORDER BY id DESC LIMIT 1", [brandId])
     if (basis.rows[0]?.session_id !== s.payload.basis.sessionId || basis.rows[0]?.revision !== s.payload.basis.revision) throw Error("ბრენდის საფუძველი შეიცვალა. განაახლეთ რეკომენდაცია ახალი მტკიცებულებით.")
     await c.query("UPDATE social_strategies SET status='superseded',updated_at=now() WHERE brand_id=$1 AND status='approved'", [brandId])
@@ -76,6 +82,7 @@ export async function retryStrategy(pool: Pool, ownerId: string, brandId: string
   return transaction(pool, ownerId, brandId, async (c) => {
     const view = await readStrategyView(c, ownerId, brandId)
     if (view.latest?.id !== id || view.latest.status !== "failed") throw Error("განაახლეთ სტრატეგიის გვერდი.")
+    if (!freeGrant()) await requireChannelStudy(c,ownerId,brandId,view.latest)
     await c.query("UPDATE social_strategies SET status='queued',error=NULL,updated_at=now() WHERE id=$1", [id])
   })
 }

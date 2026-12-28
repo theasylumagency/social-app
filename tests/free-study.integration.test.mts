@@ -49,6 +49,7 @@ test("one study per verified account, recoverable failures, immutable website, s
   const done=await first
   assert.equal(done?.status,"ready",done?.error)
   assert.ok(done.result&&done.brandId&&done.durationMs!==null)
+  assert.ok(done.result.engine!=="diagnosis")
   const brand=done.brandId, start=currentWeek()
   assert.equal((await startFreeStudy(pool,"a",{...input,website:"other.com"},read))?.website,website)
   assert.equal((await retryFreeStudy(pool,"a","",read))?.brandId,brand)

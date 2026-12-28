@@ -1297,12 +1297,27 @@ function readCatalog(page: CrawledWebsitePage, rootOrigin: string) {
     let path: string
     try { path = decodeURIComponent(link.pathname) } catch { return }
     if (LOW_VALUE_LINK_PATTERN.test(path)) return
-    const category = CATALOG_CATEGORY.test(path) || link.searchParams.has("product_cat") ||
+    const category = CATALOG_CATEGORY.test(path) || /^\/(?:[a-z]{2}\/)?catalog\/[\p{Letter}\d_-]+\/?$/iu.test(path) ||
+      link.searchParams.has("product_cat") ||
       (anchor.closest(".product-category, .product-categories, [data-product-category]").length > 0 && !/\/products?\//iu.test(path))
     if (category) {
       const label = anchor.clone()
       label.find(".count, small, .badge").remove()
       add("category", label.text().replace(/\s*\(\d+\)\s*$/u, ""))
+    }
+    // A CSS module can put an entire product inside one link with no heading.
+    // Pair one titled item and one labelled amount inside that same link only.
+    if (/\/(?:p|products?)\/[^/]+\/?$/iu.test(path) && anchor.closest("article").length &&
+        !anchor.closest(cardSelector).length && !anchor.find("article,button,input").length) {
+      const title = anchor.find('[class]').filter((_i,n) => /(?:^|[ _-])(?:name|productName)(?: |$)/iu.test($(n).attr("class")!))
+      const price = anchor.find('[class]').filter((_i,n) => /(?:^|[ _-])price(?: |$)/iu.test($(n).attr("class")!))
+      const name = clean(title.text())
+      if (title.length === 1 && name && price.length === 1 && /^(?:ფასი|price)\s*:/iu.test(clean(price.text())) &&
+          !price.find("del,s,ins").length && !price.closest(".shipping,.delivery,.installment").length) {
+        const pair = $("<div>").append(price.clone().addClass("price"))
+        prices.card(pair,name)
+        add("product",name,group)
+      }
     }
     const product = /\/products?\/[^/]+\/?$/iu.test(path) && !category
     if (product && !anchor.closest(cardSelector).length && !anchor.find(".price, button, input").length) {

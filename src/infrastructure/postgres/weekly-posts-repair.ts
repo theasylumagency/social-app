@@ -1,3 +1,4 @@
+import { validWeeklyChannels } from "./channel-study"
 import type { Pool } from "pg"
 import { postRepairFeedback, type PostsPayload } from "../../blueprints/social/weekly-planning/posts"
 
@@ -8,6 +9,7 @@ export async function repairWeeklyPosts(pool: Pool, ownerId: string, runId: stri
     // Lock plan before posts, consistently with the approval transaction.
     const run = await c.query("SELECT r.id FROM weekly_planning_runs r JOIN brands b ON b.id=r.brand_id JOIN workspaces w ON w.id=b.workspace_id WHERE r.id=$1 AND r.owner_user_id=$2 AND w.owner_user_id=$2 AND r.version=$3 AND r.status IN ('ready','approved') AND NOT EXISTS(SELECT 1 FROM weekly_planning_runs n WHERE n.brand_id=r.brand_id AND n.week_start=r.week_start AND n.version>r.version) FOR UPDATE OF r", [runId, ownerId, version])
     if (!run.rowCount) throw Error("გეგმა შეიცვალა. განაახლეთ გვერდი.")
+    if (!await validWeeklyChannels(c,ownerId,runId)) throw Error("მიერთებული არხები შეიცვალა. განაახლეთ სტრატეგია.")
     const r = await c.query<{ payload: PostsPayload }>("SELECT payload FROM weekly_post_batches WHERE run_id=$1 AND status='ready' AND approved_at IS NULL FOR UPDATE", [runId])
     if (!r.rows[0]) throw Error("მხოლოდ დაუდასტურებელი, დასრულებული ტექსტების გასწორებაა შესაძლებელი.")
     const count = await c.query<{ n: number }>("SELECT count(*)::int n FROM weekly_planning_events WHERE run_id=$1 AND kind='posts-repaired' AND created_at>now()-interval '1 hour'", [runId])

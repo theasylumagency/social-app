@@ -1,3 +1,4 @@
+import { validWeeklyChannels, validChannelLease } from "./channel-study"
 import { weeklyPostIndex } from "../../blueprints/social/weekly-planning/post-key"
 import { reopenHeldConcepts } from "../../application/weekly-planning/team"
 import { markedGenerated, needsClientOriginal, ORIGINAL_REQUIRED, type VisualBrand } from "../../blueprints/social/weekly-planning/visual-source"
@@ -20,6 +21,7 @@ export async function beginWeeklyPosts(pool: Pool, ownerId: string, runId: strin
     await c.query("BEGIN")
     const r = await c.query(`SELECT r.id FROM weekly_planning_runs r WHERE ${access} AND ${draftOperation(ownerId).sql} AND r.id=$2 AND r.version=$3 AND r.status IN ('ready','approved') AND NOT EXISTS(SELECT 1 FROM weekly_planning_runs n WHERE n.brand_id=r.brand_id AND n.week_start=r.week_start AND n.version>r.version) FOR UPDATE`, [ownerId, runId, version, ...draftOperation(ownerId).params])
     if (!r.rowCount) throw Error("მხოლოდ მიმდინარე დასრულებული გეგმის პოსტების მომზადებაა შესაძლებელი.")
+    if (!await validWeeklyChannels(c,ownerId,runId)) throw Error("მიერთებული არხები შეიცვალა. განაახლეთ სტრატეგია.")
     if (typeof retry !== "object") await c.query("INSERT INTO weekly_post_batches(run_id,status,step,payload) VALUES($1,'queued','outline',$2::jsonb) ON CONFLICT(run_id) DO NOTHING", [runId, JSON.stringify({...emptyPosts(),...(studioBrand()&&!freeGrant()?{studioReview:true}:{})})])
     if (studioBrand() && !freeGrant() && !retry) {
       // Reuse the durable F1 outline, including all receipts and conditions.
@@ -51,11 +53,17 @@ export async function beginWeeklyPosts(pool: Pool, ownerId: string, runId: strin
   } catch (e) { await c.query("ROLLBACK"); throw e } finally { c.release() }
 }
 export async function claimWeeklyPosts(pool: Pool, ownerId: string, runId: string) {
+  if (!await validWeeklyChannels(pool,ownerId,runId)) return null
   const token = randomUUID()
   const rows = await pool.query<Row>(`UPDATE weekly_post_batches p SET status='running',lease_token=$3,lease_until=now()+interval '${OPERATOR_LEASE_MS} milliseconds',updated_at=now() FROM weekly_planning_runs r WHERE r.id=p.run_id AND ${access} AND ${draftOperation(ownerId).sql} AND r.id=$2 AND r.status IN ('ready','approved') AND NOT EXISTS(SELECT 1 FROM weekly_planning_runs n WHERE n.brand_id=r.brand_id AND n.week_start=r.week_start AND n.version>r.version) AND EXISTS(SELECT 1 FROM auth_user u WHERE u.id=$1 AND u."emailVerified"=true) AND p.payload->>'studioPause' IS DISTINCT FROM 'true' AND (p.status='queued' OR (p.status='running' AND p.lease_until<now())) RETURNING p.*`, [ownerId, runId, token, ...draftOperation(ownerId).params])
   return rows.rows[0] ? { batch: fromRow(rows.rows[0]), token } : null
 }
 export async function saveWeeklyPosts(pool: Pool, runId: string, token: string, payload: PostsPayload, step: PostsBatch["step"]) {
+  const channels = [
+    ...(payload.outline?.posts.flatMap(post => post.channels.map(item => item.channel)) ?? []),
+    ...(payload.channelPlan?.channels?.filter(row => row.count > 0).map(row => row.channel) ?? []),
+  ]
+  if (!await validChannelLease(pool,runId,token,channels)) return false
   if (payload.studioReview && !payload.studioReviewed && step==="writing" && payload.outline && !payload.outlineOnly) payload.studioPause=true
   const r = await pool.query("UPDATE weekly_post_batches SET payload=$3::jsonb,step=$4,status=$5,lease_token=NULL,lease_until=NULL,error=NULL,updated_at=now() WHERE run_id=$1 AND lease_token=$2 RETURNING run_id", [runId, token, JSON.stringify(payload), step, step === "ready" || payload.outlineOnly ? "ready" : "queued"])
   return !!r.rowCount
@@ -82,6 +90,7 @@ export async function saveSituationIdeas(pool: Pool, runId: string, token: strin
   return !!r.rowCount
 }
 export async function savePostCopy(pool: Pool, runId: string, token: string, key: string, copy: unknown) {
+  if (!await validChannelLease(pool,runId,token,[])) return false
   const r = await pool.query("UPDATE weekly_post_batches SET payload=jsonb_set(payload,ARRAY['copies',$3],$4::jsonb),updated_at=now() WHERE run_id=$1 AND lease_token=$2 RETURNING run_id", [runId, token, key, JSON.stringify(copy)])
   return !!r.rowCount
 }

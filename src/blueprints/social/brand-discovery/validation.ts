@@ -103,6 +103,9 @@ export function anchorUnderstandingCitations(value: BrandUnderstanding, sources:
 
 export function validateUnderstanding(value: BrandUnderstanding, sources: readonly DiscoverySource[]): string[] {
   const errors: string[] = []
+  for (const field of ["summary", "businessModel", "positioning", "valueProposition"] as const) {
+    if (value[field].length >= 690 && !/[.!?…][”»"')]*$/u.test(value[field].trim())) errors.push(`${field}: finish the last sentence`)
+  }
   const sourceMap = new Map(sources.map((source) => [source.key, normalizeExcerpt(source.text)]))
   for (const { path, citation } of understandingCitations(value)) {
     const source = sourceMap.get(citation.sourceKey)

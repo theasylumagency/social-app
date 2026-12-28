@@ -2,8 +2,9 @@
 
 import { MaterialReview } from "./material-review"
 import { useState } from "react"
-import type { MaterialView } from "../../lib/brand/materials"
+import type { MaterialView as Internal } from "../../lib/brand/materials"
 
+type MaterialView=Pick<Internal,"body"|"previous"|"version">
 export function BrandMaterials({brand}:{brand:string}){
   const [view,setView]=useState<MaterialView|null>(null)
   const [text,setText]=useState("")
@@ -37,21 +38,12 @@ export function BrandMaterials({brand}:{brand:string}){
   return <details className="portrait-fold" onToggle={e=>{
     if(e.currentTarget.open&&!view&&!busy)void load()
   }}>
-    <summary>ბრენდის სამუშაო ჩანაწერი და წყაროები</summary>
+    <summary>დამატებითი მასალები და შესწორებები</summary>
     <section className="cab-panel">
       {busy&&!view&&<p role="status">ჩანაწერი იტვირთება…</p>}
       {view&&<>
-        <p>აქ ჩანს, რას დაეყრდნო გუნდი და რა დარჩა გასარკვევი. შეგიძლია ფაქტი შეასწორო ან ახალი წყარო მიუთითო.</p>
-        <div className="cab-actions">
-          <a href={url("download")} download="Brand-Materials.md">Brand-Materials.md</a>
-          {view.growth&&<a href={url("growth")} download="Growth-Recommendation.md">ზრდის სტრატეგის რეკომენდაცია ↓</a>}
-        </div>
-        <details open={stale||undefined}>
-          <summary>ჩანაწერის ნახვა</summary>
-          <p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",maxHeight:"54vh",overflowY:"auto"}}>{view.markdown}</p>
-        </details>
-        {view.growth&&<details><summary>აუდიტორია და ზრდის რეკომენდაცია</summary>
-          <p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{view.growth}</p></details>}
+        <p>შემდეგი კვლევისთვის შეგიძლია დაამატო წყარო ან შეასწორო ფაქტი.</p>
+        {stale&&<p>{view.body}</p>}
         <MaterialReview key={view.version} brand={brand} draft={text} edit={setText} disabled={busy||stale}/>
         <label>მფლობელის დაზუსტება
           <textarea rows={5} maxLength={16000} value={text} disabled={busy} onChange={e=>setText(e.target.value)}

@@ -1,8 +1,9 @@
+import "./presentation.css"
+import { randomUUID } from "node:crypto"
 import {isPilotUser} from "../../lib/billing/orders"
 import { Usage } from "./usage"
 import { DraftVisuals } from "./draft-visuals"
 import { EditorialHistory } from "./editorial-history"
-import { BrandMaterials } from "./brand-materials"
 import { OriginalVideos } from "./original-videos"
 import { videoPilot } from "../../infrastructure/postgres/weekly-video-store"
 import "./original-videos.css"
@@ -19,20 +20,16 @@ import { PrintReport } from "../research/controls"
 import "./plan-choice.css"
 import "../research/study.css"
 import "../research/short-study.css"
-import { after } from "next/server"
-import { portrait,observeSite } from "../../infrastructure/postgres/portrait-store"
 import { WeekBoard } from "./week"
 import { permittedWeek } from "../../lib/brand/week"
 import "./week.css"
 import "./discussion.css"
-import { Strategy } from "./strategy"
 import { CabinetInsights } from "./insights"
 import "./insights.css"
 import "./research-studio.css"
 import { ResearchStudio } from "./research-studio"
 import { studioEnabled } from "../../infrastructure/postgres/studio-access"
 import "./strategy.css"
-import { Portrait } from "./portrait"
 import { ResearchArchive } from "./research-archive"
 import Link from "next/link"
 import { cookies } from "next/headers"
@@ -69,14 +66,14 @@ import "./site-benefit.css"
 import "./site-requests.css"
 import "./website.css"
 import "./ga-report.css"
-import { Website, WebsiteNote } from "./website"
+import { Website } from "./website"
 import { currentSession } from "../_server/auth"
 import { gaView } from "../../lib/brand/ga-link"
 
 export const metadata={title:"პირადი კაბინეტი — UNDA Social",robots:{index:false,follow:false}}
 const titles={usage:"გამოყენება",brand:"ბრენდი",strategy:"სტრატეგია",week:"კვირის გეგმა",content:"პოსტები",results:"შედეგები",connections:"კავშირები",subscription:"გამოწერა",overview:"მიმოხილვა"}
 const prompts={week:"რას გეგმავ ამ კვირაში? ჩაინიშნე თემები, არხები და თარიღები.",content:"მოამზადე ამ კვირის პოსტების ტექსტები. ჩანაწერი მხოლოდ შენთვის ინახება."}
-const brandLink="/cabinet?tab=brand", connectLink="/cabinet?tab=connections"
+const brandLink="/cabinet?tab=brand",connectLink="/cabinet?tab=connections"
 function Command({id,action,label,next="brand"}:{id:string;action:string;label:string;next?:string}){
   return <form action="/cabinet/brand" method="post"><input type="hidden" name="id" value={id}/>
     <input type="hidden" name="next" value={next}/><button name="action" value={action} className="cab-tool">{label}</button></form>
@@ -107,7 +104,7 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
   // A new account continues the original action. Keep explicit checkout and payment recovery intact.
   if(eligible&&(freeSection||tab==="overview"&&!pending&&!pick&&!personalOffer&&query.issue!=="bog"))redirect("/research")
   const saved=study?.previous&&!study.result?{...study,result:study.previous,status:"ready" as const}:study
-  const sectionView=freeSection&&saved?<>{saved!==study&&<p className="cab-notice">წინა შეფასება · <Link href="/cabinet?tab=overview">მიმდინარე კვლევა →</Link></p>}
+  const sectionView=freeSection&&saved&&(freeSection==="brand"||String(saved.result?.engine)!=="diagnosis")?<>{saved!==study&&<p className="cab-notice">წინა შეფასება · <Link href="/cabinet?tab=overview">მიმდინარე კვლევა →</Link></p>}
     <StudyView study={saved} section={freeSection}/></>:null
   const former=!m&&!!all.length&&(!study||!!await store.first(user.id))
   const list=all.filter(b=>!b.archived), archived=all.filter(b=>b.archived)
@@ -142,14 +139,12 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
   const guest=(tab==="overview"&&!m)||dataNeeded?await getPending(pool,(await visitor()).browser):null
   const selected=state?.list.find(r=>r.id===query.use)
   const editing=mode==="edit"?brand:undefined
-  const report=dataNeeded&&editing?await portrait(pool,user.id,editing.id,state?.list??[]):null
-  if(report?.due&&editing)after(()=>observeSite(pool,user.id,editing.id).catch(()=>console.warn("Brand site check deferred")))
   const draft=tab==="brand"&&m&&!all.length?await store.draft(user.id):null
-  const accounts=brand&&["connections","overview","results"].includes(tab)?
+  const accounts=brand&&["connections","overview","results","content","strategy","week"].includes(tab)?
     await readConnectionAccounts(new PostgresSocialConnectionsStore(pool),{ownerId:user.id,brandId:brand.id}):[]
   const connected=accounts.filter(a=>a.connected)
   const igPilot=direct&&pilot&&instagramConfig(pilot)&&!connected.some(a=>a.channel==="instagram")?pilot:null
-  const igSession=igPilot&&(tab==="connections"||dashboard)?await currentSession():null
+  const igSession=igPilot&&(tab==="connections"||dashboard||tab==="content")?await currentSession():null
   const directIg=igPilot&&igSession?.user.id===user.id?await new ChannelStore(pool,igPilot.key,{
     ownerId:user.id,brandId:igPilot.brandId,sessionId:igSession.session.id,review:false
   }).connection():null
@@ -168,10 +163,12 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
       tab==="connections"&&!!m&&jar.has("unda-ga-pick")):{link:null,pending:null}
   return <Frame name={user.name||"ანგარიში"} tab={tab} choice={choice} paid={!!m}>
     <CabinetDock name={user.name||"ანგარიში"} links={cabinetLinks(tab,!!m,choice,!!saved?.result,sample)}/>
-    {tab!=="usage"&&tab!=="subscription"&&!dashboard&&!report&&!((tab==="strategy"||tab==="week")&&m&&brand)&&heading}
+    {tab!=="usage"&&tab!=="subscription"&&!dashboard&&!(tab==="brand"&&m&&editing)&&heading}
     {tab!=="usage"&&tab!=="subscription"&&!dashboard&&tab!=="overview"&&!choosingPage&&!adding&&select}
     {tab!=="subscription"&&query.saved==="1"&&<p role="status" className="cab-notice">ცვლილება შენახულია.</p>}
     {query.issue==="bog"&&<p className="cab-alert" role="alert">გადახდის სტატუსი ვერ გადავამოწმეთ. სანამ ხელახლა გადაიხდი, შეამოწმე შეთავაზება ან მოგვწერე hello@unda.pro-ზე.</p>}
+    {query.issue==="research"&&<p role="alert" className="cab-alert">ბრენდი შენახულია. კვლევა ვერ დავიწყეთ. შეამოწმე მისამართი ან აღწერა და სცადე ხელახლა.</p>}
+    {query.issue==="description"&&<p role="alert" className="cab-alert">კვლევის დასაწყებად ჩაწერე საიტის მისამართი ან აღწერე ბიზნესი მინიმუმ 40 სიმბოლოთი.</p>}
     {query.issue==="website"&&<p role="alert" className="cab-alert">შეამოწმე ვებსაიტის მისამართი. შეგიძლია მიუთითო მხოლოდ დომენი, მაგალითად example.com.</p>}
     {query.issue==="create"&&mode!=="full"&&<p className="cab-alert" role="alert">ბრენდი ვერ დაემატა. გადაამოწმე მონაცემები და ხელახლა სცადე.</p>}
     {query.issue==="brand"&&<p className="cab-alert" role="alert">ცვლილება ვერ შეინახა. შეამოწმე მონაცემები და ტარიფის ლიმიტი. არქივში გადატანამდე გათიშე აქტიური კავშირები და დაასრულე დაწყებული დაკავშირება.</p>}
@@ -197,33 +194,29 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
           <Link href="/cabinet?tab=subscription&period=year#plans">წლიური ტარიფის პირობები →</Link>
         </details>}
     </>:freeSection&&freeSection!=="brand"&&sectionView?sectionView:tab==="brand"?<>
-      {m&&<BrandSlots membership={m} count={list.length} tab="brand" adding={adding} pending={!!pending}/>}
       {sectionView}
+      {m&&editing&&!selected&&<ResearchStudio key={"studio-"+editing.id} inline brandName={editing.name} brandId={editing.id} tab="brand" enabled={studioEnabled()} video={videoPilot(user.id)}/>}
       {m&&editing&&study?.result&&study.brandId===editing.id&&<Link href="/research?view=initial" prefetch={false}>ბრენდის პირველი კვლევა →</Link>}
-      {report&&editing&&<Portrait key={editing.id+report.evidence.observed} brandId={editing.id} siteState={editing.site_state} name={editing.name} notes={editing.notes}
-        evidence={report.evidence} refresh={report.due||report.evidence.status==="checking"}/>}
-
-      {m&&editing&&!selected&&<BrandMaterials key={editing.id+"-materials"} brand={editing.id}/>}
-      {m&&editing&&!selected&&videoPilot(user.id)&&<OriginalVideos key={editing.id+"-videos"} brand={editing.id} mode="brand"/>}
-      {m&&editing&&!selected&&<WebsiteNote brand={editing} m={m} linked={!!ga.link}/>}
-      {m&&mode!=="full"&&<details key={(editing?.id??"new")+(selected?.id??"")} className="portrait-fold" id="profile" open={!report||!!selected||!!query.issue||query.edit==="1"}>
+      {m&&mode!=="full"&&<details key={(editing?.id??"new")+(selected?.id??"")} className="portrait-fold" id="profile" open={!editing||!!selected||!!query.issue||query.edit==="1"}>
         <summary>{editing?"პროფილის რედაქტირება":"ახალი ბრენდი"}</summary>
         <section className="cab-panel">
         <div className="cab-actions"><h2>{editing?"ბრენდის პროფილი":"ახალი ბრენდი"}</h2>
         {!editing&&brand&&<Link href={brandLink}>გაუქმება</Link>}</div>
         {selected&&<p>კვლევის მონაცემები შევსებულია. შენახვამდე გადაამოწმე ბრენდი. შენახვისას პროფილში არსებული სახელი, ვებსაიტი და აღწერა ამ მონაცემებით შეიცვლება.</p>}
-        <BrandForm initialState={editing?.site_state??"unknown"} key={(editing?.id??"new")+(selected?.id??"")} website={selected?.snapshot.url??editing?.website??draft?.website??""}
+        <BrandForm creating={!editing} linked={!!ga.link} initialState={editing?.site_state??"unknown"} key={(editing?.id??"new")+(selected?.id??"")} website={selected?.snapshot.url??editing?.website??draft?.website??""}
           actions={<>
           <label>რას აკეთებს ბრენდი და ვისთვის? · სურვილისამებრ<textarea name="notes" rows={4} maxLength={1400} defaultValue={selected?[selected.snapshot.name,selected.snapshot.description,...selected.snapshot.topics].join("\n").slice(0,1400):editing?.notes??draft?.notes??""}/></label>
-          <div className="cab-actions"><button className="cab-button" name="next" value={editing?"brand":"connections"}>{editing?"შენახვა":"შენახვა და კავშირებზე გადასვლა →"}</button>
-          {editing&&<Link href={connectLink}>კავშირები →</Link>}</div>
+          <div className="cab-actions"><button className="cab-button" name="next" value="brand">{editing?"შენახვა":"ბრენდის დამატება და კვლევის დაწყება →"}</button>
+          </div>
           </>}>
+          {!editing&&<input name="creation" type="hidden" value={randomUUID()}/>}
           <input name="id" type="hidden" value={editing?.id??""}/><input name="action" type="hidden" value="save"/>
           <label>ბრენდის სახელი<input name="name" required maxLength={100} defaultValue={editing?.name??selected?.snapshot.name.slice(0,100)??""}/></label>
         </BrandForm>
         {!!state?.list.length&&<Link href={brandLink+"&library=1"+(!editing?"&add=1":"")+"#research"}>შენახული კვლევიდან შევსება →</Link>}
       </section></details>}
-      {m&&mode!=="full"&&state&&<ResearchArchive list={state.list} guest={guest??undefined} open={query.library==="1"} add={!editing} error={query.issue==="claim"}/>}
+      {m&&<BrandSlots membership={m} count={list.length} tab="brand" adding={adding} pending={!!pending}/>}
+      {m&&mode!=="full"&&state&&(state.list.length>0||guest)&&<ResearchArchive list={state.list} guest={guest??undefined} open={query.library==="1"} add={!editing} error={query.issue==="claim"}/>}
       {!m&&!sectionView&&subscribe}
       {!!all.length&&(m||former)&&<details id="my-brands" className="portrait-fold" open={!m||query.saved==="1"||query.brands==="1"}><summary>ჩემი ბრენდები · {list.length}{m?" / "+limit:""}</summary><section className="cab-panel">
         {manager&&<p>არქივში გადატანა ადგილს ათავისუფლებს და ისტორია შენარჩუნდება. საფასურის შესამცირებლად <Link href={manage+"#manager-seats"}>მართე დამატებითი ადგილები</Link>.</p>}
@@ -236,9 +229,9 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
       {!choosingPage&&(m||ga.link)&&<Website pool={pool} owner={user.id} brand={brand} m={m} access={ga}
         result={typeof query.ga==="string"?query.ga:""} siteError={query.issue==="site"} last={lastDay}/>}
       {!m&&subscribe}
-    </>:!m?subscribe:!brand?create:tab==="strategy"?<Strategy key={brand.id} brandId={brand.id} name={brand.name}/>:
-     tab==="week"?<WeekBoard key={brand.id+start} brandId={brand.id} name={brand.name} start={start} note={notes.find(n=>n.period===week)?.body??""}/>:
-     tab==="content"?<section className="cab-panel">
+    </>:!m?subscribe:!brand?create:tab==="week"&&start<week?
+      <WeekBoard key={brand.id+start} brandId={brand.id} name={brand.name} start={start} note={notes.find(n=>n.period===week)?.body??""}/>:
+     tab==="content"&&(connected.length>0||igConnected||direct)?<section className="cab-panel">
       {direct&&<div className="cab-actions"><a className="cab-button" href={facebookPath("posts")}>Facebook-ის პოსტის მომზადება →</a><a className="cab-button" href={channelsPath}>Instagram-ის პოსტი ან Facebook Reel →</a></div>}
       {weeklyPost!==null?<WeekBoard key={brand.id+start+weeklyPost} revision={typeof query.revision==="string"?query.revision:""} brandId={brand.id} name={brand.name} start={start} item={weeklyPost}/>:
         videoPilot(user.id)&&<OriginalVideos key={brand.id+"-videos"} brand={brand.id} mode="posts"/>}
@@ -256,9 +249,9 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
       {m&&<EditorialHistory pool={pool} owner={user.id} brand={brand.id}/>}
       {notes.filter(n=>n.period!==period).map(n=><details key={n.period}><summary>{n.period}</summary><p style={{whiteSpace:"pre-wrap"}}>{n.body}</p>{n.visuals.map((id,i)=><a key={id} href={"/cabinet/brand?visual=asset&id="+id} target="_blank" rel="noopener noreferrer">ვიზუალი {i+1} ↗ </a>)}</details>)}
     </section>:null}
-    {m&&brand&&(tab==="strategy"||tab==="brand"&&!!editing||tab==="week"&&start===week||tab==="content")&&
-      <ResearchStudio key={"studio-"+brand.id} brandId={brand.id} tab={tab} enabled={studioEnabled()}/>}
-    {m&&brand&&(tab==="strategy"||tab==="week"&&start>=week)&&
+    {m&&brand&&(tab==="strategy"||tab==="week"&&start>=week||tab==="content")&&
+      <ResearchStudio key={"studio-"+brand.id} inline brandName={brand.name} brandId={brand.id} tab={tab} enabled={studioEnabled()}/>}
+    {m&&brand&&connected.length>0&&(tab==="strategy"||tab==="week"&&start>=week)&&
       <CabinetInsights key={brand.id+tab} brandId={brand.id} owner={user.id} pool={pool} week={tab==="week"?start:week} strategy={tab==="strategy"}/>}
     {personalOffer&&(!m||personalOffer.status!=="active"||tab==="subscription")&&
       <section className="cab-focus"><span>პერსონალური შეთავაზება</span>

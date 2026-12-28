@@ -1,3 +1,4 @@
+import { connectedFixture } from "./channel-study-fixture"
 import {reviewFirstPartyPrices} from "../src/worker/first-party-price-review"
 import type {BrandReasoner} from "../src/infrastructure/models/brand-reasoning"
 import assert from "node:assert/strict"
@@ -11,7 +12,7 @@ import { subscribed } from "../src/lib/brand/access"
 import type { StudioSnapshot } from "../src/lib/brand/studio-model"
 import { cabinetStudio } from "../src/infrastructure/postgres/cabinet-studio-store"
 import { hasSubscription } from "../src/infrastructure/postgres/subscription-store"
-import { hasDraftSubscription, studioProfile, withinFreeStudy } from "../src/infrastructure/postgres/studio-access"
+import { hasDraftSubscription, studioProfile, withinFreeStudy, withinStudio } from "../src/infrastructure/postgres/studio-access"
 import { claimDiscovery, failDiscoveryStep, finishDiscoveryStep, readBrandDossier, readDiscovery } from "../src/infrastructure/postgres/brand-discovery-store"
 import { claimStrategy, readStrategyView } from "../src/infrastructure/postgres/social-strategy-store"
 import { claimPlanningRun, finishPlanningStep, readPlanningRun } from "../src/infrastructure/postgres/weekly-planning-store"
@@ -115,7 +116,7 @@ test("free research runs once, without granting paid access or producing posts",
     if (!job) return null
     assert.equal(job.short, true)
     await pool.query("UPDATE free_studies SET input=input#-'{flow,kind}' WHERE owner_id=$1", [owner])
-    return { ...job, short: false }
+    return { ...job, short: false, diagnosis:false }
   }
   const site = (owner: string) => ({ ...input, website: "https://" + owner + ".example.com/" })
   const start = (owner: string, value: StudyInput = site(owner)) => long(owner, queueFreeResearch(pool, owner, "start", value, ""))
@@ -291,7 +292,8 @@ test("free research runs once, without granting paid access or producing posts",
     assert.ok(job)
     await runFreeResearch(pool,job,{...workers,inspect:async()=>initial})
     const before=await getFreeStudy(pool,owner)
-    assert.ok(before?.result?.research)
+    assert.ok(before?.result?.engine==="f1")
+    assert.ok(before.result.research)
     assert.equal((await pool.query("SELECT 1 FROM weekly_video_production WHERE owner_id=$1",[owner])).rowCount,0)
     assert.equal((await pool.query("SELECT 1 FROM reel_jobs WHERE owner_id=$1",[owner])).rowCount,0)
     assert.equal((await pool.query("SELECT 1 FROM reel_credit_reservations")).rowCount,0)
@@ -310,6 +312,7 @@ test("free research runs once, without granting paid access or producing posts",
     assert.deepEqual(await getFreeStudy(pool,owner),before)
     assert.equal(await reviewFirstPartyPrices(pool,rates,reason),true)
     const after=await getFreeStudy(pool,owner)
+    assert.ok(after?.result?.engine==="f1")
     assert.deepEqual(after?.previous,original?.result)
     assert.deepEqual(after?.result?.week,before.result.week)
     assert.deepEqual(after?.result?.plan,before.result.plan)
@@ -319,7 +322,7 @@ test("free research runs once, without granting paid access or producing posts",
     assert.equal(calls,1)
   })
 
-  await t.test("a paid conversion reuses the upgraded report and outline only after both explicit approvals", async () => {
+  await t.test("a paid conversion preserves the archived preview, researches current connections and starts a fresh plan", async () => {
     const owner = "legacy"
     const study = await getFreeStudy(pool, owner)
     assert.ok(study?.brandId)
@@ -347,7 +350,7 @@ test("free research runs once, without granting paid access or producing posts",
     process.env.OPENAI_API_KEY = "test-only-no-provider"
     const initial = await advance("read")
     assert.equal(initial.study?.status, "ready")
-    assert.equal(initial.strategy?.status, "proposed")
+    assert.equal(initial.strategy, null)
     assert.equal(initial.plan, null)
     assert.equal(initial.posts, null)
     const id = initial.study.id
@@ -359,20 +362,31 @@ test("free research runs once, without granting paid access or producing posts",
     assert.equal(confirmed.study?.status, "confirmed")
     assert.equal(confirmed.plan, null)
     assert.equal((await request("posts", confirmed)).status, 409)
-    const accepted = await advance("accept", confirmed)
+    assert.equal(confirmed.channelStudy?.status,"queued")
+    assert.equal((await request("accept", confirmed)).status,409)
+    await withinStudio(owner,brand,()=>connectedFixture(pool,owner,brand))
+    const connected=await advance("read")
+    const fresh=await advance("strategy",connected)
+    assert.equal(fresh.strategy?.status,"queued")
+    assert.notEqual(fresh.strategy.id,id)
+    const claim=await withinStudio(owner,brand,()=>claimStrategy(pool,owner,fresh.strategy!.id))
+    assert.ok(claim)
+    assert.equal(claim.strategy.payload.previousProposal,null)
+    const proposal=strategyProposal()
+    proposal.channels.forEach(c=>{c.action="continue"})
+    await pool.query("UPDATE social_strategies SET status='proposed',payload=$3,lease_token=NULL,lease_until=NULL WHERE id=$1 AND lease_token=$2",
+      [fresh.strategy.id,claim.token,{...claim.strategy.payload,sources:[],proposal}])
+    const accepted = await advance("accept",await advance("read"))
     assert.equal(accepted.strategy?.status, "approved")
-    assert.equal(accepted.plan?.id, id)
-    assert.equal(accepted.plan.status, "ready")
-    assert.equal(accepted.plan.error, null)
-    assert.equal(dispatches, 0)
-    const writing = await advance("posts", accepted)
-    assert.equal(writing.posts?.status, "queued")
-    assert.equal(dispatches, 1)
-    const resumed = await readWeeklyPosts(pool, owner, id)
-    assert.equal(resumed?.step, "writing")
-    assert.equal(resumed.payload.outlineOnly, undefined)
-    assert.deepEqual(resumed.payload.outline, before.payload.outline)
-    assert.deepEqual(resumed.payload.copies, {})
+    assert.equal(accepted.plan,null)
+    const current=await advance("week",accepted)
+    assert.equal(current.plan?.status,"queued")
+    assert.notEqual(current.plan.id,id)
+    assert.equal(dispatches,3)
+    const archived = await readWeeklyPosts(pool,owner,id)
+    assert.equal(archived?.payload.outlineOnly,true)
+    assert.deepEqual(archived.payload.outline,before.payload.outline)
+    assert.equal(await withinStudio(owner,brand,()=>claimWeeklyPosts(pool,owner,id)),null)
     assert.deepEqual(await getFreeStudy(pool, owner), study)
   })
   for (const table of ["workspace_subscriptions", "weekly_post_assets", "social_content_schedules", "social_publication_inputs"])

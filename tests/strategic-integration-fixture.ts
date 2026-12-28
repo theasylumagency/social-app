@@ -1,3 +1,4 @@
+import { connectedFixture } from "./channel-study-fixture"
 import { randomUUID } from "node:crypto"
 import type { Pool } from "pg"
 import { purchaseSubscription } from "../src/infrastructure/postgres/subscription-store"
@@ -17,6 +18,7 @@ export async function strategicBrandFixture(pool: Pool, ownerId = "owner") {
   const d = await completeFixture(claim.session)
   await finishDiscoveryStep(pool, claim.session, claim.token, d.payload, "ready")
   const brandId = await confirmDiscovery(pool, ownerId, draft.id, draft.revision, [], "ka")
+  await connectedFixture(pool,ownerId,brandId)
   const strategy = await proposeStrategy(pool, ownerId, { id: randomUUID(), brandId })
   strategy.payload.proposal = strategyProposal()
   strategy.payload.sources = []

@@ -69,7 +69,7 @@ export function Subscription({pilotActor="",readAt,current:m,pending,last,first,
     <div><span className="cab-tag">UNDA Social</span><h1>{compareFree&&!hasStudy?"აირჩიე ტარიფი":"გამოწერის მართვა"}</h1>
       <p>{compareFree
         ? hasStudy?"ფასიან ტარიფზე გადასვლისას იმავე ბრენდზე გავაგრძელებთ მუშაობას."
-          :"უფასოდ მიიღებ ერთი ბრენდის კვლევას, სტრატეგიას და ერთი პოსტის ტექსტს ვიზუალის იდეით. კვირის გეგმა და დანარჩენი პოსტები ფასიან ტარიფებში შედის."
+          :"უფასოდ მიიღებ ერთი ბრენდის კვლევას. სტრატეგია, კვირის გეგმა და პოსტები ფასიან ტარიფებში შედის."
         :"Flitt-ის სატესტო ბარათით თანხა არ ჩამოგეჭრება. ტარიფის ცვლილება შენს სამუშაო სივრცეზე აისახება."}</p></div>
     {query.issue==="stale"&&<p role="alert" className="cab-alert">ცვლილება ვერ შესრულდა. შეამოწმე მიმდინარე ტარიფი და შეკვეთის სტატუსი.</p>}
     {m&&query.saved==="slots"&&<p role="status" className="cab-notice">ადგილები დაემატა.</p>}
@@ -133,7 +133,7 @@ export function Subscription({pilotActor="",readAt,current:m,pending,last,first,
         {compareFree&&<article data-plan="free" className={"cab-panel"+(hasStudy?" is-selected":"")}>
           <h3>უფასო</h3><span>1 ბრენდი</span>
           <div><strong>0 ₾</strong><p className="cab-help">{hasStudy?"მიმდინარე ტარიფი":"ბარათის გარეშე"}</p></div>
-          <p className="cab-help">{hasStudy?"ერთი ბრენდის კვლევა და სტრატეგია შენს კაბინეტში რჩება.":"ერთი კვლევა, სტრატეგია და ერთი პოსტის ტექსტი ვიზუალის იდეით."}</p>
+          <p className="cab-help">{hasStudy?"ერთი ბრენდის კვლევა შენს კაბინეტში რჩება.":"ბრენდის შეფასება, მყიდველის არჩევანი და დასკვნების საფუძველი."}</p>
           {hasStudy?<Link className="cab-button" href="/research" prefetch={false}>ჩემი კვლევა →</Link>:
             <PlanLink href="/research" plan="free">დაიწყე უფასოდ →</PlanLink>}
         </article>}

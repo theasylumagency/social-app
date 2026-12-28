@@ -1,3 +1,4 @@
+import { Presentation } from "../cabinet/presentation"
 import {hasBusinessDescription} from "../../application/brand-discovery/source-notes"
 import Link from "next/link"
 import type { ReactNode } from "react"
@@ -101,6 +102,23 @@ export function StudyView({study,paid=false,invite=false,archived=false,section}
       {!paid&&<Retry supplement={siteIssue&&!hasBusinessDescription(study.notes)} remaining={1400-study.notes.length-(study.notes?1:0)}/>}
     </section>
   }
+  if(r.engine==="diagnosis")return <section className="cab-panel fs-diagnosis">
+    {!paid&&!archived&&study.brandId&&<ResearchResult receipt={studyKey(study.brandId)}/>}
+    <Presentation document={r.presentation}/>
+    {!!r.presentation.questions.length&&<section>
+      <h3>რა დარჩა გასარკვევი</h3>
+      {r.presentation.questions.map(({question,whyItMatters},index)=><div key={index}>
+        <h4>{question}</h4><p>{whyItMatters}</p>
+      </div>)}
+    </section>}
+    <div className="cab-actions fs-no-print"><PrintReport/></div>
+    {paid?<Link className="cab-button fs-no-print" href="/cabinet?tab=brand#research">სრული კვლევის გაგრძელება →</Link>:
+      <section className="fs-no-print">
+        <h3>როგორ გავაგრძელებთ</h3>
+        <p>გამოწერის შემდეგ გუნდი ამ კვლევას გააღრმავებს. შეძლებ დააზუსტო ფაქტები და დაუკავშირო ბრენდს სოციალური გვერდები. სტრატეგიას მხოლოდ დაკავშირებული არხებისთვის შევადგენთ.</p>
+        <Link className="cab-button" href={prefix+"#plans"}>ტარიფების ნახვა →</Link>
+      </section>}
+  </section>
   if(isShort(r))return <ShortStudyView study={study} result={r} section={section} paid={paid} invite={invite} archived={archived}/>
   const {plan,week,evidence,research}=r
   const reader=!section&&hasReportLayout(study,paid,archived)

@@ -34,7 +34,7 @@ export async function readDiscovery(pool: Pool, ownerId: string, id?: string, br
   return result.rows[0] ? sessionFromRow(result.rows[0]) : null
 }
 
-export async function readBrandDossier(pool: Pool, ownerId: string, brandId: string): Promise<BrandDossier | null> {
+export async function readBrandDossier(pool: Pool | PoolClient, ownerId: string, brandId: string): Promise<BrandDossier | null> {
   const result = await pool.query<{ session_id: string; revision: number; confirmed_at: Date; payload: DiscoveryPayload }>(`SELECT d.* FROM brand_dossiers d JOIN brands b ON b.id=d.brand_id JOIN workspaces w ON w.id=b.workspace_id WHERE w.owner_user_id=$1 AND b.id=$2 ORDER BY d.id DESC LIMIT 1`, [ownerId, brandId])
   const r = result.rows[0]
   return r ? { sessionId: r.session_id, revision: r.revision, confirmedAt: r.confirmed_at.toISOString(), payload: r.payload } : null
@@ -141,6 +141,8 @@ export async function reviseDiscovery(pool: Pool, ownerId: string, id: string, r
       })
     }
     await event(client, session, "before-revision")
+    delete p.presentation
+    delete p.ownerResponses
     delete p.buyerResearch
     p.landscape = null; p.profiles = []; p.envelope = null; p.goals = []; p.feedback.selectedGoalIds = null
     await client.query("UPDATE brand_discovery_sessions SET payload=$2::jsonb,revision=revision+1,status='queued',step=$3,error=NULL,lease_token=NULL,lease_until=NULL,updated_at=now() WHERE id=$1", [id, JSON.stringify(p), step])
@@ -193,7 +195,7 @@ function sourceGraphs(session: DiscoverySession, brandId: BrandId, now: IsoDateT
   })
 }
 
-export async function confirmDiscovery(pool: Pool, ownerId: string, id: string, revision: number, selectedGoals: unknown, language: unknown): Promise<string> {
+export async function confirmDiscovery(pool: Pool, ownerId: string, id: string, revision: number, selectedGoals: unknown, language: unknown, answers: unknown[] = [], correction: unknown = ""): Promise<string> {
   return transaction(pool, async (client) => {
     const session = await lockedSession(client, ownerId, id, revision)
     if (session.status === "confirmed" && session.brandId) return session.brandId
@@ -225,6 +227,15 @@ export async function confirmDiscovery(pool: Pool, ownerId: string, id: string, 
         }
         : undefined
 
+    const questions = p.understanding.openQuestions
+    if ((answers.length && answers.length !== questions.length) || typeof correction !== "string" || correction.length>2000)
+      throw new DiscoveryConflict("გადაამოწმეთ კვლევის კითხვები.")
+    const responses = answers.flatMap((answer, i) => {
+      if (typeof answer !== "string" || answer.length>2000) throw new DiscoveryConflict("პასუხი ვერ შევინახეთ.")
+      return answer.trim() ? [{question:questions[i]!.question,answer:answer.trim()}] : []
+    })
+    if (correction.trim()) responses.push({question:"დამკვეთის დაზუსტება",answer:correction.trim()})
+    if (responses.length) p.ownerResponses=responses
     p.feedback.selectedGoalIds = selectedGoals as string[]
     p.input.language = language
     const now = new Date().toISOString() as IsoDateTime

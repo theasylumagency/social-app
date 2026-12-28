@@ -47,6 +47,7 @@ export function provider(requests: Request[], change: Partial<Record<string, (re
     const request = JSON.parse(String(init?.body)) as Request, step = request.text.format.name.replace(/^brand_/, "")
     requests.push(request)
     const answers: Record<string, () => unknown> = {
+      presentation: () => ({ title: "რას ინარჩუნებს სახელოსნო", lead: "აქ ტყავს აღადგენენ.", basis: "interpretation", refs: ["e1"], blocks: [] }),
       understanding: () => understanding, study_market: () => market, study_buyers: () => buyers, study_post: () => sample, study_editor: () => edit,
       social_strategy: () => ({ ...strategyProposal(),
         channels: [...strategyProposal().channels, { channel: "linkedin", action: "doNotUse", role: "არ არის საჭირო", reason: "ნივთის პატრონები სახელოსნოს აქ არ ეძებენ." }], reconnaissance: ["facebook", "instagram", "linkedin"].map(channel => ({ channel, status: "unknown", observation: "გვერდი არ ჩანს.",

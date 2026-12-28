@@ -1,3 +1,5 @@
+import { after } from "next/server"
+import { readChannelStudy, runChannelStudy, retryChannelStudy } from "../../../infrastructure/postgres/channel-study"
 import { authenticateWorkRequest, currentSession, subscriptionRequired } from "../../_server/auth"
 import { getDatabasePool } from "../../_server/database"
 import { isDiscoveryId } from "../../../infrastructure/postgres/brand-discovery-store"
@@ -10,7 +12,7 @@ export async function GET(request: Request) {
   if (denied) return denied
   const brand = new URL(request.url).searchParams.get("brand")
   if (!brand || brand.length > 160) return Response.json({ message: "ბრენდი არასწორია." }, { status: 400 })
-  return Response.json(await readStrategyView(getDatabasePool(), session.user.id, brand), { headers: { "cache-control": "private, no-store" } })
+  return Response.json({ ...await readStrategyView(getDatabasePool(), session.user.id, brand), channelStudy:await readChannelStudy(getDatabasePool(),session.user.id,brand) }, { headers: { "cache-control": "private, no-store" } })
 }
 export async function POST(request: Request) {
   const auth = await authenticateWorkRequest(request)
@@ -23,6 +25,12 @@ export async function POST(request: Request) {
     const pool = getDatabasePool(), ownerId = auth.session.user.id
     if (b.action === "propose" || b.action === "revise") {
       if (b.action === "revise" && !isDiscoveryId(b.parentId)) throw Error()
+      const report = await readChannelStudy(pool,ownerId,b.brandId)
+      if (report && report.status !== "ready") {
+        if (report.status === "failed") await retryChannelStudy(pool,ownerId,b.brandId)
+        after(() => runChannelStudy(pool,ownerId,b.brandId))
+        return Response.json({ message:"არხების კვლევა მიმდინარეობს. შედეგების მიღების შემდეგ გააგრძელეთ." }, { status:409 })
+      }
       await proposeStrategy(pool, ownerId, { id: b.id, brandId: b.brandId, ...(b.action === "revise" ? { parentId: b.parentId, reason: b.reason, comment: b.comment } : {}) })
     } else if (b.action === "approve" && Number.isSafeInteger(b.revision)) await approveStrategy(pool, ownerId, b.brandId, b.id, b.revision)
     else if (b.action === "retry") await retryStrategy(pool, ownerId, b.brandId, b.id)

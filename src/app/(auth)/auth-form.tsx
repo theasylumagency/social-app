@@ -130,7 +130,7 @@ export function AuthForm({ mode, closedBeta = false, next = "/", newUserNext = n
       <p className="auth-intro">{closedBeta && mode === "login"
         ? "შესვლა მხოლოდ მოწვეულ მომხმარებლებს შეუძლიათ. რეგისტრაცია 15 იანვარს გაიხსნება."
         : research || (mode==="register"&&newUserNext==="/research")
-        ? "შესვლის შემდეგ ბრენდის უფასო კვლევას გააგრძელებ. მიიღებ შეფასებას, სტრატეგიას და ერთი პოსტის ტექსტს ვიზუალის იდეით. ბარათი არ გჭირდება."
+        ? "შესვლის შემდეგ ბრენდის უფასო კვლევას გააგრძელებ. ნახავ, როგორ აფასებს გუნდი შენს შეთავაზებას და რა შეიძლება იყოს მნიშვნელოვანი მყიდველისთვის. ბარათი არ გჭირდება."
         : picked && isEntry ? "შესვლის შემდეგ გადაამოწმებ არჩეულ ტარიფს და გადახდის პირობებს." : details.intro}</p>
       {picked && isEntry ? <p className="auth-selection">UNDA Social · {picked.name}{picked.extra>0?" · "+picked.brands+" ბრენდი":""} · სტანდარტული ფასი {picked.standardPrice} ₾ {picked.period==="year" ? "წელიწადში" : "თვეში"}</p> : null}
       {research && destination.searchParams.get("website") && <p className="auth-selection">{destination.searchParams.get("website")}</p>}

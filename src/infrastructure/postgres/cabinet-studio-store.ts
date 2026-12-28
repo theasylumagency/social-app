@@ -1,4 +1,5 @@
-import { undoKind, reviewStudioStep } from "./studio-review"
+import { readChannelStudy, runChannelStudy, retryChannelStudy } from "./channel-study"
+import { undoKind, reviewStudioStep, savedPresentations, restorePresentation } from "./studio-review"
 import { createHash, randomUUID } from "node:crypto"
 import type { Pool } from "pg"
 import { currentWeek } from "../../application/dashboard/model"
@@ -9,7 +10,7 @@ import { runBrandDiscovery } from "../../worker/brand-discovery"
 import { runSocialStrategy } from "../../worker/social-strategy"
 import { runWeeklyPlanning } from "../../worker/weekly-planning"
 import { runWeeklyPosts } from "../../worker/weekly-posts"
-import { readDiscovery, saveDiscoveryDraft, startDiscovery, confirmDiscovery, retryDiscovery } from "./brand-discovery-store"
+import { readBrandDossier, readDiscovery, saveDiscoveryDraft, startDiscovery, confirmDiscovery, retryDiscovery } from "./brand-discovery-store"
 import { readStrategyView, proposeStrategy, approveStrategy, retryStrategy } from "./social-strategy-store"
 import { approvePlanningRun, readPlanningView, beginWeeklyPlanning, retryPlanningRun } from "./weekly-planning-store"
 import { beginWeeklyPosts } from "./weekly-posts-store"
@@ -26,23 +27,27 @@ async function load(pool: Pool, owner: string, brand: string, week: string) {
     readDiscovery(pool, owner, undefined, brand), readStrategyView(pool, owner, brand),
     readPlanningView(pool, owner, brand, week),
   ])
-  const dossier = planning.basis
+  const dossier = !open && planning.basis ? await readBrandDossier(pool,owner,brand) : null
   const study = open ?? (dossier && { id:dossier.sessionId, revision:dossier.revision, status:"confirmed" as const, payload:dossier.payload })
-  const preview = view.latest?.id!==planning.run?.id && view.latest?.id===study?.id && !!view.latest && !view.latest.payload.basis.confirmedAt && !view.latest.payload.council
-  const strategy = preview && study?.status==="confirmed" && view.latest?.status==="proposed" ? null : view.latest
+  const channelStudy=study?.status==="confirmed" ? await readChannelStudy(pool,owner,brand) : null
+  const archive=study && study.revision>1 && !busy(study.status) ? await savedPresentations(pool,owner,brand,study.id) : []
+  const preview = view.latest?.id===study?.id && !!view.latest && !view.latest.payload.basis.confirmedAt && !view.latest.payload.council
+  const actionable=channelStudy?.status==="ready" && channelStudy.active.length>0
+  const strategy=preview || study?.status!=="confirmed" || (!actionable ||
+    view.latest?.payload.channelStudy?.key!==channelStudy.key) ? null : view.latest
   // A free study can have a provisional run even before the owner reviews
   // its basis. An interrupted run must not mask those two decisions.
   const provisional = strategy && strategy.id===study?.id && strategy.id===planning.run?.id
     && (study.status!=="confirmed" || strategy.status!=="approved")
-  const run = provisional || (planning.run && planning.run.id===study?.id && (preview||strategy?.id!==study.id)) ? null : planning.run
+  const run = !strategy || provisional || planning.stale || strategy.status!=="approved" || (planning.run && planning.run.id===study?.id && (preview||strategy?.id!==study.id)) ? null : planning.run
   const posts = !run || provisional || planning.posts?.payload.outlineOnly ? null : planning.posts ?? null
   const token = createHash("sha256").update(JSON.stringify([brand, week, study?.id, study?.revision, study?.status,
-    open?.updatedAt, strategy?.id, strategy?.revision, strategy?.status, strategy?.updatedAt,
+    open?.updatedAt, channelStudy?.key,channelStudy?.status,channelStudy?.reports.length, strategy?.id, strategy?.revision, strategy?.status, strategy?.updatedAt,
     run?.id, run?.version, run?.status, run?.updatedAt, posts?.status, posts?.updatedAt])).digest("hex")
   const held = heldDrafts(posts, studioEnabled() && creativeExplorationEnabled() && !planning.stale &&
     study?.status === "confirmed" && strategy?.status === "approved" && !!run && run.id === posts?.runId &&
     ["ready","approved"].includes(run.status) && !run.payload.review?.concerns.some(c => c.severity === "blocking"))
-  return { week, token, study, strategy, run, posts, planning, held, preview }
+  return { week, token, study, archive, channelStudy, actionable, strategy, run, posts, planning, held, preview }
 }
 type State = Awaited<ReturnType<typeof load>>
 
@@ -70,12 +75,17 @@ function present(state: State): StudioSnapshot {
     }))
   }) ?? []
   if (outline) notes.push(...(posts?.payload.review?.issues.map(i => i.message) ?? []))
-  return { week, token, ...(canUndo?{undo:canUndo}:{}),
-    study: study && { id:study.id, revision:study.revision, status:study.status, summary:study.payload.understanding?.summary ?? "",
+  return { week, token, channelStudy:state.channelStudy, ...(state.archive.length?{archive:state.archive}:{}), ...(canUndo?{undo:canUndo}:{}),
+    study: study && { id:study.id, revision:study.revision, status:study.status,
+      ...("step" in study ? {stage:study.step}:{}),
+      ...(study.payload.presentation ? {presentation:study.payload.presentation}:{}),
+      ...(study.payload.ownerResponses ? {ownerResponses:study.payload.ownerResponses}:{}),
+      summary:study.payload.understanding?.summary ?? "",
       questions:study.payload.understanding?.openQuestions.map(q => q.question) ?? [],
       prices:study.payload.prices?.length ?? 0, goals:study.payload.goals.map(({id,title})=>({id,title})),
-      error:study.status === "failed" ? unavailable : null },
+      error:study.status === "failed" ? ("error" in study&&study.error?study.error:unavailable) : null },
     strategy:strategy && { id:strategy.id, revision:strategy.revision, status:strategy.status,
+      ...(strategy.payload.council?.decision ? {advice:strategy.payload.council.decision}:{}),
       ...(strategy.payload.proposal?.weeklyBrief?{brief:strategy.payload.proposal.weeklyBrief}:{}),
       objective:strategy.payload.proposal?.objective ?? "", rationale:strategy.payload.proposal?.rationale ?? "",
       error:strategy.status === "failed" ? unavailable : null },
@@ -92,11 +102,23 @@ function present(state: State): StudioSnapshot {
 
 // A queued draft is resumed on open after a process restart. No read creates a job.
 // DB leases guard other processes. In-process deduplication avoids overlapping polls.
+// Each model call can consume the remaining time in the worker's slice.
+// Resume only a queued session that we advanced. Other workers own running leases.
+async function finishResearch(pool:Pool, owner:string, id:string) {
+  let previous=""
+  while (studioEnabled()) {
+    const row=await readDiscovery(pool,owner,id)
+    if (!row || !busy(row.status) || row.updatedAt===previous || (previous && row.status!=="queued")) return
+    previous=row.updatedAt
+    await runBrandDiscovery(pool,owner,id)
+  }
+}
 const active = new Set<string>()
 function continueDraft(pool: Pool, owner: string, brand: string, state: State, dispatch: (work:()=>Promise<void>)=>void) {
   const { study, strategy, run, posts, planning } = state
   if(posts?.payload.studioPause)return
-  const job = study && busy(study.status) ? {id:study.id, work:runBrandDiscovery} :
+  const job = study && busy(study.status) ? {id:study.id, work:finishResearch} :
+    busy(state.channelStudy?.status) ? {id:brand,work:runChannelStudy} :
     strategy && busy(strategy.status) ? {id:strategy.id, work:runSocialStrategy} :
     run && !planning.stale && busy(run.status) ? {id:run.id, work:runWeeklyPlanning} :
     run && !planning.stale && busy(posts?.status) ? {id:run.id, work:runWeeklyPosts} : null
@@ -128,9 +150,13 @@ export async function cabinetStudio(pool: Pool, owner: string, form: FormData, d
     if (action !== "studio.read") {
       if (!studioEnabled()) return error(503, "კვლევის მომზადება დროებით მიუწვდომელია.")
       if (action !== "studio.start" && form.get("expected") !== state.token) return stale()
-      if ([study,strategy,run,...(posts?.payload.studioPause?[]:[posts])].some(row => busy(row?.status))) return stale()
+      if ([study,state.channelStudy,strategy,run,...(posts?.payload.studioPause?[]:[posts])].some(row => busy(row?.status))) return stale()
       try {
-        if (action==="studio.undo" || action==="studio.write") {
+        if(action==="studio.restore" && study?.status==="draft" && !strategy && !run) {
+          const revision=Number(form.get("revision"))
+          if(!state.archive.some(item=>item.revision===revision))return stale()
+          await restorePresentation(pool,owner,brand,study,revision)
+        } else if (action==="studio.undo" || action==="studio.write") {
           if(action==="studio.undo" && (!present(state).undo||form.get("undo")!==present(state).undo))return stale()
           if(action==="studio.write" && (!posts?.payload.studioPause || planning.stale))return stale()
           await reviewStudioStep(pool,owner,brand,state,action==="studio.write")
@@ -147,8 +173,8 @@ export async function cabinetStudio(pool: Pool, owner: string, form: FormData, d
           if (draft.status !== "draft") return stale()
           if (!await startDiscovery(pool,owner,draft.id,draft.revision,input)) return stale()
         } else if (action === "studio.confirm" && study?.status==="ready") {
-          await confirmDiscovery(pool,owner,study.id,study.revision,form.getAll("goal"),study.payload.input.language)
-        } else if (action === "studio.strategy" && study?.status==="confirmed" && !strategy) {
+          await confirmDiscovery(pool,owner,study.id,study.revision,form.getAll("goal"),study.payload.input.language,form.getAll("answer"),form.get("correction")??"")
+        } else if (action === "studio.strategy" && study?.status==="confirmed" && state.actionable && !strategy) {
           await proposeStrategy(pool,owner,{id:randomUUID(),brandId:brand})
         } else if (action === "studio.accept" && strategy?.status==="proposed" && study?.status==="confirmed") {
           await approveStrategy(pool,owner,brand,strategy.id,strategy.revision)
@@ -164,6 +190,7 @@ export async function cabinetStudio(pool: Pool, owner: string, form: FormData, d
           await beginWeeklyPosts(pool,owner,run.id,run.version,{heldAt:posts.updatedAt})
         } else if (action === "studio.retry") {
           if (study?.status==="failed") await retryDiscovery(pool,owner,study.id,study.revision)
+          else if (state.channelStudy?.status==="failed") await retryChannelStudy(pool,owner,brand)
           else if (strategy?.status==="failed") await retryStrategy(pool,owner,brand,strategy.id)
           else if (run?.status==="failed" && !planning.stale) await retryPlanningRun(pool,owner,run.id,run.version)
           else if (run && posts?.status==="failed" && !planning.stale) await beginWeeklyPosts(pool,owner,run.id,run.version,true)

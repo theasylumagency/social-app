@@ -21,6 +21,7 @@ import { hasReportLayout } from "./report-brief"
 import "./study.css"
 import "./report-reader.css"
 import "./short-study.css"
+import "../cabinet/presentation.css"
 import "./intake.css"
 
 export const dynamic="force-dynamic"
@@ -75,7 +76,7 @@ export default async function Research({searchParams}:{searchParams:Promise<Reco
     {study&&!paid&&!first&&!archived&&study.status==="ready"&&study.result&&!study.result.engine&&
       <section className="cab-panel fs-no-print">
         <h2>მიიღე სიღრმისეული კვლევა</h2>
-        <p>ამავე ბრენდისთვის უფასოდ შევისწავლით მყიდველს და კონკურენტებს, შევადგენთ სტრატეგიას და მოვამზადებთ ერთი პოსტის ტექსტსა და ვიზუალის იდეას. წინა შეფასება შენარჩუნდება.</p>
+        <p>ამავე ბრენდისთვის შევისწავლით მყიდველის არჩევანს, მოვძებნით შესადარებელ შეთავაზებებს და გაგაცნობთ კვლევის შედეგებს. წინა შეფასება შენარჩუნდება.</p>
         <p><strong>{study.name}</strong> · {study.website||study.notes}</p>
         <form action="/research/action" method="post">
           <input type="hidden" name="action" value="upgrade"/><input type="hidden" name="confirm" value="yes"/>

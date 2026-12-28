@@ -1,3 +1,7 @@
+import { withinStudio } from "../src/infrastructure/postgres/studio-access"
+import { claimStrategy } from "../src/infrastructure/postgres/social-strategy-store"
+import { strategyProposal } from "./social-strategy-fixture"
+import { connectedFixture } from "./channel-study-fixture"
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { readdir, readFile } from "node:fs/promises"
@@ -50,6 +54,7 @@ test("the same discovery session continues into paid planning without inflating 
   const requests: Parameters<typeof provider>[0] = []
   const mock = (step: string) => (r: { input: string }) => fixtureOutput({ step, input: JSON.parse(r.input) } as BrandModelCall)
   t.mock.method(globalThis, "fetch", provider(requests, {
+    market_review: () => ({local:[],international:[]}),
     audiences: mock("audiences"), profiles: mock("profiles"), envelope: mock("envelope"),
     buyer_decision: () => ({ decisions: [{
       offerKeys: ["o1"], priceIds: [], buyer: "ნივთის მფლობელი", question: "შევაკეთო თუ არა?",
@@ -90,6 +95,25 @@ test("the same discovery session continues into paid planning without inflating 
   assert.equal(view.study?.status, "ready")
   view = await studio("confirm", view.token)
   assert.equal(view.study?.status, "confirmed")
+  assert.equal(view.strategy,null)
+  assert.equal(view.channelStudy?.status,"queued")
+  await studio("accept",view.token,409)
+  // Stand in for the two independently scheduled jobs.
+  queue.shift()
+  await withinStudio("owner",job.brand,() => connectedFixture(pool,"owner",job.brand))
+  view = await studio("read")
+  view = await studio("strategy",view.token)
+  assert.equal(view.strategy?.status,"queued")
+  queue.shift()
+  const id = view.strategy.id
+  const claim = await withinStudio("owner",job.brand,()=>claimStrategy(pool,"owner",id))
+  assert.ok(claim)
+  assert.equal(claim.strategy.payload.previousProposal,null)
+  const proposal = strategyProposal()
+  proposal.channels.forEach(channel=>{ channel.action = "continue" })
+  await pool.query("UPDATE social_strategies SET status='proposed',payload=$3,lease_token=NULL,lease_until=NULL WHERE id=$1 AND lease_token=$2",
+    [id,claim.token,{...claim.strategy.payload,sources:[],proposal}])
+  view = await studio("read")
   view = await studio("accept", view.token)
   assert.equal(view.strategy?.status, "approved")
   const previous = view.token

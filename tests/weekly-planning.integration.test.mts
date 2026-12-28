@@ -1,3 +1,4 @@
+import { connectedFixture } from "./channel-study-fixture"
 import { creativeSituations } from "../src/blueprints/social/creative/model"
 import { preparationFixture } from "./weekly-preparation-fixture"
 import { IDEA_CHECKS } from "../src/blueprints/social/ideas"
@@ -40,6 +41,7 @@ test("weekly planning is owner-scoped, durable, revisioned, foundation-bound and
   assert.ok(Date.parse(d.session.leaseUntil!) - Date.now() > MODEL_CALL_MAX_MS)
   await finishDiscoveryStep(pool, d.session, d.token, discovery.payload, "ready")
   const brandId = await confirmDiscovery(pool, "owner", discovery.id, 1, [], "ka")
+  await connectedFixture(pool,"owner",brandId)
   const strategy = await proposeStrategy(pool, "owner", { id: randomUUID(), brandId })
   strategy.payload.proposal = strategyProposal(); strategy.payload.sources = []
   await pool.query("UPDATE social_strategies SET status='proposed',payload=$2::jsonb WHERE id=$1", [strategy.id, JSON.stringify(strategy.payload)])

@@ -9,7 +9,8 @@ import { validatePlanningProse } from "../../blueprints/social/weekly-planning/v
 import type { BrandReasoner } from "../../infrastructure/models/brand-reasoning"
 
 export function permittedPostChannels(run: PlanningRun) {
-  return (run.payload.socialStrategy ? operatingChannels(run.payload.socialStrategy.payload.proposal) : [...POST_CHANNELS]).filter(channel => run.payload.channelPolicies?.find(policy => policy.channel === channel)?.active !== false)
+  const connected = run.payload.socialStrategy?.payload.channelStudy?.active
+  return (run.payload.socialStrategy ? operatingChannels(run.payload.socialStrategy.payload.proposal) : [...POST_CHANNELS]).filter(channel => (!connected || connected.includes(channel)) && run.payload.channelPolicies?.find(policy => policy.channel === channel)?.active !== false)
 }
 export function channelPlanningContext(run: PlanningRun, existing?: PostsPayload) {
   const allowed = permittedPostChannels(run)

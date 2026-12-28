@@ -354,7 +354,7 @@ const object = (properties: Record<string, JsonSchema>) => ({ type: "object", ad
 const observations = (items: JsonSchema, minItems: number) => ({ type: "array", items, minItems })
 const citation = { sourceKey: text(30), exactExcerpt: { type: "string", minLength: 12, maxLength: 700 } }
 export const BUSINESS_UNDERSTANDING_SCHEMA = object({
-  name: text(120), summary: text(1000), businessModel: text(700), positioning: text(700), valueProposition: text(700),
+  name: text(120), summary: text(3600), businessModel: text(3600), positioning: text(3600), valueProposition: text(3600),
   offers: observations(object({ name: text(140), description: text(600), ...citation }), 1),
   distinctiveSignals: observations(object({ statement: text(500), ...citation }), 1),
   audienceSignals: observations(object({ statement: text(500), ...citation }), 0),

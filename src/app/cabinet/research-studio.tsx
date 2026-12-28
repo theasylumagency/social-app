@@ -1,11 +1,14 @@
 "use client"
 
+import { OriginalVideos } from "./original-videos"
+import { Presentation } from "./presentation"
+import { BrandMaterials } from "./brand-materials"
 import { SOCIAL_CHANNEL_NAMES, isSocialChannel } from "../../core/domain/operating-policy"
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react"
 import { isWeek, weekLabel } from "../../application/dashboard/model"
 import type { StudioSnapshot } from "../../lib/brand/studio-model"
 
-type Props = { brandId: string; tab: "brand" | "strategy" | "week" | "content"; enabled: boolean }
+type Props = { video?:boolean; inline?: boolean; brandName?:string; brandId: string; tab: "brand" | "strategy" | "week" | "content"; enabled: boolean }
 type Command = "write" | "approve" | "read" | "start" | "confirm" | "strategy" | "accept" | "week" | "posts" | "retry" | "retry-held"
 type Change = Exclude<Command, "read">
 const titles = {
@@ -16,7 +19,7 @@ const titles = {
 }
 const buttons: Record<Change, string> = {
   write:"ტექსტების მომზადება", approve:"გეგმისა და ტექსტების დამტკიცება",
-  start: "კვლევის დაწყება", confirm: "კვლევის დადასტურება", strategy: "სტრატეგიის მომზადება",
+  start: "ბრენდის კვლევის დაწყება", confirm: "კვლევას ვადასტურებ · შეაფასეთ არხები", strategy: "სტრატეგიის მომზადება",
   accept: "ვეთანხმები სტრატეგიას", week: "კვირის დაგეგმვა", posts: "პოსტების მონახაზების მომზადება",
   retry: "ხელახლა ცდა", "retry-held": "მხოლოდ გადადებული ჩანაფიქრების ხელახლა მომზადება",
 }
@@ -31,13 +34,14 @@ const states: Record<string, string> = {
 }
 const waiting = (value?: string) => value === "queued" || value === "running"
 
-function nextAction({ study, strategy, plan, posts }: StudioSnapshot): Change | null {
-  const existing = [study, strategy, plan, posts]
+function nextAction({ study, channelStudy, strategy, plan, posts }: StudioSnapshot): Change | null {
+  const existing = [study, channelStudy, strategy, plan, posts]
   if (existing.some(item => waiting(item?.status))) return null
   if (existing.some(item => item?.status === "failed")) return "retry"
   if (!study || study.status === "draft") return strategy || plan || posts ? null : "start"
   if (study.status === "ready") return "confirm"
   if (study.status !== "confirmed") return null
+  if (channelStudy!==undefined && (channelStudy?.status!=="ready" || !channelStudy.active.length)) return null
   if (!strategy) return plan || posts ? null : "strategy"
   if (strategy.status === "proposed") return "accept"
   if (strategy.status !== "approved") return null
@@ -79,16 +83,17 @@ function Drafts({ posts }: { posts: NonNullable<StudioSnapshot["posts"]> }) {
 function Material({ view, step }: { view: StudioSnapshot; step: Step }) {
   const { study, strategy, plan, posts } = view
   if (step === "study" && study) return <>
-    {study.summary && <p>{study.summary}</p>}
-    {study.prices > 0 && <small>წყაროებში ნაპოვნი ფასების რაოდენობა · {study.prices}. შეთავაზებამდე გადაამოწმე მოქმედი ფასები.</small>}
-    {study.questions.length > 0 && <><strong>რა დაგვრჩა გასარკვევი</strong><List rows={study.questions} /></>}
+    {study.presentation ? <Presentation document={study.presentation}/> : study.summary && <p>{study.summary}</p>}
+    {study.ownerResponses?.map((r,i)=><div className="rs-answer" key={i}><strong>{r.question}</strong><p>{r.answer}</p></div>)}
   </>
   if (step === "strategy" && strategy) return <>
     {strategy.objective && <h3>{strategy.objective}</h3>}
     {strategy.rationale && <p>{strategy.rationale}</p>}
+    {strategy.advice&&<><strong>რეკომენდაცია ხარჯზე</strong><p>{strategy.advice.spend}</p>
+      <strong>როდის გადავხედავთ გადაწყვეტილებას</strong><p>{strategy.advice.reviewWhen}</p></>}
     {strategy.brief&&<><h3>კვირის მიზანი</h3><p>{strategy.brief.goal}</p>
       <strong>აუდიტორია</strong><p>{strategy.brief.audience}</p>
-      <List rows={strategy.brief.byChannel.map(item=>item.channel+" · "+item.audience)}/></>}
+      <List rows={strategy.brief.byChannel.map(item=>(isSocialChannel(item.channel)?SOCIAL_CHANNEL_NAMES[item.channel]:item.channel)+" · "+item.audience)}/></>}
   </>
   if (step === "plan" && plan) return <>
     {plan.objective && <h3>{plan.objective}</h3>}
@@ -97,15 +102,45 @@ function Material({ view, step }: { view: StudioSnapshot; step: Step }) {
   return posts && (posts.items.length || posts.tasks.length || posts.notes.length || posts.held) ? <Drafts posts={posts} /> : null
 }
 
+const stageLabels:Record<string,string>={
+  sources:"ვკითხულობთ წყაროებს",understanding:"ვსწავლობთ ბრენდს და მის შეთავაზებას",
+  audiences:"ვიკვლევთ აუდიტორიას",profiles:"ვადარებთ მყიდველების საჭიროებებს",
+  envelope:"ვაჯამებთ კვლევას",goals:"სტრატეგიული დირექტორი ამზადებს პრეზენტაციას",
+}
+function NetworkReview({study}:{study:NonNullable<StudioSnapshot["channelStudy"]>}) {
+  return <section className="rs-networks">
+    <h2>სოციალური არხების შეფასება</h2>
+    {study.status==="failed"&&<p role="alert">არხების კვლევა შეჩერდა. დასრულებული შეფასებები შენახულია.</p>}
+    {study.reports.map(row=><article key={row.channel}>
+      <h3>{SOCIAL_CHANNEL_NAMES[row.channel]} <small>· {row.connected?"დაკავშირებულია":"დაუკავშირებელია"}</small></h3>
+      <strong>{row.summary}</strong><p>{row.advice}</p>
+      <details><summary>რას ვეყრდნობით და რა რჩება გასარკვევი</summary>
+        <p>{row.evidence}</p><p>{row.unknown}</p></details>
+    </article>)}
+    {study.status==="ready"&&<>
+      {study.active.length?<p>სტრატეგიას ამ არხებისთვის მოვამზადებთ — {study.active.map(k=>SOCIAL_CHANNEL_NAMES[k]).join(", ")}.</p>:
+        <p>ჯერ არცერთი გვერდი არ არის დაკავშირებული. სტრატეგიისა და პოსტების მოსამზადებლად დააკავშირე ის გვერდი, რომელზეც მუშაობას გეგმავ. მის მონაცემებსაც შევისწავლით.</p>}
+      <a href="/cabinet?tab=connections">{study.active.length?"კავშირების მართვა":"გვერდის დაკავშირება"} →</a>
+    </>}
+  </section>
+}
 function StepResults({ view, tab }: { view: StudioSnapshot; tab: Props["tab"] }) {
   const focus = { brand: "study", strategy: "strategy", week: "plan", content: "posts" }[tab]
   const latest = [...steps].reverse().find(key => view[key])
   return <div className="rs-phases">{steps.map((step, index) => {
     const item = view[step]
     const label = <><span className="rs-number">0{index + 1}</span>{labels[step]}</>
-    if (!item || waiting(item.status) || item.status === "draft") return <div key={step} className="rs-row">
-      {label}<small>{item ? states[item.status] : "დასაწყები"}</small>
-    </div>
+    if (!item || waiting(item.status) || item.status === "draft") return null
+    if(step==="study" && item.status!=="failed"){
+      const study=<Material step={step} view={view}/>
+      return <div key="basis">
+        {item.status==="ready" || focus==="study" ? study :
+          <details><summary className="rs-row">დადასტურებული კვლევა</summary>{study}</details>}
+        {view.channelStudy && (view.strategy ?
+          <details><summary className="rs-row">არხების შეფასება</summary><NetworkReview study={view.channelStudy}/></details> :
+          <NetworkReview study={view.channelStudy}/>)}
+      </div>
+    }
     const failed = item.status === "failed"
     const status = step === "posts" && view.posts?.held
       ? view.posts.items.length ? "ნაწილობრივ მზადაა" : "გადადებულია"
@@ -136,13 +171,22 @@ function Action({ cmd, view, disabled, send }: {
         <p>კვლევისთვის შენახულ ბრენდის პროფილს გამოვიყენებთ. შედეგის გაცნობის შემდეგ გადაწყვეტ, როგორ გავაგრძელოთ.</p>
       </>}
       {cmd === "confirm" && <>
+        <h2>შენი შეფასება</h2>
+        <p>შეგიძლია შეავსო მხოლოდ ის, რაც იცი. უპასუხო კითხვას ღიად დავტოვებთ.</p>
+        {(view.study?.presentation?.questions ?? view.study?.questions.map(question=>({question,whyItMatters:""})))?.map((q,i)=>
+          <label className="rs-answer" key={i}><strong>{q.question}</strong>
+            {q.whyItMatters&&<small>{q.whyItMatters}</small>}
+            <textarea name="answer" rows={2} maxLength={2000} placeholder="პასუხი · სურვილისამებრ"/>
+          </label>)}
+        <label className="rs-answer"><strong>რას შეასწორებდი ან დაამატებდი?</strong>
+          <textarea name="correction" rows={3} maxLength={2000} placeholder="დაზუსტება · სურვილისამებრ"/></label>
         {!!view.study?.goals.length && <fieldset>
           <legend>რომელი მიზნების გათვალისწინება გინდა? არჩევა სურვილისამებრ შეგიძლია.</legend>
           {view.study.goals.map(g => <label key={g.id} className="rs-goal">
             <input type="checkbox" name="goal" value={g.id} />{g.title}
           </label>)}
         </fieldset>}
-        <p>დადასტურებული კვლევა სტრატეგიის საფუძველი გახდება.</p>
+        <p>დადასტურების შემდეგ Facebook-ის, Instagram-ისა და LinkedIn-ის სპეციალისტები კვლევასა და შენს პასუხებს გაეცნობიან. თითოეული გირჩევს, რა როლი შეიძლება ჰქონდეს მის არხს. გვერდის დაკავშირება და გამოქვეყნება ცალკე გადაწყვეტილებებია.</p>
       </>}
       {cmd === "strategy" && <p>კვლევის მიხედვით შევარჩევთ აუდიტორიას, მიზანსა და არხებს. რეკომენდაციას შენ განიხილავ.</p>}
       {cmd === "accept" && <p>დადასტურების შემდეგ ამ მიზანს კვირის დაგეგმვისას გამოვიყენებთ.</p>}
@@ -160,12 +204,12 @@ function Action({ cmd, view, disabled, send }: {
 
 // Mount only after an explicit open. All automatic requests are reads.
 // Reject late responses when a brand or section has been replaced.
-function Session({ brandId, tab, enabled }: Props) {
+function Session({ brandId, tab, enabled, inline, brandName, video }: Props) {
   const [view, setView] = useState<StudioSnapshot | null>(null)
-  const [pending, setPending] = useState<Command | "undo" | null>("read")
+  const [pending, setPending] = useState<Command | "restore" | "undo" | null>("read")
   const [error, setError] = useState("")
   const active = useRef<AbortController | null>(null)
-  const request = useCallback(async (cmd: Command | "undo", fields = new FormData()) => {
+  const request = useCallback(async (cmd: Command | "restore" | "undo", fields = new FormData()) => {
     if (active.current || (cmd !== "read" && !enabled)) return
     const controller = new AbortController()
     active.current = controller
@@ -204,7 +248,7 @@ function Session({ brandId, tab, enabled }: Props) {
       active.current = null
     }
   }, [request])
-  const working = view && steps.find(step => waiting(view[step]?.status))
+  const working = view && (waiting(view.channelStudy?.status) ? "networks" : steps.find(step => waiting(view[step]?.status)))
   useEffect(() => {
     if (!working || pending || error) return
     const timer = setTimeout(() => void request("read"), 16_000)
@@ -213,7 +257,8 @@ function Session({ brandId, tab, enabled }: Props) {
   const cmd = view && nextAction(view)
   return <div className="rs-session" aria-busy={!!pending}>
     <div className="rs-toolbar">
-      {view && <strong>{weekLabel(view.week)} · მიმდინარე კვირა</strong>}
+      {view?.plan ? <strong>{weekLabel(view.week)} · მიმდინარე კვირა</strong> :
+        <strong>{brandName}{brandName&&" · "}{titles[tab]}</strong>}
       <button className="cab-tool" type="button" disabled={!!pending} onClick={() => void request("read")}>
         {error ? "მდგომარეობის გადამოწმება" : "განახლება"}
       </button>
@@ -221,10 +266,33 @@ function Session({ brandId, tab, enabled }: Props) {
     {error && <p role="alert">{error}</p>}
     <div role="status">
       {pending && pending !== "read" ? "მოთხოვნა იგზავნება…" : working && !error
-        ? labels[working] + " მზადდება. შეგიძლია დახურო და მოგვიანებით დაბრუნდე."
+        ? (working==="networks" ? "სამივე არხს ვაფასებთ" :
+          working==="study" && view?.study?.stage ? stageLabels[view.study.stage]??"ბრენდს ვიკვლევთ" :
+          labels[working]+" მზადდება")+". შეგიძლია მოგვიანებით დაბრუნდე."
         : pending ? "იტვირთება…" : ""}
     </div>
     {view && <StepResults view={view} tab={tab} />}
+    {!enabled && <p>ხელოვნური ინტელექტის სერვისი დროებით მიუწვდომელია. შენახული მასალების ნახვა შეგიძლია.</p>}
+    {enabled && cmd && view && <Action key={cmd + view.token} view={view} cmd={cmd} disabled={!!pending || !!error}
+      send={(action, fields) => {
+        if (action !== "start") fields.set("expected", view.token)
+        void request(action, fields)
+      }} />}
+    {inline&&tab==="brand"&&view?.study&&["ready","confirmed"].includes(view.study.status)&&<><BrandMaterials brand={brandId}/>{video&&<OriginalVideos brand={brandId} mode="brand"/>}</>}
+    {!!view?.archive?.length&&<details className="rs-check">
+      <summary>კვლევის წინა ვერსიები</summary>
+      {view.archive.map(item=><details key={item.revision}>
+        <summary>{item.document.title} · ვერსია {item.revision}</summary>
+        <Presentation document={item.document}/>
+        {view.study?.status==="draft"&&enabled&&<button type="button" className="cab-tool" disabled={!!pending||!!error} onClick={()=>{
+          const data=new FormData()
+          data.set("expected",view.token)
+          data.set("revision",String(item.revision))
+          void request("restore",data)
+        }}>ამ კვლევის აღდგენა ხელახლა გენერაციის გარეშე</button>}
+      </details>)}
+      {view.study?.status==="ready"&&<p>წინა კვლევის აღსადგენად ჯერ გააუქმე მიმდინარე ვერსია. ორივე შენახული დარჩება.</p>}
+    </details>}
     {view?.undo && enabled && !working && <details className="rs-check" key={view.token+"undo"}>
       <summary>ერთი ნაბიჯით უკან</summary>
       <p>{{study:"გაუქმდება დაუდასტურებელი კვლევა. ბრენდის მონაცემები შენარჩუნდება.",strategy:"გაუქმდება სტრატეგიის წინადადება. დადასტურებული კვლევა შენარჩუნდება.",plan:"გაუქმდება ამ კვირის სამუშაო გეგმა. დამტკიცებული სტრატეგია შენარჩუნდება.",outline:"გაუქმდება არხების მონახაზები. კვირის მიზანი და გეგმა შენარჩუნდება.",copy:"გაუქმდება ტექსტების ეს ვერსია. არხების შეთანხმებულ განრიგს დავუბრუნდებით."}[view.undo]}</p>
@@ -236,18 +304,15 @@ function Session({ brandId, tab, enabled }: Props) {
         void request("undo",fields)
       }}>მხოლოდ ამ ეტაპის გაუქმება</button>
     </details>}
-    {!enabled && <p>ხელოვნური ინტელექტის სერვისი დროებით მიუწვდომელია. შენახული მასალების ნახვა შეგიძლია.</p>}
-    {enabled && cmd && view && <Action key={cmd + view.token} view={view} cmd={cmd} disabled={!!pending || !!error}
-      send={(action, fields) => {
-        if (action !== "start") fields.set("expected", view.token)
-        void request(action, fields)
-      }} />}
   </div>
 }
 
 export function ResearchStudio(props: Props) {
   const [open, setOpen] = useState(false)
   const id = useId()
+  if(props.inline)return <section className="cab-rs cab-panel rs-inline" aria-label={titles[props.tab]}>
+    <Session key={props.brandId+"/"+props.tab} {...props}/>
+  </section>
   return <section className="cab-rs cab-panel" aria-labelledby={id + "-title"}>
     <div className="rs-header">
       <div>

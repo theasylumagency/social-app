@@ -24,6 +24,7 @@ export type WeekEvidence = {
   execution: string[]; unknowns: string[]; businessContext: string
 }
 export type StrategyPayload = {
+  channelStudy?: import("./channel-study").ChannelStudy
   council?: import("./council").StrategyCouncil
   basis: BrandDossier; sources: ReconSource[] | null; proposal: SocialStrategyProposal | null
   previousProposal: SocialStrategyProposal | null; reason: RevisionReason | null; comment: string
@@ -49,11 +50,23 @@ export const STRATEGY_SCHEMA = object({
   plan: object({ audienceChange: text, barriers: list, proofNeeds: list, contentRoles: list, journey: text, commercialBridge: text, mustNotClaim: list }),
   measurement: { type: "array", minItems: 1, maxItems: 12, items: object({ level: { type: "string", enum: ["public", "connected", "downstream"] }, signal: text, interpretation: text }) },
 })
+/** The strategy can allocate work only to the exact account set studied. */
+export function operatingStrategySchema(active: readonly string[]): JsonSchema {
+  if (!active.length) throw Error("ერთი სოციალური გვერდი მაინც დააკავშირეთ.")
+  const schema = structuredClone(STRATEGY_SCHEMA) as { properties: Record<string, { minItems:number; maxItems:number; items:{properties:Record<string, unknown>} }> }
+  for (const key of ["reconnaissance", "channels"]) {
+    const field = schema.properties[key]!
+    field.minItems = field.maxItems = active.length
+    field.items.properties.channel = { type:"string", enum:[...active] }
+  }
+  schema.properties.channels!.items.properties.action = { type:"string", enum:["continue","activate","deprioritize","doNotUse"] }
+  return schema
+}
 export function assertStrategyRevision(active: SocialStrategy | null, reason: unknown, comment: unknown): asserts reason is RevisionReason {
   if (!REVISION_REASONS.includes(reason as RevisionReason) || typeof comment !== "string" || comment.trim().length < 10 || comment.length > 3000) throw Error("მიუთითეთ ცვლილების მიზეზი და 10–3000 სიმბოლოს განმარტება.")
   if (active && reason === "founderFeedback") throw Error("მოქმედი სტრატეგიის ცვლილებას ახალი მტკიცებულება ან ბიზნესკონტექსტი სჭირდება.")
 }
-export function validateStrategyProposal(p: SocialStrategyProposal, sources: ReconSource[]) {
+export function validateStrategyProposal(p: SocialStrategyProposal, sources: ReconSource[], active?: readonly string[]) {
   const errors: string[] = []
   if (p.rationale.length >= 1200 && !/[.!?…]["“”»]?$/u.test(p.rationale.trim()))
     errors.push("Finish the clipped rationale in complete sentences. Keep your original recommendation.")
@@ -70,9 +83,11 @@ export function validateStrategyProposal(p: SocialStrategyProposal, sources: Rec
     else if (r.status !== "unknown" && (!r.excerpt || !source.text.includes(r.excerpt))) errors.push("Observed presence requires a verbatim public source excerpt")
     if (r.sourceUrl !== (source?.url ?? null)) errors.push("Use only the supplied channel source URL")
   }
-  for (const channel of ["facebook", "instagram", ...(sources.some(s => s.channel === "linkedin") ? ["linkedin"] : [])]) {
+  for (const channel of active ?? ["facebook", "instagram", ...(sources.some(s => s.channel === "linkedin") ? ["linkedin"] : [])]) {
     if (!seen.has(channel) || !p.channels.some((c) => c.channel === channel)) errors.push(`Assess and recommend ${channel}`)
   }
+  if (active && (!active.length || [...p.channels,...p.reconnaissance].some(row => !active.includes(row.channel))))
+    errors.push("Only assess connected networks in the strategy")
   if (new Set(p.channels.map((c) => c.channel)).size !== p.channels.length) errors.push("Recommend each channel once")
   // Private metrics can be future measurement criteria, never reconnaissance claims.
   if (p.reconnaissance.some((r) => /\b(reach|impressions|saves|attribution|demographics)\b\s*[:=]\s*\d/iu.test(r.observation))) errors.push("Public observations cannot assert private metrics")

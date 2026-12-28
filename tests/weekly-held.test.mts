@@ -1,3 +1,4 @@
+import { channelKey } from "../src/infrastructure/postgres/channel-study"
 import { runWeeklyPosts } from "../src/worker/weekly-posts"
 import assert from "node:assert/strict"
 import test from "node:test"
@@ -19,6 +20,17 @@ import type { BrandModelCall, BrandReasoner } from "../src/infrastructure/models
 import type { Assignment, TeamWork } from "../src/blueprints/social/creative/team"
 
 const run = await completePlanningFixture(await planningFixture())
+function connectedRows(sql:string) {
+  const basis=run.payload.basis
+  const accounts=[{channel:"facebook"},{channel:"instagram"}]
+  const key=channelKey(basis,accounts)
+  if (sql.includes("AS studio FROM weekly_planning_runs")) return {rows:[{owner_user_id:run.ownerId,brand_id:run.brandId,studio:false}]}
+  if (sql.includes("socialStrategy,payload,channelStudy,key")) return {rows:[{brand_id:run.brandId,key}]}
+  if (sql.includes("FROM workspace_subscriptions")) return {rows:[{paid_at:new Date(0),expires_at:new Date(Date.now()+86400000)}]}
+  if (sql.includes("FROM brand_dossiers")) return {rows:[{session_id:basis.sessionId,revision:basis.revision,confirmed_at:new Date(basis.confirmedAt),payload:basis.payload}]}
+  if (sql.includes("FROM social_provider_account_bindings")) return {rows:accounts}
+  if (sql.includes("FROM brand_discovery_events")) return {rows:[{payload:{key,status:"ready"}}]}
+}
 const job: Assignment = { subject: "brand", directionKey: "d1", purpose: "interest",
   reaction: "ნივთს უკეთ დააკვირდეს", signal: "გვერდის ნახვები მომდევნო დღეს" }
 const noCall = async () => { throw Error("Unexpected paid call") }
@@ -180,6 +192,8 @@ test("explicit retry locks a ready unapproved version and rejects stale or repea
   const pool = { connect: async () => ({
     release: () => {},
     query: async (sql: string, values: string[]) => {
+      const connected=connectedRows(sql)
+      if (connected) return connected
       if (sql.includes("SELECT count")) return { rows: [{ n: 0 }] }
       if (sql.includes("SELECT * FROM weekly_post_batches")) {
         assert.match(sql, /status='ready'[\s\S]*approved_at IS NULL FOR UPDATE/)
@@ -256,6 +270,8 @@ test("worker checkpoints seven, writes only seven and makes a single final revie
   })
   const batch = { run_id: plan.id, payload: p, status: "queued", step: "outline", updated_at: new Date() }
   const pool = { query: async (sql: string, args: string[]) => {
+    const connected=connectedRows(sql)
+    if (connected) return connected
     if (sql.startsWith("SELECT s.*")) return { rows: [{ paid_at: new Date(0), expires_at: new Date(Date.now() + 86400000) }] }
     if (sql.startsWith("UPDATE weekly_post_batches p SET status='running'") || sql.startsWith("SELECT p.*"))
       return { rows: [structuredClone(batch)] }

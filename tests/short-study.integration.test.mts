@@ -1,3 +1,5 @@
+import { fixtureOutput } from "./brand-discovery-fixture"
+import type { BrandModelCall } from "../src/infrastructure/models/brand-reasoning"
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { readdir, readFile } from "node:fs/promises"
@@ -15,7 +17,7 @@ import { queueFreeResearch, runFreeResearch } from "../src/lib/brand/free-resear
 import { getFreeStudy } from "../src/lib/brand/free-study"
 import { note, provider } from "./short-study-fixture"
 
-test("the short study ends with a post, resumes without paying twice and leaves planning to the subscription", { skip: !process.env.DATABASE_URL }, async t => {
+test("the short study ends with a diagnosis, resumes without paying twice and leaves planning to the subscription", { skip: !process.env.DATABASE_URL }, async t => {
   const env = { BILLING_MODE: "flitt-sandbox", OPENAI_API_KEY: "test", SOCIAL_STUDIO_ENABLED: "true" }
   const before = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]])), realFetch = globalThis.fetch
   Object.assign(process.env, env)
@@ -36,57 +38,56 @@ test("the short study ends with a post, resumes without paying twice and leaves 
   const input = { name: "Workshop", website: "", notes: note, voice: "informal" }
 
   await t.test("a failed stage keeps the finished ones and the retry pays only for the rest", async () => {
-    globalThis.fetch = provider(requests, { study_post: () => undefined })
+    globalThis.fetch = provider(requests, { study_buyers: () => undefined })
     const job = await queueFreeResearch(pool, "first", "start", input)
-    assert.ok(job?.short)
+    assert.ok(job?.diagnosis)
     await runFreeResearch(pool, job)
     const failed = await getFreeStudy(pool, "first")
     assert.equal(failed?.status, "failed")
-    assert.equal(failed.stage, "post")
+    assert.equal(failed.stage, "buyer")
     assert.equal("flow" in failed, false)
-    assert.deepEqual(steps(), ["understanding", "study_market", "study_buyers", "social_strategy", "study_post"])
+    assert.deepEqual(steps(), ["understanding", "study_market", "study_buyers"])
     requests.length = 0
     globalThis.fetch = provider(requests)
     const again = await queueFreeResearch(pool, "first", "retry", null)
     assert.ok(again)
     await runFreeResearch(pool, again)
-    assert.deepEqual(steps(), ["study_post", "study_editor"])
+    assert.deepEqual(steps(), ["study_buyers", "presentation"])
     assert.deepEqual(requests.map(r => r.model), ["gpt-6.3-astra", "gpt-6.3-astra"])
   })
-  await t.test("the report holds buyers, grounded competitors, a strategy and one edited post, without a week", async () => {
+  await t.test("the report holds a director diagnosis and sourced peers without a strategy or post", async () => {
     const study = await getFreeStudy(pool, "first"), result = study?.result
     assert.equal(study?.status, "ready", study?.error)
-    assert.equal(result?.engine, "short")
-    assert.equal(result.short?.buyers.length, 2)
-    assert.deepEqual(result.short.competitors.map(c => c.name), ["Second Life"])
-    assert.match(result.short.post.caption, /მხოლოდ ძაფი შეიცვალა/)
-    assert.equal(result.short.ideas.length, 2)
-    assert.deepEqual(result.week.items, [])
+    assert.equal(result?.engine, "diagnosis")
+    assert.equal(result.presentation.origin, "director")
+    assert.deepEqual(result.competitors.map(c => c.name), ["Second Life"])
+    for (const key of ["plan","week","post","short"]) assert.ok(!(key in result))
+    assert.equal((await pool.query("SELECT 1 FROM cabinet_strategy_events WHERE brand_id=$1",[study.brandId])).rowCount,0)
     assert.ok(!JSON.stringify(result).includes("invented.ge"))
     const id = (await pool.query("SELECT input#>>'{flow,id}' AS id FROM free_studies WHERE owner_id='first'")).rows[0].id
     assert.equal(await readPlanningRun(pool, "first", id), null)
     const session = await readDiscovery(pool, "first", id)
     assert.deepEqual([session?.status, session?.step], ["queued", "audiences"])
-    assert.equal((await readStrategyView(pool, "first", study.brandId!)).latest?.status, "proposed")
+    assert.ok(!(await readStrategyView(pool, "first", study.brandId!)).latest)
   })
   await t.test("the ledger knows every stage and the price of the searches", async () => {
     const usage = await readUsage(pool, { owner: "first" })
     assert.ok(usage.every(row => row.freeStudy))
     assert.equal(usage.reduce((sum, row) => sum + (row.searches ?? 0), 0), 2)
     const rows = await pool.query("SELECT step,model,search_calls FROM model_usage WHERE owner_id='first' AND outcome='ok' ORDER BY occurred_at")
-    assert.deepEqual(rows.rows.map(r => r.step).sort(), ["social_strategy", "study_buyers", "study_editor", "study_market", "study_post", "understanding"])
+    assert.deepEqual(rows.rows.map(r => r.step).sort(), ["presentation", "study_buyers", "study_market", "understanding"])
     assert.ok(summarizeCosts(usage).usd > 0.02)
   })
   await t.test("without the search the study is still complete", async () => {
     requests.length = 0
-    globalThis.fetch = provider(requests, { study_market: () => undefined, study_editor: () => undefined })
+    globalThis.fetch = provider(requests, { study_market: () => undefined, presentation: () => undefined })
     const job = await queueFreeResearch(pool, "second", "start", input)
     await runFreeResearch(pool, job!)
     const done = await getFreeStudy(pool, "second")
     assert.equal(done?.status, "ready", done?.error)
-    assert.deepEqual(done.result?.short?.competitors, [])
-    assert.equal(done.result.short.searchedAt, "")
-    assert.match(done.result.short.post.caption, /ძაფი შეიცვალა/)
+    assert.equal(done.result?.engine,"diagnosis")
+    assert.deepEqual(done.result.competitors, [])
+    assert.equal(done.result.presentation.origin,"research")
   })
   await t.test("after payment the same discovery continues and the first week starts empty", async () => {
     const study = (await getFreeStudy(pool, "first"))!, workspace = (await pool.query("SELECT id FROM workspaces WHERE owner_user_id='first'")).rows[0].id
@@ -95,19 +96,34 @@ test("the short study ends with a post, resumes without paying twice and leaves 
     const form = new FormData(); form.set("action", "studio.read"); form.set("id", study.brandId!)
     const work: (() => Promise<void>)[] = []
     requests.length = 0
-    globalThis.fetch = provider(requests)
+  const mock = (step: string) => (r: { input: string }) => fixtureOutput({ step, input: JSON.parse(r.input) } as BrandModelCall)
+  globalThis.fetch = provider(requests, {
+    market_review: () => ({local:[],international:[]}),
+    audiences: mock("audiences"), profiles: mock("profiles"), envelope: mock("envelope"),
+    buyer_decision: () => ({ decisions: [{
+      offerKeys: ["o1"], priceIds: [], buyer: "ნივთის მფლობელი", question: "შევაკეთო თუ არა?",
+      alternatives: ["ახლით ჩანაცვლება"], noPurchase: "ნივთის შენახვა", value: "ძველი ნივთის შენარჩუნება",
+      priceReasoning: "ფასს ოსტატი აზუსტებს", trust: "ფაქტურის შემოწმება", timing: "როცა ნივთი დაზიანდა",
+      marketComparison: "გამძლეობის და ფასის შედარება", firstTest: "შეკითხვები ფოტოებით", disconfirm: "არ არის დაინტერესება",
+    }] }),
+  })
     const body = await (await cabinetStudio(pool, "first", form, job => { work.push(job) })).json()
     assert.equal(body.study.status, "queued")
-    assert.equal(body.strategy.status, "proposed")
+    assert.ok(!body.strategy)
     assert.equal(work.length, 1)
     await work[0]!()
-    assert.equal(steps()[0], "market_review")
+    assert.deepEqual(steps(), ["market_review","audiences","buyer_decision","profiles","envelope","presentation"])
+    const paid = await (await cabinetStudio(pool, "first", form, job => { work.push(job) })).json()
+    assert.equal(paid.study.status, "ready")
+    assert.equal(paid.study.presentation.origin, "director")
+    assert.ok(!paid.strategy)
+    assert.equal(work.length,1)
     assert.equal(requests[0]!.model,"gpt-6.3-astra")
+    assert.equal(study.result?.engine, "diagnosis")
     assert.deepEqual(JSON.parse(requests[0]!.input).previousLeads,
-      study.result!.short!.competitors.map(({name,url})=>({name,url})))
+      study.result.competitors.map(({name,url})=>({name,url})))
     const week = await cabinetWeek(pool, "first", study.brandId!, currentWeek(), { action: "read" })
-    assert.ok(week)
-    assert.ok(week.plan)
+    assert.ok(!week?.plan?.items?.length)
   })
 
   await t.test("another account may study the same site, because a stranger could have typed it first", async () => {

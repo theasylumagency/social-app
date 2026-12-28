@@ -5,7 +5,8 @@ import type { StudyWork } from "../blueprints/social/study/model"
 import { describeBuyers, editStudy, researchMarket, strategyInput, writeSample } from "../application/short-study/steps"
 import { recordDiscoveryModelRun } from "../infrastructure/postgres/brand-discovery-store"
 import { createBrandReasoner } from "../infrastructure/models/brand-reasoning"
-import { studyModel, type StudyStage } from "../infrastructure/models/runtime-policy"
+import { directPresentation, sourcePresentation } from "../blueprints/social/brand-discovery/presentation"
+import { modelFailure, studyModel, type StudyStage } from "../infrastructure/models/runtime-policy"
 import type { StudyStrategyInput } from "./social-strategy"
 
 export type ShortStudyJob = {
@@ -52,4 +53,37 @@ export async function runShortStudy(pool: Pool, { session, topic, voice, ownerCo
     await save({ buyers, sample, edited: true })
   }
   return { market, buyers, sample, strategy }
+}
+
+
+/** New free intake stops after the diagnosis. No strategy, editorial plan,
+ * sample or channel permission is created. The paid worker later resumes the
+ * unmodified discovery session at audiences and performs its own full review. */
+export async function runDiagnosis(pool: Pool, { session, ownerComparisons, work, touch, save }: Pick<ShortStudyJob, "session" | "ownerComparisons" | "work" | "touch" | "save">, now = new Date()) {
+  const { payload } = session
+  const model = (stage: StudyStage) => createBrandReasoner(run => recordDiscoveryModelRun(pool, session, run), studyModel(stage))
+  let { market, buyers, presentation } = work
+  if (market === undefined) {
+    await touch("market")
+    market = await researchMarket(payload, model("market"), now, ownerComparisons).catch(error => {
+      if (["unknown","lost_lease"].includes(modelFailure(error).kind)) throw error
+      return null
+    })
+    await save({ market })
+  }
+  if (!buyers) {
+    await touch("buyer")
+    buyers = await describeBuyers(payload, market, model("buyers"))
+    await save({ buyers })
+  }
+  if (!presentation) {
+    await touch("presentation")
+    const study = { ...payload, marketReview: market ? { checkedAt: market.searchedAt, local: market.competitors, international: [] } : null }
+    presentation = await directPresentation(study, session.revision, now.toISOString(), model("reading"), buyers).catch(error => {
+      if (["unknown","lost_lease"].includes(modelFailure(error).kind)) throw error
+      return sourcePresentation(study, session.revision, now.toISOString())
+    })
+    await save({ presentation })
+  }
+  return { presentation, competitors: market?.competitors ?? [] }
 }

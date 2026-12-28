@@ -9,6 +9,14 @@ import {validAnswer} from "./portrait"
 
 export type {StudyInput, StudyResult} from "./initial-study"
 type Failure="unavailable"|"insufficient"|"busy"|"technical"
+export type DiagnosisReport = {
+  engine: "diagnosis"
+  presentation: import("../../blueprints/social/brand-discovery/presentation").PresentationDocument
+  competitors: import("../../blueprints/social/study/model").StudyCompetitor[]
+  summary: string
+  evidence: StudyResult["evidence"]
+  short?: never
+}
 export type FreeStudy=StudyInput & {
   previous?:StudyResult
   stage?:string
@@ -18,7 +26,7 @@ export type FreeStudy=StudyInput & {
   retryAt:string|null
   durationMs:number|null
   brandId:string|null
-  result:StudyResult|null
+  result:StudyResult|DiagnosisReport|null
 }
 
 // These inputs are revalidated on the server. A URL is a homepage, never
@@ -57,7 +65,7 @@ export async function canStartStudy(pool:Pool|PoolClient,owner:string):Promise<b
 type Row={
   brand_id:string|null
   input:StudyInput & {flow?:{previous?:StudyResult;stage:string}}
-  result:StudyResult|null
+  result:StudyResult|DiagnosisReport|null
   error:FreeStudy["error"]
   status:FreeStudy["status"]
   created_at:Date

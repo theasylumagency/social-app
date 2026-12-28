@@ -18,8 +18,14 @@ export type StudioSnapshot = {
   week: string
   token: string
   undo?: "study"|"strategy"|"plan"|"outline"|"copy"
-  study: null | { id: string; revision: number; status: string; summary: string; questions: string[]; prices: number; goals: {id: string; title: string}[]; error: string | null }
-  strategy: null | { brief?: {goal:string;audience:string;byChannel:{channel:string;audience:string}[]}; id: string; revision: number; status: string; objective: string; rationale: string; error: string | null }
+  archive?: {revision:number;document:import("../../blueprints/social/brand-discovery/presentation").PresentationDocument}[]
+  channelStudy?: import("../../blueprints/social/strategy/channel-study").ChannelStudy | null
+  study: null | {
+    presentation?:import("../../blueprints/social/brand-discovery/presentation").PresentationDocument
+    ownerResponses?:{question:string;answer:string}[]
+    stage?:string
+    id: string; revision: number; status: string; summary: string; questions: string[]; prices: number; goals: {id: string; title: string}[]; error: string | null }
+  strategy: null | { advice?:{spend:string;reviewWhen:string}; brief?: {goal:string;audience:string;byChannel:{channel:string;audience:string}[]}; id: string; revision: number; status: string; objective: string; rationale: string; error: string | null }
   plan: null | { id: string; version: number; status: string; objective: string; directions: string[]; error: string | null }
   posts: null | { approved?:boolean;decisions?:string[];held?: HeldDrafts; status: string; error: string | null; items: {title:string; channel:string; date:string; copy:string; visual:string}[]; tasks:string[]; notes:string[] }
 }

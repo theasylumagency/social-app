@@ -133,7 +133,7 @@ test("notes persist with tenant isolation, idempotent execution, review, conflic
   assert.equal(channelProposal.status, "proposed")
   const disabled = await applyNote(pool, "owner", channelProposal.id, true)
   assert.equal((await listChannelPolicies(pool, "owner", brandId)).find(policy => policy.channel === "instagram")!.active, false)
-  assert.equal((await pool.query("SELECT count(*)::int n FROM social_provider_account_bindings")).rows[0].n, 0, "policy never creates/deletes provider bindings")
+  assert.equal((await pool.query("SELECT count(*)::int n FROM social_provider_account_bindings")).rows[0].n, 2, "policy preserves both existing provider bindings")
   await resolveNote(pool, "owner", disabled.id, "undo")
   assert.equal((await listChannelPolicies(pool, "owner", brandId)).find(policy => policy.channel === "instagram")!.active, true)
   const unsafeRevision = await submitNote(pool, "owner", { id: randomUUID(), text: weekMeaning.statements[0]!.quote, source: "text", context: weekContext }, async <T,>() => weekMeaning as T)

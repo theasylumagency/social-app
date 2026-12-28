@@ -4,6 +4,16 @@ import { reviewMaterial } from "../../../infrastructure/web/review-material"
 import { limitedBody } from "../../_server/limited-body"
 import { editMaterials, MaterialConflict, readMaterials } from "../../../infrastructure/postgres/brand-materials-store"
 
+import { studioProfile } from "../../../infrastructure/postgres/studio-access"
+import type { MaterialView } from "../../../lib/brand/materials"
+
+const personal=({body,version,previous}:MaterialView)=>({body,version,previous})
+async function available(owner:string,brand:string){
+  const db=getDatabasePool()
+  return !!await studioProfile(db,owner,brand)&&!!(await db.query(
+    "SELECT 1 FROM brand_discovery_sessions WHERE owner_user_id=$1 AND brand_id=$2 AND status IN ('ready','confirmed') LIMIT 1",
+    [owner,brand])).rowCount
+}
 const headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}
 const error=(status:number)=>new Response(null,{status,headers})
 export async function materialRequest(request:Request) {
@@ -13,18 +23,14 @@ export async function materialRequest(request:Request) {
   if (request.method==="GET"){
     const session=await currentSession()
     if(!session?.user.emailVerified)return error(403)
+    if(mode!=="view"||!await available(session.user.id,brand))return error(404)
     const data=await readMaterials(getDatabasePool(),session.user.id,brand)
     if(!data)return error(404)
-    if(mode==="view")return Response.json(data,{headers})
-    if(mode!=="download" && mode!=="growth")return error(400)
-    const text=mode==="growth"?data.growth:data.markdown
-    if(!text)return error(404)
-    const filename=mode==="growth"?"Growth-Recommendation.md":"Brand-Materials.md"
-    return new Response(text,{headers:{...headers,"Content-Type":"text/markdown; charset=utf-8",
-      "Content-Disposition":'attachment; filename="'+filename+'"'}})
+    return Response.json(personal(data),{headers})
   }
   const access=await authenticateAccountRequest(request)
   if(access.error)return access.error
+  if(!access.session.user.emailVerified||!await available(access.session.user.id,brand))return error(403)
   if(mode==="review")return reviewMaterial(request,getDatabasePool(),access.session.user.id,brand)
   if(mode!=="edit"||request.headers.get("content-type")?.split(";")[0]!=="application/json")return error(400)
   let raw
@@ -33,6 +39,6 @@ export async function materialRequest(request:Request) {
   if(typeof raw?.body!=="string" || raw.body.length>16000 || raw.body.includes("\0") ||
     typeof raw.version!=="string" || !/^[a-f0-9]{64}$/.test(raw.version))return error(400)
   try{
-    return Response.json(await editMaterials(getDatabasePool(),access.session.user.id,brand,raw.body,raw.version),{headers})
+    return Response.json(personal(await editMaterials(getDatabasePool(),access.session.user.id,brand,raw.body,raw.version)),{headers})
   }catch(e){return error(e instanceof MaterialConflict ? 409 : 503)}
 }

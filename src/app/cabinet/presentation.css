@@ -1,0 +1,116 @@
+/* UNDA Presentation Studio. Respond to the report column, including a narrow
+   split view inside a wide cabinet. All prose and citations can wrap. */
+.ps-studio {
+  container: presentation / inline-size;
+  width: 100%; min-width: 0; max-width: 100%; margin-block: 12px;
+  color: var(--ink); overflow-wrap: anywhere; font-size: 16px; line-height: 1.78;
+  --ps-tint: color-mix(in srgb, var(--green) 7%, var(--paper));
+}
+.ps-studio :is(h3,h4,p,blockquote,figure,ol,ul,li,dl,dd,dt) { margin: 0; padding: 0 }
+.ps-studio :is(h3,h4,p,blockquote,dt,th) { white-space: pre-wrap }
+.ps-studio :is(h3,h4) { text-wrap: balance; font-weight: 630; line-height: 1.38 }
+.ps-studio :is(h4,strong,dt,th) { font-weight: 610 }
+.ps-studio .ps-cover {
+  position: relative; isolation: isolate; padding: clamp(20px,5cqi,46px);
+  border-radius: 18px; border: 1px solid var(--line);
+  background: linear-gradient(130deg, var(--ps-tint), var(--paper) 74%);
+}
+.ps-studio .ps-waves {
+  position: absolute; top: 0; right: 0; width: 49%; z-index: -1;
+  color: var(--green); opacity: .24; pointer-events: none;
+  mask-image: linear-gradient(220deg,black,transparent 79%);
+}
+.ps-studio :is(.ps-byline,.ps-meta,.ps-caption,.ps-rail,.ps-basis) {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px;
+  color: var(--muted); font-size: 13px; line-height: 1.55;
+}
+.ps-studio .ps-byline { color: var(--green); font-weight: 550; margin-bottom: clamp(26px,5cqi,46px) }
+.ps-studio .ps-byline span { color: var(--ink); font-size: 15px; font-weight: 740; letter-spacing: .09em }
+.ps-studio .ps-meta span:first-child { font-weight: 650; color: var(--ink) }
+.ps-studio .ps-cover h3 { max-width: 34ch; margin: 11px 0 23px; font-size: clamp(23px,4.3cqi,39px) }
+.ps-studio .ps-lead { margin-top: 8px; max-width: 66ch; font-size: clamp(16px,2.3cqi,19px); line-height: 1.75 }
+.ps-studio .ps-notice { color: var(--gold); margin-block: 15px 6px; font-size: 14px }
+.ps-studio .ps-block {
+  display: grid; gap: 12px 28px; grid-template-columns: minmax(0,1fr); align-items: start;
+  padding-block: clamp(23px,4.5cqi,40px); border-bottom: 1px solid var(--line);
+}
+.ps-studio .ps-rail > span:first-child {
+  font-variant-numeric: tabular-nums; font-size: 14px; font-weight: 560; letter-spacing: .03em;
+}
+.ps-studio .ps-basis { gap: 7px; font-size: 13px; font-weight: 570; color: var(--blue) }
+.ps-studio .ps-basis::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor }
+.ps-studio .ps-observation { color: var(--green) }
+.ps-studio .ps-hypothesis { color: var(--gold) }
+.ps-studio .ps-hypothesis::before { background: transparent; border: 1.5px solid currentColor; border-radius: 1px; transform: rotate(45deg) }
+.ps-studio .ps-recommendation { color: var(--accent-strong) }
+.ps-studio .ps-recommendation::before { background: transparent; border-top: 2px solid; border-right: 2px solid; border-radius: 0; transform: rotate(45deg) }
+.ps-studio .ps-main { min-width: 0 }
+.ps-studio .ps-main h4 { font-size: clamp(18px,2.65cqi,23px); color: var(--ink) }
+.ps-studio .ps-prose { margin-top: 12px; max-width: 72ch }
+.ps-studio .ps-finding .ps-main { border-inline-start: 3px solid var(--green); padding-inline-start: clamp(15px,3cqi,25px) }
+.ps-studio .ps-finding .ps-main h4 { font-size: clamp(21px,3.45cqi,29px); color: var(--green) }
+.ps-studio .ps-decision .ps-main { padding: clamp(16px,3.5cqi,28px); background: var(--accent-soft); border-radius: 14px }
+.ps-studio figure { margin-top: 20px; padding: clamp(16px,3cqi,26px); background: var(--ps-tint); border-radius: 12px }
+.ps-studio blockquote { color: var(--green); font-size: clamp(18px,2.55cqi,22px); font-weight: 530; line-height: 1.64 }
+.ps-studio figcaption { margin-top: 10px; color: var(--muted); font-size: 14px }
+.ps-studio summary {
+  display: flex; gap: 8px; align-items: center; color: var(--blue);
+  min-height: 40px; cursor: pointer; list-style: none; font-weight: 550;
+}
+.ps-studio summary::-webkit-details-marker { display: none }
+.ps-studio summary::after {
+  content: ""; width: 6px; height: 6px; flex-shrink: 0; border: solid currentColor;
+  margin: -3px 3px 0; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+}
+.ps-studio details[open] > summary::after { transform: rotate(225deg); margin-top: 3px }
+.ps-studio summary:hover { text-decoration: underline; text-underline-offset: 4px }
+.ps-studio .ps-more > summary { justify-content: space-between }
+.ps-studio .ps-more > summary::after { width: 10px; height: 10px }
+.ps-studio .ps-evidence { font-size: 14px; line-height: 1.67; margin-top: 4px }
+.ps-studio .ps-evidence summary { width: fit-content; max-width: 100%; font-size: 13px; flex-wrap: wrap }
+.ps-studio .ps-count { font-variant-numeric: tabular-nums; color: var(--muted) }
+.ps-studio .ps-evidence ul { list-style: none; padding: 0 16px; border-radius: 11px; background: var(--tint) }
+.ps-studio .ps-evidence li { margin: 0; padding-block: 14px }
+.ps-studio .ps-evidence li + li { border-top: 1px solid var(--line); margin-top: 0 }
+.ps-studio .ps-evidence a { color: var(--blue); display: inline-block; padding-top: 5px; text-decoration: underline; text-underline-offset: 3px }
+.ps-studio .ps-caption { margin-bottom: 4px; font-size: 12px }
+.ps-studio .ps-table { width: 100%; table-layout: fixed; border-collapse: collapse; margin-top: 16px; font-size: 15px }
+.ps-studio .ps-table :is(th,td) { text-align: start; vertical-align: top; padding: 15px 14px; border-block: 1px solid var(--line) }
+.ps-studio .ps-table th { width: 33%; color: var(--accent-strong); background: var(--tint) }
+.ps-studio .ps-table td { padding-inline-end: 0 }
+.ps-studio .ps-rows { display: grid; gap: 12px; margin-top: 17px; font-size: 15px }
+.ps-studio .ps-rows > div { border-top: 1px solid var(--line); padding-top: 12px; min-width: 0 }
+.ps-studio .ps-rows dt { color: var(--accent-strong); margin-bottom: 5px }
+.ps-studio .ps-portrait .ps-rows > div { border: 0; border-radius: 12px; padding: 17px; background: var(--tint) }
+.ps-studio .ps-sequence { list-style: none; margin-top: 24px; font-size: 15px }
+.ps-studio .ps-sequence > li { position: relative; padding-inline-start: 49px; padding-bottom: 20px; min-width: 0 }
+.ps-studio .ps-sequence > li:last-child { padding-bottom: 0 }
+.ps-studio .ps-sequence > li > span {
+  position: absolute; inset-inline-start: 0; top: 0; display: grid; place-content: center;
+  border-radius: 50%; width: 34px; height: 34px; background: var(--ps-tint);
+  border: 1px solid var(--green); color: var(--green); font-size: 13px; font-variant-numeric: tabular-nums;
+}
+.ps-studio .ps-sequence > li:not(:last-child)::before {
+  content: ""; position: absolute; inset-inline-start: 17px; top: 35px; bottom: 0; border-inline-start: 1px solid var(--line);
+}
+@container presentation (min-width: 720px) {
+  .ps-studio .ps-block { grid-template-columns: 142px minmax(0,1fr) }
+  .ps-studio .ps-rail { align-items: flex-start; flex-direction: column; gap: 8px; padding-top: 4px }
+  .ps-studio .ps-rail > span:first-child { font-size: 18px }
+  .ps-studio .ps-portrait .ps-rows { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .ps-studio .ps-portrait .ps-rows > div:last-child:nth-child(odd) { grid-column: 1 / -1 }
+}
+@container presentation (max-width: 490px) {
+  .ps-studio .ps-waves { width: 63%; opacity: .14 }
+  .ps-studio .ps-table :is(tbody,tr,td,th) { display: block; width: 100%; border: none }
+  .ps-studio .ps-table th { border-radius: 7px; padding: 8px 10px }
+  .ps-studio .ps-table td { padding: 10px 0 16px }
+  .ps-studio .ps-byline { gap: 4px 10px }
+  .ps-studio .ps-sequence > li { padding-inline-start: 43px }
+}
+@media print {
+  .ps-studio .ps-waves { display: none }
+  .ps-studio :is(h3,h4,dt,summary) { break-after: avoid }
+  .ps-studio :is(figure,tr,li) { break-inside: avoid }
+  .ps-studio details::details-content { display: block; content-visibility: visible }
+}

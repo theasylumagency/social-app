@@ -6,9 +6,9 @@ import {callback,handleSite} from "./analytics"
 import {DiscussionConflict} from "../../../infrastructure/postgres/cabinet-discussion-store"
 import { cabinetWeek, WeekInputError } from "../../../infrastructure/postgres/cabinet-week-store"
 import { parseWeek } from "../../../lib/brand/week"
-import { cabinetStrategy, parseStrategy, StrategyConflict } from "../../../infrastructure/postgres/cabinet-strategy-store"
+import { StrategyConflict } from "../../../infrastructure/postgres/cabinet-strategy-store"
 import { after } from "next/server"
-import { answerPortrait,observeSite,portrait } from "../../../infrastructure/postgres/portrait-store"
+import { answerPortrait,portrait } from "../../../infrastructure/postgres/portrait-store"
 import { homeState } from "../../../lib/preview/store"
 import { originalFlow } from "../../../infrastructure/web/original-flow"
 import { currentSession, authenticateAccountRequest } from "../../_server/auth"
@@ -59,7 +59,7 @@ export async function POST(request:Request){
   if(action.startsWith("insights."))return cabinetInsights(getDatabasePool(),auth.session.user.id,data)
   if(action.startsWith("ga.")||action.startsWith("site."))
     return handleSite({owner:auth.session.user.id,session:auth.session.session.id},data,action)
-  if(action.startsWith("weekly.")){
+  if(action==="weekly.read"){
     if(!testingPayments())return new Response(null,{status:403})
     const start=String(data.get("week")??""),now=new Date()
     const cmd=parseWeek(data,start,now)
@@ -74,19 +74,9 @@ export async function POST(request:Request){
       throw error
     }
   }
-  if(action.startsWith("strategy.")){
-    if(!testingPayments())return new Response(null,{status:403})
-    const cmd=parseStrategy(data)
-    if(!cmd)return new Response(null,{status:400})
-    try {
-      const view=await cabinetStrategy(getDatabasePool(),auth.session.user.id,String(data.get("id")??""),cmd)
-      if(!view)return new Response(null,{status:403})
-      return Response.json(view,{headers:{"Cache-Control":"private, no-store"}})
-    }catch(error){
-      if(error instanceof StrategyConflict||error instanceof DiscussionConflict)return new Response(null,{status:409})
-      throw error
-    }
-  }
+  // Old tabs must not approve an unrelated template after the switch to the director's proposal.
+  if(action.startsWith("strategy.")||action==="strategy"||action.startsWith("weekly.")&&action!=="weekly.read")
+    return new Response(null,{status:409})
   if(action==="answer"){
     if(!testingPayments())return new Response(null,{status:403})
     const owner=auth.session.user.id,pool=getDatabasePool()
@@ -98,12 +88,22 @@ export async function POST(request:Request){
   }
   if(action==="save"&&brandWebsite(String(data.get("website")??""))===null)
     return back("/cabinet?tab=brand&issue=website"+(data.get("id")?"":"&add=1"))
+  const creating=action==="save"&&!data.get("id")
+  if(creating&&!String(data.get("website")??"").trim()&&String(data.get("notes")??"").trim().length<40)
+    return back("/cabinet?tab=brand&add=1&issue=description")
   const next=data.get("next")
   const tab=["week","strategy","content"].includes(action)?action:
     typeof next==="string"&&["connections","overview","results","week","strategy","content"].includes(next)?next:"brand"
   const id=await editWorkspace(getDatabasePool(),auth.session.user.id,data)
   if(!id&&action==="save"&&!data.get("id"))return back("/cabinet?tab=brand&add=1&issue=create")
   if(id&&action!=="archive")await rememberBrand(id)
-  if(id&&action==="save"&&testingPayments())after(()=>observeSite(getDatabasePool(),auth.session.user.id,id).catch(()=>console.warn("Brand site check deferred")))
+  if(id&&creating&&testingPayments()){
+    const start=new FormData()
+    start.set("action","studio.start")
+    start.set("id",id)
+    start.set("language","ka")
+    const result=await cabinetStudio(getDatabasePool(),auth.session.user.id,start,after).catch(()=>null)
+    return back("/cabinet?tab=brand"+(result?.ok||result?.status===409?"&saved=1":"&issue=research"))
+  }
   return back("/cabinet?tab="+tab+(id?action==="select"?"":"&saved=1":"&issue=brand"))
 }

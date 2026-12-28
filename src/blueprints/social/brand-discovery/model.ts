@@ -39,6 +39,8 @@ export const DISCOVERY_STEPS = ["sources", "understanding", "audiences", "profil
 export type DiscoveryStep = typeof DISCOVERY_STEPS[number]
 export type DiscoveryPayload = {
   input: DiscoveryInput
+  presentation?: import("./presentation").PresentationDocument
+  ownerResponses?: { question: string; answer: string }[]
   sources: DiscoverySource[]
   sourceWarnings: string[]
   assortment?: AssortmentMap
@@ -80,6 +82,7 @@ export function publicDiscoveryPayload(payload: DiscoveryPayload): DiscoveryPayl
  * while leaving raw source excerpts behind in the confirmed dossier. */
 export function planningDiscoveryPayload(payload: DiscoveryPayload): DiscoveryPayload {
   const snapshot = publicDiscoveryPayload(payload)
+  delete snapshot.presentation
   if (payload.prices?.length) snapshot.prices = payload.prices.map(({ id, name, sku, amount, currency, kind, capturedAt }) =>
     ({ id, name, ...(sku ? { sku } : {}), amount, currency, kind, capturedAt, evidence: "", url: "" }))
   return snapshot
