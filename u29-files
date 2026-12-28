@@ -47,6 +47,7 @@ src/lib/brand/studio-model.ts
 src/worker/brand-discovery.ts
 src/worker/short-study.ts
 src/worker/social-strategy.ts
+tests/auth-emails.test.mts
 tests/cabinet-entry.test.mts
 tests/cabinet-studio.integration.test.mts
 tests/channel-study-fixture.ts
@@ -61,5 +62,6 @@ tests/short-study.integration.test.mts
 tests/strategic-integration-fixture.ts
 tests/strategic-operation.integration.test.mts
 tests/strategy-council.test.mts
+tests/study-preview-ui.test.mts
 tests/weekly-held.test.mts
 tests/weekly-planning.integration.test.mts

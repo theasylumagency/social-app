@@ -111,7 +111,7 @@ function PreviewCard({info}:{info:CheckedSite}){
 }
 
 type Source = "website" | "manual" | "unavailable"
-type IntakeRequest = {website:string;name:string;notes:string;source:Source}
+type IntakeRequest = {submitted?:boolean; website:string;name:string;notes:string;source:Source}
 type Facts = Pick<StudyIntake,"name"|"offer"|"audience">
 type AnswerId = StudyIntake["questions"][number]["id"]
 const answerLabels:Record<AnswerId,string>={
@@ -172,6 +172,16 @@ export function StudyForm({website}:{website:string}){
         const info=await send<StudyIntake>({action:"intake",...fields},controller)
         if(!active||!info)return
         if(!info.name||!Array.isArray(info.questions)||request.website&&!info.token)throw Error("incomplete intake")
+        // Only an explicit submission can reserve the free study. Links with
+        // a prefilled domain can inspect it, but must never consume it on GET.
+        if(request.submitted&&!info.warning&&!info.questions.some(q=>q.required)){
+          const result=await send<{started:boolean}>({
+            action:"start",confirm:"yes",website:request.website,name:request.website?info.name:request.name,
+            notes:request.notes,...(request.website?{preview:info.token}:request.source==="manual"?{noSite:"yes"}:{})
+          },controller)
+          if(result!==null)throw Error("unknown start status")
+          return
+        }
         setReview({input:request,info})
         setRequest(null)
       }catch(cause){
@@ -202,7 +212,7 @@ export function StudyForm({website}:{website:string}){
       return
     }
     setError("");setUnavailable(false)
-    setRequest({source,website:online?host:"",name:online?"":name.trim(),notes:online?"":notes.trim()})
+    setRequest({source,submitted:true,website:online?host:"",name:online?"":name.trim(),notes:online?"":notes.trim()})
   }
   if(review)return <StudyReview {...review} back={()=>change(source)}/>
 
@@ -233,7 +243,7 @@ export function StudyForm({website}:{website:string}){
     <div className="cab-actions">
       {busy?<p role="status">{online?"ვკითხულობთ ვებსაიტს…":"ვეცნობით შენს საქმიანობას…"}</p>:
         <button type="submit" className="cab-button" disabled={speaking}>
-          {unavailable?"ხელახლა შემოწმება":online?"საიტის შემოწმება →":"გაგრძელება →"}
+          {unavailable?"ხელახლა ცდა":"დაიწყე ბრენდის კვლევა →"}
         </button>}
       {busy?<button type="button" className="cab-tool" onClick={()=>change(source)}>შესწორება</button>:
         <button type="button" className="cab-tool" disabled={speaking}

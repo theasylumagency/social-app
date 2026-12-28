@@ -248,8 +248,11 @@ test("late responses do not replace input and repeated submission does not launc
   assert.equal(doc.querySelector(".fs-review"),null)
   await click()
   await settle()
-  await click()
-  await click()
+  const form=doc.querySelector(".fs-intake")!
+  assert.equal(form.querySelector("button[type=submit]"),null)
+  await act(async()=>{
+    for(let i=0;i<2;i++)form.dispatchEvent(new doc.defaultView!.Event("submit",{bubbles:true,cancelable:true}))
+  })
   assert.equal(calls.filter(c=>c.get("action")==="start").length,1)
   await act(async()=>release(failed()))
 })
@@ -287,4 +290,18 @@ test("owner comparisons are optional, submitted separately, and rebound when cha
   await click()
   assert.equal(calls[4]!.get("action"),"preview")
   assert.equal(calls[5]!.has("ownerComparisons"),false)
+})
+
+
+test("intentional website submission starts once with signed proof and no extra review screen",async t=>{
+  const {calls,render,settle,click,fill,doc,window}=await setup(t,data=>
+    Response.json(data.get("action")==="intake"?{...mock,questions:[],warning:""}:{started:true,redirect:"/research#ready"}))
+  await render("")
+  await fill("input","clay.ge")
+  await click()
+  await settle()
+  assert.deepEqual(calls.map(c=>c.get("action")),["intake","start"])
+  assert.equal(calls[1]?.get("preview"),"bound")
+  assert.equal(doc.querySelector(".fs-review"),null)
+  assert.equal(window.location.hash,"#ready")
 })
