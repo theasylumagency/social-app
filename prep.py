@@ -56,6 +56,16 @@ META = r"""SELECT json_build_array(
     encode(sha256(convert_to(string_agg(name,E'\n' ORDER BY name COLLATE "C"),'UTF8')),'hex'),
     encode(sha256(convert_to(string_agg(row_to_json(m)::text,E'\n' ORDER BY name COLLATE "C"),'UTF8')),'hex'))
 FROM public.schema_migrations m;"""
+CORE = r"""SELECT json_build_array(
+ count(*) FILTER (WHERE name !~ '^(0025|0026|0039)_[a-z0-9_]+[.]sql$'),
+ encode(sha256(convert_to(string_agg(name,E'\n' ORDER BY name COLLATE "C")
+      FILTER (WHERE name !~ '^(0025|0026|0039)_[a-z0-9_]+[.]sql$'),'UTF8')),'hex'),
+ count(DISTINCT left(name,4))) FROM public.schema_migrations;"""
+
+
+def exact(meta, core):
+    return (len(meta)==4 and 57<=meta[0]<=60 and meta[1]=='0060_brand_materials.sql'
+            and core==[57,MIGRATIONS,meta[0]] and all(re.fullmatch('[a-f0-9]{64}',x) for x in meta[2:]))
 
 
 def require(ok):
@@ -79,15 +89,18 @@ def dump_hash(stream):
 def read_facts(ask):
     tables = ask(TABLES)
     metadata = ask(META)
-    require(metadata[:3] == [57, "0060_brand_materials.sql", MIGRATIONS])
+    core=ask(CORE)
+    if not exact(metadata,core):
+        print("LEDGER", int(metadata[0]), int(core[0]), int(core[2]), "matches",int(core[1]==MIGRATIONS),file=sys.stderr,flush=True)
+        raise ValueError('migration ledger')
     totals = ask(counts(tables))
     payments = ask(PAYMENTS)
     require(all(type(v) is int and v>=0 for v in [*totals.values(), *payments.values()]))
-    return dict(rows=totals, migrations=metadata, payments=payments)
+    return dict(rows=totals, migrations=metadata, core=core, payments=payments)
 
 
 def clean_facts(facts):
-    require(all(n==(57 if k=="schema_migrations" else 0) for k,n in facts["rows"].items()))
+    require(all(n==(facts["migrations"][0] if k=="schema_migrations" else 0) for k,n in facts["rows"].items()))
 
 
 def child(pg):
@@ -149,28 +162,38 @@ def child(pg):
 def child_code():
     import inspect
     src = 'import os,sys,re,tempfile,subprocess as sp,hashlib,json,shutil\nfrom pathlib import Path\n'
-    for k in ('BEGIN','MIGRATIONS','META','TABLES','PAYMENTS'):
+    for k in ('BEGIN','MIGRATIONS','META','CORE','TABLES','PAYMENTS'):
         src += k+'='+repr(globals()[k])+'\n'
-    src += '\n'.join(inspect.getsource(f) for f in (require,counts,dump_hash,read_facts,clean_facts,child))
+    src += '\n'.join(inspect.getsource(f) for f in (require,counts,dump_hash,exact,read_facts,clean_facts,child))
     return src + '\nchild(sys.argv[1])\n'
 
 
-def snapshot(pg, full, app):
+def snapshot(pg, full, app, **identity):
     # Hold the source snapshot only while counting and dumping. No write transaction.
-    with sp.Popen([*app,pg/'psql','-XqAt','-w','-v','ON_ERROR_STOP=1','-d','unda'],
-                  stdin=sp.PIPE,stdout=sp.PIPE,stderr=sp.DEVNULL) as db:
+    with tempfile.TemporaryFile() as err, sp.Popen([*app,pg/'psql','-XqAt','-w','-v','ON_ERROR_STOP=1','-v','VERBOSITY=sqlstate','-d','unda'],
+                  cwd='/',stdin=sp.PIPE,stdout=sp.PIPE,stderr=err,**identity) as db:
         def ask(sql):
+            global phase
+            phase={META:'migrations',CORE:'core',TABLES:'tables',PAYMENTS:'payment'}.get(sql,
+                  'snapshot_id' if 'pg_export_snapshot' in sql else 'counts')
             db.stdin.write(sql.encode()+b'\n')
             db.stdin.flush()
             require(select.select([db.stdout],[],[],150)[0])
-            return json.loads(db.stdout.readline(65536))
+            line=db.stdout.readline(65536)
+            if not line:
+                err.seek(0)
+                state=re.search(rb'ERROR:\s+([0-9A-Z]{5})\b',err.read())
+                if state: print('PREP SQLSTATE', state[1].decode(),flush=True)
+            return json.loads(line)
         try:
             snap = ask(BEGIN+"SELECT to_json(pg_export_snapshot());")
             require(re.fullmatch(r'[A-F0-9]{8}-[A-F0-9]{8}-[0-9]+',snap))
             facts = read_facts(ask)
+            global phase
+            phase='dump'
             with full.open('xb') as stream:
                 sp.run([*app,pg/'pg_dump','-w','-Fc','--snapshot='+snap,'--lock-wait-timeout=4s',
-                        '-d','unda'],timeout=600,check=True,stdin=sp.DEVNULL,stdout=stream,stderr=sp.DEVNULL)
+                        '-d','unda'],timeout=600,cwd="/",check=True,stdin=sp.DEVNULL,stdout=stream,stderr=sp.DEVNULL,**identity)
                 os.fsync(stream.fileno())
             return facts
         finally:
@@ -263,7 +286,7 @@ def verify(path):
     receipt=path/'proof.json'
     safe(receipt)
     proof=json.loads(receipt.read_bytes())
-    require(proof['verified'] is True and proof['facts']['migrations'][:3]==[57,'0060_brand_materials.sql',MIGRATIONS])
+    require(proof["verified"] is True and exact(proof["facts"]["migrations"],proof["facts"]["core"]))
     for f in ('full','clean'):
         require(archive_hash(path/(f+'.dump'))==proof[f])
     return proof
@@ -274,7 +297,7 @@ def report(path):
     rows=proof['facts']['rows']
     print('PREP VERIFIED',path.name,'archive_sha256',proof['full'][:16])
     print('PREP RESTORED',len(rows),'tables',rows['auth_user'],'users',rows['brands'],'brands',rows['model_usage'],'usage')
-    print('PREP CLEAN_RESTORED through=0060 migrations=57 app_rows=0')
+    print('PREP CLEAN_RESTORED through=0060 migrations=%d app_rows=0' % rows['schema_migrations'])
     show_payments(proof['facts']['payments'])
 
 
@@ -315,9 +338,12 @@ def stage():
     clean=work/'clean.dump'
     phase='snapshot'
     print('PREP READ_ONLY_SNAPSHOT',sha[:12],flush=True)
-    app=['sudo','-Hnu','unda','env','-i','USER=unda','LOGNAME=unda','LANG=C.UTF-8',
-         'HOME=/','PATH='+os.environ['PATH'],'PGOPTIONS=-c default_transaction_read_only=on']
-    facts=snapshot(pg,full,app)
+    import pwd
+    owner=pwd.getpwnam('unda')
+    require(owner.pw_uid>0 and owner.pw_gid>0)
+    env=dict(USER='unda', LOGNAME='unda', LANG='C.UTF-8', HOME=owner.pw_dir,
+             PATH=os.environ['PATH'], PGOPTIONS='-c default_transaction_read_only=on')
+    facts=snapshot(pg,full,[],user=owner.pw_uid,group=owner.pw_gid,extra_groups=[],env=env)
     phase='archive'
     full_sha=archive_hash(full)
     print('PREP FULL_ARCHIVED',full.stat().st_size,'bytes',flush=True)
@@ -354,6 +380,18 @@ if __name__=='__main__':
         with open('/run/lock/unda-public.lock','a') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
             stage()
-    except Exception:
-        print('PREP STOP',phase,flush=True)
+    except Exception as exc:
+        tb=exc.__traceback__
+        paths=[]
+        while tb:
+            if tb.tb_frame.f_code.co_filename==__file__: paths.append(tb.tb_lineno)
+            tb=tb.tb_next
+        print('PREP STOP',phase,type(exc).__name__,paths,flush=True)
+        if isinstance(exc,sp.CalledProcessError):
+            print('PREP CODE',int(exc.returncode))
+            if phase=='private_rehearsal':
+                lines=(exc.stderr or b'').splitlines()
+                print('PREP CHILD LINES',[int(x) for s in lines for x in re.findall(rb'File "<string>", line ([0-9]+)',s)][:8])
+                print('PREP STDERR FLAGS',[int(any(t in s for s in lines)) for t in
+                    (b'initdb',b'pg_ctl',b'pg_restore',b'pg_dump',b'psql',b'permission denied',b'Failed to')])
         sys.exit(1)
