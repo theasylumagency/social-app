@@ -8,6 +8,8 @@ import { createConnectionContextCipher } from "../zernio/connection-context"
 import { createFacebook, type FacebookPage } from "../meta/facebook"
 import { memberPilot } from "../meta/channel-config"
 import { readPageGrant } from "./facebook-store"
+import { instagramResearch } from "../meta/instagram"
+import { readInstagramGrant } from "./channel-store"
 import type { AccountScope } from "./overview-store"
 
 type Connection = AccountScope & { channel: Network; provider: string; url: string | null; since: string | null }
@@ -89,11 +91,38 @@ async function pageSnapshot(pool:Pool, owner:string, brand:string, account:Conne
   return grant ? createFacebook(pilot.graph).pageResearch(grant.token,grant.page) : null
 }
 
+async function instagramSnapshot(pool:Pool,owner:string,brand:string,connection:Connection) {
+  const pilot=await memberPilot(pool,owner,brand)
+  if (!pilot?.connectedPage || !pilot.instagram || pilot.instagram.id!==connection.account ||
+    pilot.connectedPage.id!==connection.profile || pilot.pageId!==connection.profile || !connection.since) return null
+  const client=await pool.connect()
+  let grant
+  try {
+    await client.query("BEGIN")
+    const pinned=await client.query(`
+      SELECT 1 FROM facebook_spaces f JOIN brands b ON b.id=f.brand_id
+      JOIN workspaces w ON w.id=b.workspace_id AND w.owner_user_id=f.owner_id
+      JOIN auth_user u ON u.id=f.owner_id AND u."emailVerified"
+      WHERE f.owner_id=$1 AND f.brand_id=$2 AND f.expires_at IS NULL
+        AND f.page->>'id'=$3 AND f.page->>'businessId'=$4
+        AND NOT EXISTS (SELECT 1 FROM brand_profiles p WHERE p.brand_id=f.brand_id AND p.archived)
+      FOR SHARE OF f,b,w,u`,[owner,brand,pilot.pageId,pilot.graph.businessId])
+    if (pinned.rowCount===1) grant=await readInstagramGrant(client,[owner,brand],pilot.pageId,
+      createConnectionContextCipher(pilot.key),{id:pilot.instagram.id,username:pilot.instagram.username,since:connection.since})
+    await client.query("COMMIT")
+  } catch (e) { await client.query("ROLLBACK"); throw e } finally { client.release() }
+  return grant ? instagramResearch(pilot.graph.version,grant.token,grant.account,pilot.graph.appSecret) : null
+}
+
 export async function accountEvidence(pool: Pool, owner: string, brand: string, a: Connection) {
   if (!a.allowed) return { metrics: null, measuredPosts: [] }
   const measuredPosts = await observedPosts(pool,owner,brand,a)
   if (a.provider==="meta-direct" && a.channel==="facebook") {
     const metrics=await pageSnapshot(pool,owner,brand,a).catch(()=>null)
+    return { metrics,measuredPosts }
+  }
+  if (a.provider==="meta-direct" && a.channel==="instagram") {
+    const metrics=await instagramSnapshot(pool,owner,brand,a).catch(()=>null)
     return { metrics,measuredPosts }
   }
   const apiKey = process.env.ZERNIO_ANALYTICS_KEY?.trim()

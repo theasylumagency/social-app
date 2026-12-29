@@ -3,9 +3,11 @@ import { undoKind, reviewStudioStep, savedPresentations, restorePresentation } f
 import { createHash, randomUUID } from "node:crypto"
 import type { Pool } from "pg"
 import { currentWeek } from "../../application/dashboard/model"
-import { parseDiscoveryInput } from "../../blueprints/social/brand-discovery/model"
+import { parseDiscoveryInput, type DiscoveryPayload } from "../../blueprints/social/brand-discovery/model"
+import { publicSourceUrl } from "../../blueprints/social/brand-discovery/public-source-url"
+import { NETWORKS, type ChannelStudy, type Network } from "../../blueprints/social/strategy/channel-study"
 import { creativeExplorationEnabled } from "../models/runtime-policy"
-import { heldDrafts, type StudioSnapshot } from "../../lib/brand/studio-model"
+import { heldDrafts, type StudioSnapshot, type StudioPreview } from "../../lib/brand/studio-model"
 import { runBrandDiscovery } from "../../worker/brand-discovery"
 import { runSocialStrategy } from "../../worker/social-strategy"
 import { runWeeklyPlanning } from "../../worker/weekly-planning"
@@ -22,6 +24,85 @@ const stale = () => error(409, "მონაცემები შეიცვ�
 const unavailable = "მომზადება შეჩერდა. შენახული ეტაპიდან შეგიძლიათ გააგრძელოთ."
 const busy = (s?: string) => s === "queued" || s === "running"
 
+// A progress card is a projection of completed stages. Never serialize a
+// partially written response, source corpus, link parameters or raw account.
+function label(value:unknown, limit:number) {
+  if (typeof value!=="string") return
+  const text=value.trim().replace(/\s+/gu," ")
+  if (!text || text.length>limit || /[<>\p{Cc}\p{Cf}@]|https?:|www\.|(?:token|api[_-]?key|password|secret)\s*[=:]/iu.test(text)) return
+  return text
+}
+function domain(url:string) {
+  const publicUrl=publicSourceUrl(url)
+  return publicUrl ? new URL(publicUrl).hostname.replace(/^www\./,"") : null
+}
+function progressPreview(payload:DiscoveryPayload):StudioPreview|undefined {
+  const review=payload.marketReview
+  const offers:StudioPreview["offers"]=[]
+  const firstDecision=payload.buyerResearch?.decisions[0]
+  const question=label(firstDecision?.question,240)
+  // Show dated observations separately. An advertised price is not a quote.
+  // Do not compute a difference between items that may have different terms.
+  if (review) {
+    const own=domain(payload.input.website)
+    const price=payload.prices?.find(p=>firstDecision?.priceIds.includes(p.id) && p.kind==="listed") ??
+      payload.prices?.find(p=>p.kind==="listed")
+    const product=label(price?.name,120)
+    const brand=label(payload.understanding?.name,120)
+    if (own && brand && price && product && domain(price.url)===own && price.evidence?.trim() &&
+        /^\d{1,12}(?:\.\d{1,4})?$/.test(price.amount) && /^[A-Z]{3}$/.test(price.currency) &&
+        Number.isFinite(Date.parse(price.capturedAt))) {
+      offers.push({name:brand,offer:product,price:price.amount+" "+price.currency,source:own,capturedAt:price.capturedAt})
+    }
+    for (const peer of review.local) {
+      if (offers.length===3) break
+      const source=domain(peer.url), name=label(peer.name,120), offer=label(peer.offer,450)
+      if (!source || source===own || !name || !offer || !Number.isFinite(Date.parse(review.checkedAt))) continue
+      offers.push({name,offer,price:label(peer.price,160)??null,source,capturedAt:review.checkedAt})
+    }
+  }
+  if (question?.endsWith("?")) return {offers,question}
+  return offers.length ? {offers} : undefined
+}
+
+async function connectedNames(pool:Pool,owner:string,brand:string,active:Network[]) {
+  if (!active.includes("facebook")) return
+  const result=await pool.query<{page:string; username:string|null}>([
+    "SELECT f.page->>'name' page, g.account->>'username' username FROM facebook_spaces f",
+    "LEFT JOIN ig_trial_connections g ON g.owner_id=f.owner_id AND g.brand_id=f.brand_id",
+    "AND g.page_id=f.page->>'id' AND g.account->>'id' ~ '^[1-9][0-9]*$'",
+    "WHERE f.owner_id=$1 AND f.brand_id=$2 AND f.expires_at IS NULL AND f.page->>'id' ~ '^[1-9][0-9]*$' LIMIT 2",
+  ].join(" "),[owner,brand])
+  if (result.rows.length!==1) return
+  const {page,username}=result.rows[0]!
+  const facebook=label(page,120)
+  const instagram=active.includes("instagram") && username && /^[a-z0-9_.]{1,30}$/i.test(username) ? "@"+username : undefined
+  if (facebook || instagram) return {...(facebook?{facebook}:{}),...(instagram?{instagram}:{})}
+}
+
+function previousReports(revision:number,study:ChannelStudy|undefined):StudioSnapshot["previousResearch"] {
+  if (study?.status!=="ready" || !study.active?.length || !study.active.every(c=>NETWORKS.includes(c)) ||
+      !Array.isArray(study.reports) || study.reports.length!==NETWORKS.length ||
+      !NETWORKS.every(c=>study.reports.some(r=>r.channel===c && r.connected===study.active.includes(c)))) return
+  return {revision,active:study.active,reports:study.reports.map(({channel,connected,summary,evidence,advice,unknown})=>
+    ({channel,connected,summary,evidence,advice,unknown}))}
+}
+
+// Compare only with the immediately preceding reviewed scope. The prior
+// assessments are for the owner, never part of the next model's input.
+async function archivedReports(pool:Pool,owner:string,brand:string,id:string,revision:number,current:ChannelStudy) {
+  const result=await pool.query<{research:ChannelStudy}>([
+    "SELECT e.payload->'paidResearch' research FROM brand_discovery_events e",
+    "JOIN brand_discovery_sessions d ON d.id=e.session_id",
+    "WHERE d.owner_user_id=$1 AND d.brand_id=$2 AND d.id=$3 AND d.revision=$4",
+    "AND e.kind='studio-reverted' AND e.revision=d.revision-1 AND e.payload->'input'=d.payload->'input'",
+    "AND e.payload#>>'{presentation,version}'='1' AND e.payload#>>'{presentation,revision}'=e.revision::text",
+    "AND e.payload#>>'{paidResearch,status}'='ready' LIMIT 2",
+  ].join(" "),[owner,brand,id,revision])
+  const previous=result.rows.length===1 ? result.rows[0]?.research : undefined
+  return previous && previous.key!==current.key ? previousReports(revision-1,previous) : undefined
+}
+
 async function load(pool: Pool, owner: string, brand: string, week: string) {
   const [open, view, planning] = await Promise.all([
     readDiscovery(pool, owner, undefined, brand), readStrategyView(pool, owner, brand),
@@ -31,8 +112,10 @@ async function load(pool: Pool, owner: string, brand: string, week: string) {
   const study = open ?? (dossier && { id:dossier.sessionId, revision:dossier.revision, status:"confirmed" as const, payload:dossier.payload })
   const scope=study?.status==="confirmed" ? null : await researchScope(pool,owner,brand)
   const choice=open?.payload.paidResearch
-  const intake=scope && (!choice || choice.key!==scope.key || !scope.active.length) ?
-    {active:scope.active,previous:!!open?.payload.presentation,changed:!!choice} : null
+  const selecting=scope && (!choice || choice.key!==scope.key || !scope.active.length)
+  const names=selecting ? await connectedNames(pool,owner,brand,scope.active) : undefined
+  const intake=selecting ?
+    {active:scope.active,previous:!!open?.payload.presentation,changed:!!choice,...(names?{names}:{})} : null
   const channelStudy=study?.status==="confirmed" ? await readChannelStudy(pool,owner,brand) :
     !intake && open?.status==="ready" && choice?.status==="ready" ? choice : null
   const stage=open?.step==="profiles"&&!open.payload.buyerResearch?"buyer_decision":
@@ -45,6 +128,15 @@ async function load(pool: Pool, owner: string, brand: string, week: string) {
     FROM brand_discovery_sessions d LEFT JOIN brand_discovery_model_runs r ON r.session_id=d.id AND r.revision=d.revision
     WHERE d.id=$1 AND d.owner_user_id=$2 AND d.brand_id=$4 GROUP BY d.updated_at`,[open.id,owner,stage,brand])).rows[0]:undefined
   const archive=study && study.revision>1 && !busy(study.status) ? await savedPresentations(pool,owner,brand,study.id) : []
+  let previousResearch:StudioSnapshot["previousResearch"]
+  if (open?.status==="ready" && choice?.status==="ready" && open.payload.presentation?.revision===open.revision) {
+    if (intake?.changed) {
+      const previous=previousReports(open.revision,choice)
+      if (previous) previousResearch={...previous,document:open.payload.presentation}
+    } else if (archive.some(e=>e.revision===open.revision-1)) {
+      previousResearch=await archivedReports(pool,owner,brand,open.id,open.revision,choice)
+    }
+  }
   const preview = view.latest?.id===study?.id && !!view.latest && !view.latest.payload.basis.confirmedAt && !view.latest.payload.council
   const actionable=channelStudy?.status==="ready" && channelStudy.active.length>0
   const strategy=preview || study?.status!=="confirmed" || (!actionable ||
@@ -61,7 +153,7 @@ async function load(pool: Pool, owner: string, brand: string, week: string) {
   const held = heldDrafts(posts, studioEnabled() && creativeExplorationEnabled() && !planning.stale &&
     study?.status === "confirmed" && strategy?.status === "approved" && !!run && run.id === posts?.runId &&
     ["ready","approved"].includes(run.status) && !run.payload.review?.concerns.some(c => c.severity === "blocking"))
-  return { week, token, scope, intake, study, stage, tracking, archive, channelStudy, actionable, strategy, run, posts, planning, held, preview }
+  return { week, token, scope, intake, study, stage, tracking, archive, previousResearch, channelStudy, actionable, strategy, run, posts, planning, held, preview }
 }
 type State = Awaited<ReturnType<typeof load>>
 
@@ -89,15 +181,18 @@ function present(state: State): StudioSnapshot {
     }))
   }) ?? []
   if (outline) notes.push(...(posts?.payload.review?.issues.map(i => i.message) ?? []))
+  const previous=state.previousResearch?{previousResearch:state.previousResearch}:{}
   if(state.intake) return {
+    ...previous,
     week,token,intake:state.intake,channelStudy:null,study:study?.status==="draft"?{
       id:study.id,revision:study.revision,status:"draft",summary:"",questions:[],prices:0,goals:[],error:null
     }:null, ...(state.archive.length?{archive:state.archive}:{}),strategy:null,plan:null,posts:null
   }
-  return { week, token, channelStudy:state.channelStudy, ...(state.archive.length?{archive:state.archive}:{}), ...(canUndo?{undo:canUndo}:{}),
+  const preview=study && state.tracking && busy(study.status) ? progressPreview(study.payload) : undefined
+  return { week, token, ...previous, channelStudy:state.channelStudy, ...(state.archive.length?{archive:state.archive}:{}), ...(canUndo?{undo:canUndo}:{}),
     study: study && { id:study.id, revision:study.revision, status:study.status,
       ...(state.stage ? {stage:state.stage}:{}),
-      ...(state.tracking ? {progress:{...state.tracking,
+      ...(state.tracking ? {progress:{...state.tracking,...(preview?{preview}:{}),
         sources:study.payload.sources.length,comparisons:(study.payload.marketReview?.local.length??0)+(study.payload.marketReview?.international.length??0),
         audiences:study.payload.hypotheses.length}}:{}),
       ...(study.payload.presentation ? {presentation:study.payload.presentation}:{}),

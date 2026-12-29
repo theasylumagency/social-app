@@ -34,6 +34,25 @@ const story = (kind:Job["kind"]) => kind==="story" || kind==="video_story"
 const validAccount = (a:InstagramAccount) => numeric(a?.pageId) && numeric(a.id) && typeof a.username==="string" &&
   /^[A-Za-z0-9_.]{1,30}$/.test(a.username) && ["BUSINESS","MEDIA_CREATOR","UNKNOWN"].includes(a.accountType)
 
+function instagramBinding(ids:[string,string],a:InstagramAccount){
+  return JSON.stringify(["instagram.page.v1",...ids,a.pageId,a.id,a.username,a.accountType])
+}
+
+// Call only within an authorized operation that pinned the current Facebook Page.
+// A research worker additionally pins the existing account and grant timestamp.
+export async function readInstagramGrant(db:PoolClient,ids:[string,string],page:string|null,
+    cipher:ReturnType<typeof createConnectionContextCipher>, expected?:{id:string;username:string;since:string}):Promise<Connection|null>{
+  if(!page)return null
+  const {rows}=await db.query<EncryptedConnectionContext & {account:InstagramAccount}>(`SELECT account,iv,ciphertext,tag
+    FROM ig_trial_connections WHERE owner_id=$1 AND brand_id=$2 AND page_id=$3
+    AND ($4::text IS NULL OR (account->>'id'=$4 AND extract(epoch FROM connected_at)::text=$5)) FOR SHARE`,
+    [...ids,page,expected?.id??null,expected?.since??null])
+  const row=rows[0]
+  if(rows.length!==1||!row||!validAccount(row.account)||row.account.pageId!==page||
+     (expected && (expected.id!==row.account.id || expected.username.toLowerCase()!==row.account.username.toLowerCase())))return null
+  try{return {account:row.account,token:cipher.open(row,instagramBinding(ids,row.account))}}catch{return null}
+}
+
 // The Reel worker inserts an immutable movie once. Scope both the original
 // movie and the private draft, including on the unauthenticated fetch path.
 const selectFile = `SELECT coalesce(v.content,m.content,f.image) AS bytes,
@@ -154,10 +173,6 @@ export class ChannelStore {
     return !!ok
   }
 
-  private aad(a:InstagramAccount){
-    return JSON.stringify(["instagram.page.v1",...this.ids,a.pageId,a.id,a.username,a.accountType])
-  }
-
   async bind(token:string,account:InstagramAccount):Promise<void>{
     const receipt=this.receipt
     this.receipt=null
@@ -181,7 +196,7 @@ export class ChannelStore {
         AND page_id=$4 AND state_hash=$5 AND created_at>clock_timestamp()-interval '10 minutes'`,
         [...this.ids,this.scope.sessionId,pageId,receipt])
       if(!claim.rowCount)return false
-      const {iv,ciphertext,tag}=this.cipher.seal(token,this.aad(pinned))
+      const {iv,ciphertext,tag}=this.cipher.seal(token,instagramBinding(this.ids,pinned))
       await db.query(`INSERT INTO ig_trial_connections(owner_id,brand_id,page_id,account,iv,ciphertext,tag)
         VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(owner_id,brand_id) DO UPDATE SET
         page_id=$3,account=$4,iv=$5,ciphertext=$6,tag=$7,connected_at=clock_timestamp()`,
@@ -192,12 +207,7 @@ export class ChannelStore {
   }
 
   private async grant(db:PoolClient,page:string|null):Promise<Connection|null>{
-    if(!page)return null
-    const {rows}=await db.query<EncryptedConnectionContext & {account:InstagramAccount}>(`SELECT account,iv,ciphertext,tag
-      FROM ig_trial_connections WHERE owner_id=$1 AND brand_id=$2 AND page_id=$3`,[...this.ids,page])
-    const row=rows[0]
-    if(!row||!validAccount(row.account)||row.account.pageId!==page)return null
-    try{return {account:row.account,token:this.cipher.open(row,this.aad(row.account))}}catch{return null}
+    return readInstagramGrant(db,this.ids,page,this.cipher)
   }
 
   async connection():Promise<Connection|null>{

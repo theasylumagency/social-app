@@ -200,7 +200,8 @@ test("paid research waits for a deliberate start, then shows all three specialis
       evidence: channel + " წყარო", unknown: channel + " კითხვა",
     })),
   }
-  await act(async () => doc.querySelector<HTMLButtonElement>(".rs-toolbar button")!.click())
+  assert.equal(doc.querySelector(".rs-toolbar button"),null)
+  await act(async () => {w.dispatchEvent(new w.PageTransitionEvent("pageshow",{persisted:true}))})
   const reports = Array.from(doc.querySelectorAll(".rs-networks article"))
   assert.equal(reports.length, 3)
   assert.equal(doc.querySelectorAll(".rs-networks .rs-connected").length, 1)

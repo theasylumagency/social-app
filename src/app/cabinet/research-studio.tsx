@@ -1,5 +1,6 @@
 "use client"
 
+import { IntakeView, NetworkReview, Outcome, ProgressView, StudioResult, type StudioContext } from "./studio-path"
 import { OriginalVideos } from "./original-videos"
 import { Presentation } from "./presentation"
 import { BrandMaterials } from "./brand-materials"
@@ -8,7 +9,7 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { isWeek, weekLabel } from "../../application/dashboard/model"
 import type { StudioSnapshot } from "../../lib/brand/studio-model"
 
-type Props = { video?:boolean; inline?: boolean; brandName?:string; brandId: string; tab: "brand" | "strategy" | "week" | "content"; enabled: boolean }
+type Props = StudioContext & { video?:boolean; inline?: boolean; tab: "brand" | "strategy" | "week" | "content"; enabled: boolean }
 type Command = "write" | "approve" | "read" | "start" | "confirm" | "strategy" | "accept" | "week" | "posts" | "retry" | "retry-held"
 type Change = Exclude<Command, "read">
 const titles = {
@@ -123,67 +124,7 @@ function ResearchProgress({study}:{study:NonNullable<StudioSnapshot["study"]>}) 
     {!failed&&<small>გვერდი ავტომატურად ახლდება. შეგიძლია დახურო და მოგვიანებით დაბრუნდე.</small>}
   </div>
 }
-function ChannelIntake({intake, enabled, disabled, start}: {
-  intake: NonNullable<StudioSnapshot["intake"]>
-  enabled: boolean
-  disabled: boolean
-  start: () => void
-}) {
-  const {active, changed, previous} = intake
-  const connected = active.length > 0
-  return <section className="rs-intake">
-    <h2>{connected ? "რომელ გვერდებს შევისწავლით?" : "რომელ გვერდებზე ვიმუშაოთ?"}</h2>
-    <p>{connected
-      ? "შევისწავლით დაკავშირებული გვერდების ისტორიასა და ხელმისაწვდომ შედეგებს."
-      : "დააკავშირე ერთი ან რამდენიმე გვერდი, რომ გავეცნოთ შენს აუდიტორიასა და აქამდე გამოქვეყნებულ მასალებს."}
-      {active.length < SOCIAL_CHANNELS.length && " დანარჩენი არხების სპეციალისტები გეტყვიან, რამდენად სჭირდება შენს ბრენდს თითოეული მათგანი და რატომ."}</p>
-    <ul aria-label="სოციალური გვერდების მდგომარეობა">
-      {SOCIAL_CHANNELS.map(channel => <li key={channel} className={active.includes(channel) ? "rs-connected" : undefined}>
-        <strong>{SOCIAL_CHANNEL_NAMES[channel]}</strong>
-        <span>{active.includes(channel) ? "დაკავშირებულია" : "დაუკავშირებელია"}</span>
-      </li>)}
-    </ul>
-    {(changed || previous) && <p className="rs-saved">
-      {changed && "კავშირები შეიცვალა. ახალი კვლევისას აქ მითითებულ გვერდებს გავითვალისწინებთ. "}
-      {previous && "წინა კვლევა შენახულია."}
-    </p>}
-    <p>{connected
-      ? "როცა ყველა სასურველ გვერდს დააკავშირებ, დაიწყე კვლევა."
-      : "გვერდების დაკავშირების შემდეგ კვლევას თავად დაიწყებ."}</p>
-    <div className="rs-intake-actions">
-      {connected && enabled && <button className="cab-button" type="button" disabled={disabled} onClick={start}>კვლევის დაწყება</button>}
-      <a href="/cabinet?tab=connections" className={connected ? "rs-manage" : "cab-button"}>
-        {connected ? "კავშირების მართვა" : "გვერდების დაკავშირება"}
-      </a>
-    </div>
-  </section>
-}
-function NetworkReview({study}:{study:NonNullable<StudioSnapshot["channelStudy"]>}) {
-  return <section className="rs-networks">
-    <h2>სოციალური არხების შეფასება</h2>
-    {study.status==="failed"&&<p role="alert">არხების კვლევა შეჩერდა. დასრულებული შეფასებები შენახულია.</p>}
-    {study.reports.map(row=><article key={row.channel}>
-      <div className="rs-channel-title">
-        <h3>{SOCIAL_CHANNEL_NAMES[row.channel]}</h3>
-        <small className={row.connected ? "rs-connected" : undefined}>{row.connected ? "დაკავშირებულია" : "დაუკავშირებელია"}</small>
-      </div>
-      <div className="rs-channel-findings">
-        <strong>{row.summary}</strong>
-        <dl>
-          <dt>რას ვეყრდნობით</dt><dd>{row.evidence}</dd>
-          <dt>რა რჩება გასარკვევი</dt><dd>{row.unknown}</dd>
-          <dt>რეკომენდაცია</dt><dd>{row.advice}</dd>
-        </dl>
-      </div>
-    </article>)}
-    {study.status==="ready"&&<>
-      {study.active.length?<p>სტრატეგიას ამ არხებისთვის მოვამზადებთ — {study.active.map(k=>SOCIAL_CHANNEL_NAMES[k]).join(", ")}.</p>:
-        <p>ჯერ არცერთი გვერდი არ არის დაკავშირებული. სტრატეგიისა და პოსტების მოსამზადებლად დააკავშირე ის გვერდი, რომელზეც მუშაობას გეგმავ. მის მონაცემებსაც შევისწავლით.</p>}
-      <a href="/cabinet?tab=connections">{study.active.length?"კავშირების მართვა":"გვერდის დაკავშირება"} →</a>
-    </>}
-  </section>
-}
-function StepResults({ view, tab }: { view: StudioSnapshot; tab: Props["tab"] }) {
+function StepResults({ view, tab, ctx, disabled }: { view: StudioSnapshot; tab: Props["tab"]; ctx:StudioContext; disabled:boolean }) {
   const focus = { brand: "study", strategy: "strategy", week: "plan", content: "posts" }[tab]
   const latest = [...steps].reverse().find(key => view[key])
   return <div className="rs-phases">{steps.map((step, index) => {
@@ -192,6 +133,8 @@ function StepResults({ view, tab }: { view: StudioSnapshot; tab: Props["tab"] })
     if (!item || waiting(item.status) || item.status === "draft") return null
     if(step==="study" && item.status!=="failed"){
       const study=<Material step={step} view={view}/>
+      if(item.status==="ready"&&view.channelStudy?.status==="ready"&&!view.strategy)
+        return <StudioResult key="basis" view={view} ctx={ctx} disabled={disabled}>{study}</StudioResult>
       return <div key="basis">
         {item.status==="ready" || focus==="study" ? study :
           <details><summary className="rs-row">დადასტურებული კვლევა</summary>{study}</details>}
@@ -263,7 +206,8 @@ function Action({ cmd, view, disabled, send }: {
 
 // Mount only after an explicit open. All automatic requests are reads.
 // Reject late responses when a brand or section has been replaced.
-function Session({ brandId, tab, enabled, inline, brandName, video }: Props) {
+function Session(ctx: Props) {
+  const { brandId, tab, enabled, inline, brandName, video }=ctx
   const [view, setView] = useState<StudioSnapshot | null>(null)
   const [pending, setPending] = useState<Command | "restore" | "undo" | null>("read")
   const [error, setError] = useState("")
@@ -309,14 +253,14 @@ function Session({ brandId, tab, enabled, inline, brandName, video }: Props) {
   }, [request])
   const choosing = !!view?.intake
   useEffect(() => {
-    if (!choosing) return
+    if (!choosing && !view?.study) return
     // A browser history return after linking can restore a stale intake snapshot.
     function back(event: PageTransitionEvent) {
       if (event.persisted) void request("read")
     }
     window.addEventListener("pageshow", back)
     return () => window.removeEventListener("pageshow", back)
-  }, [choosing, request])
+  }, [choosing, request, view?.study])
   const working = view && !choosing && (waiting(view.channelStudy?.status) ? "networks" : steps.find(step => waiting(view[step]?.status)))
   useEffect(() => {
     if (!working || pending || error) return
@@ -325,30 +269,30 @@ function Session({ brandId, tab, enabled, inline, brandName, video }: Props) {
   }, [working, pending, error, view, request])
   const cmd = view && !choosing && nextAction(view)
   return <div className="rs-session" aria-busy={!!pending}>
-    <div className="rs-toolbar">
-      {!choosing && view?.plan ? <strong>{weekLabel(view.week)} · მიმდინარე კვირა</strong> :
-        <strong>{brandName}{brandName&&" · "}{titles[tab]}</strong>}
+    {ctx.receipt&&<p className="sp-receipt">{ctx.receipt}</p>}
+    <Outcome value={ctx.outcome}/>
+    {(error||view?.plan||(!inline&&!choosing))&&<div className="rs-toolbar">
+      {view?.plan&&<strong>{weekLabel(view.week)} · მიმდინარე კვირა</strong>}
       <button className="cab-tool" type="button" disabled={!!pending} onClick={() => void request("read")}>
-        {error ? "მდგომარეობის გადამოწმება" : "განახლება"}
+        {error ? "მდგომარეობის გადამოწმება" : "შედეგის განახლება"}
       </button>
-    </div>
+    </div>}
     {error && <p role="alert">{error}</p>}
     <div role="status">
-      {pending && pending !== "read" ? "მოთხოვნა იგზავნება…" : working && !error
-        ? (working==="networks" ? "სამივე არხს ვაფასებთ" :
-          working==="study" && view?.study?.stage ? stageLabels[view.study.stage]??"ბრენდს ვიკვლევთ" :
-          labels[working]+" მზადდება")+(view?.study?.progress?".":". შეგიძლია მოგვიანებით დაბრუნდე.")
-        : pending ? "იტვირთება…" : ""}
+      {pending && pending !== "read" ? "მოთხოვნა იგზავნება…" : working && working!=="study" && !error
+        ? (working==="networks" ? "სამივე არხს ვაფასებთ" : labels[working]+" მზადდება")+". შეგიძლია მოგვიანებით დაბრუნდე."
+        : pending&&!view ? "კვლევის მონაცემები იტვირთება…" : ""}
     </div>
-    {view?.intake && <ChannelIntake intake={view.intake} enabled={enabled} disabled={!!pending || !!error}
+    {view?.intake && <IntakeView ctx={ctx} previous={view.previousResearch} intake={view.intake} enabled={enabled} disabled={!!pending || !!error}
       start={() => {
         const fields = new FormData()
         fields.set("expected", view.token)
         fields.set("language", "ka")
         void request("start", fields)
       }}/>}
-    {!choosing && view?.study?.progress&&<ResearchProgress study={view.study}/>}
-    {!choosing && view && <StepResults view={view} tab={tab} />}
+    {working==="study"&&view?.study&&!error&&<ProgressView study={view.study} brandName={brandName||"ბრენდი"} previous={view.previousResearch}/>}
+    {!choosing && view?.study?.progress&&view.study.status==="failed"&&<ResearchProgress study={view.study}/>}
+    {!choosing && view && <StepResults view={view} tab={tab} ctx={ctx} disabled={!!pending||!!error} />}
     {!enabled && <p>ხელოვნური ინტელექტის სერვისი დროებით მიუწვდომელია. შენახული მასალების ნახვა შეგიძლია.</p>}
     {enabled && cmd && view && <Action key={cmd + view.token} view={view} cmd={cmd} disabled={!!pending || !!error}
       send={(action, fields) => {

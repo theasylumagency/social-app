@@ -13,6 +13,8 @@ import { currentWeek } from "../../application/dashboard/model"
 import { getAuth } from "./auth"
 import { getDatabasePool } from "./database"
 import { betaResponse, reviewerSession } from "./beta"
+import { rememberBrand } from "./active-brand"
+import { studioReturn } from "../../infrastructure/meta/studio-meta"
 
 export async function handleFacebook(request:Request,review:boolean){
   if(request.method==="POST"&&request.headers.get("origin")!==metaOrigin)return betaResponse(null,403)
@@ -39,6 +41,14 @@ export async function handleFacebook(request:Request,review:boolean){
       scope={ownerId:chosen.ownerId,brandId:chosen.brandId,sessionId:active.session.id,review:false}
     }
     const pilot=selected
+    async function finish(result:Response){
+      // Only the flow can construct this location, after the OAuth state or
+      // page choice has resolved to the authenticated owner's exact brand.
+      if(!review&&result.status===303&&result.headers.get("location")?.startsWith(studioReturn)){
+        await rememberBrand(pilot.brandId)
+      }
+      return result
+    }
     const choosing=!review&&pilot.selectable===true&&!pilot.pageId
     if(!pilot.graph.businessId&&(!choosing||channels))return betaResponse(null,404)
     const store=new FacebookStore(pool,pilot.key,true)
@@ -62,12 +72,12 @@ export async function handleFacebook(request:Request,review:boolean){
     }
     if(channels){
       if(review||!canPublish||!gallery.visuals||!gallery.asset)return betaResponse(null,403)
-      return await channelFlow(request,{db:new ChannelStore(pool,pilot.key,scope,true),scope,store,pilot,
+      return await finish(await channelFlow(request,{db:new ChannelStore(pool,pilot.key,scope,true),scope,store,pilot,
         configId:instagramConfig(pilot),sharing:shareInstagram(),asset:gallery.asset,visuals:gallery.visuals,
         reels:async()=>(await pool.query<{id:string;label:string}>(`SELECT r.id,
           to_char(r.created_at AT TIME ZONE 'Asia/Tbilisi','DD.MM.YYYY HH24:MI')||' · '||left(r.concept,90) AS label
           FROM reel_jobs r JOIN reel_movies m ON m.job_id=r.id WHERE r.owner_id=$1 AND r.brand_id=$2 AND r.state='ready'
-          ORDER BY r.created_at DESC LIMIT 24`,[pilot.ownerId,pilot.brandId])).rows})
+          ORDER BY r.created_at DESC LIMIT 24`,[pilot.ownerId,pilot.brandId])).rows}))
     }
     const routing=pilot.brandId===primary.brandId?{}:{brandRoute:pilot.brandId}
     const excluded=pilots.map(p=>({businessId:p.graph.businessId!,pageId:p.pageId}))
@@ -79,12 +89,12 @@ export async function handleFacebook(request:Request,review:boolean){
         WHERE page IS NOT NULL AND (expires_at IS NULL OR expires_at>now()) AND ($1=false OR expires_at IS NULL)`,[review])
       excluded.push(...occupied.rows)
     }
-    return await facebookFlow(request,{scope,assets,store,graph,key:pilot.key,canPublish,...(!review&&pilot.brandName?{brandName:pilot.brandName}:{}),...routing,excluded,...gallery,seed:async()=>{
+    return await finish(await facebookFlow(request,{scope,assets,store,graph,key:pilot.key,canPublish,...(!review&&pilot.brandName?{brandName:pilot.brandName}:{}),...routing,excluded,...gallery,seed:async()=>{
       if(review)return "A sample post from the UNDA Social review workspace."
       const result=await pool.query<{body:string}>("SELECT n.body FROM brand_work_notes n JOIN brands b ON b.id=n.brand_id JOIN workspaces w ON w.id=b.workspace_id WHERE w.owner_user_id=$1 AND n.brand_id=$2 AND n.period=$3 AND n.section='content' LIMIT 1",
         [pilot.ownerId,pilot.brandId,currentWeek(new Date())])
       return result.rows[0]?.body??""
-    }})
+    }}))
   }catch{
     console.warn("UNDA_FACEBOOK entry unavailable")
     return betaResponse(null,503)

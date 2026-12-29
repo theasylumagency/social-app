@@ -132,7 +132,7 @@ function metric(data: Row[], name: string) {
 
 // Facebook Login for Business. No arbitrary Graph paths, redirects, retries or
 // paging URLs. A Page token stays server-side, outside all query strings.
-export function instagramProvider(version: string, transport: typeof fetch = fetch, appSecret?: string) {
+function instagramClient(version: string, transport: typeof fetch = fetch, appSecret?: string) {
   if (version !== "v27.0" || (appSecret !== undefined && !opaque(appSecret))) return fail("configuration")
   async function send(token: string, path: string, query: Params, signal: AbortSignal, form?: Params): Promise<Row> {
     if (!opaque(token)) return fail("input")
@@ -263,5 +263,49 @@ export function instagramProvider(version: string, transport: typeof fetch = fet
       saved: kind === "STORY" ? null : metric(data, "saved"),
     }
   }
-  return { grant, identity, create, status, publish, results }
+  // Only counters on this verified professional account. Missing fields stay
+  // unknown; neither pagination links nor captions are requested or followed.
+  async function research(token:string, account:InstagramAccount) {
+    const signal=AbortSignal.timeout(8_000)
+    const verified=await verify(token,account,signal)
+    const observed=new Date().toISOString()
+    const count=(value:unknown)=>typeof value==="number" && Number.isSafeInteger(value) && value>=0 ? value : null
+    const stats=await send(token,verified.id,{fields:"id,followers_count,media_count"},signal).catch(()=>null)
+    if(stats && stats.id!==verified.id)return fail("mismatch")
+    const currentFollowers=count(stats?.followers_count), mediaCount=count(stats?.media_count)
+    const media=await send(token,verified.id+"/media",{
+      fields:"id,owner,timestamp,media_product_type,like_count,comments_count",limit:"12",
+    },signal).catch(()=>null)
+    const seen=new Set<string>()
+    const rows=Array.isArray(media?.data) ? media.data.slice(0,12) : []
+    const posts=rows.flatMap((row:unknown)=>{
+      if(!record(row)||!numeric(row.id)||seen.has(row.id)||!record(row.owner)||row.owner.id!==verified.id||
+        typeof row.timestamp!=="string"||!/^\d{4}-\d\d-\d\dT/.test(row.timestamp)||
+        (row.media_product_type!=="FEED" && row.media_product_type!=="REELS"))return []
+      const at=Date.parse(row.timestamp)
+      if(!Number.isFinite(at)||at>Date.now())return []
+      seen.add(row.id)
+      return [{id:row.id,publishedAt:new Date(at).toISOString(),format:row.media_product_type,
+        likes:count(row.like_count),comments:count(row.comments_count)}]
+    })
+    // Up to three additional bounded read-only queries, under the original
+    // deadline. Never treat an absent lifetime counter as a measured zero.
+    const publishedSample=await Promise.all(posts.map(async({id,...post},i)=>{
+      const insights=i<3 ? await send(token,id+"/insights",{metric:"reach,views,shares,saved"},signal).catch(()=>null) : null
+      const data=Array.isArray(insights?.data) && insights.data.length<=20 && insights.data.every(record) ? insights.data : []
+      return {...post,reach:metric(data,"reach"),views:metric(data,"views"),shares:metric(data,"shares"),saved:metric(data,"saved")}
+    }))
+    if(currentFollowers===null && mediaCount===null && !publishedSample.length)return null
+    return {source:"Instagram",observed,currentFollowers,mediaCount,publishedSample}
+  }
+  return { grant, identity, create, status, publish, results, research }
+}
+
+export function instagramProvider(version:string, transport:typeof fetch=fetch, appSecret?:string) {
+  const {grant,identity,create,status,publish,results}=instagramClient(version,transport,appSecret)
+  return {grant,identity,create,status,publish,results}
+}
+
+export function instagramResearch(version:string, token:string, account:InstagramAccount, appSecret:string, transport:typeof fetch=fetch) {
+  return instagramClient(version,transport,appSecret).research(token,account)
 }

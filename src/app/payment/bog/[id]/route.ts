@@ -2,6 +2,7 @@ import { currentSession } from "../../../_server/auth"
 import { getDatabasePool } from "../../../_server/database"
 import { entry, go, validId } from "../../../offer/[code]/paths"
 import { getPayment } from "../../../../lib/billing/offers"
+import { studioReturnCookie } from "../../../../lib/billing/studio-receipt"
 
 type Context = { params: Promise<{ id: string }> }
 
@@ -19,8 +20,15 @@ export async function GET(_request: Request, { params }: Context) {
   const session = await currentSession()
   if (!session?.user.emailVerified) return go(entry("/payment/bog/" + id))
   try {
-    const offer = await getPayment(getDatabasePool(), id, session.user.id)
+    const pool = getDatabasePool()
+    const offer = await getPayment(pool, id, session.user.id)
     if (offer?.catalog) {
+      const receipt = await studioReturnCookie(pool, session.user.id, id, offer)
+      if (receipt) {
+        const response = go("/cabinet?tab=brand&from=payment")
+        response.headers.append("Set-Cookie", receipt)
+        return response
+      }
       const issue=offer.status==="active"?"paid":offer.status==="processing"?"pending":"failed"
       return go("/cabinet?tab=subscription&plan="+offer.plan+"&extra="+(offer.extra??0)+
         "&period="+(offer.duration===12?"year":"month")+"&issue="+issue+"#plans")

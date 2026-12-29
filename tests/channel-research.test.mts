@@ -4,12 +4,62 @@ import type { Pool } from "pg"
 import { emptyDiscovery, type DiscoverySession } from "../src/blueprints/social/brand-discovery/model"
 import type { BrandModelCall, BrandReasoner } from "../src/infrastructure/models/brand-reasoning"
 import { createFacebook } from "../src/infrastructure/meta/facebook"
+import { instagramResearch } from "../src/infrastructure/meta/instagram"
 import { readChannelStudy, researchChannels, researchScope } from "../src/infrastructure/postgres/channel-study"
 import { withinStudio, withinFreeStudy } from "../src/infrastructure/postgres/studio-access"
 
 const page = {id:"23456",businessId:"3456",name:"Private Page",businessName:"Private Business"}
 const graph = {businessId:page.businessId,version:"v27.0",configId:"222",appId:"555",
   appSecret:"test-only",redirectUri:"https://app.unda.pro/api/meta/callback"}
+
+const ig={pageId:page.id,id:"7654321",username:"private_shop",accountType:"UNKNOWN"} as const
+const identity={id:ig.pageId,instagram_business_account:{id:ig.id,username:ig.username}}
+test("Instagram research uses only the linked account and owner-matched, bounded media counters",async()=>{
+  const calls:URL[]=[]
+  const row={id:"300",owner:{id:ig.id},timestamp:"2021-01-01T00:00:00Z",media_product_type:"REELS",
+    like_count:0,comments_count:-1,caption:"private caption"}
+  const result=await instagramResearch("v27.0","private-token",ig,"private-secret",async(input,init)=>{
+    const url=new URL(String(input))
+    calls.push(url)
+    assert.equal(url.origin,"https://graph.facebook.com")
+    assert.equal(init?.method,"GET")
+    assert.equal(init.redirect,"error")
+    assert.equal(url.searchParams.has("access_token"),false)
+    assert.doesNotMatch(url.href,/private|caption|permalink|media_url/)
+    if(url.pathname.endsWith("/me"))return Response.json(identity)
+    if(url.pathname.endsWith("/"+ig.id))return Response.json({id:ig.id,followers_count:0,media_count:67})
+    if(url.pathname.endsWith("/media")){
+      assert.equal(url.searchParams.get("limit"),"12")
+      return Response.json({data:[row,row,{...row,id:"400",owner:{id:"666"}},{...row,id:"401",media_product_type:"STORY"},
+        ...Array.from({length:15},(_,i)=>({...row,id:String(500+i)}))],paging:{next:"private"}})
+    }
+    if(url.pathname.endsWith("/300/insights"))return Response.json({data:[
+      {name:"reach",period:"lifetime",values:[{value:18}]},{name:"views",period:"day",values:[{value:4}]}]})
+    return Response.json({error:{code:200}},{status:403})
+  })
+  assert.deepEqual(calls.map(c=>c.pathname.slice(7)),["me",ig.id,ig.id+"/media","300/insights","500/insights","501/insights"])
+  assert.equal(result?.currentFollowers,0)
+  assert.equal(result.mediaCount,67)
+  assert.equal(result.publishedSample.length,9)
+  assert.deepEqual(result.publishedSample[0],{publishedAt:"2021-01-01T00:00:00.000Z",format:"REELS",
+    likes:0,comments:null,reach:18,views:null,shares:null,saved:null})
+  assert.equal(result.publishedSample[1]?.reach,null)
+  assert.doesNotMatch(JSON.stringify(result),/private|7654321|23456/)
+})
+
+test("Instagram keeps proven counters if optional reads fail and rejects wrong account or unknown samples",async()=>{
+  const run=async(...rows:unknown[])=>instagramResearch("v27.0","token",ig,"secret",async()=>{
+    const item=rows.shift()
+    return item ? Response.json(item) : Response.json({error:{code:10}},{status:403})
+  })
+  await assert.rejects(run({...identity,id:"1234"}))
+  await assert.rejects(run(identity,{id:"1234",followers_count:1}))
+  assert.equal(await run(identity),null)
+  const minimal=await run(identity,{id:ig.id,followers_count:7})
+  assert.equal(minimal?.currentFollowers,7)
+  assert.equal(minimal.mediaCount,null)
+  assert.deepEqual(minimal.publishedSample,[])
+})
 
 test("Page research requests bounded public counters, checks the current Page and drops raw Graph data",async()=>{
   const requests: URL[]=[]

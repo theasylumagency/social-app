@@ -1,5 +1,6 @@
 import type { PostsBatch } from "../../blueprints/social/weekly-planning/posts"
-import type { Network } from "../../blueprints/social/strategy/channel-study"
+import type { ChannelReport, Network } from "../../blueprints/social/strategy/channel-study"
+import type { PresentationDocument } from "../../blueprints/social/brand-discovery/presentation"
 
 type HeldDrafts = { items: {channel:string; reason:"neither" | "correction"}[]; canRetry:boolean }
 
@@ -15,10 +16,16 @@ export function heldDrafts(batch: PostsBatch | null | undefined, eligible: boole
   }
 }
 
+export type StudioPreview = {
+  offers: { name: string; offer: string; price: string | null; source: string; capturedAt?: string }[]
+  question?: string
+}
+
 export type StudioSnapshot = {
   week: string
   token: string
-  intake?: { active: Network[]; previous: boolean; changed: boolean }
+  intake?: { active: Network[]; previous: boolean; changed: boolean; names?: Partial<Record<Network,string>> }
+  previousResearch?: { revision: number; active: Network[]; reports: ChannelReport[]; document?: PresentationDocument }
   undo?: "study"|"strategy"|"plan"|"outline"|"copy"
   archive?: {revision:number;document:import("../../blueprints/social/brand-discovery/presentation").PresentationDocument}[]
   channelStudy?: import("../../blueprints/social/strategy/channel-study").ChannelStudy | null
@@ -26,7 +33,7 @@ export type StudioSnapshot = {
     presentation?:import("../../blueprints/social/brand-discovery/presentation").PresentationDocument
     ownerResponses?:{question:string;answer:string}[]
     stage?:string
-    progress?:{attempts:number;elapsed:number;sources:number;comparisons:number;audiences:number}
+    progress?:{attempts:number;elapsed:number;sources:number;comparisons:number;audiences:number;preview?:StudioPreview}
     id: string; revision: number; status: string; summary: string; questions: string[]; prices: number; goals: {id: string; title: string}[]; error: string | null }
   strategy: null | { advice?:{spend:string;reviewWhen:string}; brief?: {goal:string;audience:string;byChannel:{channel:string;audience:string}[]}; id: string; revision: number; status: string; objective: string; rationale: string; error: string | null }
   plan: null | { id: string; version: number; status: string; objective: string; directions: string[]; error: string | null }

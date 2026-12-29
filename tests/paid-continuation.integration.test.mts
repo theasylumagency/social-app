@@ -103,6 +103,23 @@ test("the same discovery session continues into paid planning without inflating 
   assert.equal(view.study?.id, job.id)
   assert.equal(view.study?.status, "queued")
   assert.equal(queue.length, 1)
+  // A polling read sees only facts from persisted stages. Never include source
+  // links with tokens, personal material or untrusted inline markup.
+  const snapshot=(await pool.query("SELECT payload FROM brand_discovery_sessions WHERE id=$1",[job.id])).rows[0].payload
+  const observed={...snapshot,marketReview:{checkedAt:"2026-12-29T02:00:00Z",international:[],local:[
+    {name:"Sample",offer:"Observed item",price:"99 GEL",url:"https://valid.example/hidden?utm_source=campaign",contrast:"private"},
+    {name:"Private",offer:"Internal",price:"0 GEL",url:"https://shop.example/?token=private"},
+    {name:"Untrusted",offer:"<script>",price:"9 GEL",url:"https://other.example/"},
+  ]},buyerResearch:{decisions:[{priceIds:[],question:"როგორ ავირჩიო?"}]}}
+  await pool.query("UPDATE brand_discovery_sessions SET payload=$2 WHERE id=$1",[job.id,observed])
+  const poll=new FormData()
+  poll.set("action","studio.read")
+  poll.set("id",job.brand)
+  const inProgress=await (await cabinetStudio(pool,"owner",poll,()=>{})).json() as StudioSnapshot
+  assert.deepEqual(inProgress.study?.progress?.preview,{offers:[
+    {name:"Sample",offer:"Observed item",price:"99 GEL",source:"valid.example",capturedAt:"2026-12-29T02:00:00Z"},
+  ],question:"როგორ ავირჩიო?"})
+  await pool.query("UPDATE brand_discovery_sessions SET payload=$2 WHERE id=$1",[job.id,snapshot])
   await queue.shift()!()
   view = await studio("read")
   assert.equal(view.study?.status, "ready")
@@ -111,12 +128,16 @@ test("the same discovery session continues into paid planning without inflating 
   const firstScope=view.token
   const prior=view.study?.presentation
   assert.ok(prior)
+  const baseline={revision:view.study.revision,active:["facebook"],reports:view.channelStudy!.reports}
+  assert.equal(view.previousResearch,undefined)
   assert.ok(requests.some(r=>r.text.format.name==="brand_audiences" && JSON.parse(r.input).channelAssessments?.length===3))
   assert.ok(requests.some(r=>r.text.format.name==="brand_presentation" && JSON.parse(r.input).channelAssessments?.length===3))
   await pool.query("UPDATE social_provider_account_bindings SET connection_status='connected' WHERE channel='instagram'")
   await studio("confirm",firstScope,409)
   view=await studio("read")
   assert.deepEqual(view.intake,{previous:true,changed:true,active:["facebook","instagram"]})
+  assert.deepEqual(view.previousResearch,{...baseline,document:prior})
+  assert.equal(view.channelStudy,null)
   assert.equal(queue.length,0)
   view=await studio("start",view.token)
   assert.equal(view.study?.status,"queued")
@@ -126,6 +147,7 @@ test("the same discovery session continues into paid planning without inflating 
   view=await studio("read")
   assert.equal(view.study?.status,"ready")
   assert.deepEqual(view.archive?.[0]?.document,prior)
+  assert.deepEqual(view.previousResearch,baseline)
   assert.deepEqual(view.channelStudy?.reports.map(r=>r.connected),[true,true,false])
   view = await studio("confirm", view.token)
   assert.equal(view.study?.status,"confirmed")

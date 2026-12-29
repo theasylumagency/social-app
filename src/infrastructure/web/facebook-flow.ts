@@ -4,6 +4,7 @@ import { type createFacebook, FacebookError, type FacebookScope, type FacebookPa
 import type { FBStorage, FBScope, FBScreen, FBPhoto, FBConnection, FBPost, FBVisual, FBDraftOptions } from "../meta/facebook-types"
 import { callbackPath, metaOrigin, trialPath } from "../meta/pilot"
 import { facebookHtml } from "./facebook-view"
+import {studioProof, studioLogin, studioDone, type StudioOutcome} from "../meta/studio-meta"
 
 type Deps = {
   scope:FBScope; assets:FacebookScope; store:FBStorage; graph:ReturnType<typeof createFacebook>
@@ -95,6 +96,17 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
   const gallery=async()=>formats&&deps.visuals?await deps.visuals():[]
   const {pathname,searchParams:q}=new URL(request.url)
   const callback=pathname===callbackPath
+  const route=readCookie(request,routeCookie)
+  const fromStudio=(step:"callback"|"select",value:string)=>!review&&!!value&&equal(route,studioProof(scope,key,"facebook",assets.pageId,step,value))
+  // OAuth state and page selection are both single use and server-bound.
+  // A return marker can only change the final destination for that exact flow.
+  let studio=callback&&fromStudio("callback",q.get("state")??"")
+  function finish(outcome:StudioOutcome){
+    const result=studioDone(outcome)
+    result.headers.append("Set-Cookie",cookie(routeCookie,"",0))
+    result.headers.append("Set-Cookie",cookie(choiceCookie,"",0))
+    return result
+  }
   if(review!==assets.review||(!callback&&pathname!==path))return response(null,404)
   // The server chooses scope from the allowlist (or the stored OAuth state).
   // Never allow a query parameter to change that selection.
@@ -149,10 +161,10 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
     return response(facebookHtml({review,path,tab,csrf:csrf(),page,posts:[],canPublish,...(!review&&deps.brandName?{brandName:deps.brandName}:{}),...(brandRoute?{brandRoute}:{}),
       ...(Object.hasOwn(notices,notice)
         ? (notice==="storyRejected"||notice==="storyUncertain")?{error:notices[notice]!}:{notice:notices[notice]!}
-        :{}),...extra}),status)
+        :{}),...extra},studio),status)
   }
   const problem=(error:string,status=400)=>render("connections",{error},status)
-  const stale=()=>problem(t("ეს მოქმედება აღარ არის ხელმისაწვდომი. თავიდან გახსენი გვერდი.","This action is no longer available. Reload the page."),409)
+  const stale=()=>studio?finish("expired"):problem(t("ეს მოქმედება აღარ არის ხელმისაწვდომი. თავიდან გახსენი გვერდი.","This action is no longer available. Reload the page."),409)
   let stage="entry"
   const report=(e:unknown)=>console.warn("UNDA_FACEBOOK",stage,kind(e))
   const timeError="აირჩიე თბილისის დრო მომდევნო 10 წუთიდან 30 დღემდე. თუ დადასტურებას დრო სჭირდება, დატოვე მინიმუმ 15 წუთი."
@@ -180,8 +192,9 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
       if(request.method!=="GET")return response(null,405)
       stage="callback"
       const state=q.get("state")??""
-      if(!/^fb_[\w-]{40}$/.test(state)||readCookie(request,routeCookie)!==(review?"review":"owner")||
-         !await store.consume(scope,state))return redirect("?notice=expired")
+      if(!/^fb_[\w-]{40}$/.test(state)||(!studio&&route!==(review?"review":"owner"))||
+         !await store.consume(scope,state))return studio?finish("expired"):redirect("?notice=expired")
+      if(studio&&q.has("error"))return finish(q.get("error")==="access_denied"?"cancelled":"failed")
       if(q.has("error"))return redirect(q.get("error")==="access_denied"?"?notice=cancelled":"?notice=failed")
       stage="exchange"
       const token=await graph.exchange(q.get("code")??"")
@@ -189,6 +202,7 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
       const choice=await store.select(scope,token)
       const next=redirect("?tab=select")
       next.headers.set("Set-Cookie",cookie(choiceCookie,choice,300))
+      if(studio)next.headers.append("Set-Cookie",cookie(routeCookie,studioProof(scope,key,"facebook",assets.pageId,"select",choice),300))
       return next
     }
     if(request.method==="POST"&&request.headers.get("origin")!==metaOrigin)return response(null,403)
@@ -214,8 +228,9 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
       if(tab==="select"){
         stage="discover"
         const choice=readCookie(request,choiceCookie)
+        studio=fromStudio("select",choice)
         const token=choice&&await store.peek(scope,choice)
-        if(!token)return redirect("?notice=expired")
+        if(!token)return studio?finish("expired"):redirect("?notice=expired")
         const data=await graph.discoverWithPermissions(token,assets)
         const pages=data.pages.filter(p=>allowed(p)&&(!page||(page.id===p.id&&page.businessId===p.businessId)))
         if(!pages.length)throw new FacebookError("empty")
@@ -248,6 +263,14 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
     if(!form)return response(null,400)
     const field=(k:string)=>{const value=form.get(k);return typeof value==="string"?value:""}
     const action=field("action"),id=field("id"),pageId=field("pageId")
+    if(action==="studio"){
+      if(review||!canPublish||!equal(field("csrf"),studioProof(scope,key,"facebook",assets.pageId)))return response(null,403)
+      stage="start"
+      const state=await store.start(scope)
+      const result=studioLogin(graph.loginUrl(state),state)
+      result.headers.set("Set-Cookie",cookie(routeCookie,studioProof(scope,key,"facebook",assets.pageId,"callback",state),600))
+      return result
+    }
     const expected=action==="publish"?csrf("publish",id,pageId):action==="disconnect"?csrf("disconnect",pageId):csrf()
     if(!equal(field("csrf"),expected))return response(null,403)
     if(action==="start"){
@@ -261,8 +284,9 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
       stage="select"
       const choice=field("key")
       if(!choice||choice!==readCookie(request,choiceCookie))return stale()
+      studio=fromStudio("select",choice)
       const token=await store.take(scope,choice)
-      if(!token)return redirect("?notice=expired")
+      if(!token)return studio?finish("expired"):redirect("?notice=expired")
       let suffix="?notice=cancelled"
       if(action==="select"){
         stage="confirm"
@@ -274,8 +298,10 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
         if(!allowed(binding.page)||binding.page.id!==pageId||binding.page.businessId!==selected.businessId)return stale()
         stage="bind"
         await store.bind(scope,{page:binding.page,token:binding.token})
+        if(studio)return finish(binding.readInsights?"connected":"limited")
         suffix=binding.readInsights?(page?"?notice=renewed":""):"?notice=limited"
       }
+      if(studio)return finish("cancelled")
       const next=redirect(suffix)
       next.headers.set("Set-Cookie",cookie(choiceCookie,"",0))
       return next
@@ -415,6 +441,10 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
     return redirect("?tab=results&notice="+(post.story?"storyPublished":"published"))
   }catch(e){
     report(e)
+    if(studio){
+      const failure=kind(e)
+      return finish(failure==="empty"||failure==="permissions"||failure==="mismatch"||failure==="expired"?failure:"failed")
+    }
     if(callback)return redirect("?notice=failed")
     if(kind(e)==="expired"&&page&&stage==="metrics"){
       await store.disconnect(scope,page.id).catch(report)

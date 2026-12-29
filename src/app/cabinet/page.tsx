@@ -30,6 +30,8 @@ import "./discussion.css"
 import { CabinetInsights } from "./insights"
 import "./insights.css"
 import "./research-studio.css"
+import {STUDIO_RECEIPT_COOKIE,studioReceipt} from "../../lib/billing/studio-receipt"
+import {studioMeta} from "../../infrastructure/meta/studio-meta"
 import { ResearchStudio } from "./research-studio"
 import { studioEnabled } from "../../infrastructure/postgres/studio-access"
 import "./strategy.css"
@@ -155,7 +157,9 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
   const connected=accounts.filter(a=>a.connected)
   const facebook=direct&&pilot?{name:pilot.connectedPage?.name??"",href:facebookPath()}:null
   const igPilot=direct&&pilot&&instagramConfig(pilot)?pilot:null
-  const igSession=igPilot&&(tab==="connections"||dashboard||tab==="content")?await currentSession():null
+  const igSession=(direct&&tab==="brand")||(igPilot&&(tab==="connections"||dashboard||tab==="content"))?await currentSession():null
+  const studioGrant=tab==="brand"&&direct&&pilot&&igSession?.user.id===user.id&&editing?.id===pilot.brandId?studioMeta(pilot,igSession.session.id):null
+  const receipt=tab==="brand"&&query.from==="payment"&&m&&editing?await studioReceipt(pool,user.id,editing.id,m,jar.get(STUDIO_RECEIPT_COOKIE)?.value):null
   const directIg=igPilot&&igSession?.user.id===user.id?await new ChannelStore(pool,igPilot.key,{
     ownerId:user.id,brandId:igPilot.brandId,sessionId:igSession.session.id,review:false
   }).connection():null
@@ -214,7 +218,8 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
         </details>}
     </>:freeSection&&freeSection!=="brand"&&sectionView?sectionView:tab==="brand"?<>
       {sectionView}
-      {m&&editing&&!selected&&<ResearchStudio key={"studio-"+editing.id} inline brandName={editing.name} brandId={editing.id} tab="brand" enabled={studioEnabled()} video={videoPilot(user.id)}/>}
+      {m&&editing&&!selected&&<ResearchStudio key={"studio-"+editing.id} inline brandName={editing.name} brandId={editing.id}
+        meta={studioGrant} linkedin={ready} receipt={receipt} outcome={typeof query.connection==="string"?query.connection:""} tab="brand" enabled={studioEnabled()} video={videoPilot(user.id)}/>}
       {m&&editing&&study?.result&&study.brandId===editing.id&&<Link href="/research?view=initial" prefetch={false}>ბრენდის პირველი კვლევა →</Link>}
       {m&&mode!=="full"&&<details key={(editing?.id??"new")+(selected?.id??"")} className="portrait-fold" id="profile" open={!editing||!!selected||!!query.issue||query.edit==="1"}>
         <summary>{editing?"პროფილის რედაქტირება":"ახალი ბრენდი"}</summary>

@@ -11,6 +11,7 @@ import { type ChannelStore, type Job } from "../postgres/channel-store"
 import { channelAction } from "./channel-actions"
 import { movieResponse } from "./reel-video"
 import { channelView } from "./channel-view"
+import {studioProof, matchesStudioProof, studioDone, studioLogin} from "../meta/studio-meta"
 
 type Deps={
   db:ChannelStore;store:Pick<FBStorage,"connection">;scope:FBScope;pilot:Pilot
@@ -100,10 +101,12 @@ async function makeDraft(deps:Deps,form:URLSearchParams,igId:string|undefined,st
 }
 
 const choiceCookie="__Host-unda-ig-choice"
-const igChoice=(req:Request)=>{
-  const list=req.headers.get("cookie")?.split(";").map(c=>c.trim()).filter(c=>c.startsWith(choiceCookie+"="))??[]
-  return list.length===1?list[0]!.slice(choiceCookie.length+1):""
+const studioCookie="__Host-unda-ig-research"
+const cookieValue=(req:Request,name:string)=>{
+  const list=req.headers.get("cookie")?.split(";").map(c=>c.trim()).filter(c=>c.startsWith(name+"="))??[]
+  return list.length===1?list[0]!.slice(name.length+1):""
 }
+const cookie=(name:string,value:string,ttl:number)=>name+"="+value+"; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age="+ttl
 
 export async function channelFlow(request:Request,deps:Deps):Promise<Response>{
   const {scope,db,pilot,configId,transport=fetch}=deps
@@ -114,8 +117,18 @@ export async function channelFlow(request:Request,deps:Deps):Promise<Response>{
     (callback?q.has("brand")||request.method!=="GET":pathname!==trialPath||q.get("panel")!=="channels"||q.get("brand")!==brandId)||
     [...q.keys()].some(k=>q.getAll(k).length!==1))return response(null,404)
   const base=metaOrigin+trialPath+"?panel=channels&brand="+encodeURIComponent(brandId)
-  const back=(notice:keyof typeof messages|null,id?:string)=>response(null,303,undefined,
-    base+(notice?"&notice="+notice:"")+(id&&visualUuid(id)?"&id="+id:""))
+  const studioCallback=callback&&matchesStudioProof(cookieValue(request,studioCookie),
+    studioProof(scope,pilot.key,"instagram",pilot.pageId,"callback",q.get("state")??""))
+  const back=(notice:keyof typeof messages|null,id?:string)=>{
+    if(studioCallback){
+      const result=studioDone(notice==="connected"||notice==="cancelled"||notice==="mismatch"||
+        notice==="permissions"||notice==="expired"||notice==="empty"?notice:"failed")
+      result.headers.append("Set-Cookie",cookie(studioCookie,"",0))
+      result.headers.append("Set-Cookie",cookie(choiceCookie,"",0))
+      return result
+    }
+    return response(null,303,undefined,base+(notice?"&notice="+notice:"")+(id&&visualUuid(id)?"&id="+id:""))
+  }
   const fb=await deps.store.connection(scope)
   if(fb&&(fb.page.id!==pilot.pageId||fb.page.businessId!==pilot.graph.businessId))return response(null,403)
   const expected=pilot.instagram?.username??(pilot.pageId==="1549294398259662"?"unda_pro":"")
@@ -142,7 +155,7 @@ export async function channelFlow(request:Request,deps:Deps):Promise<Response>{
         // No account can be inferred from the brand or the first OAuth result.
         // The owner's choice is committed before leaving UNDA, then checked
         // against the exact state, active Page and Page-token identity.
-        const match=/^([a-zA-Z0-9_.]{1,30}):([\w-]{43})$/.exec(igChoice(request))
+        const match=/^([a-zA-Z0-9_.]{1,30}):([\w-]{43})$/.exec(cookieValue(request,choiceCookie))
         if(!match||!validInstagramName(match[1])||
            !timingSafeEqual(Buffer.from(match[2]!),Buffer.from(signedChoice(q.get("state")!,match[1]))))return back("mismatch")
         selected=match[1]
@@ -180,8 +193,10 @@ export async function channelFlow(request:Request,deps:Deps):Promise<Response>{
     const action=form.get("action"),id=form.get("id")??""
     const job=id&&visualUuid(id)?await db.get(id):null
     const token=form.get("csrf")??""
+    const studio=action==="studio"
     const confirmation=action==="approve"||action==="publish"||action==="schedule"||action==="unschedule"
-    if((confirmation&&!job)||!/^[-\w]{43}$/.test(token)||!timingSafeEqual(Buffer.from(token),Buffer.from(csrf(confirmation&&job?job:undefined))))return response(null,403)
+    const expectedToken=studio?studioProof(scope,pilot.key,"instagram",pilot.pageId):csrf(confirmation&&job?job:undefined)
+    if((confirmation&&!job)||!/^[-\w]{43}$/.test(token)||!timingSafeEqual(Buffer.from(token),Buffer.from(expectedToken)))return response(null,403)
     if(action==="disconnect"){await db.disconnect();return back("removed")}
     if(action==="unschedule"&&job?.source_video&&job.schedule_revision)
       return back(await db.schedule(job.id,job.schedule_revision,null)?"unscheduled":"busy",id)
@@ -190,15 +205,15 @@ export async function channelFlow(request:Request,deps:Deps):Promise<Response>{
       await instagram.identity(ig.token,pilot.pageId,expected,ig.account.id)
       return back("verified")
     }
-    if(action==="connect"&&login){
+    if((action==="connect"||studio)&&login){
       const selected=(form.get("username")??"").trim().replace(/^@/,"")
-      if(chooseAccount&&(!validInstagramName(selected)||reservedInstagram(metaPilots(),"",selected)))return back("mismatch")
+      if(chooseAccount&&(!validInstagramName(selected)||reservedInstagram(metaPilots(),"",selected)))return studio?response(null,422):back("mismatch")
       const state=await db.start(pilot.pageId)
       const url=login.loginUrl(state)
       if(new URL(url).origin!=="https://www.facebook.com")return response(null,403)
-      const next=response(null,303,undefined,url)
-      if(chooseAccount)next.headers.set("Set-Cookie",choiceCookie+"="+selected+":"+signedChoice(state,selected)+
-        "; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=600")
+      const next=studio?studioLogin(url,state):response(null,303,undefined,url)
+      if(chooseAccount)next.headers.append("Set-Cookie",cookie(choiceCookie,selected+":"+signedChoice(state,selected),600))
+      if(studio)next.headers.append("Set-Cookie",cookie(studioCookie,studioProof(scope,pilot.key,"instagram",pilot.pageId,"callback",state),600))
       return next
     }
     if(action==="draft"){

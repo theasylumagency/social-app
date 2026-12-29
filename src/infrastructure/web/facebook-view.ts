@@ -159,11 +159,23 @@ footer a{font-size:.875rem;color:var(--muted)}
   .buttons{gap:.5rem .9rem}.buttons>:is(form,.primary,.secondary),.buttons form :is(.primary,.secondary,.remove){width:100%}
 }
 @media(forced-colors:active){.primary,.secondary,.remove,nav a[aria-current]{border:1px solid ButtonText}}
+.research main{max-width:56rem}
+.research header>span{color:var(--muted);font-size:.92rem}
+.research .tag{margin-bottom:1rem}
+.research h1{margin-bottom:1rem}
+.research main>section{
+  border:1px solid #354741;border-radius:1rem;margin:1.4rem 0 .8rem;
+  background:linear-gradient(115deg,#20322d,#181f1e);padding:clamp(1rem,4vw,2rem)
+}
+.research .account{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(15rem,100%),1fr));gap:.8rem 1.5rem}
+.research .account bdi{display:block;font-size:1.24rem}
+.research .primary{background:#c2f3e2;color:#102d25;border-radius:.55rem}
+@media(max-width:36rem){.research button{width:100%}}
 `
 
 // No client scripts or tracking. All user and provider strings cross an HTML
 // boundary explicitly. Credentials, raw image bytes and Page grants stay server-side.
-export function facebookHtml(view: FBScreen): string {
+export function facebookHtml(view: FBScreen,studio=false): string {
   const { tab, review, page, post } = view
   const path = review ? "/api/meta/review" : "/api/meta/trial"
   const canAct = view.path === path && Boolean(view.csrf) && !(review && view.brandRoute)
@@ -468,11 +480,11 @@ ${esc(body)}</textarea>
       case "select": {
         if (!view.key || !view.pages?.length) return [t("გვერდი ვერ ვიპოვეთ", "No eligible Page found"), expired]
         const choices = view.pages.map(p =>
-          `<section>${account(p)}${submit("select", t("ამ გვერდის დაკავშირება", "Connect this Page"), hidden("key", view.key!) + hidden("pageId",p.id) + (view.pageProof ? hidden("pageProof",view.pageProof(p)) : ""))}</section>`).join("")
+          `<section>${account(p)}${submit("select", studio?"გვერდის დაკავშირება და კვლევაზე დაბრუნება":t("ამ გვერდის დაკავშირება", "Connect this Page"), hidden("key", view.key!) + hidden("pageId",p.id) + (view.pageProof ? hidden("pageProof",view.pageProof(p)) : ""))}</section>`).join("")
         return [t("რომელი გვერდი დავაკავშიროთ?", "Which Page do you want to connect?"),
           `<p>${t("დაკავშირებისას UNDA შეინახავს გვერდზე წვდომის მონაცემებს დაშიფრულად. არაფერი გამოქვეყნდება.",
             "UNDA will store encrypted Page credentials when you connect. Nothing will be published.")}</p>
-          ${choices}${submit("cancel",t("გაუქმება","Cancel"),hidden("key",view.key),"")}`]
+          ${choices}${submit("cancel",studio?"დაკავშირების გაუქმება და კვლევაზე დაბრუნება":t("გაუქმება","Cancel"),hidden("key",view.key),"")}`]
       }
       case "disconnect":
         if (!page) return [tabs.connections,expired]
@@ -507,13 +519,14 @@ ${esc(body)}</textarea>
   const [title,body] = render()
   const headerAction = review
     ? '<form method="post" action="/beta/logout"><button type="submit">Sign out</button></form>'
+    : studio ? '<span>ბრენდის კვლევა</span>'
     : `<a href="/cabinet?tab=connections${appendBrand}">კაბინეტში დაბრუნება</a>`
   return `<!doctype html><html lang="${review?"en":"ka"}"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="referrer" content="same-origin"><meta name="robots" content="noindex,nofollow">
     <title>${title} · UNDA Social</title><style>${css}</style></head>
-    <body><header>${brand}${headerAction}</header>
-    <main><div class="tag">Facebook${!review&&view.brandName?" · "+esc(view.brandName):""}</div><nav aria-label="${t("Facebook-ის მართვა","Facebook workspace")}">${nav}</nav>
+    <body${studio?' class="research"':""}><header>${brand}${headerAction}</header>
+    <main><div class="tag">Facebook${!review&&view.brandName?" · "+esc(view.brandName):""}</div>${studio?"":`<nav aria-label="${t("Facebook-ის მართვა","Facebook workspace")}">${nav}</nav>`}
     <h1>${title}</h1>
     ${view.notice ? `<aside role="status" class="good">${esc(view.notice)}</aside>` : ""}
     ${view.error ? `<aside role="alert" class="bad">${esc(view.error)}</aside>` : ""}

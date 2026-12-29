@@ -5,6 +5,7 @@ import { load } from "cheerio"
 import sharp from "sharp"
 import { createFacebook, type FacebookPage } from "../src/infrastructure/meta/facebook"
 import type { FBConnection, FBPhoto, FBPost, FBScope, FBStorage } from "../src/infrastructure/meta/facebook-types"
+import { studioMeta } from "../src/infrastructure/meta/studio-meta"
 import { facebookFlow } from "../src/infrastructure/web/facebook-flow"
 
 const origin = "https://app.unda.pro"
@@ -1009,4 +1010,44 @@ test("Story: explicit rejection keeps the Story form and never substitutes a fee
   assert.equal(f.posts.get(id)?.status,"rejected")
   assert.equal((await f.request(f.path,confirm)).status,409)
   assert.equal(f.writes.length,2)
+})
+
+test("paid research opens Facebook directly, requires page confirmation and returns to the same study",async()=>{
+  for(const next of ["cancel","select","deny"]){
+    const f=fixture(false,"study:page")
+    const {ownerId,brandId,sessionId}=f.scope
+    const pilot={ownerId,brandId,key:f.deps.key,pageId:f.page.id,graph:{
+      appId:"112",appSecret,configId:"664",businessId:f.page.businessId,version:"v27.0",redirectUri:origin+callback}}
+    const {facebook:{url,csrf}}=studioMeta(pilot,sessionId)
+    assert.equal(url,f.path)
+    const body=(proof=csrf)=>new URLSearchParams({action:"studio",csrf:proof})
+    assert.equal((await f.request(url,body(),"https://other.test")).status,403)
+    assert.equal((await f.request(url,body(studioMeta(pilot,"another").facebook.csrf))).status,403)
+    assert.equal((await f.request(url,body(studioMeta({...pilot,brandId:"sibling"},sessionId).facebook.csrf))).status,403)
+    assert.equal((await f.request(url,new URLSearchParams({action:"start",csrf}))).status,403)
+    assert.equal(f.calls.length,0)
+    const res=await f.request(url,body())
+    assert.equal(res.status,200)
+    assert.match(res.headers.get("cache-control")??"",/no-store/)
+    const login=new URL((await res.json()).url)
+    assert.equal(login.origin,"https://www.facebook.com")
+    assert.equal(login.searchParams.get("redirect_uri"),origin+callback)
+    const result=await f.request(callback+"?state="+login.searchParams.get("state")+
+      (next==="deny"?"&error=access_denied":"&code="+code))
+    assert.equal(await f.store.connection(f.scope),null)
+    const back=origin+"/cabinet?tab=brand&connection="
+    if(next==="deny"){
+      assert.equal(result.headers.get("location"),back+"cancelled")
+      continue
+    }
+    const choice=await f.html(result.headers.get("location")!)
+    assert.match(choice,/კვლევაზე დაბრუნება/)
+    assert.doesNotMatch(choice,/პოსტის მომზადება/)
+    assert.equal(await f.store.connection(f.scope),null)
+    const done=await f.request(url,fields(choice,next))
+    assert.equal(done.status,303)
+    assert.equal(done.headers.get("location"),back+(next==="cancel"?"cancelled":"connected"))
+    assert.equal((await f.store.connection(f.scope))?.page.id,next==="select"?f.page.id:undefined)
+    assert.equal(f.writes.length,0)
+  }
 })
