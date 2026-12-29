@@ -20,13 +20,15 @@ export class SocialConnectionService {
   constructor(private readonly store: SocialConnectionFlowStore,
     private readonly providers: SocialProviderRegistry<SocialConnectionProvider>,
     private readonly cipher: ConnectionContextCipher, private readonly origin: string,
-    private readonly sessionId: string) {
+    private readonly sessionId: string,
+    private readonly allowChannel: (channel: SocialConnectionChannel) => boolean = () => true) {
     if (!sessionId) throw new ConnectionFlowError("invalidFlow")
   }
 
   async begin(ownerId: string, brandId: string, channel: SocialConnectionChannel, targetAccountId: string | null = null) {
     if (!["facebook", "instagram", "linkedin"].includes(channel) || !brandId || brandId.length > 160
       || (targetAccountId !== null && (!targetAccountId || targetAccountId.length > 160))) throw new ConnectionFlowError("invalidFlow")
+    if (!this.allowChannel(channel)) throw new ConnectionFlowError("invalidFlow")
     const prepared = await this.store.transaction(ownerId, { brandId }, async (session) => {
       const target = targetAccountId ? await session.accounts.resolveAccount(session.scope, targetAccountId as SocialPublishingAccountId) : null
       if (targetAccountId && (!target || target.binding.channel !== channel || target.binding.provider !== "zernio")) {
@@ -101,7 +103,7 @@ export class SocialConnectionService {
   }
 
   private live(intent: ConnectionIntent | null, step: ConnectionIntent["step"]): asserts intent is ConnectionIntent {
-    if (!intent) throw new ConnectionFlowError("invalidFlow")
+    if (!intent || !this.allowChannel(intent.channel)) throw new ConnectionFlowError("invalidFlow")
     if (intent.expiresAt.getTime() <= Date.now()) throw new ConnectionFlowError("expired")
     if (intent.consumedAt || intent.step !== step) throw new ConnectionFlowError("invalidFlow")
   }

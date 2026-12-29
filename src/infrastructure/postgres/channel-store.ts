@@ -67,7 +67,7 @@ export class ChannelStore {
   private receipt:Buffer|null=null
   private dispatch:{id:string;revision:string}|null=null
 
-  constructor(private readonly pool:Pool,key:string,scope:FBScope){
+  constructor(private readonly pool:Pool,key:string,scope:FBScope,private readonly exclusive=false){
     this.cipher=createConnectionContextCipher(key)
     this.scope={...scope}
     this.ids=[scope.ownerId,scope.brandId]
@@ -166,6 +166,17 @@ export class ChannelStore {
     const pinned={pageId,id,username,accountType}
     const ok=await this.run(async(db,page)=>{
       if(page!==pageId)return false
+      if(this.exclusive){
+        await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",["direct.instagram:"+id])
+        const conflict=await db.query(`SELECT 1 FROM ig_trial_connections WHERE
+          (account->>'id'=$3 AND (owner_id<>$1 OR brand_id<>$2))
+          OR (brand_id=$2 AND (owner_id<>$1 OR account->>'id'<>$3))
+          UNION ALL SELECT 1 FROM social_publishing_accounts a JOIN social_provider_account_bindings b
+          ON b.publishing_account_id=a.id AND b.brand_id=a.brand_id AND b.channel=a.channel
+          WHERE a.channel='instagram' AND a.native_account_ref=$3 AND a.brand_id<>$2
+          AND b.binding_status='active' AND b.connection_status='connected' LIMIT 1`,[...this.ids,id])
+        if(conflict.rowCount)return false
+      }
       const claim=await db.query(`DELETE FROM ig_trial_attempts WHERE owner_id=$1 AND brand_id=$2 AND session_id=$3
         AND page_id=$4 AND state_hash=$5 AND created_at>clock_timestamp()-interval '10 minutes'`,
         [...this.ids,this.scope.sessionId,pageId,receipt])

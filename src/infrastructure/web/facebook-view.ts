@@ -452,6 +452,7 @@ ${esc(body)}</textarea>
         return [t("გვერდი დაკავშირებულია", "Facebook Page connected"),
           `${account(page)}<p>${t("მოამზადე პოსტი და გამოქვეყნებამდე გადაამოწმე მისი ტექსტი, ფოტო და გვერდი.", "Prepare a post, then review its text, photo and destination before publishing.")}</p>
           ${view.canPublish ? "" : cannotPublish}
+          ${!review&&view.brandRoute&&view.brandName?`<div class="buttons"><a class="secondary" href="/api/meta/trial?panel=channels${appendBrand}#instagram">Instagram-ის კავშირი →</a></div>`:""}
           <div class="buttons">${goPosts}${link("results", tabs.results)}</div>
           <section>${details}<div class="buttons">${submit("start", t("კავშირის განახლება", "Renew access"), "", "secondary")}
           ${link("disconnect", t("გვერდის გათიშვა", "Disconnect Page"), "danger")}</div></section>`]
@@ -467,7 +468,7 @@ ${esc(body)}</textarea>
       case "select": {
         if (!view.key || !view.pages?.length) return [t("გვერდი ვერ ვიპოვეთ", "No eligible Page found"), expired]
         const choices = view.pages.map(p =>
-          `<section>${account(p)}${submit("select", t("ამ გვერდის დაკავშირება", "Connect this Page"), hidden("key", view.key!) + hidden("pageId",p.id))}</section>`).join("")
+          `<section>${account(p)}${submit("select", t("ამ გვერდის დაკავშირება", "Connect this Page"), hidden("key", view.key!) + hidden("pageId",p.id) + (view.pageProof ? hidden("pageProof",view.pageProof(p)) : ""))}</section>`).join("")
         return [t("რომელი გვერდი დავაკავშიროთ?", "Which Page do you want to connect?"),
           `<p>${t("დაკავშირებისას UNDA შეინახავს გვერდზე წვდომის მონაცემებს დაშიფრულად. არაფერი გამოქვეყნდება.",
             "UNDA will store encrypted Page credentials when you connect. Nothing will be published.")}</p>
@@ -512,7 +513,7 @@ ${esc(body)}</textarea>
     <meta name="referrer" content="same-origin"><meta name="robots" content="noindex,nofollow">
     <title>${title} · UNDA Social</title><style>${css}</style></head>
     <body><header>${brand}${headerAction}</header>
-    <main><div class="tag">Facebook</div><nav aria-label="${t("Facebook-ის მართვა","Facebook workspace")}">${nav}</nav>
+    <main><div class="tag">Facebook${!review&&view.brandName?" · "+esc(view.brandName):""}</div><nav aria-label="${t("Facebook-ის მართვა","Facebook workspace")}">${nav}</nav>
     <h1>${title}</h1>
     ${view.notice ? `<aside role="status" class="good">${esc(view.notice)}</aside>` : ""}
     ${view.error ? `<aside role="alert" class="bad">${esc(view.error)}</aside>` : ""}

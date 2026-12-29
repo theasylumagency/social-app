@@ -70,3 +70,7 @@
   .social-active .social-identity{flex-basis:calc(100% - 56px)}
   .social-start li{gap:10px}
 }
+.social-grid .social-start > :last-child { margin-top:auto }
+.social-grid .social-start > a.social-primary { text-decoration:none }
+.social-grid .social-start > [role=status] { color:var(--social-muted) }
+.social-grid:empty { display:none }

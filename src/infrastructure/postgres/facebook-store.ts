@@ -98,7 +98,7 @@ export class FacebookStore implements FBStorage {
   private readonly exchanges = new WeakMap<FBScope,Buffer>()
   private readonly bindings = new WeakMap<FBScope,Buffer>()
 
-  constructor(private readonly pool:Pool,key:string) {
+  constructor(private readonly pool:Pool,key:string,private readonly exclusive=false) {
     this.cipher=createConnectionContextCipher(key)
   }
 
@@ -224,7 +224,19 @@ export class FacebookStore implements FBStorage {
     if(!hash||!credential(token)||!numeric(p.id)||!numeric(p.businessId)||
       ![p.name,p.businessName].every(v=>typeof v==="string"&&v.trim()&&v.length<=500&&!v.includes("\0")))throw fail()
     const page={id:p.id,name:p.name,businessId:p.businessId,businessName:p.businessName}
-    const ok=await this.run(s,async(db,space)=>{
+    const ok=await this.run(s,async(db,space,current)=>{
+      if(this.exclusive){
+        // Only renew the original destination. A switch requires disconnect.
+        if(current&&(current.id!==p.id||current.businessId!==p.businessId))return false
+        await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",["direct.facebook:"+p.id])
+        const conflict=await db.query(`SELECT 1 FROM facebook_spaces WHERE space<>$1 AND page->>'id'=$2
+          AND (expires_at IS NULL OR expires_at>clock_timestamp())
+          UNION ALL SELECT 1 FROM social_publishing_accounts a JOIN social_provider_account_bindings b
+          ON b.publishing_account_id=a.id AND b.brand_id=a.brand_id AND b.channel=a.channel
+          WHERE a.channel='facebook' AND a.native_account_ref=$2 AND a.brand_id IS DISTINCT FROM $3
+          AND b.binding_status='active' AND b.connection_status='connected' LIMIT 1`,[space,p.id,s.review?null:s.brandId])
+        if(conflict.rowCount)return false
+      }
       const receipt=await db.query(`SELECT 1 FROM facebook_authorizations WHERE space=$1 AND session_hash=$2
         AND state_hash=$3 AND phase='binding' AND expires_at>clock_timestamp() FOR UPDATE`,[space,digest(s.sessionId),hash])
       if(!receipt.rowCount)return false

@@ -41,7 +41,7 @@ export interface FBStorage {
 }
 export type FBScreen = {
   review:boolean; path:string; tab:"connections"|"posts"|"results"|"select"|"login"|"preview"|"disconnect"|"edit"; csrf:string;
-  brandRoute?:string
+  brandName?:string; brandRoute?:string; pageProof?:(page:FacebookPage)=>string
   page:FacebookPage|null; posts:FBPost[]; post?:FBPost; loginUrl?:string; pages?:FacebookPage[]; key?:string;
   carousel?:boolean; story?:boolean; visuals?:FBVisual[]; when?:string
   notice?:string; error?:string; seed?:string; canPublish:boolean

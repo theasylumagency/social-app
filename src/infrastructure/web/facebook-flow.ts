@@ -7,7 +7,7 @@ import { facebookHtml } from "./facebook-view"
 
 type Deps = {
   scope:FBScope; assets:FacebookScope; store:FBStorage; graph:ReturnType<typeof createFacebook>
-  brandRoute?:string; excluded?:{businessId:string;pageId:string}[]
+  brandName?:string; brandRoute?:string; excluded?:{businessId:string;pageId:string}[]
   key:string; canPublish:boolean; seed?:()=>Promise<string>
   visuals?:()=>Promise<FBVisual[]>; asset?:(id:string)=>Promise<FBPhoto|null>
 }
@@ -110,7 +110,11 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
     .update(JSON.stringify(["fb.form.v1",scope.sessionId,scope.ownerId,scope.brandId,review,...purpose])).digest("base64url")
   const redirect=(suffix="")=>response(null,303,undefined,path+suffix+
     (brandRoute?(suffix?"&":"?")+"brand="+encodeURIComponent(brandRoute):""))
-  const allowed=(p:FacebookPage)=>review?p.businessId!==assets.businessId&&p.id!==assets.pageId&&
+  const choosing=assets.choosing===true
+  if(choosing&&(review||!canPublish||!brandRoute||assets.businessId||assets.pageId||!deps.excluded?.length))return response(null,403)
+  const proof=(key:string,p:FacebookPage)=>csrf("page",key,p.businessId,p.businessName,p.id,p.name)
+  const allowed=(p:FacebookPage)=>choosing?!deps.excluded!.some(asset=>asset.pageId===p.id):
+    review?p.businessId!==assets.businessId&&p.id!==assets.pageId&&
     !deps.excluded?.some(asset=>p.businessId===asset.businessId||p.id===asset.pageId):
     p.businessId===assets.businessId&&p.id===assets.pageId
   const postsForScope=async()=>(await store.list(scope)).filter(post=>allowed(post.page))
@@ -142,7 +146,7 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
   let page:FacebookPage|null=null
   function render(tab:FBScreen["tab"],extra:Partial<FBScreen>={},status=200){
     const notice=q.get("notice")??""
-    return response(facebookHtml({review,path,tab,csrf:csrf(),page,posts:[],canPublish,...(brandRoute?{brandRoute}:{}),
+    return response(facebookHtml({review,path,tab,csrf:csrf(),page,posts:[],canPublish,...(!review&&deps.brandName?{brandName:deps.brandName}:{}),...(brandRoute?{brandRoute}:{}),
       ...(Object.hasOwn(notices,notice)
         ? (notice==="storyRejected"||notice==="storyUncertain")?{error:notices[notice]!}:{notice:notices[notice]!}
         :{}),...extra}),status)
@@ -191,7 +195,8 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
     if(request.method!=="GET"&&request.method!=="POST")return response(null,405)
     stage="connection"
     const c=await store.connection(scope)
-    if(c&&!allowed(c.page))return response(null,403)
+    if(c&&(choosing||!allowed(c.page)))return response(null,403)
+    if(choosing&&request.method==="GET"&&q.get("tab")!=="select")return render("connections")
     page=c?.page??null
     if(request.method==="GET"){
       if(q.has("card")){
@@ -214,7 +219,7 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
         const data=await graph.discoverWithPermissions(token,assets)
         const pages=data.pages.filter(p=>allowed(p)&&(!page||(page.id===p.id&&page.businessId===p.businessId)))
         if(!pages.length)throw new FacebookError("empty")
-        return render("select",{pages,key:choice})
+        return render("select",{pages,key:choice,...(choosing?{pageProof:(p:FacebookPage)=>proof(choice,p)}:{})})
       }
       if(tab==="posts"||tab==="results"){
         const posts=await postsForScope()
@@ -263,9 +268,10 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
         stage="confirm"
         const selected=(await graph.discover(token,assets)).find(p=>p.id===pageId&&allowed(p))
         if(!selected||(page&&(page.id!==selected.id||page.businessId!==selected.businessId)))return stale()
+        if(choosing&&!equal(field("pageProof"),proof(choice,selected)))return stale()
         stage="connect"
         const binding=await graph.connect(token,selected,assets)
-        if(!allowed(binding.page)||binding.page.id!==pageId)return stale()
+        if(!allowed(binding.page)||binding.page.id!==pageId||binding.page.businessId!==selected.businessId)return stale()
         stage="bind"
         await store.bind(scope,{page:binding.page,token:binding.token})
         suffix=binding.readInsights?(page?"?notice=renewed":""):"?notice=limited"

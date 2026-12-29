@@ -9,9 +9,9 @@ import { connectionNotice } from "../../application/social-connections/connectio
 import { Icon } from "./icons"
 
 type Channel = ConnectionAccountView["channel"]
-const networks = ["facebook", "instagram", "linkedin"] as const
 const networkTitle = { facebook: "Facebook გვერდი", instagram: "Instagram ანგარიში", linkedin: "LinkedIn პროფილი ან გვერდი" }
 type Props = {
+  directFacebook?: {name:string;href:string}|null
   directInstagram?: {username:string;connected:boolean;href:string}|null
   brandId: string
   brandName?: string
@@ -27,30 +27,34 @@ function NetworkIcon({ channel }: { channel: Channel }) {
   return <span className={"social-icon social-" + channel}><Icon name={channel}/></span>
 }
 
-function StartCard({ channel, busy, disabled, onStart }: {
-  channel: Channel; busy: boolean; disabled: boolean; onStart: () => void
-}) {
-  const facebook = channel === "facebook"
-  return <section className="social-card social-start">
-    <header><NetworkIcon channel={channel}/><h2>{networkTitle[channel]}</h2></header>
-    {channel === "linkedin" ? <ol>
-      <li>შედი LinkedIn-ში შენი პირადი პროფილით. კომპანიის გვერდის დასაკავშირებლად მისი მართვის უფლება უნდა გქონდეს.</li>
-      <li>გაეცანი მოთხოვნილ ნებართვებს და დაადასტურე წვდომა.</li>
-      <li>თუ რამდენიმე არჩევანი გაქვს, UNDA-ში მონიშნე კომპანიის გვერდი ან პირადი პროფილი, სადაც პოსტები უნდა გამოქვეყნდეს.</li>
-    </ol> : facebook ? <ol>
-      <li>გადახვალ Facebook-ის ავტორიზაციის გვერდზე. შედი იმ პროფილით, რომლითაც გვერდს მართავ.</li>
-      <li>მონიშნე ბრენდის გვერდი. თუ გვერდი Meta-ს ბიზნესპორტფელშია, აირჩიე შესაბამისი ბიზნესიც. გაეცანი ნებართვებს და დაადასტურე წვდომა.</li>
-      <li>UNDA-ში დაბრუნებისას დაადასტურე, რომელი გვერდი დავაკავშიროთ.</li>
-    </ol> : <ol>
-      <li>გადახვალ Instagram-ის ავტორიზაციის გვერდზე. შედი ბრენდის პროფესიული ანგარიშით.</li>
-      <li>გადაამოწმე ანგარიშის სახელი, გაეცანი მოთხოვნილ ნებართვებს და დაადასტურე წვდომა.</li>
-      <li>UNDA-ში დაბრუნებისას ნახავ კავშირის სტატუსს.</li>
-    </ol>}
-    <button className="social-primary" type="button" onClick={onStart} disabled={disabled} aria-busy={busy}>
-      {busy ? "გადაგიყვანთ…" : facebook ? "Facebook-ზე გადასვლა" : channel === "linkedin" ? "LinkedIn-ზე გადასვლა" : "Instagram-ზე გადასვლა"}
-      {!busy&&<span aria-hidden="true">↗</span>}
-    </button>
-  </section>
+export function ConnectionChoices({ directFacebook:fb, directInstagram:ig, accounts, available, busy, disabled, onLinkedIn }:
+  Pick<Props,"directFacebook"|"directInstagram"|"accounts"|"available"> & {busy:boolean; disabled:boolean; onLinkedIn:()=>void}) {
+  const legacy=(channel:Channel)=>accounts.some(a=>a.connected&&a.channel===channel)
+  const linkedIn=!legacy("linkedin")
+  return <div className="social-grid">
+    {(!legacy("facebook")||fb?.name)&&<section className="social-card social-start">
+      <header><NetworkIcon channel="facebook"/><h2>Facebook გვერდი</h2></header>
+      {fb?.name?<><strong>{fb.name}</strong><span className="social-success">დაკავშირებულია</span></>:
+        <p>შედი Facebook-ზე იმ პროფილით, რომლითაც გვერდს მართავ. აირჩიე ბიზნესპორტფელი და დაადასტურე ბრენდის გვერდი.</p>}
+      {fb?<a className="social-primary" href={fb.href}>{fb.name?"Facebook-ის კავშირის მართვა":"Facebook-ის დაკავშირება"} →</a>:
+        <p role="status">Facebook-ის პირდაპირი კავშირი ამ ბრენდისთვის ჯერ მიუწვდომელია.</p>}
+    </section>}
+    {(!legacy("instagram")||ig?.connected)&&<section className="social-card social-start">
+      <header><NetworkIcon channel="instagram"/><h2>Instagram ანგარიში</h2></header>
+      {ig?.connected?<><strong>@{ig.username}</strong><span className="social-success">დაკავშირებულია</span></>:
+        <p>დააკავშირე ბრენდის Facebook გვერდზე მიბმული პროფესიული Instagram ანგარიში{ig?.username?" @"+ig.username:""}. Instagram-ის ნებართვას ცალკე დაადასტურებ.</p>}
+      {!ig?<p role="status">Instagram-ის პირდაპირი კავშირი ამ ბრენდისთვის ჯერ მიუწვდომელია.</p>:
+        fb?.name?<a className="social-primary" href={ig.href}>{ig.connected?"Instagram-ის კავშირის მართვა":"Instagram-ის დაკავშირება"} →</a>:
+        <p>ჯერ დააკავშირე Facebook გვერდი.</p>}
+    </section>}
+    {linkedIn&&<section className="social-card social-start">
+      <header><NetworkIcon channel="linkedin"/><h2>LinkedIn პროფილი ან გვერდი</h2></header>
+      <p>შედი პირადი პროფილით. აირჩიე შენი პროფილი ან კომპანიის გვერდი, რომლის მართვის უფლებაც გაქვს.</p>
+      {available?<button className="social-primary" type="button" onClick={onLinkedIn} disabled={disabled} aria-busy={busy}>
+        {busy?"გადაგიყვანთ…":"LinkedIn-ის დაკავშირება ↗"}
+      </button>:<p role="status">LinkedIn-ის დაკავშირება დროებით მიუწვდომელია.</p>}
+    </section>}
+  </div>
 }
 
 function ActiveCard({ account, brandName, disabled, busy, onDisconnect }: {
@@ -63,12 +67,13 @@ function ActiveCard({ account, brandName, disabled, busy, onDisconnect }: {
       <NetworkIcon channel={account.channel}/>
       <div className="social-identity">
         <span>{account.linkedInKind==="organization"?"LinkedIn კომპანიის გვერდი":
-          account.linkedInKind==="member"?"LinkedIn პირადი პროფილი":networkTitle[account.channel]}</span>
+          account.linkedInKind==="member"?"LinkedIn პირადი პროფილი":networkTitle[account.channel]}{account.channel!=="linkedin"&&" · წინა კავშირი"}</span>
         <h2>{account.name}</h2>
       </div>
       <span className="social-success"><Icon name="check"/>დაკავშირებულია</span>
     </header>
-    <p>{brandName ? <>ბრენდი „{brandName}“</> : "შენი ბრენდი"} ამ {account.channel==="facebook"?"გვერდს":"ანგარიშს"} უკვე დაუკავშირდა. დამატებითი დადასტურება აღარ გჭირდება.</p>
+    {account.channel==="linkedin"?<p>{brandName ? <>ბრენდი „{brandName}“</> : "შენი ბრენდი"} უკვე დაუკავშირდა ამ ანგარიშს.</p>:
+      <p>ეს კავშირი Zernio-ს მეშვეობით მუშაობს. Meta-სთან პირდაპირ დასაკავშირებლად ჯერ გადაამოწმე დაგეგმილი პოსტები. ძველი კავშირის გათიშვის შემდეგ აქ ახალი კავშირის შექმნას შეძლებ.</p>}
     <details className="social-manage">
       <summary>კავშირის მართვა</summary>
       <div className="social-settings">
@@ -83,7 +88,7 @@ function ActiveCard({ account, brandName, disabled, busy, onDisconnect }: {
     </details>
     <dialog ref={dialog} className="social-dialog" aria-labelledby={title} aria-describedby={title+"-copy"}>
       <h3 id={title}>გავთიშოთ „{account.name}“?</h3>
-      <p id={title+"-copy"}>UNDA დაკარგავს ამ ანგარიშზე წვდომას. შენახული ჩანაწერები და კავშირის ისტორია შენთან დარჩება.</p>
+      <p id={title+"-copy"}>გაითიშება მხოლოდ ეს კავშირი. შენახული ჩანაწერები და კავშირის ისტორია შენთან დარჩება.</p>
       <div className="social-actions">
         <button type="button" className="social-primary" onClick={()=>dialog.current?.close()}>კავშირის დატოვება</button>
         <button type="button" className="social-danger" disabled={disabled} onClick={()=>{dialog.current?.close();onDisconnect()}}>დიახ, გათიშე</button>
@@ -92,14 +97,13 @@ function ActiveCard({ account, brandName, disabled, busy, onDisconnect }: {
   </section>
 }
 
-export function ConnectionsClient({ directInstagram, brandId, brandName, accounts, available, canStart=true, intentId, outcome, home="/workspace/connections" }: Props) {
+export function ConnectionsClient({ directFacebook, directInstagram, brandId, brandName, accounts, available, canStart=true, intentId, outcome, home="/workspace/connections" }: Props) {
   const router = useRouter()
   const [starting, setStarting] = useState<Channel|null>(null)
   const [disconnecting, setDisconnecting] = useState<string|null>(null)
   const [message, setMessage] = useState(connectionNotice(outcome) ?? (outcome==="failed"?"კავშირი ვერ დადასტურდა. სცადე თავიდან და გადაამოწმე, რომელ ანგარიშს აძლევ წვდომას.":""))
   const active = accounts.filter(a=>a.connected)
-  const ig=active.some(a=>a.channel==="instagram")?null:directInstagram
-  const choices = networks.filter(c=>!(ig&&c==="instagram")&&!active.some(a=>a.channel===c))
+  const offerLinkedIn=canStart&&!active.some(a=>a.channel==="linkedin")
   const disabled = !available || !!starting || !!disconnecting
   useEffect(()=>{
     // Coming back with the browser Back button may restore the pre-redirect UI.
@@ -108,12 +112,12 @@ export function ConnectionsClient({ directInstagram, brandId, brandName, account
     return ()=>window.removeEventListener("pageshow",resume)
   },[router])
 
-  async function start(channel:Channel) {
-    if(disabled||!canStart)return
-    setStarting(channel)
+  async function startLinkedIn() {
+    if(disabled||!offerLinkedIn)return
+    setStarting("linkedin")
     setMessage("")
     try {
-      const response=await fetch("/api/social/connections/"+channel,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({brandId})})
+      const response=await fetch("/api/social/connections/linkedin",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({brandId})})
       const result=await response.json()
       if(response.ok && result.connected===true) {
         window.location.replace(home+(home.includes("?")?"&":"?")+"connection=connected")
@@ -153,27 +157,13 @@ export function ConnectionsClient({ directInstagram, brandId, brandName, account
   return <div className="social-flow">
     {message&&<p role="alert" className="social-alert">{message}</p>}
     {active.map(a=><ActiveCard key={a.id} account={a} brandName={brandName} disabled={disabled} busy={disconnecting===a.id} onDisconnect={()=>void disconnect(a)}/>)}
-    {ig&&<section className={"social-card "+(ig.connected?"social-active":"social-start")}>
-      <header><NetworkIcon channel="instagram"/><div className="social-identity">
-        <span>Instagram ანგარიში</span><h2>@{ig.username}</h2></div>
-        {ig.connected&&<span className="social-success"><Icon name="check"/>დაკავშირებულია</span>}
-      </header>
-      <p>{ig.connected?<>ბრენდს „{brandName}“ ეს ანგარიში პირდაპირ უკავშირდება.</>:
-        <>ბრენდისთვის „{brandName}“ დააკავშირე @{ig.username}. Meta-ში აირჩიე მხოლოდ ამ ბრენდის Facebook-გვერდი და Instagram-ანგარიში.</>}</p>
-      <div className="social-actions"><a href={ig.href}>{ig.connected?"Instagram-ის კავშირის მართვა":"Instagram-ის დაკავშირება"} →</a></div>
-    </section>}
-    {!available&&<p className="social-alert" role="status">კავშირების მართვა დროებით მიუწვდომელია. სცადე მოგვიანებით.</p>}
-    {canStart&&choices.length>0&&<>
-      {!active.length&&!ig&&<p className="social-intro">აირჩიე, რომელი ქსელით დაიწყებ. სხვა ქსელების დამატება მოგვიანებითაც შეგიძლია.</p>}
-      <div className="social-grid">
-        {choices.map(channel=><StartCard key={channel} channel={channel} disabled={disabled} busy={starting===channel} onStart={()=>void start(channel)}/>)}
-      </div>
-    </>}
+    {canStart&&<ConnectionChoices directFacebook={directFacebook??null} directInstagram={directInstagram??null}
+      accounts={accounts} available={available} disabled={disabled} busy={starting==="linkedin"} onLinkedIn={()=>void startLinkedIn()}/>}
     <div className="social-foot"><Icon name="info"/><div>
       <p>დაკავშირებისას არაფერი გამოქვეყნდება. <Link href="/privacy">როგორ ვიყენებთ მონაცემებს</Link></p>
-      {canStart&&choices.length>0&&<details className="social-provider">
-        <summary>რატომ შეიძლება გამოჩნდეს სხვა სახელი ავტორიზაციისას?</summary>
-        <p>UNDA სოციალური ანგარიშების დასაკავშირებლად იყენებს სერვისს სახელად Zernio. ამიტომ Facebook-მა, Instagram-მა ან LinkedIn-მა შეიძლება ნებართვა ამ სახელით მოგთხოვოს. სანამ წვდომას დაადასტურებ, გადაამოწმე არჩეული ანგარიში და ნებართვები.</p>
+      {offerLinkedIn&&available&&<details className="social-provider">
+        <summary>რატომ ჩანს სხვა სახელი LinkedIn-ის დაკავშირებისას?</summary>
+        <p>LinkedIn-ს Zernio-ს დახმარებით ვუკავშირდებით. Facebook-სა და Instagram-ს პირდაპირ Meta-ს მეშვეობით დააკავშირებ. სანამ წვდომას დაადასტურებ, გადაამოწმე არჩეული ანგარიში და ნებართვები.</p>
       </details>}
     </div></div>
   </div>

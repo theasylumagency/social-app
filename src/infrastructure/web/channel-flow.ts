@@ -1,7 +1,8 @@
 import { createHmac, timingSafeEqual } from "node:crypto"
 import sharp from "sharp"
 import { visualUuid } from "../../application/visuals/input"
-import { type Pilot, metaOrigin, callbackPath, trialPath } from "../meta/pilot"
+import { reservedInstagram, validInstagramName } from "../meta/channel-config"
+import { type Pilot, metaOrigin, callbackPath, trialPath, metaPilots } from "../meta/pilot"
 import { createFacebook } from "../meta/facebook"
 import { facebookReelProvider } from "../meta/facebook-reel"
 import type { FBStorage, FBPhoto, FBScope, FBVisual } from "../meta/facebook-types"
@@ -98,6 +99,12 @@ async function makeDraft(deps:Deps,form:URLSearchParams,igId:string|undefined,st
   return deps.db.draft({channel,kind,caption,source_reel,destination_id,label:channel==="facebook"?pageName:"@"+expected,images})
 }
 
+const choiceCookie="__Host-unda-ig-choice"
+const igChoice=(req:Request)=>{
+  const list=req.headers.get("cookie")?.split(";").map(c=>c.trim()).filter(c=>c.startsWith(choiceCookie+"="))??[]
+  return list.length===1?list[0]!.slice(choiceCookie.length+1):""
+}
+
 export async function channelFlow(request:Request,deps:Deps):Promise<Response>{
   const {scope,db,pilot,configId,transport=fetch}=deps
   const {brandId,ownerId,sessionId}=scope
@@ -112,7 +119,8 @@ export async function channelFlow(request:Request,deps:Deps):Promise<Response>{
   const fb=await deps.store.connection(scope)
   if(fb&&(fb.page.id!==pilot.pageId||fb.page.businessId!==pilot.graph.businessId))return response(null,403)
   const expected=pilot.instagram?.username??(pilot.pageId==="1549294398259662"?"unda_pro":"")
-  const available=!!expected&&/^[1-9]\d{0,31}$/.test(configId)&&!["1493160016340974","1133523323058693","1157543387094052"].includes(configId)
+  const chooseAccount=pilot.selectable===true&&!pilot.instagram
+  const available=(chooseAccount||!!expected)&&/^[1-9]\d{0,31}$/.test(configId)&&!["1493160016340974","1133523323058693","1157543387094052"].includes(configId)
   const {version,appSecret}=pilot.graph
   const instagram=instagramProvider(version,transport,appSecret)
   const login=available?createFacebook({...pilot.graph,configId},transport):null
@@ -123,12 +131,25 @@ export async function channelFlow(request:Request,deps:Deps):Promise<Response>{
   const stories=!!pilot.instagram?.businessVerified&&ig?.account.accountType==="BUSINESS"
   const csrf=(job?:Job)=>createHmac("sha256",Buffer.from(pilot.key,"base64")).update(JSON.stringify(
     ["channels.v1",ownerId,brandId,sessionId,pilot.pageId,ig?.account.id??"",job?[job.id,job.state,job.destination_id,job.container_id,job.schedule_revision,job.scheduled_at]:null])).digest("base64url")
+  const signedChoice=(state:string,name:string)=>createHmac("sha256",Buffer.from(pilot.key,"base64"))
+    .update(JSON.stringify(["ig.choice.v1",ownerId,brandId,sessionId,pilot.pageId,state,name])).digest("base64url")
   try{
     if(callback){
       if(!fb||!login||!await db.consume(q.get("state")??"",pilot.pageId))return back("cancelled")
       if(q.has("error")||!q.get("code"))return back("cancelled")
+      let selected=expected
+      if(chooseAccount){
+        // No account can be inferred from the brand or the first OAuth result.
+        // The owner's choice is committed before leaving UNDA, then checked
+        // against the exact state, active Page and Page-token identity.
+        const match=/^([a-zA-Z0-9_.]{1,30}):([\w-]{43})$/.exec(igChoice(request))
+        if(!match||!validInstagramName(match[1])||
+           !timingSafeEqual(Buffer.from(match[2]!),Buffer.from(signedChoice(q.get("state")!,match[1]))))return back("mismatch")
+        selected=match[1]
+      }
       const userToken=await login.exchange(q.get("code")!)
-      const grant=await instagram.grant(userToken,pilot.pageId,expected)
+      const grant=await instagram.grant(userToken,pilot.pageId,selected)
+      if(pilot.selectable&&reservedInstagram(metaPilots(),grant.account.id,grant.account.username))return back("mismatch")
       if((prior&&grant.account.id!==prior.account.id)||(pilot.instagram&&grant.account.id!==pilot.instagram.id))return back("mismatch")
       await db.bind(grant.token,{...grant.account,accountType:pilot.instagram?.businessVerified?"BUSINESS":"UNKNOWN"})
       return back("connected")
@@ -149,7 +170,7 @@ export async function channelFlow(request:Request,deps:Deps):Promise<Response>{
         (target===job.destination_id&&(job.channel==="facebook"||deps.sharing)))?csrf(job):""
       const data=job?{jobs:[],reels:[],visuals:[],slots:(await db.files(job.id)).length}:
         {jobs:await db.list(),reels:fb?await deps.reels():[],visuals:ig?await deps.visuals():[],slots:0}
-      return response(channelView({brandId,expected,pageName:fb?.page.name??"",available,connected:!!ig,stories,
+      return response(channelView({brandId,expected,chooseAccount,pageName:fb?.page.name??"",available,connected:!!ig,stories,
         csrf:csrf(),confirm,job,...data,notice:Object.hasOwn(messages,notice)?messages[notice as keyof typeof messages]:
           ig&&!deps.sharing?"შეგიძლია მოამზადო კერძო მონახაზი. Instagram-ზე გაგზავნა ჯერ გამორთულია.":""}),200)
     }
@@ -170,9 +191,15 @@ export async function channelFlow(request:Request,deps:Deps):Promise<Response>{
       return back("verified")
     }
     if(action==="connect"&&login){
-      const url=login.loginUrl(await db.start(pilot.pageId))
+      const selected=(form.get("username")??"").trim().replace(/^@/,"")
+      if(chooseAccount&&(!validInstagramName(selected)||reservedInstagram(metaPilots(),"",selected)))return back("mismatch")
+      const state=await db.start(pilot.pageId)
+      const url=login.loginUrl(state)
       if(new URL(url).origin!=="https://www.facebook.com")return response(null,403)
-      return response(null,303,undefined,url)
+      const next=response(null,303,undefined,url)
+      if(chooseAccount)next.headers.set("Set-Cookie",choiceCookie+"="+selected+":"+signedChoice(state,selected)+
+        "; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=600")
+      return next
     }
     if(action==="draft"){
       const draft=await makeDraft(deps,form,ig?.account.id,stories,fb.page.name,expected)

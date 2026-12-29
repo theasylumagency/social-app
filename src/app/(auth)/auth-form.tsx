@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { Policies } from "../policy-links"
 import { useRouter } from "next/navigation"
-import { useRef, useState, type FormEvent } from "react"
+import { useEffect, useRef, useState, type FormEvent } from "react"
 import { measure } from "../measurement"
 import { authClient } from "../../lib/auth/client"
 import { checkoutFields, verificationReturn } from "../../lib/auth/entry"
@@ -13,6 +13,7 @@ type Mode = "login" | "register" | "forgot" | "reset"
 type Props = {
   mode: Mode
   closedBeta?: boolean
+  inviteUntil?: number | null
   next?: string
   newUserNext?: string
   google?: boolean
@@ -35,7 +36,7 @@ function formError(code: string | undefined, closedBeta: boolean) {
   return authErrorMessage(code)
 }
 
-export function AuthForm({ mode, closedBeta = false, next = "/", newUserNext = next, google = false, github = false, token, initialError }: Props) {
+export function AuthForm({ mode, closedBeta = false, inviteUntil = null, next = "/", newUserNext = next, google = false, github = false, token, initialError }: Props) {
   const destination = new URL(next, "https://app.unda.pro")
   const picked = ["/cabinet","/sandbox","/sandbox/start"].includes(destination.pathname) ? checkoutFields(destination.searchParams) : null
   const router = useRouter()
@@ -46,6 +47,13 @@ export function AuthForm({ mode, closedBeta = false, next = "/", newUserNext = n
   const [visible, setVisible] = useState(false)
   const [email, setEmail] = useState("")
   const [needsVerification, setNeedsVerification] = useState(false)
+  const [expired, setExpired] = useState<number | null>(null)
+  useEffect(() => {
+    if (inviteUntil === null) return
+    const timer = setTimeout(() => setExpired(inviteUntil), Math.max(0, inviteUntil * 1000 - Date.now()))
+    return () => clearTimeout(timer)
+  }, [inviteUntil])
+  const invited = mode === "login" && closedBeta && google && inviteUntil !== null && expired !== inviteUntil
   const isEntry = mode === "login" || mode === "register"
   const hasPassword = isEntry || mode === "reset"
   const invalidReset = mode === "reset" && (!token || Boolean(initialError))
@@ -102,12 +110,14 @@ export function AuthForm({ mode, closedBeta = false, next = "/", newUserNext = n
     } finally { setBusy(false) }
   }
 
-  async function social(provider: "google" | "github") {
+  async function social(provider: "google" | "github", enroll = false) {
     registrationStarted()
     setBusy(true)
     setError("")
     try {
-      const result = await authClient.signIn.social({ provider, callbackURL: next, newUserCallbackURL: newUserNext, errorCallbackURL: `/login?next=${encodeURIComponent(next)}`, additionalData: { rememberMe } })
+      const result = await authClient.signIn.social({ provider, callbackURL: next, newUserCallbackURL: newUserNext,
+        errorCallbackURL: `/login?next=${encodeURIComponent(next)}`, additionalData: { rememberMe, ...(enroll ? { betaRegistration: true } : {}) },
+        ...(enroll ? { requestSignUp: true } : {}) })
       if (result.error) { setError(formError(result.error.code, closedBeta)); setBusy(false) }
     } catch { setError("შესვლა ვერ დაიწყო. სცადე ხელახლა."); setBusy(false) }
   }
@@ -128,7 +138,8 @@ export function AuthForm({ mode, closedBeta = false, next = "/", newUserNext = n
       <span className="eyebrow">UNDA ანგარიში</span>
       <h2>{details.title}</h2>
       <p className="auth-intro">{closedBeta && mode === "login"
-        ? "შესვლა მხოლოდ მოწვეულ მომხმარებლებს შეუძლიათ. რეგისტრაცია 15 იანვარს გაიხსნება."
+        ? invited ? "თუ მოწვევა მიიღე, დარეგისტრირდი იმ Google ანგარიშით, რომელიც მოწვევაშია მითითებული." :
+          "შესვლა მხოლოდ მოწვეულ მომხმარებლებს შეუძლიათ. რეგისტრაცია 15 იანვარს გაიხსნება."
         : research || (mode==="register"&&newUserNext==="/research")
         ? "შესვლის შემდეგ ბრენდის უფასო კვლევას გააგრძელებ. ნახავ, როგორ აფასებს გუნდი შენს შეთავაზებას და რა შეიძლება იყოს მნიშვნელოვანი მყიდველისთვის. ბარათი არ გჭირდება."
         : picked && isEntry ? "შესვლის შემდეგ გადაამოწმებ არჩეულ ტარიფს და გადახდის პირობებს." : details.intro}</p>
@@ -138,8 +149,16 @@ export function AuthForm({ mode, closedBeta = false, next = "/", newUserNext = n
       {success ? <p className="auth-message success" role="status">{success}</p> : null}
 
       {isEntry && !success ? <>
+        {invited && <div className="auth-providers">
+          <button type="button" className="auth-provider" disabled={busy} onClick={() => social("google", true)}>
+            Google-ით რეგისტრაცია
+          </button>
+          <small>მხოლოდ მოწვევით · თბილისის დროით {new Date(inviteUntil * 1000).toLocaleTimeString("en-GB", {
+            timeZone: "Asia/Tbilisi", hour: "2-digit", minute: "2-digit",
+          })}-მდე</small>
+        </div>}
         {google || github ? <div className="auth-providers">
-          {google ? <button className="auth-provider" type="button" disabled={busy} onClick={() => social("google")}><span className="google-letter" aria-hidden="true">G</span>Google-ით გაგრძელება</button> : null}
+          {google ? <button className="auth-provider" type="button" disabled={busy} onClick={() => social("google")}><span className="google-letter" aria-hidden="true">G</span>{invited ? "Google-ით შესვლა" : "Google-ით გაგრძელება"}</button> : null}
           {github ? <button className="auth-provider" type="button" disabled={busy} onClick={() => social("github")}>GitHub-ით გაგრძელება</button> : null}
         </div> : null}
         {mode === "login" || google || github ? <label className="auth-remember"><input type="checkbox" checked={rememberMe} onChange={(event) => setRememberMe(event.target.checked)} disabled={busy} /><span>დამიმახსოვრე ამ მოწყობილობაზე<small>30 დღე · მხოლოდ პირად მოწყობილობაზე</small></span></label> : null}

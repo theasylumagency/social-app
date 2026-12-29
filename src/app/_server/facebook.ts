@@ -32,16 +32,18 @@ export async function handleFacebook(request:Request,review:boolean){
       scope={ownerId:"review",brandId:"review",sessionId:active.id,review:true}
     }else{
       const active=await getAuth().api.getSession({headers:request.headers})
-      if(!active||active.user.id!==primary.ownerId||!betaEligible(active.user))return betaResponse(null,403)
-      const chosen=await requestPilot(url,pilots,pool,active.session.id)
-      if(!chosen||chosen.ownerId!==primary.ownerId)return betaResponse(null,403)
+      if(!active||!betaEligible(active.user))return betaResponse(null,403)
+      const chosen=await requestPilot(url,pilots,pool,active.session.id,active.user.id)
+      if(!chosen||chosen.ownerId!==active.user.id)return betaResponse(null,403)
       selected=chosen
       scope={ownerId:chosen.ownerId,brandId:chosen.brandId,sessionId:active.session.id,review:false}
     }
     const pilot=selected
-    if(!pilot.graph.businessId)return betaResponse(null,404)
-    const store=new FacebookStore(pool,pilot.key)
-    const assets={businessId:pilot.graph.businessId,pageId:pilot.pageId,review}
+    const choosing=!review&&pilot.selectable===true&&!pilot.pageId
+    if(!pilot.graph.businessId&&(!choosing||channels))return betaResponse(null,404)
+    const store=new FacebookStore(pool,pilot.key,true)
+    const assets={businessId:pilot.graph.businessId??"",pageId:pilot.pageId,review,
+      ...(choosing?{choosing:true as const}:{})}
     const canPublish=review||await subscribed(pool,pilot.ownerId)
     const graph=createFacebook({...pilot.graph,configId:"1493160016340974"})
     const visualFilter=` FROM visual_assets a JOIN visual_generations g ON g.id=a.generation_id
@@ -60,7 +62,7 @@ export async function handleFacebook(request:Request,review:boolean){
     }
     if(channels){
       if(review||!canPublish||!gallery.visuals||!gallery.asset)return betaResponse(null,403)
-      return await channelFlow(request,{db:new ChannelStore(pool,pilot.key,scope),scope,store,pilot,
+      return await channelFlow(request,{db:new ChannelStore(pool,pilot.key,scope,true),scope,store,pilot,
         configId:instagramConfig(pilot),sharing:shareInstagram(),asset:gallery.asset,visuals:gallery.visuals,
         reels:async()=>(await pool.query<{id:string;label:string}>(`SELECT r.id,
           to_char(r.created_at AT TIME ZONE 'Asia/Tbilisi','DD.MM.YYYY HH24:MI')||' · '||left(r.concept,90) AS label
@@ -69,7 +71,15 @@ export async function handleFacebook(request:Request,review:boolean){
     }
     const routing=pilot.brandId===primary.brandId?{}:{brandRoute:pilot.brandId}
     const excluded=pilots.map(p=>({businessId:p.graph.businessId!,pageId:p.pageId}))
-    return await facebookFlow(request,{scope,assets,store,graph,key:pilot.key,canPublish,...routing,excluded,...gallery,seed:async()=>{
+    if(review||choosing){
+      // Reviewers cannot select any member destination. A beta member can
+      // select a different Page in a shared portfolio, never another Page's grant.
+      const occupied=await pool.query<{businessId:string;pageId:string}>(`SELECT
+        page->>'businessId' AS "businessId",page->>'id' AS "pageId" FROM facebook_spaces
+        WHERE page IS NOT NULL AND (expires_at IS NULL OR expires_at>now()) AND ($1=false OR expires_at IS NULL)`,[review])
+      excluded.push(...occupied.rows)
+    }
+    return await facebookFlow(request,{scope,assets,store,graph,key:pilot.key,canPublish,...(!review&&pilot.brandName?{brandName:pilot.brandName}:{}),...routing,excluded,...gallery,seed:async()=>{
       if(review)return "A sample post from the UNDA Social review workspace."
       const result=await pool.query<{body:string}>("SELECT n.body FROM brand_work_notes n JOIN brands b ON b.id=n.brand_id JOIN workspaces w ON w.id=b.workspace_id WHERE w.owner_user_id=$1 AND n.brand_id=$2 AND n.period=$3 AND n.section='content' LIMIT 1",
         [pilot.ownerId,pilot.brandId,currentWeek(new Date())])

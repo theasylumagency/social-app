@@ -1,8 +1,8 @@
 import type {Pool} from "pg"
 import {limitedBody} from "../../app/_server/limited-body"
 import {visualUuid} from "../../application/visuals/input"
-import {metaPilotForBrand,trialPath} from "../meta/pilot"
-import {instagramConfig,shareInstagram} from "../meta/channel-config"
+import {trialPath} from "../meta/pilot"
+import {instagramConfig,shareInstagram,memberPilot} from "../meta/channel-config"
 import {FacebookStore} from "../postgres/facebook-store"
 import {ChannelStore} from "../postgres/channel-store"
 import {Originals,VideoError,partSize,requireVideo,videoText} from "../postgres/original-store"
@@ -16,7 +16,7 @@ type Target={key:string;channel:"facebook"|"instagram";kind:"reel"|"video_story"
 
 async function channels(pool:Pool,ownerId:string,brandId:string,sessionId:string){
   const scope={ownerId,brandId,sessionId,review:false}
-  const pilot=metaPilotForBrand(brandId)
+  const pilot=await memberPilot(pool,ownerId,brandId)
   if(!pilot?.graph.businessId||pilot.ownerId!==ownerId)return
   const fb=await new FacebookStore(pool,pilot.key).connection(scope)
   if(!fb||fb.page.id!==pilot.pageId||fb.page.businessId!==pilot.graph.businessId)return

@@ -1,5 +1,6 @@
 import { betterAuth, type BetterAuthOptions } from "better-auth"
 import { APIError, createAuthMiddleware, getOAuthState } from "better-auth/api"
+import { beginInvitation, invitedUser, registrationLookups } from "./beta-invite"
 import { betaClosed, betaMember, memberLookups } from "./beta"
 import { expireCookie, setSessionCookie } from "better-auth/cookies"
 import type { Pool } from "pg"
@@ -76,7 +77,16 @@ export function createAuth({ pool, origin, secret, providers, sendEmail }: AuthC
         if (["/sign-up/email", "/verify-email", "/send-verification-email"].includes(ctx.path)) {
           throw new APIError("FORBIDDEN", { code: "BETA_CLOSED", message: "Registration is closed." })
         }
-        return { context: { context: { internalAdapter: memberLookups(ctx.context.internalAdapter) } } }
+        if (ctx.path === "/sign-in/social" && ctx.body?.additionalData?.betaRegistration === true) {
+          if (ctx.body?.provider !== "google" || ctx.body?.requestSignUp !== true || ctx.body?.idToken != null)
+            throw new APIError("FORBIDDEN", { code: "signup_disabled", message: "Registration is closed." })
+          await beginInvitation(pool)
+        }
+        const raw = ctx.context.internalAdapter
+        const members = memberLookups(raw)
+        const internalAdapter = ctx.path.startsWith("/callback/") || ctx.path === "/sign-in/social"
+          ? registrationLookups(raw, members) : members
+        return { context: { context: { internalAdapter } } }
       }),
       after: createAuthMiddleware(async (ctx) => {
         if (!ctx.context.newSession) return
@@ -103,9 +113,8 @@ export function createAuth({ pool, origin, secret, providers, sendEmail }: AuthC
     databaseHooks: {
       user: {
         create: {
-          before: async () => {
-            // Also blocks OAuth sign-up, including explicit requestSignUp.
-            if (betaClosed()) throw new APIError("FORBIDDEN", { code: "signup_disabled", message: "Registration is closed." })
+          before: async (user, ctx) => {
+            if (betaClosed()) return invitedUser(pool, user, ctx?.path, ctx?.params?.id)
           },
           after: async (user, ctx) => {
             if (user.emailVerified) {

@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto"
 import { createMetaClient, type MetaConfig } from "./graph"
 
 export type FacebookPage = { id: string; name: string; businessId: string; businessName: string }
-export type FacebookScope = { businessId: string; pageId: string; review: boolean }
+export type FacebookScope = { businessId: string; pageId: string; review: boolean; choosing?: true }
 export type FacebookResult = {
   permalink: string | null
   reactions: number | null
@@ -249,7 +249,11 @@ export function createFacebook(config: MetaConfig, transport: typeof fetch = fet
   }
 
   async function discoverWithPermissions(token: string, scope: FacebookScope, signal = AbortSignal.timeout(18_000)) {
-    if (!numeric(scope.businessId) || !numeric(scope.pageId) || typeof scope.review !== "boolean" ||
+    if (scope.choosing === true) {
+      // Empty scope is valid solely for a new member's Page chooser.
+      if (scope.review !== false || businessId !== undefined || scope.pageId !== "" || scope.businessId !== "")
+        return fail("configuration")
+    } else if (!numeric(scope.businessId) || !numeric(scope.pageId) || typeof scope.review !== "boolean" ||
       (businessId && scope.businessId !== businessId)) return fail("configuration")
     const grants = await list("me/permissions", "permission,status", token, signal)
     function granted(permission: string) {
@@ -258,7 +262,7 @@ export function createFacebook(config: MetaConfig, transport: typeof fetch = fet
     }
     if (!["business_management", "pages_show_list", "pages_read_engagement", "pages_manage_posts"].every(granted))
       return fail("permissions")
-    const allowed = (id: string, pinned: string) => scope.review ? id !== pinned : id === pinned
+    const allowed = (id: string, pinned: string) => scope.choosing === true || (scope.review ? id !== pinned : id === pinned)
     const portfolios = [...assets(await list("me/businesses", "id,name", token, signal))]
       .filter(([id]) => allowed(id, scope.businessId))
     if (!portfolios.length) return fail("empty")

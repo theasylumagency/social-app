@@ -6,6 +6,10 @@ export const trialPath = "/api/meta/trial"
 export const callbackPath = "/api/meta/callback"
 export type Pilot = {
   ownerId: string; brandId: string; pageId: string; key: string; graph: MetaConfig
+  /** Selectable owners bind their own Page explicitly. No ID means no destination yet. */
+  selectable?: boolean
+  brandName?: string
+  connectedPage?: {id:string;name:string}
   instagram?: { id: string; username: string; businessVerified: boolean }
 }
 const brand = (value: unknown): value is string => typeof value === "string" && /^[a-zA-Z0-9_.:-]{1,256}$/.test(value)
@@ -61,11 +65,13 @@ export function metaPilots(env: NodeJS.ProcessEnv = process.env): Pilot[] {
     assets.add(primary.instagram.id)
     names.add(primary.instagram.username.toLowerCase())
   }
-  const keys = ["brandId", "businessId", "pageId", "instagramId", "username", "businessVerified"]
+  const keys = ["ownerId", "brandId", "businessId", "pageId", "instagramId", "username", "businessVerified"]
   for (const entry of extra) {
     if (!entry || typeof entry !== "object" || Array.isArray(entry) ||
       Object.keys(entry).some(k => !keys.includes(k))) return []
-    const { brandId, businessId, pageId, instagramId, username, businessVerified = false } = entry
+    const { ownerId = primary.ownerId, brandId, businessId, pageId, instagramId, username, businessVerified = false } = entry
+    if (!brand(ownerId) || (ownerId!==primary.ownerId && (env.UNDA_ACCESS_MODE!=="closed-beta" ||
+        !(env.UNDA_BETA_MEMBER_IDS??"").split(",").includes(ownerId)))) return []
     if (!brand(brandId) || !numeric(businessId) || !numeric(pageId) || !numeric(instagramId) ||
       !handle(username) || typeof businessVerified !== "boolean" || brands.has(brandId) ||
       names.has(username.toLowerCase()) || assets.has(businessId) || pageId === instagramId) return []
@@ -75,7 +81,7 @@ export function metaPilots(env: NodeJS.ProcessEnv = process.env): Pilot[] {
     names.add(username.toLowerCase())
     assets.add(pageId)
     assets.add(instagramId)
-    pilots.push({ ...primary, brandId, pageId, graph: { ...primary.graph, businessId },
+    pilots.push({ ...primary, ownerId, brandId, pageId, graph: { ...primary.graph, businessId },
       instagram: { id: instagramId, username, businessVerified } })
   }
   return pilots

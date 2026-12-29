@@ -2,7 +2,7 @@ import type { Pool } from "pg"
 import { betaMember } from "../../lib/auth/beta"
 import { ChannelStore, type Job } from "../postgres/channel-store"
 import { metaPilots, type Pilot } from "../meta/pilot"
-import { shareInstagram, instagramConfig } from "../meta/channel-config"
+import { shareInstagram, instagramConfig, memberPilot } from "../meta/channel-config"
 import { createFacebook } from "../meta/facebook"
 import { facebookReelProvider } from "../meta/facebook-reel"
 import { instagramProvider } from "../meta/instagram"
@@ -60,7 +60,7 @@ export async function runOriginalSchedule(pool:Pool,transport:typeof fetch=fetch
   if(!owner||!betaMember(owner))return
   const due=await nextDue(pool,owner)
   if(!due)return
-  const pilot=pilots.find(p=>p.brandId===due.brand_id&&p.ownerId===owner)
+  const pilot=await memberPilot(pool,owner,due.brand_id)
   if(pilot&&await dispatch(pool,due,pilot,transport))return
   // Missing access or an invalid destination blocks only this post. A
   // processing receipt is never retried or classified as a failed write.

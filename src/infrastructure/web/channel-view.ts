@@ -5,6 +5,7 @@ export type ChannelScreen = {
   brandId: string
   pageName: string
   expected: string
+  chooseAccount?: boolean
   connected: boolean
   available: boolean
   stories: boolean
@@ -51,7 +52,7 @@ details{padding:.35rem 0}details[open]{padding-bottom:1rem}summary{color:var(--i
 .secondary{color:var(--ink);background:transparent;border:1px solid #606469}
 :is(.primary,.secondary):hover{text-decoration:none;filter:brightness(.91)}.secondary:hover{background:#2e3233}
 :focus-visible{outline:3px solid var(--mint);outline-offset:4px}
-select,textarea,input[type=datetime-local]{display:block;width:100%;font:inherit;background:#131415;color:inherit;border:1px solid #606469;border-radius:5px;margin:.3rem 0 1rem;padding:.6rem}
+select,textarea,input[type=text],input[type=datetime-local]{display:block;width:100%;font:inherit;background:#131415;color:inherit;border:1px solid #606469;border-radius:5px;margin:.3rem 0 1rem;padding:.6rem}
 textarea{resize:vertical;min-height:6.5rem}label{display:block;font-size:.95rem;margin-top:.7rem}
 figure,dd{margin:0}.gallery,.slides,dl{display:grid;gap:1rem;margin:1rem 0;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr))}
 .gallery,dl{grid-template-columns:repeat(auto-fill,minmax(min(100%,7.5rem),1fr));gap:.7rem}
@@ -130,6 +131,9 @@ export function channelView(input: ChannelScreen): string {
       ? `<details><summary>კავშირის მართვა</summary><p>გათიშვისას UNDA აღარ გამოიყენებს Instagram-ის ამ კავშირს. Meta-ში წვდომის გაუქმება ცალკე შეგიძლია.</p>
         ${v.available ? permissionNote : ""}
         <div class="actions">${endpoint("verify","კავშირის შემოწმება")}${v.available ? endpoint("connect", "კავშირის განახლება") : ""}${endpoint("disconnect", "Instagram-ის გათიშვა")}</div></details>`
+      : v.available && hasFb && v.chooseAccount
+        ? `<p>მიუთითე <bdi>${esc(v.pageName)}</bdi> გვერდთან დაკავშირებული Instagram-ის პროფესიული ანგარიში. Meta-ში იგივე ანგარიში აირჩიე.</p>${permissionNote}
+          ${endpoint("connect","Instagram-ის დაკავშირება",'<label>Instagram-ის მომხმარებლის სახელი<input type="text" name="username" maxlength="31" required autocomplete="off" autocapitalize="none" dir="ltr" placeholder="@username"></label>',"primary")}`
       : v.available && hasFb && v.expected
         ? `<p>გააგრძელე გვერდთან <bdi>${esc(v.pageName)}</bdi> დაკავშირებული ანგარიშით <bdi>${target}</bdi>.</p>${permissionNote}
           ${endpoint("connect", "Instagram-ის დაკავშირება")}`

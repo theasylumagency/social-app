@@ -85,3 +85,15 @@ test("UNDA-only Instagram login never grants other brands or opens file transfer
   assert.equal(shareInstagram(exact),false)
   assert.equal(shareInstagram({...exact,META_INSTAGRAM_TRANSFER:"true"}),false)
 })
+
+test("a pin for another owner requires that exact invited beta member and never changes the primary scope",()=>{
+  const second=withBrands([{...rodo,ownerId:"second-owner"}])
+  assert.deepEqual(metaPilots(second),[])
+  assert.deepEqual(metaPilots({...second,UNDA_ACCESS_MODE:"closed-beta",UNDA_BETA_MEMBER_IDS:"owner-1"}),[])
+  const both=metaPilots({...second,UNDA_ACCESS_MODE:"closed-beta",UNDA_BETA_MEMBER_IDS:"owner-1,second-owner"})
+  assert.equal(both[0]?.ownerId,"owner-1")
+  assert.equal(both[1]?.ownerId,"second-owner")
+  assert.equal(both[1]?.pageId,rodo.pageId)
+  assert.equal(both[1]?.instagram?.id,rodo.instagramId)
+  assert.equal(both[1]?.selectable,undefined)
+})

@@ -22,7 +22,7 @@ function service(sessionId: string) {
   if (!env.apiKey || !env.connectionContextKey) throw new Error("Social connections are not configured")
   return new SocialConnectionService(new PostgresSocialConnectionFlowStore(getDatabasePool()),
     new SocialProviderRegistry([["zernio", createZernioConnectionProvider(createZernioClient(env), env.applicationOrigin)]]),
-    createConnectionContextCipher(env.connectionContextKey), env.applicationOrigin, sessionId)
+    createConnectionContextCipher(env.connectionContextKey), env.applicationOrigin, sessionId, channel => channel === "linkedin")
 }
 async function allowed(owner:string,disconnect=false) {
   const pool=getDatabasePool()
