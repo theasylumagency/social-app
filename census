@@ -1,0 +1,5 @@
+#!/bin/bash
+# No selectors or customer data. One aggregate read-only query.
+set -eu
+cd -- "$(dirname -- "$0")"
+exec sudo python3 -I -B census.py "$@"
