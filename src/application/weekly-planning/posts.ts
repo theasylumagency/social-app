@@ -253,14 +253,17 @@ export async function writePost(run: PlanningRun, payload: PostsPayload, key: st
   if (directed && !concept?.commission) throw Error("Missing creative commission")
   const conditions = draftPreparation(run, payload, key)
   const screenplay=payload.editorial?.scripts?.[key]
+  const authorContext=compilePostGenerationContext(executionRun, post, directed)
+  const { points, ...obligations } = authorContext.task.brief
   return reason<PostCopy>({
-    step: `post_writer_${key}`, version: directed ? "directed-writer-v3" : "founder-post-writer-v11",
+    step: `post_writer_${key}`, version: directed ? "directed-writer-v4" : "founder-post-writer-v11",
     prompt: (directed ? DIRECTED_WRITER_PROMPT : POST_WRITER_PROMPT) + "\n" + CALENDAR_INSTRUCTIONS + conditions.prompt,
     input: {
       ...(screenplay?{screenplay}:{}),
       ...(payload.editorial ? {channelBrief:payload.editorial.briefs.channels[post.channels[0]!.channel],
         mandatory:payload.editorial.assignment?.[post.channels[0]!.channel]?.mandatory} : {}),
-      ...conditions.input, editorialDay: planningDays(run.week)[post.dayOffset], ...compilePostGenerationContext(executionRun, post, directed),
+      ...conditions.input, editorialDay: planningDays(run.week)[post.dayOffset], ...authorContext,
+      ...(directed ? { task: { ...authorContext.task, brief: obligations }, optionalIdeas: points } : {}),
       ...postFacts(executionRun, payload, post),
       ...(concept ? { creativeDirection: {
         ...withBuyer(concept, payload.creative?.input),
@@ -353,8 +356,15 @@ export async function advancePostReview(run: PlanningRun, payload: PostsPayload,
   const postContexts = outline.posts.map((post, i) => {
     const commission = directed && selectedCreativeDirection(payload, post)?.commission
     if (directed && !commission) throw Error("Missing creative commission")
-    return { postKey: pending[i]!, ...compilePostGenerationContext(executionRun, post, true),
-      ...postFacts(executionRun, payload, post), ...(commission ? { commission } : {}) }
+    const context = compilePostGenerationContext(executionRun, post, true)
+    const fields = { postKey: pending[i]!, ...context, ...postFacts(executionRun, payload, post) }
+    if (!commission) return fields
+    const { job, takeaway, mustNotSay } = post.brief
+    // Evaluate the actual promise. A list of possible supporting examples is
+    // neither an owner's instruction nor a checklist for the final reader.
+    const mandatory = payload.editorial?.assignment?.[commission.channel]?.mandatory ?? null
+    return { ...fields, commission, mandatory, task: { ...context.task, brief: {job, takeaway, mustNotSay} },
+      commitments: [job, takeaway, commission.reaction, ...(mandatory ? [mandatory] : [])] }
   })
   const conditions = draftPreparation(run, payload, pending)
   const input = {
@@ -410,7 +420,7 @@ export async function advancePostReview(run: PlanningRun, payload: PostsPayload,
       postContexts: postContexts.map(({ voice: _voice, communication: _communication, ...specific }) => specific),
     } : input
     const review = await reason<DirectedPostReview>({
-      step: "post_review", version: "directed-review-v3",
+      step: "post_review", version: "directed-review-v4",
       prompt: DIRECTED_POST_REVIEW_PROMPT + DIRECTED_REVIEW_LIMITS + checks,
       input: readerInput, schema: DIRECTED_POST_REVIEW_SCHEMA,
       validate: v => [...validateDirectedPostReview(v as DirectedPostReview, posts), ...validatePlanningProse(v, keys(run))],

@@ -180,7 +180,7 @@ test("the editor can compare the planned visual with the promise without asking 
   const fallback = mock(calls)
   const reason: BrandReasoner = async <T,>(call: BrandModelCall) => {
     if (call.step === "post_review") return {
-      summary: "გადასამოწმებელია.", posts: [{ postKey: "p8", issues: [{ ...defect("კითხვა"), kind: "commission" }] }],
+      summary: "გადასამოწმებელია.", posts: [{ postKey: "p8", issues: [{ ...defect("კითხვა"), kind: "commission", basis: post.brief.job }] }],
     } as T
     return fallback<T>(call)
   }
@@ -325,4 +325,26 @@ for (const unsafe of [false, true]) test("explain a non-factual hold without exp
   assert.equal(result.unresolved[0]!.question, undefined)
   assert.doesNotMatch(result.unresolved[0]!.reason, /private|გადაამოწმე მტკიცება/)
   if (!unsafe) assert.match(result.unresolved[0]!.reason, /ქსოვილს/)
+})
+
+test("a suggested example cannot become an owner obligation on a returned commission", async()=>{
+  const {run,payload}=await week()
+  const p=payload.outline!.posts[7]!
+  p.brief.points=["old example only"]
+  payload.editorial!.assignment={facebook:{mandatory:"preserve the owner choice",suggestion:null}}
+  const issue={...defect("ძველი ტექსტი 7"),kind:"commission" as const,basis:"old example only"}
+  payload.review=directedPostReview({summary:"ok",posts:[{postKey:"p8",issues:[issue]}]})
+  const calls:BrandModelCall[]=[]
+  const result=await recheckTeamPosts(run,payload,["p8"],mock(calls))
+  assert.deepEqual(result.resolved,["p8"])
+  const writer=calls.find(c=>c.step==="post_writer_p8")!
+  const reader=calls.find(c=>c.step==="post_review")!
+  assert.deepEqual((writer.input as {optionalIdeas:string[]}).optionalIdeas,p.brief.points)
+  assert.doesNotMatch(JSON.stringify(reader.input),/old example only/)
+  assert.match(JSON.stringify(reader.input),/preserve the owner choice/)
+  const verdict=(basis:string)=>({summary:"ok",posts:[{postKey:"p8",issues:[{...issue,basis,observedText:"კითხვა"}]}]})
+  assert.ok(reader.validate!(verdict("old example only")).length)
+  assert.deepEqual(reader.validate!(verdict(p.brief.job)),[])
+  assert.deepEqual(reader.validate!(verdict("preserve the owner choice")),[])
+  assert.equal(result.payload.outline!.posts[7]!.brief.points[0],"old example only")
 })

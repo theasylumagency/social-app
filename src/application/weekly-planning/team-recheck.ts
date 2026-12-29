@@ -96,7 +96,17 @@ async function reconsider(run: PlanningRun, original: PostsPayload, key: string,
       return errors
     })
   const copy = work.copies[key] = await writePost(run, work, key, writer)
-  const reader = scoped(reason, independent, { ...source, ...(prior ? { rejectedDraft: previousDraft } : {}), ...(screenplay ? { screenplay } : {}) })
+  // The author saw the disputed reading of the assignment. An independent
+  // reader must derive the brief's requirements afresh, never inherit a former
+  // reader's interpretation as a new client mandate. Preserve all risk history.
+  const onlyCommission = (review: PostsReview) => {
+    const issues = review.editorial?.posts.find(row => row.postKey === key)?.issues ?? []
+    const hard = review.issues.filter(i => i.postKey === key && i.severity === "blocking")
+    return issues.length > 0 && issues.length === hard.length && issues.every(i => i.kind === "commission")
+  }
+  const freshReading = onlyCommission(work.review!) && onlyCommission(original.review!)
+  const reviewContext = freshReading ? {} : { ...source, ...(prior ? { rejectedDraft: previousDraft } : {}) }
+  const reader = scoped(reason, independent, { ...reviewContext, ...(screenplay ? { screenplay } : {}) })
   const review = await advancePostReview(run, work, reader, reader, key)
   if (!review || review.issues.some(i => i.postKey !== key) || review.editorial?.posts.length !== 1 ||
       review.editorial.posts[0]?.postKey !== key || review.creative?.posts.some(row => row.postKey !== key))
