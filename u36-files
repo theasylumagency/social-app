@@ -13,6 +13,7 @@ src/infrastructure/postgres/channel-accounts.ts
 src/infrastructure/postgres/channel-study.ts
 src/lib/brand/studio-model.ts
 src/worker/brand-discovery.ts
+tests/cabinet-entry.test.mts
 tests/cabinet-research-studio-ui.test.mts
 tests/cabinet-studio.integration.test.mts
 tests/channel-research.test.mts

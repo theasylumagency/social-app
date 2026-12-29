@@ -106,7 +106,11 @@ test("cabinet entry continues the intended task and scopes work to the selected 
       const page=await render({tab})
       const links=page.querySelectorAll('a[href="/cabinet?tab=brand&add=1#profile"]')
       assert.equal(links.length,1)
-      assert.equal(links[0]!.closest("details"),null)
+      if(tab==="brand"){
+        const group=links[0]!.closest("details")
+        assert.equal(group?.id,"my-brands")
+        assert.equal(group?.open,false)
+      } else assert.equal(links[0]!.closest("details"),null)
       assert.match(page.textContent!,/თავისუფალია 2 ადგილი/)
       if(tab==="brand"){
         assert.equal(page.querySelector("#profile")?.hasAttribute("open"),false)
@@ -118,7 +122,7 @@ test("cabinet entry continues the intended task and scopes work to the selected 
     for(const key of ["id","name","website"])assert.equal(add.querySelector('#profile input[name='+key+']')?.getAttribute("value"),"")
     assert.equal(add.querySelector("#profile textarea")?.textContent,"")
     assert.equal(add.querySelector('#profile button[name=next]')?.getAttribute("value"),"brand")
-    assert.match(add.querySelector('#profile button[name=next]')!.textContent,/კვლევის დაწყება/u)
+    assert.equal(add.querySelector('#profile button[name=next]')!.textContent,"ბრენდის დამატება →")
     assert.equal(add.querySelector('a[href*="add=1"]'),null)
     brands.push({id:"ink",name:"Ink"},{id:"paper",name:"Paper"})
     const stale=await render({tab:"brand",add:"1",issue:"create"})
