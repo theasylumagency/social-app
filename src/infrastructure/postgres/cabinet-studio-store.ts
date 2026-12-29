@@ -1,3 +1,4 @@
+import { startDirectorTurn, runDirectorTurn, canDiscuss } from "./director-conversation"
 import { researchScope, readChannelStudy, runChannelStudy, retryChannelStudy } from "./channel-study"
 import { undoKind, reviewStudioStep, savedPresentations, restorePresentation } from "./studio-review"
 import { createHash, randomUUID } from "node:crypto"
@@ -148,7 +149,7 @@ async function load(pool: Pool, owner: string, brand: string, week: string) {
   const run = !strategy || provisional || planning.stale || strategy.status!=="approved" || (planning.run && planning.run.id===study?.id && (preview||strategy?.id!==study.id)) ? null : planning.run
   const posts = !run || provisional || planning.posts?.payload.outlineOnly ? null : planning.posts ?? null
   const token = createHash("sha256").update(JSON.stringify([brand, week, study?.id, study?.revision, study?.status,
-    scope?.key, open?.updatedAt, channelStudy?.key,channelStudy?.status,channelStudy?.reports.length, strategy?.id, strategy?.revision, strategy?.status, strategy?.updatedAt,
+    scope?.key, open?.updatedAt, channelStudy?.key,channelStudy?.status,channelStudy?.reports.length, strategy?.id, strategy?.revision, strategy?.status, strategy?.updatedAt, strategy?.payload.conversation?.at(-1)?.id, strategy?.payload.conversation?.at(-1)?.status,
     run?.id, run?.version, run?.status, run?.updatedAt, posts?.status, posts?.updatedAt])).digest("hex")
   const held = heldDrafts(posts, studioEnabled() && creativeExplorationEnabled() && !planning.stale &&
     study?.status === "confirmed" && strategy?.status === "approved" && !!run && run.id === posts?.runId &&
@@ -205,6 +206,8 @@ function present(state: State): StudioSnapshot {
       prices:study.payload.prices?.length ?? 0, goals:study.payload.goals.map(({id,title})=>({id,title})),
       error:study.status === "failed" ? ("error" in study&&study.error?study.error:unavailable) : null },
     strategy:strategy && { id:strategy.id, revision:strategy.revision, status:strategy.status,
+      ...(canDiscuss(strategy) ? {canTalk:true} : {}),
+      ...(strategy.payload.conversation ? {conversation:strategy.payload.conversation.map(({askedAt,...turn})=>turn)} : {}),
       ...(review && note && earlier ? {clarification:{
         statement:note.statement,receivedAt:note.receivedAt,
         previous:{revision:review.parentRevision, objective:earlier.objective, rationale:earlier.rationale,
@@ -242,9 +245,11 @@ async function finishResearch(pool:Pool, owner:string, id:string) {
 const active = new Set<string>()
 function continueDraft(pool: Pool, owner: string, brand: string, state: State, dispatch: (work:()=>Promise<void>)=>void) {
   const { study, strategy, run, posts, planning } = state
-  if(state.intake||posts?.payload.studioPause)return
+  const talking=strategy?.payload.conversation?.at(-1)?.status==="pending"
+  if(state.intake || posts?.payload.studioPause && !talking)return
   const job = study && busy(study.status) ? {id:study.id, work:finishResearch} :
     busy(state.channelStudy?.status) ? {id:brand,work:runChannelStudy} :
+    strategy && talking ? {id:strategy.id,work:runDirectorTurn} :
     strategy && busy(strategy.status) ? {id:strategy.id, work:runSocialStrategy} :
     run && !planning.stale && busy(run.status) ? {id:run.id, work:runWeeklyPlanning} :
     run && !planning.stale && busy(posts?.status) ? {id:run.id, work:runWeeklyPosts} : null
@@ -275,7 +280,7 @@ export async function cabinetStudio(pool: Pool, owner: string, form: FormData, d
     const { study, strategy, run, posts, planning } = state
     if (action !== "studio.read") {
       if (!studioEnabled()) return error(503, "კვლევის მომზადება დროებით მიუწვდომელია.")
-      if (form.get("expected") !== state.token) return stale()
+      if (form.get("expected") !== state.token || strategy?.payload.conversation?.at(-1)?.status==="pending") return stale()
       if (state.intake && action!=="studio.start" && action!=="studio.restore") return stale()
       if (!state.intake && [study,state.channelStudy,strategy,run,...(posts?.payload.studioPause?[]:[posts])].some(row => busy(row?.status))) return stale()
       try {
@@ -301,14 +306,14 @@ export async function cabinetStudio(pool: Pool, owner: string, form: FormData, d
           await confirmDiscovery(pool,owner,study.id,study.revision,form.getAll("goal"),study.payload.input.language,form.getAll("answer"),form.get("correction")??"")
         } else if (action === "studio.strategy" && study?.status==="confirmed" && state.actionable && !strategy) {
           await proposeStrategy(pool,owner,{id:randomUUID(),brandId:brand})
-        } else if (action === "studio.revise" && strategy?.status==="proposed" && study?.status==="confirmed" && state.actionable) {
+        } else if (action === "studio.talk" && strategy && canDiscuss(strategy) && study?.status==="confirmed" && state.actionable) {
           const comments=form.getAll("comment")
           const comment=comments[0]
-          if (comments.length!==1 || typeof comment!=="string" || comment.trim().length<10 || comment.length>3000)
-            return error(400,"დაზუსტება უნდა შეიცავდეს 10-დან 3000 სიმბოლომდე.")
-          await proposeStrategy(pool,owner,{id:randomUUID(),brandId:brand,parentId:strategy.id,reason:"founderFeedback",comment})
+          if (comments.length!==1 || typeof comment!=="string" || !comment.trim() || comment.length>3000 || comment.includes("\0"))
+            return error(400,"შეტყობინება უნდა შეიცავდეს 1-დან 3000 სიმბოლომდე.")
+          await startDirectorTurn(pool,owner,brand,strategy,comment.trim())
         } else if (action === "studio.accept" && strategy?.status==="proposed" && study?.status==="confirmed") {
-          if (form.has("comment")) return error(400,"დაზუსტებისთვის აირჩიე „სტრატეგიის გადახედვა“.")
+          if (form.has("comment")) return error(400,"დაზუსტებისთვის გაესაუბრე სტრატეგიულ დირექტორს.")
           await approveStrategy(pool,owner,brand,strategy.id,strategy.revision)
         } else if (action === "studio.week" && strategy?.status==="approved" && !run && study?.status==="confirmed") {
           const priority = form.get("priority") ?? ""

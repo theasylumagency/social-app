@@ -5,16 +5,8 @@ import {displayDate} from "../../application/dashboard/model"
 import type {ConversationEntry,Discussion,Discuss} from "../../lib/brand/discussion"
 import {Icon} from "../workspace/icons"
 
-type Speech={
-  lang:string;continuous:boolean;interimResults:boolean
-  start:()=>void;stop:()=>void;abort:()=>void
-  onend:()=>void;onerror:(e:{error:string})=>void
-  onresult:(e:{results:ArrayLike<ArrayLike<{transcript:string}>>})=>void
-}
-function speechEngine(){
-  const w=window as Window&{SpeechRecognition?:new()=>Speech;webkitSpeechRecognition?:new()=>Speech}
-  return w.SpeechRecognition??w.webkitSpeechRecognition
-}
+import {Dictation} from "../dictation"
+
 type Screen={discussion?:Discussion;version:string}
 type Props<T extends Screen>={
   brandId:string;screen:T;subject:string;week?:string;target?:string;onUpdate:(value:T,latest?:ConversationEntry)=>void
@@ -40,43 +32,15 @@ export function ConversationHistory({data}:{data:Discussion|undefined}){
 
 export function DiscussionPanel<T extends Screen>({brandId,screen,week,target="main",subject,onUpdate,lock,locked,acceptWeek,accepted,children,primary}:Props<T>){
   const [open,setOpen]=useState(false),[draft,setDraft]=useState(""),[error,setError]=useState("")
-  const [busy,setBusy]=useState(false),[listening,setListening]=useState(false),[dictated,setDictated]=useState(false)
+  const [busy,setBusy]=useState(false),[listening,setListening]=useState(false)
   const [stale,setStale]=useState(false)
-  const input=useRef<HTMLTextAreaElement>(null),mic=useRef<Speech|null>(null)
+  const input=useRef<HTMLTextAreaElement>(null)
   const id=useId()
   const attempt=useRef<{signature:string;key:string}|null>(null)
   const entries=screen.discussion?.entries.filter(t=>t.target===target)??[]
   const latest=entries[0]
   const section=week?"weekly":"strategy"
-  useEffect(()=>()=>{
-    const session=mic.current
-    mic.current=null
-    session?.abort()
-  },[])
   useEffect(()=>{if(open)input.current?.focus()},[open])
-  function dictate(){
-    if(mic.current){mic.current.stop();return}
-    const Engine=speechEngine()
-    if(!Engine){setError("ამ ბრაუზერში კარნახი მიუწვდომელია. შეგიძლია გამოიყენო კლავიატურის მიკროფონი ან აკრიფო ტექსტი.");input.current?.focus();return}
-    setError("")
-    try{
-      const session=new Engine()
-      mic.current=session
-      session.lang="ka-GE";session.interimResults=false;session.continuous=false
-      session.onresult=e=>{
-        if(mic.current!==session)return
-        const words=Array.from(e.results,r=>r[0]?.transcript??"").join(" ").trim()
-        if(words){setDraft(old=>[old.trim(),words].filter(Boolean).join(" "));setDictated(true)}
-      }
-      session.onerror=e=>{
-        if(mic.current!==session)return
-        setError(e.error==="not-allowed"?"მიკროფონზე წვდომა არ გვაქვს. შეგიძლია დაწერო.":"ხმის ამოცნობა ვერ მოხერხდა. სცადე ხელახლა ან აკრიფე ტექსტი.")
-        setListening(false);mic.current=null
-      }
-      session.onend=()=>{if(mic.current===session){mic.current=null;setListening(false);input.current?.focus()}}
-      session.start();setListening(true)
-    }catch{mic.current=null;setListening(false);setError("ხმის ამოცნობა ვერ ჩაირთო. შეგიძლია აკრიფო ტექსტი.")}
-  }
   async function send(command:Discuss["input"]){
     if(busy||locked||listening)return
     const signature=JSON.stringify([screen.version,target,command])
@@ -102,7 +66,7 @@ export function DiscussionPanel<T extends Screen>({brandId,screen,week,target="m
       const fresh=await response.json() as T
       const entry=fresh.discussion?.entries.find(r=>r.id===key)
       if(!entry)throw Error("missing")
-      if(command.kind==="message"){setDraft("");setDictated(false)}
+      if(command.kind==="message")setDraft("")
       attempt.current=null
       if(command.kind!=="acceptWeek")setOpen(true)
       onUpdate(fresh,entry)
@@ -132,18 +96,14 @@ export function DiscussionPanel<T extends Screen>({brandId,screen,week,target="m
         <small>ეს პასუხი წინა ვერსიას ეხება. თუ ცვლილება ისევ გსურს, მოგვწერე ახლანდელ გეგმაზე.</small>)}
       <form onSubmit={e=>{e.preventDefault();if(draft.trim()&&draft.length<=1200)void send({kind:"message",text:draft.trim()})}}>
         <label htmlFor={id+"-input"}>{latest?"საუბრის გაგრძელება":"რას ფიქრობ?"}</label>
-        <textarea id={id+"-input"} ref={input} maxLength={1200} rows={3} value={draft} disabled={blocked}
+        <textarea id={id+"-input"} ref={input} data-dictation-inline maxLength={1200} rows={3} value={draft} disabled={busy||locked}
           placeholder={target!=="main"?"მაგალითად, პარასკევს ხომ არ ჯობია?":week?"შეგიძლია გვკითხო ან გვითხრა, რას შეცვლიდი.":"რომელი ნაწილი გაინტერესებს ან არ მოგწონს?"}
           onChange={e=>{setDraft(e.target.value);setError("")}}/>
         <div className="dc-actions">
-          <button type="button" className="dc-voice" aria-pressed={listening} disabled={busy||locked} onClick={dictate}>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
-              <rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/></svg>
-            {listening?"დასრულება":"ხმით თქმა"}
-          </button>
+          <Dictation variant="discussion" target={input} onBusy={setListening} disabled={busy||locked}/>
           <button type="submit" className="cab-button" disabled={blocked||!draft.trim()||draft.length>1200}>გაზიარება <Icon name="arrow"/></button>
         </div>
-        <small>{draft.length>1200?"შეამოკლე ტექსტი 1200 სიმბოლომდე.":listening?"გისმენთ…":dictated?"გადაამოწმე ამოცნობილი ტექსტი გაზიარებამდე.":"ხმას ბრაუზერის სერვისი ამუშავებს. UNDA ტექსტს მხოლოდ გაზიარებისას მიიღებს."}</small>
+        {draft.length>1200&&<small>შეამოკლე ტექსტი 1200 სიმბოლომდე.</small>}
       </form>
     </div>}
     {busy&&<small role="status">ვამოწმებთ…</small>}

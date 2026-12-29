@@ -24,6 +24,7 @@ export type WeekEvidence = {
   execution: string[]; unknowns: string[]; businessContext: string
 }
 export type StrategyPayload = {
+  conversation?: import("./director-dialogue").DirectorTurn[]
   channelStudy?: import("./channel-study").ChannelStudy
   council?: import("./council").StrategyCouncil
   basis: BrandDossier; sources: ReconSource[] | null; proposal: SocialStrategyProposal | null

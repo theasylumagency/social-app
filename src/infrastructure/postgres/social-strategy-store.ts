@@ -1,3 +1,4 @@
+import type { DirectorReply } from "../../blueprints/social/strategy/director-dialogue"
 import { requireChannelStudy } from "./channel-study"
 import type { Pool, PoolClient } from "pg"
 import { randomUUID } from "node:crypto"
@@ -19,7 +20,7 @@ export async function readStrategyView(pool: Pool | PoolClient, ownerId: string,
   const approved = active ?? (await pool.query<Row>(`SELECT s.* FROM social_strategies s WHERE ${owned} AND s.brand_id=$2 AND s.status='approved'`, [ownerId, brandId])).rows[0]
   return { latest: r.rows[0] ? fromRow(r.rows[0]) : null, active: approved ? fromRow(approved) : null, legacy: !r.rowCount }
 }
-async function transaction<T>(pool: Pool, ownerId: string, brandId: string, fn: (c: PoolClient) => Promise<T>) {
+export async function strategyTransaction<T>(pool: Pool, ownerId: string, brandId: string, fn: (c: PoolClient) => Promise<T>) {
   const c = await pool.connect()
   try {
     await c.query("BEGIN")
@@ -29,7 +30,9 @@ async function transaction<T>(pool: Pool, ownerId: string, brandId: string, fn: 
     const result = await fn(c); await c.query("COMMIT"); return result
   } catch (error) { await c.query("ROLLBACK"); throw error } finally { c.release() }
 }
-export async function proposeStrategy(pool: Pool, ownerId: string, input: { id: string; brandId: string; parentId?: string; reason?: unknown; comment?: unknown; beforeProfiles?: boolean }) {
+export async function proposeStrategy(pool: Pool, ownerId: string, input: { id: string; brandId: string; parentId?: string; reason?: unknown; comment?: unknown; beforeProfiles?: boolean
+  dialogue?: { turnId:string; lease:string; response:DirectorReply }
+}) {
   const grant = freeGrant()
   const open = grant && grant.id===input.id ? await readDiscovery(pool,ownerId,input.id) : null
   // A proposal may be modelled before confirmation. Never write a fictitious owner approval.
@@ -38,7 +41,7 @@ export async function proposeStrategy(pool: Pool, ownerId: string, input: { id: 
   } : null) : await readBrandDossier(pool, ownerId, input.brandId)
   // Only a leased free study may propose before the communication profiles exist.
   if (!basis?.payload.understanding || !basis.payload.envelope && !(grant && input.beforeProfiles)) throw Error("ჯერ ბრენდის საფუძველი დაადასტურეთ.")
-  return transaction(pool, ownerId, input.brandId, async (c) => {
+  return strategyTransaction(pool, ownerId, input.brandId, async (c) => {
     const duplicate = await c.query<Row>(`SELECT s.* FROM social_strategies s WHERE ${owned} AND s.id=$2 AND s.brand_id=$3`, [ownerId, input.id, input.brandId])
     if (duplicate.rowCount) return fromRow(duplicate.rows[0]!)
     const view = await readStrategyView(c, ownerId, input.brandId)
@@ -55,19 +58,51 @@ export async function proposeStrategy(pool: Pool, ownerId: string, input: { id: 
     const count = await c.query<{ n: number }>("SELECT count(*)::int n FROM social_strategies WHERE owner_user_id=$1 AND created_at>now()-interval '1 hour'", [ownerId])
     if (count.rows[0]!.n >= 8) throw Error("ბოლო საათში ბევრი რეკომენდაცია მოითხოვეთ. სცადეთ მოგვიანებით.")
     const payload: StrategyPayload = { ...(paidStudio ? { council: {} } : {}), ...(state ? {channelStudy:state.report} : {}), basis:state?.basis ?? basis, sources: null, proposal: null, previousProposal: replacingPreview ? null : view.latest?.payload.proposal ?? view.latest?.payload.previousProposal ?? null, reason: view.latest && !replacingPreview ? input.reason as StrategyPayload["reason"] : null, comment: typeof input.comment === "string" ? input.comment.trim() : "", approvedAt: null }
-    if (input.parentId && payload.council && payload.reason==="founderFeedback") {
+    const dialogue=input.dialogue
+    const parent=view.latest
+    if (dialogue) {
+      if (!paidStudio || !parent || !input.parentId || dialogue.response.decision!=="revise" ||
+          !dialogue.response.reason || parent.status!=="proposed" && parent.status!=="approved" ||
+          (parent.status==="approved" ? dialogue.response.reason : "founderFeedback")!==input.reason)
+        throw Error("Invalid strategy dialogue")
+      const history=parent.payload.conversation ?? []
+      const last=history.at(-1)
+      if (!last || last.status!=="pending" || last.id!==dialogue.turnId || last.revision!==parent.revision)
+        throw Error("Director turn changed")
+      // Moving the pending exchange into the new draft and creating that draft
+      // must commit together. Undo restores the prior, unlocked conversation.
+      const prior=history.slice(0,-1)
+      const moved=await c.query(`UPDATE social_strategies SET
+        payload=jsonb_set(payload,'{conversation}',$5::jsonb), lease_token=NULL,lease_until=NULL,
+        updated_at=greatest(clock_timestamp(),updated_at+interval '1 millisecond')
+        WHERE id=$1 AND brand_id=$2 AND owner_user_id=$3 AND lease_token=$4 AND lease_until>now()
+          AND status=$6 AND payload#>>'{conversation,-1,id}'=$7`,
+        [parent.id,input.brandId,ownerId,dialogue.lease,JSON.stringify(prior),parent.status,last.id])
+      if (!moved.rowCount) throw Error("Director lease expired")
+      payload.conversation=[...prior,{...last,status:"done",decision:"revise",reply:dialogue.response.reply}]
+      payload.comment=last.question
+    } else if (!replacingPreview && parent?.payload.conversation?.at(-1)?.status==="pending") {
+      throw Error("Director reply in progress")
+    }
+    if (input.parentId && payload.council && (payload.reason==="founderFeedback" || dialogue)) {
       // Re-check under the same lock as approval. A delayed comment cannot
       // revise an accepted draft, a changed account set or another dossier.
-      const parent=view.latest
-      if (parent?.status!=="proposed" || !parent.payload.proposal || !state ||
+      if (!parent || (parent.status!=="proposed" && !(dialogue && parent.status==="approved")) ||
+          !parent.payload.proposal || !state ||
           parent.payload.channelStudy?.key!==state.report.key ||
           parent.payload.basis.sessionId!==state.basis.sessionId || parent.payload.basis.revision!==state.basis.revision)
         throw Error("სტრატეგიის საფუძველი შეიცვალა. განაახლეთ გვერდი.")
       const previous=parent.payload.council
+      const turns=payload.conversation ?? []
+      let first=turns.length-1
+      while(first>0 && turns[first-1]?.decision==="clarify" && turns[first-1]?.revision===parent.revision) first--
+      const notes=turns.length ? turns.slice(first).map(t=>({source:"owner" as const,receivedAt:t.askedAt,statement:t.question})) :
+        [{source:"owner" as const,receivedAt:new Date().toISOString(),statement:payload.comment}]
       payload.council.clarification={
+        ...(dialogue ? {directorBrief:dialogue.response.brief} : {}),
         parentRevision:parent.revision,
         ...(previous?.decision?{previousDecision:{spend:previous.decision.spend,reviewWhen:previous.decision.reviewWhen}}:{}),
-        notes:[...(previous?.clarification?.notes ?? []), {source:"owner",receivedAt:new Date().toISOString(),statement:payload.comment}],
+        notes:[...(previous?.clarification?.notes ?? []), ...notes],
       }
     }
     const created = await c.query<Row>("INSERT INTO social_strategies(id,brand_id,owner_user_id,revision,status,payload) VALUES($1,$2,$3,$4,'queued',$5::jsonb) RETURNING *", [input.id, input.brandId, ownerId, (await c.query("SELECT coalesce(max(revision),0)+1 AS n FROM social_strategies WHERE brand_id=$1",[input.brandId])).rows[0].n, JSON.stringify(payload)])
@@ -75,11 +110,12 @@ export async function proposeStrategy(pool: Pool, ownerId: string, input: { id: 
   })
 }
 export async function approveStrategy(pool: Pool, ownerId: string, brandId: string, id: string, revision: number) {
-  return transaction(pool, ownerId, brandId, async (c) => {
+  return strategyTransaction(pool, ownerId, brandId, async (c) => {
     const view = await readStrategyView(c, ownerId, brandId)
     const s = view.latest
     if (!s || s.id !== id || s.revision !== revision || !["proposed", "approved"].includes(s.status) || !s.payload.proposal) throw Error("დასადასტურებელი რეკომენდაცია შეიცვალა.")
     if (s.status === "approved") return
+    if (s.payload.conversation?.at(-1)?.status==="pending") throw Error("დაელოდეთ დირექტორის პასუხს.")
     const { report } = await requireChannelStudy(c,ownerId,brandId,s)
     if (s.payload.proposal.channels.some(row => !report.active.some(channel => row.channel===channel)))
       throw Error("სტრატეგიაში დაუკავშირებელი არხია. განაახლეთ რეკომენდაცია.")
@@ -94,7 +130,7 @@ export async function approveStrategy(pool: Pool, ownerId: string, brandId: stri
   })
 }
 export async function retryStrategy(pool: Pool, ownerId: string, brandId: string, id: string) {
-  return transaction(pool, ownerId, brandId, async (c) => {
+  return strategyTransaction(pool, ownerId, brandId, async (c) => {
     const view = await readStrategyView(c, ownerId, brandId)
     if (view.latest?.id !== id || view.latest.status !== "failed") throw Error("განაახლეთ სტრატეგიის გვერდი.")
     if (!freeGrant()) await requireChannelStudy(c,ownerId,brandId,view.latest)
@@ -163,7 +199,7 @@ export async function saveOwnerInsights(pool: Pool, ownerId: string, brandId: st
 function writeReview(pool: Pool, ownerId: string, brandId: string, week: string, evidence: WeekEvidence | OwnerInsights,
   origin: LocationSummary["source"]) {
   if (!isWeek(week) || week > currentWeek()) throw Error("მომავალი კვირის შედეგებს ჯერ ვერ შევაფასებთ.")
-  return transaction(pool, ownerId, brandId, async (c) => {
+  return strategyTransaction(pool, ownerId, brandId, async (c) => {
     const row = await c.query<{ payload: WeekEvidence }>("SELECT payload FROM social_week_reviews WHERE brand_id=$1 AND week_start=$2 FOR UPDATE", [brandId, week])
     const reviewedAt = new Date(Math.max(Date.now(), (Date.parse(row.rows[0]?.payload.reviewedAt ?? "") || 0) + 1)).toISOString()
     const saved = prepareReview(row.rows[0]?.payload, evidence, reviewedAt, origin)

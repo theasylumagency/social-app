@@ -3,6 +3,7 @@
 import { IntakeView, NetworkReview, Outcome, ProgressView, StudioResult, type StudioContext } from "./studio-path"
 import { OriginalVideos } from "./original-videos"
 import { Presentation } from "./presentation"
+import { Dictation } from "../dictation"
 import { BrandMaterials } from "./brand-materials"
 import { SOCIAL_CHANNEL_NAMES, SOCIAL_CHANNELS, isSocialChannel } from "../../core/domain/operating-policy"
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react"
@@ -10,8 +11,8 @@ import { isWeek, weekLabel } from "../../application/dashboard/model"
 import type { StrategyExcerpt, StudioSnapshot } from "../../lib/brand/studio-model"
 
 type Props = StudioContext & { video?:boolean; inline?: boolean; tab: "brand" | "strategy" | "week" | "content"; enabled: boolean }
-type Command = "write" | "approve" | "read" | "start" | "confirm" | "strategy" | "accept" | "revise" | "week" | "posts" | "retry" | "retry-held"
-type Change = Exclude<Command, "read">
+type Command = "write" | "approve" | "read" | "start" | "confirm" | "strategy" | "accept" | "talk" | "week" | "posts" | "retry" | "retry-held"
+type Change = Exclude<Command, "read" | "talk">
 const titles = {
   brand: "ბრენდის სიღრმისეული კვლევა",
   strategy: "კვლევაზე დაფუძნებული სტრატეგია",
@@ -22,7 +23,6 @@ const buttons: Record<Change, string> = {
   write:"ტექსტების მომზადება", approve:"გეგმისა და ტექსტების დამტკიცება",
   start: "ბრენდის კვლევის დაწყება", confirm: "კვლევას ვადასტურებ", strategy: "სტრატეგიის მომზადება",
   accept: "ვეთანხმები სტრატეგიას", week: "კვირის დაგეგმვა", posts: "პოსტების მონახაზების მომზადება",
-  revise: "სტრატეგიის გადახედვა",
   retry: "ხელახლა ცდა", "retry-held": "მხოლოდ გადადებული ჩანაფიქრების ხელახლა მომზადება",
 }
 const labels = { study: "კვლევა", strategy: "სტრატეგია", plan: "კვირის გეგმა", posts: "პოსტები" }
@@ -177,24 +177,92 @@ function StepResults({ view, tab, ctx, disabled }: { view: StudioSnapshot; tab: 
   })}</div>
 }
 
+type Strategy = NonNullable<StudioSnapshot["strategy"]>
+type Turn = NonNullable<Strategy["conversation"]>[number]
+
+function Exchange({turn}:{turn:Turn}) {
+  return <div className="rs-exchange">
+    <div className="rs-customer">
+      <small>შენ · სტრატეგიის ვერსია {turn.revision}</small>
+      <p>{turn.question}</p>
+    </div>
+    {turn.status==="done" && turn.reply && <div className="rs-director-reply">
+      <strong>UNDA · სტრატეგიული დირექტორი</strong>
+      <p>{turn.reply}</p>
+      {turn.decision && <small>{{answer:"სტრატეგია უცვლელია",clarify:"საჭიროა დაზუსტება",
+        revise:"დირექტორმა სტრატეგიის გადახედვა გადაწყვიტა"}[turn.decision]}</small>}
+    </div>}
+  </div>
+}
+
+function DirectorDialogue({strategy, writable, disabled, send}:{
+  strategy:Strategy; writable:boolean; disabled:boolean; send:(fields:FormData)=>void
+}) {
+  const id=useId()
+  const input=useRef<HTMLTextAreaElement>(null)
+  const history=strategy.conversation ?? []
+  const latest=history.at(-1)
+  const pending=latest?.status==="pending"
+  const failed=latest?.status==="failed"
+  const [open,setOpen]=useState(!!latest)
+  const [issue,setIssue]=useState("")
+  const [listening,setListening]=useState(false)
+  function submit(event:FormEvent<HTMLFormElement>){
+    event.preventDefault()
+    if(disabled || pending || listening || !writable)return
+    const fields=new FormData(event.currentTarget)
+    const comment=fields.get("comment")
+    if(typeof comment!=="string" || !comment.trim() || comment.length>3000) {
+      setIssue("შეიყვანე შეტყობინება. შეგიძლია გამოიყენო მაქსიმუმ 3 000 სიმბოლო.")
+      input.current?.focus()
+      return
+    }
+    setIssue("")
+    fields.set("comment",comment.trim())
+    send(fields)
+  }
+  return <section className="rs-director" aria-labelledby={id+"-title"}>
+    <button type="button" className="rs-talk-toggle" id={id+"-title"} aria-expanded={open}
+      aria-controls={id} onClick={()=>{setOpen(!open);setListening(false)}}>
+      <svg aria-hidden="true" width="22" height="22" fill="none" viewBox="0 0 24 24"
+        stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round">
+        <path d="M7 18H5a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-6l-6 4zM7 9h10M7 13h6"/>
+      </svg>
+      სტრატეგიულ დირექტორთან საუბარი
+    </button>
+    <div className="rs-thread" id={id} hidden={!open}>
+      {history.length>1 && <details className="sp-detail">
+        <summary>წინა მიმოწერა · {history.length-1}</summary>
+        {history.slice(0,-1).map(turn=><Exchange key={turn.id} turn={turn}/>)}
+      </details>}
+      <div aria-live="polite">
+        {latest && <Exchange turn={latest}/>}
+        {pending && <p className="rs-dialogue-state">სტრატეგიული დირექტორი პასუხს ამზადებს…</p>}
+        {failed && <p role="alert">პასუხი ვერ მივიღეთ. შეგიძლია შეტყობინება შეასწორო და ხელახლა გაგზავნო.</p>}
+      </div>
+      {writable && !pending && <form key={latest?.id ?? "new"} onSubmit={submit}>
+        <fieldset disabled={disabled}>
+          {!latest && <p>დირექტორი გიპასუხებს და გადაწყვეტს, სჭირდება თუ არა სტრატეგიას გადახედვა. ახალ ვერსიას შენ ამტკიცებ.</p>}
+          <label htmlFor={id+"-message"}>{latest?"შენი პასუხი ან ახალი კითხვა":"რა გინდა ჰკითხო ან გაუზიარო დირექტორს?"}</label>
+          <textarea ref={input} id={id+"-message"} name="comment" rows={3} required maxLength={3000}
+            data-dictation-inline defaultValue={failed?latest.question:""} onInput={()=>setIssue("")}/>
+          {issue && <p role="alert">{issue}</p>}
+          <div className="rs-intake-actions">
+            <button className="cab-button" type="submit" disabled={disabled || listening}>{failed?"ხელახლა გაგზავნა":"გაგზავნა"}</button>
+            {open && <Dictation variant="study" target={input} onBusy={setListening} disabled={disabled}/>}
+          </div>
+        </fieldset>
+      </form>}
+    </div>
+  </section>
+}
+
 function Action({ cmd, view, disabled, send }: {
   cmd: Change; view: StudioSnapshot; disabled: boolean; send: (cmd: Change, data: FormData) => void
 }) {
-  const [editing,setEditing]=useState(false)
-  const [issue,setIssue]=useState("")
-  const revising=cmd==="accept" && editing
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (disabled) return
-    const fields=new FormData(event.currentTarget)
-    if (revising) {
-      const comment=fields.get("comment")
-      if(typeof comment!=="string" || comment.trim().length<10 || comment.length>3000){
-        setIssue("დაზუსტება უნდა შეიცავდეს 10-დან 3000 სიმბოლომდე.")
-        return
-      }
-      send("revise",fields)
-    } else send(cmd,fields)
+    if (!disabled) send(cmd,new FormData(event.currentTarget))
   }
   return <form onSubmit={submit}>
     <fieldset disabled={disabled}>
@@ -223,13 +291,7 @@ function Action({ cmd, view, disabled, send }: {
         <p>შენს პასუხებს სტრატეგიის მომზადებისას გავითვალისწინებთ. კვლევის დადასტურება გამოქვეყნების უფლებას არ გვაძლევს.</p>
       </>}
       {cmd === "strategy" && <p>კვლევის მიხედვით შევარჩევთ აუდიტორიას, მიზანსა და არხებს. რეკომენდაციას შენ განიხილავ.</p>}
-      {cmd === "accept" && (revising ? <>
-        <label className="rs-answer"><strong>რა უნდა იცოდეს გუნდმა ან რისი შეცვლა გსურს?</strong>
-          <textarea name="comment" rows={4} required maxLength={3000} onChange={()=>setIssue("")}/>
-          <small>გუნდი შენს დაზუსტებას გაითვალისწინებს და სტრატეგიას ხელახლა წარმოგიდგენს. მის დამტკიცებას და ინფორმაციის გამოქვეყნებას ცალკე გადაწყვეტ.</small>
-        </label>
-        {issue && <p role="alert">{issue}</p>}
-      </> : <p>დადასტურების შემდეგ ამ მიზანს კვირის დაგეგმვისას გამოვიყენებთ.</p>)}
+      {cmd === "accept" && <p>დადასტურების შემდეგ ამ მიზანს კვირის დაგეგმვისას გამოვიყენებთ.</p>}
       {cmd === "week" && <label>ამ კვირაში რას მივაქციოთ განსაკუთრებული ყურადღება? (სურვილისამებრ)
         <textarea name="priority" rows={3} maxLength={1200} placeholder="თუ ველს ცარიელს დატოვებ, შეთანხმებულ მიზანს დავეყრდნობით." />
       </label>}
@@ -237,11 +299,7 @@ function Action({ cmd, view, disabled, send }: {
       {cmd==="write"&&<p>არხების სპეციალისტები ცალ-ცალკე დაწერენ ტექსტებს და მოამზადებენ დავალებებს ფოტოგრაფის, ილუსტრატორის ან ვიდეოგუნდისთვის.</p>}
       {cmd==="approve"&&<label><input type="checkbox" required name="approved" value="yes"/> გავეცანი განრიგსა და ტექსტებს. დამტკიცების შემდეგ ამ ვერსიის გაუქმება აქედან აღარ შემეძლება. ვიდეოს შექმნა და გამოქვეყნება ცალკე დასტურდება.</label>}
       {cmd === "retry-held" && <p>ხელახლა მომზადება AI-ის დამატებით გამოყენებას მოითხოვს და შეიძლება ხარჯი გამოიწვიოს. მომზადებული პოსტები უცვლელი დარჩება.</p>}
-      {cmd==="accept" ? <div className="rs-intake-actions">
-        <button className="cab-button" type="submit" disabled={disabled}>{buttons[revising?"revise":"accept"]}</button>
-        <button className="cab-tool" type="button" disabled={disabled}
-          onClick={()=>{setEditing(!editing);setIssue("")}}>{revising?"გაუქმება":"მინდა დავაზუსტო"}</button>
-      </div> : <button className="cab-button" type="submit" disabled={disabled}>{buttons[cmd]}</button>}
+      <button className="cab-button" type="submit" disabled={disabled}>{buttons[cmd]}</button>
     </fieldset>
   </form>
 }
@@ -252,13 +310,14 @@ function Session(ctx: Props) {
   const { brandId, tab, enabled, inline, brandName, video }=ctx
   const [view, setView] = useState<StudioSnapshot | null>(null)
   const [pending, setPending] = useState<Command | "restore" | "undo" | null>("read")
-  const [error, setError] = useState("")
+  const [error, setError] = useState<{message:string;talk:boolean}|null>(null)
   const active = useRef<AbortController | null>(null)
   const request = useCallback(async (cmd: Command | "restore" | "undo", fields = new FormData()) => {
     if (active.current || (cmd !== "read" && !enabled)) return
     const controller = new AbortController()
     active.current = controller
-    setPending(cmd); setError("")
+    setPending(cmd); setError(null)
+    const fail=(message:string)=>setError({message,talk:cmd==="talk"})
     fields.set("action", "studio." + cmd)
     fields.set("id", brandId)
     const timeout = setTimeout(() => controller.abort(), 45_000)
@@ -269,14 +328,14 @@ function Session(ctx: Props) {
       if (!response.ok) {
         const fallback = response.status === 409 ? "მონაცემები შეიცვალა. ჯერ განაახლე შედეგი." :
           response.status === 403 ? "შეამოწმე ბრენდი და გამოწერის სტატუსი." : "მოთხოვნა ვერ შესრულდა."
-        setError(typeof data?.message === "string" && /[ა-ჰ]/u.test(data.message) ? data.message : fallback)
+        fail(typeof data?.message === "string" && /[ა-ჰ]/u.test(data.message) ? data.message : fallback)
         return
       }
       if (!data || !isWeek(data.week) || typeof data.token !== "string" || !steps.every(k => k in data))
         throw Error()
       setView(data)
     } catch {
-      if (active.current === controller) setError(cmd === "read" ? "შედეგი ვერ ჩაიტვირთა." : "შედეგი ვერ მივიღეთ. განმეორებამდე შეამოწმე მიმდინარე მდგომარეობა.")
+      if (active.current === controller) fail(cmd === "read" ? "შედეგი ვერ ჩაიტვირთა." : "შედეგი ვერ მივიღეთ. განმეორებამდე შეამოწმე მიმდინარე მდგომარეობა.")
     } finally {
       clearTimeout(timeout)
       if (active.current === controller) {
@@ -303,23 +362,29 @@ function Session(ctx: Props) {
     window.addEventListener("pageshow", back)
     return () => window.removeEventListener("pageshow", back)
   }, [choosing, request, view?.study])
+  const strategy=choosing ? null : view?.strategy
+  const talking=strategy?.conversation?.at(-1)?.status==="pending"
   const working = view && !choosing && (waiting(view.channelStudy?.status) ? "networks" : steps.find(step => waiting(view[step]?.status)))
   useEffect(() => {
-    if (!working || pending || error) return
-    const timer = setTimeout(() => void request("read"), 16_000)
+    if ((!working && !talking) || pending || error) return
+    const timer = setTimeout(() => void request("read"), talking ? 4_000 : 16_000)
     return () => clearTimeout(timer)
-  }, [working, pending, error, view, request])
+  }, [working, talking, pending, error, view, request])
   const cmd = view && !choosing && nextAction(view)
+  const writable = !!strategy?.canTalk && enabled && !working
+  const blocked = !!pending || !!error || talking
+  const dialogueError = error && (error.talk || talking)
+  const refresh = <button className="cab-tool" type="button" disabled={!!pending} onClick={() => void request("read")}>
+    {error ? "მდგომარეობის გადამოწმება" : "შედეგის განახლება"}
+  </button>
   return <div className="rs-session" aria-busy={!!pending}>
     {ctx.receipt&&<p className="sp-receipt">{ctx.receipt}</p>}
     <Outcome value={ctx.outcome}/>
-    {(error||view?.plan||(!inline&&!choosing))&&<div className="rs-toolbar">
+    {(!dialogueError && (error||!inline&&!choosing)||view?.plan)&&<div className="rs-toolbar">
       {view?.plan&&<strong>{weekLabel(view.week)} · მიმდინარე კვირა</strong>}
-      <button className="cab-tool" type="button" disabled={!!pending} onClick={() => void request("read")}>
-        {error ? "მდგომარეობის გადამოწმება" : "შედეგის განახლება"}
-      </button>
+      {!dialogueError && refresh}
     </div>}
-    {error && <p role="alert">{error}</p>}
+    {error && !dialogueError && <p role="alert">{error.message}</p>}
     <div role="status">
       {pending && pending !== "read" ? "მოთხოვნა იგზავნება…" : working && working!=="study" && !error
         ? (working==="networks" ? "სამივე არხს ვაფასებთ" :
@@ -336,9 +401,17 @@ function Session(ctx: Props) {
       }}/>}
     {working==="study"&&view?.study&&!error&&<ProgressView study={view.study} brandName={brandName||"ბრენდი"} previous={view.previousResearch}/>}
     {!choosing && view?.study?.progress&&view.study.status==="failed"&&<ResearchProgress study={view.study}/>}
-    {!choosing && view && <StepResults view={view} tab={tab} ctx={ctx} disabled={!!pending||!!error} />}
+    {!choosing && view && <StepResults view={view} tab={tab} ctx={ctx} disabled={blocked} />}
     {!enabled && <p>ხელოვნური ინტელექტის სერვისი დროებით მიუწვდომელია. შენახული მასალების ნახვა შეგიძლია.</p>}
-    {enabled && cmd && view && <Action key={cmd + view.token} view={view} cmd={cmd} disabled={!!pending || !!error}
+    {view && strategy && (writable || !!strategy.conversation?.length) &&
+      (tab==="strategy" || strategy.status!=="approved" || talking) &&
+      <DirectorDialogue key={strategy.id} strategy={strategy} writable={writable} disabled={blocked}
+        send={fields=>{
+          fields.set("expected",view.token)
+          void request("talk",fields)
+        }}/>}
+    {dialogueError && <div className="rs-toolbar"><p role="alert">{error.message}</p>{refresh}</div>}
+    {enabled && cmd && view && <Action key={cmd + (cmd==="week"?strategy?.id:view.token)} view={view} cmd={cmd} disabled={blocked}
       send={(action, fields) => {
         if (action !== "start") fields.set("expected", view.token)
         void request(action, fields)
@@ -349,7 +422,7 @@ function Session(ctx: Props) {
       {view.archive.map(item=><details key={item.revision}>
         <summary>{item.document.title} · ვერსია {item.revision}</summary>
         <Presentation document={item.document}/>
-        {view.study?.status==="draft"&&enabled&&<button type="button" className="cab-tool" disabled={!!pending||!!error} onClick={()=>{
+        {view.study?.status==="draft"&&enabled&&<button type="button" className="cab-tool" disabled={blocked} onClick={()=>{
           const data=new FormData()
           data.set("expected",view.token)
           data.set("revision",String(item.revision))
@@ -358,11 +431,11 @@ function Session(ctx: Props) {
       </details>)}
       {view.study?.status==="ready"&&<p>წინა კვლევის აღსადგენად ჯერ გააუქმე მიმდინარე ვერსია. ორივე შენახული დარჩება.</p>}
     </details>}
-    {!choosing && view?.undo && enabled && !working && <details className="rs-check" key={view.token+"undo"}>
+    {!choosing && view?.undo && enabled && !working && !talking && <details className="rs-check" key={view.token+"undo"}>
       <summary>ერთი ნაბიჯით უკან</summary>
       <p>{{study:"გაუქმდება დაუდასტურებელი კვლევა. ბრენდის მონაცემები შენარჩუნდება.",strategy:view.strategy?.clarification?"ამ დაზუსტებას გავაუქმებთ და წინა შეთავაზებას დაგიბრუნებთ განსახილველად.":"გაუქმდება სტრატეგიის წინადადება. დადასტურებული კვლევა შენარჩუნდება.",plan:"გაუქმდება ამ კვირის სამუშაო გეგმა. დამტკიცებული სტრატეგია შენარჩუნდება.",outline:"გაუქმდება არხების მონახაზები. კვირის მიზანი და გეგმა შენარჩუნდება.",copy:"გაუქმდება ტექსტების ეს ვერსია. არხების შეთანხმებულ განრიგს დავუბრუნდებით."}[view.undo]}</p>
       <p>გაუქმებულ პასუხს გუნდი შემდეგ ცდაში ვერ ნახავს. უკვე გაწეული ხარჯი აღრიცხვაში დარჩება. ხელახალი ცდა ცალკე იწყება.</p>
-      <button type="button" className="cab-tool" disabled={!!pending||!!error} onClick={()=>{
+      <button type="button" className="cab-tool" disabled={blocked} onClick={()=>{
         const fields=new FormData()
         fields.set("undo",view.undo!)
         fields.set("expected",view.token)

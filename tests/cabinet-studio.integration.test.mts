@@ -12,7 +12,9 @@ import type { StudioSnapshot } from "../src/lib/brand/studio-model"
 import { cabinetStudio } from "../src/infrastructure/postgres/cabinet-studio-store"
 import { withinStudio } from "../src/infrastructure/postgres/studio-access"
 import { claimDiscovery, finishDiscoveryStep, readBrandDossier } from "../src/infrastructure/postgres/brand-discovery-store"
-import { claimStrategy } from "../src/infrastructure/postgres/social-strategy-store"
+import { provider } from "./short-study-fixture"
+import { runDirectorTurn } from "../src/infrastructure/postgres/director-conversation"
+import { claimStrategy, readStrategyView } from "../src/infrastructure/postgres/social-strategy-store"
 import { claimPlanningRun, finishPlanningStep } from "../src/infrastructure/postgres/weekly-planning-store"
 import { claimWeeklyPosts, failWeeklyPosts, saveWeeklyPosts } from "../src/infrastructure/postgres/weekly-posts-store"
 import { completeFixture, note, understanding } from "./brand-discovery-fixture"
@@ -57,13 +59,14 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run �
   // Record dispatches without executing any provider call. Worker fixtures
   // advance the same rows and use the same checkout scope as the studio.
   let dispatches = 0
+  let afterResponse:(()=>Promise<void>)|undefined
   const request = (action: string, fields: Record<string, string | string[]> = {}, brand = "a", user = "u") => {
     const form = new FormData()
     form.set("action", "studio." + action)
     form.set("id", brand)
     for (const [key, values] of Object.entries(fields))
       for (const value of [values].flat()) form.append(key, value)
-    return cabinetStudio(pool, user, form, () => { dispatches++ })
+    return cabinetStudio(pool, user, form, job => { afterResponse=job; dispatches++ })
   }
   const snapshot = async (response: Response): Promise<StudioSnapshot> => {
     const body = await response.json()
@@ -206,12 +209,57 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run �
   assert.equal(proposed.strategy?.objective, proposal.objective)
   assert.equal((await request("week", { expected: proposed.token })).status, 409)
   const comment="ჩვენი სახელოსნო თებერვალში იხსნება."
-  for (const invalid of ["     ","მოკლე","ა".repeat(3001),[comment,comment]])
-    assert.equal((await request("revise",{expected:proposed.token,comment:invalid})).status,400)
+  assert.ok(proposed.strategy.canTalk)
+  for (const invalid of ["     ","ა".repeat(3001),[comment,comment]])
+    assert.equal((await request("talk",{expected:proposed.token,comment:invalid})).status,400)
   assert.equal((await request("accept",{expected:proposed.token,comment})).status,400)
-  assert.equal((await request("revise",{expected:proposed.token,comment},"a","v")).status,403)
-  assert.equal((await request("revise",{expected:proposed.token,comment},"b")).status,409)
-  const revision=await advance("revise",proposed,{comment})
+  assert.equal((await request("talk",{expected:proposed.token,comment},"a","v")).status,403)
+  assert.equal((await request("talk",{expected:proposed.token,comment},"b")).status,409)
+  assert.equal((await request("revise",{expected:proposed.token,comment})).status,409)
+  const asks:Parameters<typeof provider>[0]=[]
+  const previousFetch=globalThis.fetch
+  t.after(()=>{globalThis.fetch=previousFetch})
+  const explain={decision:"answer",reply:"ცარიელ გვერდზე ჯერ არ მოვიზიდავდი ხალხს.",reason:null,brief:""}
+  const clarify={...explain,decision:"clarify",reply:"როდის იხსნება სახელოსნო?"}
+  const change={decision:"revise",reply:"ახალი ვადა კვირის მიზანს ცვლის.",reason:"businessPriority",
+    brief:"დამკვეთის მიერ დადასტურებული გახსნის თარიღი კვირის მიზანს ცვლის."}
+  const talk=async (view:StudioSnapshot,question:string,response:typeof change|typeof explain|undefined)=>{
+    const before=asks.length
+    globalThis.fetch=provider(asks,{strategic_director_dialogue:()=>response})
+    const pending=await advance("talk",view,{comment:question})
+    assert.equal(pending.strategy?.conversation?.at(-1)?.status,"pending")
+    assert.equal(pending.strategy?.id,view.strategy?.id)
+    assert.equal((await request("talk",{expected:view.token,comment:question})).status,409)
+    assert.equal((await request("accept",{expected:pending.token})).status,409)
+    assert.equal((await request("undo",{expected:pending.token,undo:"strategy"})).status,409)
+    const job=afterResponse!
+    dispatches--
+    await Promise.all([job(),withinStudio("u","a",()=>runDirectorTurn(pool,"u",view.strategy!.id))])
+    assert.equal(asks.length,before+1)
+    assert.equal(JSON.parse(asks[before]!.input).question,question)
+    const result=await read()
+    assert.equal(result.strategy?.conversation?.at(-1)?.status,response?"done":"failed")
+    assert.equal(result.strategy?.conversation?.at(-1)?.reply,response?.reply)
+    assert.ok(!JSON.stringify(result).includes(change.brief))
+    return result
+  }
+  const failedReply=await talk(proposed,"რატომ?",undefined)
+  assert.equal(failedReply.strategy?.id,strategyId)
+  const answered=await talk(failedReply,"რატომ?",explain)
+  assert.equal(answered.strategy?.conversation?.length,1)
+  assert.equal(answered.strategy?.id,strategyId)
+  assert.equal(answered.strategy?.status,"proposed")
+  assert.equal(answered.strategy?.revision,proposed.strategy.revision)
+  assert.equal(answered.strategy?.objective,proposal.objective)
+  const clarifying=await talk(answered,"გახსნამდე თუ მოვასწრებთ?",clarify)
+  assert.equal(clarifying.strategy?.id,strategyId)
+  assert.equal(clarifying.strategy?.conversation?.at(-1)?.decision,"clarify")
+  assert.equal((await pool.query("SELECT count(*)::int n FROM social_strategies WHERE brand_id='a'")).rows[0].n,1)
+  assert.equal((await pool.query("SELECT count(*)::int n FROM social_strategy_model_runs WHERE strategy_id=$1",[strategyId])).rows[0].n,3)
+  const revision=await talk(clarifying,comment,change)
+  assert.equal(revision.strategy?.conversation?.at(-1)?.decision,"revise")
+  assert.equal(revision.strategy?.conversation?.length,3)
+  assert.equal(JSON.parse(asks.at(-1)!.input).conversation.at(-1).reply,clarify.reply)
   assert.equal(revision.strategy?.status,"queued")
   assert.equal(revision.strategy.clarification?.statement,comment)
   assert.equal(revision.strategy.clarification?.previous.objective,proposal.objective)
@@ -225,6 +273,8 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run �
   assert.equal(revised.strategy.payload.reason,"founderFeedback")
   assert.equal(revised.strategy.payload.approvedAt,null)
   assert.equal(revised.strategy.payload.comment,comment)
+  assert.equal(revised.strategy.payload.council?.clarification?.directorBrief,change.brief)
+  assert.deepEqual(revised.strategy.payload.council?.clarification?.notes.map(n=>n.statement),["გახსნამდე თუ მოვასწრებთ?",comment])
   await pool.query("UPDATE social_strategies SET status='proposed',payload=$2,lease_token=NULL,lease_until=NULL,updated_at=now() WHERE id=$1",
     [revision.strategy.id,{...revised.strategy.payload,sources:[],proposal:{...proposal,objective:"Updated goal"}}])
   const review=await read()
@@ -255,12 +305,30 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run �
     assert.equal(dispatches,3)
     dispatches--
   } else proposed=review
-  const accepted = await advance("accept", proposed)
+  let accepted = await advance("accept", proposed)
   assert.equal(accepted.strategy?.status, "approved")
   assert.equal((await request("revise",{expected:accepted.token,comment})).status,409)
   assert.equal(accepted.plan, null)
   assert.equal(dispatches, 2)
 
+  const activeId=accepted.strategy.id
+  accepted=await talk(accepted,"როგორ გავზომავთ შედეგს?",explain)
+  assert.equal(accepted.strategy?.id,activeId)
+  assert.equal(accepted.strategy?.status,"approved")
+  const replacement=await talk(accepted,"გახსნა ერთი თვით გადაიდო.",change)
+  assert.equal(replacement.strategy?.status,"queued")
+  const versions=await readStrategyView(pool,"u","a")
+  assert.equal(versions.active?.id,activeId)
+  assert.equal(versions.latest?.payload.reason,"businessPriority")
+  assert.equal(versions.latest?.payload.approvedAt,null)
+  assert.equal(versions.latest?.payload.conversation?.at(-1)?.decision,"revise")
+  assert.equal(versions.active?.payload.conversation?.at(-1)?.decision,"answer")
+  dispatches--
+  await pool.query("UPDATE social_strategies SET status='failed',updated_at=clock_timestamp() WHERE id=$1",[replacement.strategy.id])
+  accepted=await advance("undo",await read(),{undo:"strategy"})
+  assert.equal(accepted.strategy?.status,"approved")
+  assert.equal(accepted.strategy?.id,activeId)
+  assert.equal(accepted.strategy?.conversation?.at(-1)?.decision,"answer")
   const priority = "ნივთის შეფასების პროცესი"
   const planning = await advance("week", accepted, { priority })
   assert.equal(planning.plan?.status, "queued")
@@ -271,6 +339,7 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run �
   const run = await withinStudio("u", "a", () => claimPlanningRun(pool, "u", runId))
   assert.ok(run)
   assert.equal(run.run.payload.priority, priority)
+  assert.doesNotMatch(JSON.stringify(run.run.payload),/როგორ გავზომავთ შედეგს|გახსნამდე თუ მოვასწრებთ/)
   const plan = await completePlanningFixture(run.run)
   assert.equal(await finishPlanningStep(pool, run.run, run.token, plan.payload, "ready"), true)
   let planned = await read()

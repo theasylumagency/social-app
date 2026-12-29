@@ -6,11 +6,7 @@ import Image from "next/image"
 import type {CheckedSite,StudyIntake} from "../../lib/brand/study-preview"
 import {brandWebsite} from "../../lib/brand/website"
 
-type Mic={
-  lang:string; start():void; stop():void; abort():void
-  onresult:(e:{results:ArrayLike<ArrayLike<{transcript:string}>>})=>void
-  onerror:()=>void; onend:()=>void
-}
+import {Dictation} from "../dictation"
 
 function domain(value:string){
   const normalized=brandWebsite(value)
@@ -20,39 +16,6 @@ function domain(value:string){
     /(^|\.)(facebook\.com|fb\.com|fb\.me|instagram\.com|linkedin\.com|tiktok\.com|x\.com|twitter\.com|youtube\.com|localhost|local|internal|test|invalid|example|onion|arpa)$/i.test(host))return ""
   return host
 }
-function VoiceInput({value,change,disabled}:{value:string;change:(v:string)=>void;disabled:(busy:boolean)=>void}){
-  const [error,setError]=useState("")
-  const [listening,setListening]=useState(false)
-  const mic=useRef<Mic|null>(null)
-  useEffect(()=>()=>{const active=mic.current;mic.current=null;active?.abort()},[])
-  function listen(){
-    if(mic.current){mic.current.stop();return}
-    const w=window as Window&{SpeechRecognition?:new()=>Mic;webkitSpeechRecognition?:new()=>Mic}
-    const Engine=w.SpeechRecognition??w.webkitSpeechRecognition
-    if(!Engine){setError("ამ ბრაუზერში კარნახი მიუწვდომელია. შეგიძლია აკრიფო ან კლავიატურის მიკროფონი გამოიყენო.");return}
-    function finish(){mic.current=null;setListening(false);disabled(false)}
-    try{
-      const active=new Engine()
-      active.lang="ka-GE";mic.current=active
-      active.onresult=e=>{
-        if(mic.current!==active)return
-        const words=Array.from(e.results,r=>r[0]?.transcript??"").join(" ").trim()
-        if(!words)return
-        const text=(value.trim()+" "+words).trim()
-        if(text.length>900)setError("აღწერაში პირველი 900 სიმბოლო ჩაეტია. გაგრძელებამდე გადაამოწმე ტექსტი.")
-        change(text.slice(0,900).replace(/[\uD800-\uDBFF]$/u,""))
-      }
-      active.onerror=()=>{if(mic.current===active){setError("ხმის ამოცნობა ვერ მოხერხდა. შეამოწმე მიკროფონი ან აკრიფე ტექსტი.");finish()}}
-      active.onend=()=>{if(mic.current===active)finish()}
-      active.start();disabled(true);setListening(true);setError("")
-    }catch{finish();setError("კარნახი ვერ ჩაირთო. შეგიძლია ტექსტი აკრიფო.")}
-  }
-  return <div className="fs-voice">
-    <button type="button" className="cab-tool" aria-pressed={listening} onClick={listen}>{listening?"კარნახის შეჩერება":"ქართულად კარნახი"}</button>
-    <small aria-live="polite">{error||"ხმას შენი ბრაუზერი ამოიცნობს. გაგრძელებამდე შეგიძლია ტექსტი შეასწორო."}</small>
-  </div>
-}
-
 const busyMessage="ვსწავლობთ ბრენდს და ვამზადებთ შენს შეფასებას…"
 const stages:Record<string,string>={
   presentation:"სტრატეგიული დირექტორი კვლევის შედეგებს წარსადგენად ამზადებს…",
@@ -151,6 +114,7 @@ export function StudyForm({website}:{website:string}){
   const [name,setName]=useState("")
   const [notes,setNotes]=useState("")
   const [speaking,setSpeaking]=useState(false)
+  const notesField=useRef<HTMLTextAreaElement>(null)
   const [error,setError]=useState("")
   const [unavailable,setUnavailable]=useState(false)
   const [request,setRequest]=useState<IntakeRequest|null>(()=>domain(website)?
@@ -233,11 +197,11 @@ export function StudyForm({website}:{website:string}){
         <input name="name" required readOnly={busy} value={name} maxLength={100} onChange={e=>setName(e.target.value)}/>
       </label>
       <label>რას აკეთებ?
-        <textarea name="notes" required readOnly={busy||speaking} value={notes} rows={4} maxLength={900}
+        <textarea ref={notesField} data-dictation-inline name="notes" required readOnly={busy} value={notes} rows={4} maxLength={900}
           placeholder="მაგ. მცხეთაში კერამიკის სახელოსნო გვაქვს. ჭურჭელს ვამზადებთ და მასტერკლასებს ვატარებთ."
           onChange={e=>setNotes(e.target.value)}/>
       </label>
-      {!busy&&<VoiceInput value={notes} change={setNotes} disabled={setSpeaking}/>}
+      {!busy&&<div className="fs-voice"><Dictation variant="study" target={notesField} onBusy={setSpeaking}/></div>}
     </>}
     {error&&<p className="cab-alert" role="alert">{error}</p>}
     <div className="cab-actions">

@@ -1,0 +1,42 @@
+/* The floating control belongs to the focused field only. Reserve its touch target. */
+[data-dictation-active] { padding-inline-end: 48px !important; }
+/* Native date controls keep their picker on the right. */
+input[type=date][data-dictation-active] { padding-inline: 46px 8px !important; }
+input[type=number][data-dictation-active] { padding-inline-end: 60px !important; }
+.ud-panel:not([hidden]) {
+  position: fixed; z-index: 1100;
+  display: flex; flex-direction: column; align-items: flex-end;
+  gap: 6px; pointer-events: none;
+}
+.ud-inline { display: contents; }
+.ud-inline > button { display: inline-flex; align-items: center; gap: 7px; }
+.ud-inline > button svg { flex: none; }
+.ud-panel .ud-mic, .ud-notice .ud-dismiss {
+  appearance: none; pointer-events: auto; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 38px; padding: 0; margin: 0;
+  font: inherit; font-weight: 550; border: 0; border-radius: 6px;
+  color: var(--signal, var(--accent,#076459)); background: transparent;
+}
+.ud-panel .ud-mic { width: 38px; height: 38px; transform: translateX(var(--ud-shift,0)); }
+.ud-panel .ud-mic:hover { background: var(--tint, #7772); }
+.ud-panel .ud-mic:focus-visible, .ud-notice .ud-dismiss:focus-visible { outline: 2px solid currentColor; outline-offset: 0; }
+.ud-inline[data-listening=true] > button, .ud-panel[data-listening=true] .ud-mic { color: var(--danger,#b23728); }
+.ud-notice {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px;
+  font: 400 .8125rem/1.6 Unda,sans-serif;
+  color: var(--muted,#555); overflow-wrap: anywhere;
+}
+.ud-notice [role=status] { flex: 1 1 150px; }
+.ud-inline .ud-notice { flex: 1 1 240px; }
+.dc-actions .ud-inline .ud-notice { order: 1; flex-basis: 100%; }
+.ud-panel .ud-notice {
+  align-self: stretch; background: var(--canvas,#fff); color: var(--ink,#192421);
+  border-radius: 8px; border: 1px solid var(--line,#c4d0cc);
+  box-shadow: 0 5px 19px #0002; text-align: start;
+  pointer-events: auto; padding: 5px 12px; box-sizing: border-box;
+}
+.ud-notice .ud-dismiss { text-decoration: underline; text-underline-offset: 3px; }
+.ud-panel .ud-notice:has([role=status]:empty) { display: none; }
+.ud-panel.ud-above .ud-notice { position: absolute; inset: auto 0 calc(100% + 5px); }
+@media print { .ud-panel, .ud-inline { display: none !important; } }

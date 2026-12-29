@@ -201,3 +201,37 @@
   .cab-rs .sp-account{flex:1 1 calc(100% - 56px)}
   .cab-rs .sp-launch button{width:100%;justify-content:center}
 }
+
+/* The director's conversation has its own form, separate from approvals. */
+.cab-rs .rs-director{
+  min-width:0;border:1px solid color-mix(in srgb,var(--green) 38%,var(--line));
+  background:color-mix(in srgb,var(--green) 4%,var(--paper));border-radius:14px;
+  line-height:1.7;padding-inline:clamp(12px,2.2vw,23px)
+}
+.cab-rs .rs-talk-toggle{
+  display:flex;align-items:center;gap:11px;width:100%;min-height:58px;padding:13px 0;
+  background:none;color:var(--green);text-align:left;border:none;cursor:pointer;
+  font:inherit;font-weight:570;white-space:normal
+}
+.cab-rs .rs-talk-toggle svg{flex:none}
+.cab-rs .rs-talk-toggle::after{content:"+";font:22px/1 Arial,sans-serif;margin-inline-start:auto}
+.cab-rs .rs-talk-toggle[aria-expanded=true]::after{content:"−"}
+.cab-rs .rs-talk-toggle:hover{text-decoration:underline;text-underline-offset:4px}
+.cab-rs .rs-thread:not([hidden]),.cab-rs .rs-exchange{display:grid;grid-template-columns:minmax(0,1fr);gap:15px}
+.cab-rs .rs-thread{padding-block:2px 19px}
+.cab-rs .rs-thread p,.cab-rs .rs-thread form,.cab-rs .rs-thread .sp-detail{margin:0}
+.cab-rs .rs-thread div:empty{display:none}
+.cab-rs .rs-thread .sp-detail[open],.cab-rs .rs-exchange+.rs-exchange{border-block-start:1px solid var(--line);padding-top:12px}
+.cab-rs .rs-exchange+.rs-exchange{margin-top:15px}
+.cab-rs .rs-customer,.cab-rs .rs-director-reply{display:grid;gap:6px;min-width:0}
+.cab-rs .rs-customer{justify-self:end;max-width:90%;padding:11px 16px;border-radius:14px 14px 3px;background:var(--tint)}
+.cab-rs .rs-exchange p{white-space:pre-wrap;max-width:74ch}
+.cab-rs .rs-director-reply strong,.cab-rs .rs-dialogue-state{font-size:14px;color:var(--green)}
+.cab-rs .rs-thread :is(.rs-dialogue-state,[role=alert]){margin-top:12px}
+.cab-rs .rs-thread form{padding-top:14px;border-top:1px solid var(--line)}
+.cab-rs .rs-thread form textarea{font-size:16px;box-sizing:border-box}
+.cab-rs .rs-thread label{font-weight:550}
+.cab-rs .rs-thread form .cab-button{margin-inline-end:auto;padding-inline:24px}
+.cab-rs .rs-thread .ud-notice{flex-basis:100%}
+.cab-rs .rs-thread .ud-notice [role=status]{font-size:13px;color:var(--muted);padding:0;background:none}
+.cab-rs .rs-thread .ud-inline button{min-height:44px;justify-content:center}

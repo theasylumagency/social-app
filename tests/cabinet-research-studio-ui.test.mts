@@ -19,7 +19,7 @@ test("cabinet research is opt-in, versioned, separated by brand, and ends at rev
   const globals = {
     window: w, document: doc, navigator: w.navigator, self: w, FormData: w.FormData, IS_REACT_ACT_ENVIRONMENT: true,
     setTimeout(fn: () => void, ms: number, ...args: unknown[]) {
-      if (ms !== 16_000) return nativeTimer(fn, ms, ...args)
+      if (ms !== 16_000 && ms !== 4_000) return nativeTimer(fn, ms, ...args)
       timers.add(fn)
       return fn
     },
@@ -48,10 +48,12 @@ test("cabinet research is opt-in, versioned, separated by brand, and ends at rev
     for (const [key, d] of original) if (d) Object.defineProperty(globalThis, key, d); else Reflect.deleteProperty(globalThis, key)
   })
   const render = async (brandId: string, enabled: boolean) =>
-    act(async () => root.render(createElement(StrictMode, null, createElement(ResearchStudio, { brandId, enabled, tab: "content" }))))
+    act(async () => root.render(createElement(StrictMode, null, createElement(ResearchStudio, { brandId, enabled, tab: "strategy" }))))
   const settle = async () => act(async () => { await new Promise(resolve => nativeTimer(resolve, 15)) })
   const click = async (s: string) => act(async () => doc.querySelector<HTMLElement>(s)!.click())
-  const submit = () => click("button[type=submit]")
+  const primary=".rs-session > form button[type=submit]"
+  const submit = () => click(primary)
+  const poll = () => act(async () => { for (const fn of [...timers]) { timers.delete(fn); fn() } })
   const toggle = () => click("button[aria-expanded]")
   const check = (action: string, expected: string | null = null) => {
     const body = calls.at(-1)!
@@ -91,52 +93,120 @@ test("cabinet research is opt-in, versioned, separated by brand, and ends at rev
   check("strategy", "s2")
   view.strategy.status = "proposed"
   view.token = "s4"
+  view.strategy.canTalk=true
+  view.undo="strategy"
   await submit()
   check("retry", "s3")
-  const edit="form .cab-tool"
+  const edit=".rs-talk-toggle"
+  const ask=()=>click(".rs-director button[type=submit]")
+  const message=()=>doc.querySelector<HTMLTextAreaElement>("textarea[name=comment]")!
   const before=calls.length
-  assert.equal(doc.querySelector(edit)?.textContent,"მინდა დავაზუსტო")
+  assert.equal(doc.querySelector(edit)?.textContent,"სტრატეგიულ დირექტორთან საუბარი")
+  assert.equal(doc.querySelector(edit)?.getAttribute("aria-expanded"),"false")
+  assert.equal(doc.querySelector(primary)?.textContent,"ვეთანხმები სტრატეგიას")
   await click(edit)
-  assert.equal(doc.querySelector("button[type=submit]")?.textContent,"სტრატეგიის გადახედვა")
-  assert.equal(doc.querySelectorAll("form textarea").length,1)
-  assert.doesNotMatch(doc.body.textContent,/ვეთანხმები სტრატეგიას/)
-  doc.querySelector("textarea")!.value="             "
-  await submit()
-  assert.match(doc.querySelector("[role=alert]")!.textContent,/10-დან/)
+  assert(doc.querySelector(".rs-director button[aria-label='ქართულად კარნახი']"))
+  assert.equal(message().maxLength,3000)
+  // JSDOM is installed after React DOM's legacy input-polyfill probe.
+  let focused=false
+  message().focus=()=>{focused=true}
+  message().value="             "
+  await ask()
+  assert(focused)
+  assert.match(doc.querySelector("[role=alert]")!.textContent,/შეტყობინება/)
+  message().value="რატომ?"
   await click(edit)
   assert.equal(calls.length,before)
-  assert.equal(doc.querySelector("form textarea"),null)
   await click(edit)
+  assert.equal(message().value,"რატომ?")
+  conflict=true
+  await ask()
+  assert.equal(check("talk","s4").get("comment"),"რატომ?")
+  assert.equal(doc.querySelector(".rs-director + .rs-toolbar [role=alert]")!.textContent,"კვირა შეიცვალა.")
+  assert.equal(message().value,"რატომ?")
+  conflict=false
+  await click(".rs-toolbar button")
+  assert.equal(message().value,"რატომ?")
+
+  // A short question elicits a response, with no new proposal or approval.
+  view.strategy.conversation=[{id:"t1",question:"რატომ?",revision:1,status:"pending"}]
+  view.token="s4-pending"
+  await ask()
+  assert.equal(check("talk","s4").get("comment"),"რატომ?")
+  assert.match(doc.body.textContent,/პასუხს ამზადებს/)
+  assert.equal(doc.querySelector("textarea[name=comment]"),null)
+  assert.equal(doc.querySelector<HTMLButtonElement>(primary)?.disabled,true)
+  assert.doesNotMatch(doc.body.textContent,/ერთი ნაბიჯით უკან/)
+  assert.equal(timers.size,1)
+  view.strategy.conversation[0]={...view.strategy.conversation[0]!,status:"done",decision:"answer",reply:"ჯერ გვერდზე ორ მაგალითს დავდებთ."}
+  view.token="s4-answer"
+  await poll()
+  check("read")
+  assert.equal(timers.size,0)
+  assert.match(doc.body.textContent,/ჯერ გვერდზე ორ მაგალითს დავდებთ.*სტრატეგია უცვლელია/)
+  assert.equal(message().value,"")
+  assert.equal(doc.querySelector<HTMLButtonElement>(primary)?.disabled,false)
+  assert.match(doc.body.textContent,/ერთი ნაბიჯით უკან/)
+
+  // Failed attempts are retained for an editable retry, never auto-sent.
   const statement="სახელოსნო თებერვალში იხსნება."
-  doc.querySelector("textarea")!.value=statement
-  view.strategy={...view.strategy,revision:2,id:"revised",status:"queued",objective:"",
+  message().value=statement
+  view.strategy.conversation.push({id:"t2",question:statement,revision:1,status:"failed"})
+  view.token="s4-failed"
+  await ask()
+  assert.equal(check("talk","s4-answer").get("comment"),statement)
+  assert.equal(timers.size,0)
+  assert.match(doc.querySelector(".rs-director [role=alert]")!.textContent,/პასუხი ვერ მივიღეთ/)
+  assert.equal(message().value,statement)
+  view.strategy.conversation[1]={id:"t2",question:statement,revision:1,status:"pending"}
+  view.token="s4-retry"
+  await ask()
+  assert.equal(check("talk","s4-failed").get("comment"),statement)
+  view.strategy.conversation[1]={id:"t2",question:statement,revision:1,status:"done",decision:"revise",reply:"გახსნის თარიღი ცვლის ჩვენს გეგმას."}
+  view.strategy={...view.strategy,revision:2,id:"revised",status:"queued",objective:"",canTalk:false,
     clarification:{statement,receivedAt:"2026-12-21T10:00:00Z",previous:{revision:1,objective:"ძველი მიზანი",rationale:""}}}
   view.token="s4-queued"
-  await submit()
-  assert.equal(check("revise","s4").get("comment"),statement)
+  await poll()
+  check("read")
   assert.match(doc.body.textContent,/დაზუსტება მივიღეთ/)
   assert.match(doc.body.textContent,/ძველი მიზანი/)
+  assert.match(doc.body.textContent,/გახსნის თარიღი ცვლის ჩვენს გეგმას/)
   assert.equal(doc.querySelector("button[type=submit]"),null)
   view.token="s4-review"
-  view.strategy={...view.strategy,status:"proposed",objective:"ახალი მიზანი",
+  view.strategy={...view.strategy,status:"proposed",objective:"ახალი მიზანი",canTalk:true,
     advice:{revisionSummary:"ახალი გარემოება.",spend:"საცდელი ხარჯი",reviewWhen:"მომავალ კვირას"}}
-  await act(async () => { for (const fn of [...timers]) { timers.delete(fn); fn() } })
+  await poll()
   check("read")
   assert.match(doc.body.textContent.replace(/\s+/g," "),/ახალი გარემოება.*ახალი მიზანი.*სახელოსნო თებერვალში იხსნება.*წინა შეთავაზება.*ძველი მიზანი/)
-  assert.equal(calls.filter(f=>f.get("action")==="studio.accept").length,0)
+  assert.match(doc.querySelector(".rs-director details")!.textContent,/ჯერ გვერდზე ორ მაგალითს დავდებთ/)
+  assert.equal(calls.filter(f=>f.get("action")==="studio.accept"||f.get("action")==="studio.revise").length,0)
   view.strategy.status = "approved"
   view.token = "s5"
   await submit()
   assert.equal(check("accept", "s4-review").has("comment"),false)
-  doc.querySelector("textarea")!.value = "შერჩევა"
+  // The approved strategy stays available for discussion. The week draft is independent.
+  const priority=()=>doc.querySelector<HTMLTextAreaElement>("textarea[name=priority]")!
+  priority().value = "შერჩევა"
+  message().value = "თარიღი შეიცვალა."
+  view.strategy.conversation!.push({id:"t3",question:"თარიღი შეიცვალა.",revision:2,status:"pending"})
+  view.token="s5-pending"
+  await ask()
+  assert.equal(check("talk","s5").has("priority"),false)
+  assert.equal(doc.querySelector<HTMLButtonElement>(primary)?.disabled,true)
+  view.strategy.conversation![2]={id:"t3",question:"თარიღი შეიცვალა.",revision:2,status:"done",decision:"clarify",reply:"როდის იხსნება სახელოსნო?"}
+  view.token="s5-clarify"
+  await poll()
+  assert.match(doc.body.textContent,/როდის იხსნება სახელოსნო.*საჭიროა დაზუსტება/)
+  assert.equal(priority().value,"შერჩევა")
+  delete view.undo
   view.plan = { id: "p", version: 1, status: "ready", objective: "კვირა", directions: ["ერთხელ"], error: null }
   view.token = "s6"
   await submit()
-  assert.equal(check("week", "s5").get("priority"), "შერჩევა")
+  assert.equal(check("week", "s5-clarify").get("priority"), "შერჩევა")
   conflict = true
   await submit()
   check("posts", "s6")
-  assert(doc.querySelector<HTMLButtonElement>("button[type=submit]")!.disabled)
+  assert(doc.querySelector<HTMLButtonElement>(primary)!.disabled)
   assert.equal(doc.querySelector("[role=alert]")!.textContent, "კვირა შეიცვალა.")
   conflict = false
   await click(".cab-tool")
@@ -152,16 +222,20 @@ test("cabinet research is opt-in, versioned, separated by brand, and ends at rev
   await toggle()
   await settle()
   for (const word of ["სათაური", "ასლი", "ორიგინალი", "გადაამოწმე", "შენიშვნა"]) assert(doc.body.textContent.includes(word))
-  assert.equal(doc.querySelector("button[type=submit]"), null)
+  assert.equal(doc.querySelector(primary), null)
+  message().value="ბრენდის პირადი ჩანაწერი"
   hold = true
   await click(".cab-tool")
   hold = false
   view.posts = null
+  view.strategy = null
   await render("b2", false)
   await settle()
   assert(inflight[0]?.aborted)
   await act(async () => { complete!() })
   assert(!doc.body.textContent.includes("სათაური"))
+  assert(!doc.body.textContent.includes("სახელოსნო"))
+  assert.equal(doc.querySelector(".rs-director"),null)
   assert(doc.body.textContent.includes("მიუწვდომელია"))
   assert.equal(calls.at(-1)!.get("id"), "b2")
   assert.equal(doc.querySelector("button[type=submit]"), null)

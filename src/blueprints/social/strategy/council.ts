@@ -20,6 +20,7 @@ export type StrategyCouncil = {
   decision?: { spend: string; reviewWhen: string; revisionSummary?: string }
   clarification?: {
     parentRevision: number
+    directorBrief?: string
     previousDecision?: { spend: string; reviewWhen: string }
     notes: { source: "owner"; receivedAt: string; statement: string }[]
   }
@@ -81,7 +82,8 @@ export async function adviseStrategy(
   // The team works from the same dated business facts before the director
   // compares proposals. No previous estimate or owner spending limit is shared.
   const facts = independentFacts(council.clarification
-    ? {...input, ownerClarifications:council.clarification.notes}
+    ? {...input, ownerClarifications:council.clarification.notes,
+      ...(council.clarification.directorBrief ? {directorInterpretation:council.clarification.directorBrief} : {})}
     : input)
   // Sequential saves let a retry reuse a completed opinion. No prior opinion,
   // draft recommendation or target budget goes into either independent call.
@@ -147,7 +149,7 @@ Provide spend and reviewWhen separately. Distinguish a proposed trial and full e
 If the owner's means differ, explain what remains feasible, the loss and timing. If early results exceed the goal suggest saving funds or increasing the outcome within the existing cap, only as options.
 Keep advertising recommendations, budgets and internal disagreements out of the weekly brief and public copy. Never infer an authorization from a comment.`
 
-const CLARIFICATION_RULES = `Consider the owner's dated statements in order. Distinguish new business facts from preferences and questions. Use the timing stated by the owner, not the receipt time as an effective date. Reconcile corrections with older observations. Leave missing details open. This is private planning context, never permission for a public claim, announcement, expense or publication.`
+const CLARIFICATION_RULES = `Consider the owner's dated statements in order. directorBrief or directorInterpretation is the director's synthesis of an exchange, not an owner quote or instruction. Use it to resolve short follow-ups while independently evaluating the underlying evidence. Distinguish new business facts from preferences and questions. Use the timing stated by the owner, not the receipt time as an effective date. Reconcile corrections with older observations. Leave missing details open. This is private planning context, never permission for a public claim, announcement, expense or publication.`
 
 export const REVISION_PROMPT = CLARIFICATION_RULES + `
 Review the previous proposal and its spending and review decisions in light of the clarification. Decide which advice is relevant. In revisionSummary, open with a short paragraph in clear Georgian stating what changed, why, and what still stands. If the direction remains sound, explain why. Account for any timing constraints in the affected decisions, milestones, measurement and weekly goal. Attribute new facts to the owner, keeping their applicable dates when given. Keep private information out of public claims and record relevant limitations in mustNotClaim.`

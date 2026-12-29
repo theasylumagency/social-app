@@ -44,6 +44,8 @@ export type StudioSnapshot = {
     id: string; revision: number; status: string; summary: string; questions: string[]; prices: number; goals: {id: string; title: string}[]; error: string | null }
   strategy: null | StrategyExcerpt & {
     id: string; revision: number; status: string; error: string | null
+    canTalk?: boolean
+    conversation?: Omit<import("../../blueprints/social/strategy/director-dialogue").DirectorTurn, "askedAt">[]
     clarification?: { statement:string; receivedAt:string; previous:StrategyExcerpt & {revision:number} }
   }
   plan: null | { id: string; version: number; status: string; objective: string; directions: string[]; error: string | null }
