@@ -4,7 +4,7 @@ import type { PostFormat } from "../../blueprints/social/weekly-planning/posts"
 import type { OutlineDocument } from "../../lib/brand/outline-document"
 import type { StudioSnapshot } from "../../lib/brand/studio-model"
 import { useContext } from "react"
-import { EditorContext, EditorDialogue, EditorHead, EditorFooter, RequestMarker } from "./weekly-dialogue"
+import { EditorContext, EditorDialogue, EditorHead, EditorFooter, RequestMarker, visit } from "./weekly-dialogue"
 import { PresentationCover } from "./presentation"
 
 type Item = OutlineDocument["items"][number]
@@ -102,8 +102,63 @@ export function OutlinePresentation({document:doc}:{document:OutlineDocument}) {
 type ReadyPosts=NonNullable<StudioSnapshot["posts"]>
 type WrittenItem=ReadyPosts["items"][number]
 
+const postId=(prefix:string,item:WrittenItem)=>prefix+"-post-"+item.postKey+"-"+item.channel
+
+// Use the stable post key, not its position in the calendar or its title.
+function TeamReview({items}:{items:WrittenItem[]}) {
+  const controls=useContext(EditorContext)
+  const check=controls?.desk.recheck
+  if(!controls || controls.approved || !check)return null
+  const {prefix,desk,disabled,send,problem}=controls
+  const {state,keys,resolved,unresolved,failed,canStart}=check
+  const rows=items.filter(row=>row.postKey && keys.includes(row.postKey)).sort((a,b)=>a.date.localeCompare(b.date))
+  const pending=state==="pending"
+  const complete=state==="done" && !unresolved.length && !failed.length
+  const error=problem && (pending || controls.failedRecheck)
+  const title=controls.sendingRecheck?"დავალება იგზავნება…"
+    :error?"გადამოწმების სტატუსი დასაზუსტებელია"
+    :state==="available"?keys.length+" პოსტი გადასამოწმებელია"
+    :pending?"გუნდი ამოწმებს "+keys.length+" პოსტს…"
+    :resolved.length?"გუნდმა გადაამოწმა და განაახლა "+resolved.length+" პოსტის ტექსტი"
+    :failed.length || state==="failed"?"გადამოწმება ვერ დასრულდა":"რედაქტორის შენიშვნები"
+  return <section id={prefix+"-recheck"} tabIndex={-1} className={"we-recheck we-requests"+(complete?" we-answered":"")}>
+    <strong role="status">{title}</strong>
+    {error && <div role="alert">{error} <button type="button" className="cab-tool" onClick={controls.refresh}>მდგომარეობის გადამოწმება</button></div>}
+    {pending && !error && <p>შედეგი აქ გამოჩნდება. გვერდი ავტომატურად განახლდება.</p>}
+    {state==="available" && canStart && <p>რედაქტორი მხოლოდ ამ პოსტებს დაუბრუნებს არხების სპეციალისტებს. დანარჩენი ტექსტები უცვლელი დარჩება.</p>}
+    {!!resolved.length && desk.turns.some(turn=>turn.team && turn.action==="restore") &&
+      <p>წინა ვერსიის აღდგენა შეგიძლია კვირის რედაქტორთან მიმოწერიდან.</p>}
+    {!!unresolved.length && <p>{unresolved.some(issue=>issue.question)
+      ?"რედაქტორის შეკითხვას შესაბამის პოსტთან უპასუხე."
+      :"დასაზუსტებელი პოსტები უცვლელი დარჩა. მიზეზს თითოეულ პოსტთან ნახავ."}</p>}
+    <ul>{rows.map(row=>{
+      const key=row.postKey!
+      const issue=unresolved.find(r=>r.key===key)
+      const status=resolved.includes(key)?"განახლებულია":issue?issue.question || "დასაზუსტებელია"
+        :failed.includes(key)||state==="failed"?"ვერ შემოწმდა":null
+      const id=postId(prefix,row)
+      return <li key={id}>
+        <button type="button" aria-controls={id} onClick={()=>visit(id,!!issue?.question)}>
+          {displayDate(row.date)} · {channelName(row.channel)} · {row.title} ↓
+        </button>
+        {status && <span className={issue?.question?"we-question":undefined}>{status}</span>}
+      </li>
+    })}</ul>
+    {desk.writable && canStart && !pending && !error && !desk.turns.some(t=>t.action==="apply") &&
+      <button type="button" className="cab-button" disabled={disabled} onClick={()=>send("editor-recheck",new FormData())}>
+        {state==="available"?"გუნდს გადავამოწმებინოთ":resolved.length?"დარჩენილი პოსტები ხელახლა გადავამოწმებინოთ":"ხელახლა გადავამოწმებინოთ"}
+      </button>}
+  </section>
+}
+
 function WrittenPost({item}:{item:WrittenItem}) {
-  const texts=useContext(EditorContext)?.desk.texts
+  const controls=useContext(EditorContext)
+  const texts=controls?.desk.texts
+  const check=item.postKey && controls?.desk.recheck?.keys.includes(item.postKey) ? controls.desk.recheck : undefined
+  const issue=check?.unresolved.find(row=>row.key===item.postKey)
+  const phase=issue?.question?"რედაქტორი შენს პასუხს ელოდება":issue?"დასაზუსტებელია"
+    :check?.state==="pending"?"გუნდი ამოწმებს"
+    :check?.state==="failed" || check?.failed.includes(item.postKey!)?"გადამოწმება ვერ დასრულდა":undefined
   const accepted=item.postKey && texts?.approvedKeys?.includes(item.postKey)
   const available=item.postKey && texts?.availableKeys?.includes(item.postKey)
   const hold=item.postKey ? texts?.holds?.[item.postKey] : undefined
@@ -120,12 +175,13 @@ function WrittenPost({item}:{item:WrittenItem}) {
   const slides=item.frames ?? []
   const screen=item.onScreenText ?? []
   const caption=item.caption ?? item.copy
-  return <article className="op-post op-written">
+  return <article className="op-post op-written" id={controls && item.postKey?postId(controls.prefix,item):undefined} tabIndex={check?-1:undefined}>
     <div className="op-meta">
       <strong>{channelName(item.channel)}</strong>
       {item.format && <span>{formatName(item.format)}</span>}
       {item.postKey && texts?.availableKeys && <span className="op-signoff" data-phase={accepted?"approved":available?"ready":"waiting"}>
-        {accepted?"ტექსტი დამტკიცებულია":available?"ტექსტი მზადაა დასამტკიცებლად":status??"რედაქტორის გადასახედია"}
+        {accepted?"ტექსტი დამტკიცებულია":available?(check?.resolved.includes(item.postKey)?"გადამოწმებულია · ტექსტი მზადაა დასამტკიცებლად":"ტექსტი მზადაა დასამტკიცებლად")
+          :phase??status??"რედაქტორის გადასახედია"}
       </span>}
     </div>
     <h4>{item.title}</h4>
@@ -149,6 +205,10 @@ function WrittenPost({item}:{item:WrittenItem}) {
       <summary>ვიზუალური ჩანაფიქრი</summary><p>{item.visualPreview}</p>
     </details>}
     {item.postKey && <RequestMarker postKey={item.postKey}/>}
+    {issue && <div className="op-need">
+      <p>{issue.reason}</p>
+      {issue.question && <p><strong>{issue.question}</strong></p>}
+    </div>}
     {item.postKey && <EditorDialogue postKey={item.postKey} title={item.title}/>}
   </article>
 }
@@ -171,6 +231,7 @@ export function CopyPresentation({posts,week,objective}:{posts:ReadyPosts;week:s
         {channelName(channel)} <strong>{count}</strong>
       </span>)}</div>
     </PresentationCover>
+    <TeamReview items={posts.items}/>
     <EditorHead/>
     <div className="op-calendar">
       {[...days.keys()].sort().map(date=><section className="op-day" key={date} aria-label={displayDate(date)}>

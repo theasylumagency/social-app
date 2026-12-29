@@ -1,0 +1,17 @@
+src/app/cabinet/outline-presentation.tsx
+src/app/cabinet/research-studio.css
+src/app/cabinet/research-studio.tsx
+src/app/cabinet/weekly-dialogue.tsx
+src/application/weekly-planning/editor-dialogue.ts
+src/application/weekly-planning/posts.ts
+src/application/weekly-planning/team-recheck.ts
+src/infrastructure/postgres/cabinet-studio-store.ts
+src/infrastructure/postgres/editor-recheck.ts
+src/infrastructure/postgres/editor-signoff.ts
+src/infrastructure/postgres/editor-threads.ts
+src/infrastructure/postgres/weekly-editor-store.ts
+src/lib/brand/weekly-editor.ts
+src/worker/weekly-posts.ts
+tests/cabinet-studio.integration.test.mts
+tests/team-recheck.test.mts
+tests/weekly-editor-ui.test.mts

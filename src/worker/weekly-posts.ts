@@ -1,3 +1,4 @@
+import { queueTeamRecheck, runWeeklyEditor } from "../infrastructure/postgres/weekly-editor-store"
 import { advanceEditorial, advanceScreenplay } from "../application/weekly-planning/editorial"
 import { priorEditorialIdeas } from "../infrastructure/postgres/weekly-posts-store"
 import { productionForWeek } from "../infrastructure/postgres/weekly-video-store"
@@ -225,6 +226,14 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
         if (step === "ready") delete payload.retainedReview
       }
       if (!await saveWeeklyPosts(pool, id, claim.token, payload, step)) throw Error("MODEL_LOST_LEASE")
+      if (step === "ready" && !grant && payload.studioReview && payload.review?.issues.some(i=>i.severity==="blocking")) {
+        // The first repair belongs to drafting. One further, version-bound
+        // editorial assignment owns the remaining issues. Never fail the saved
+        // week or issue a second assignment if a follow-up is interrupted.
+        try {
+          if (await queueTeamRecheck(pool,ownerId,id)) await runWeeklyEditor(pool,ownerId,id)
+        } catch { console.error("Studio team follow-up interrupted. Drafts preserved.") }
+      }
       if (step === "ready" || payload.outlineOnly) return
     } catch (error) {
       console.error("Weekly posts failed", { runId: id, step: claim.batch.step, model, ...modelFailure(error) })

@@ -15,7 +15,9 @@ import { cabinetStudio } from "../src/infrastructure/postgres/cabinet-studio-sto
 import { withinStudio } from "../src/infrastructure/postgres/studio-access"
 import { claimDiscovery, finishDiscoveryStep, readBrandDossier } from "../src/infrastructure/postgres/brand-discovery-store"
 import { provider } from "./short-study-fixture"
-import { runWeeklyEditor } from "../src/infrastructure/postgres/weekly-editor-store"
+import { queueTeamRecheck, runWeeklyEditor } from "../src/infrastructure/postgres/weekly-editor-store"
+import { directedPostReview } from "../src/blueprints/social/weekly-planning/post-editorial"
+import type { PostsPayload } from "../src/blueprints/social/weekly-planning/posts"
 import { runDirectorTurn } from "../src/infrastructure/postgres/director-conversation"
 import { claimStrategy, readStrategyView } from "../src/infrastructure/postgres/social-strategy-store"
 import { claimPlanningRun, finishPlanningStep } from "../src/infrastructure/postgres/weekly-planning-store"
@@ -541,6 +543,117 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run �
     assert.equal((await request("undo",{expected:back.token,undo:"outline"})).status,409)
     assert.equal((await pool.query("SELECT count(*)::int n FROM weekly_planning_events WHERE run_id=$1 AND kind='studio-posts-reverted'",[runId])).rows[0].n,2)
   }
+  assert.equal(dispatches, rewind ? 9 : 5)
+  if(!rewind)await t.test("two blocked copies return to the team exactly once, independently of the other seven",async()=>{
+    process.env.OPENAI_API_KEY="test-only-studio-no-provider"
+    const view=await read()
+    assert.equal((await request("editor-recheck",{expected:view.token})).status,409)
+    await advance("posts",await advance("undo",view,{undo:"outline"}))
+    const batch=await claimPosts()
+    assert.ok(batch)
+    const outline=scheduleFixture()
+    const keys=Array.from({length:9},(_,i)=>"p"+(i+1))
+    const expected=["p4","p8"]
+    outline.posts=keys.map((_,i)=>{
+      const post=scheduleFixture().posts[i%3]!
+      return {...post,dayOffset:i%7,title:post.title+" · "+(i+1),channels:[post.channels[i%2]!]}
+    })
+    const copies=Object.fromEntries(keys.map((key,i)=>[key,{variants:[{...copyFixture().variants[i%2]!,caption:"შეფასების მაგალითი "+(i+1)}]}]))
+    const review=directedPostReview({summary:"გადასამოწმებელია ორი საკითხი",posts:keys.map((postKey,i)=>({
+      postKey,issues:expected.includes(postKey)?[{kind:postKey==="p4"?"commission":"fact",observedText:copies[postKey]!.variants[0]!.caption,
+        repairInstruction:"შიდა მითითება "+(i+1),basis:"შიდა საფუძველი"}]:[]
+    }))})
+    assert.ok(await saveWeeklyPosts(pool,runId,batch.token,{...batch.batch.payload,outline},"writing"))
+    const prepare=async()=>{
+      await advance("write",await read())
+      const writing=await claimPosts()
+      assert.ok(writing)
+      assert.ok(await saveWeeklyPosts(pool,runId,writing.token,{...writing.batch.payload,copies,review,repairs:1},"ready"))
+    }
+    const raw=async()=>(await pool.query<{payload:PostsPayload}>("SELECT payload FROM weekly_post_batches WHERE run_id=$1",[runId])).rows[0]!.payload
+    const enqueue=()=>withinStudio("u","a",()=>queueTeamRecheck(pool,"u",runId))
+    await prepare()
+    const before=await raw()
+    const ready=await read()
+    assert.equal(ready.editor?.recheck?.state,"available")
+    assert.equal(ready.editor?.recheck?.canStart,true)
+    assert.equal(ready.editor?.texts?.available,7)
+    assert.equal((await request("editor-recheck",{expected:ready.token},"b")).status,409)
+    assert.equal((await request("editor-recheck",{expected:ready.token},"a","v")).status,403)
+    const count=dispatches
+    const pending=await advance("editor-recheck",ready)
+    assert.equal(dispatches,count+1)
+    assert.equal(pending.editor?.turns.at(-1)?.team,true)
+    assert.equal(pending.editor?.turns.at(-1)?.status,"pending")
+    assert.equal(pending.editor?.recheck?.state,"pending")
+    assert.deepEqual(pending.editor?.recheck?.keys,expected)
+    assert.equal((await request("editor-recheck",{expected:ready.token})).status,409)
+    assert.equal((await request("editor-recheck",{expected:pending.token})).status,409)
+    assert.equal((await request("undo",{expected:pending.token,undo:"copy"})).status,409)
+    assert.deepEqual(await raw(),before)
+    const calls:string[][]=[]
+    const complete=(mode:"pass"|"partial"|"outside"="pass")=>withinStudio("u","a",()=>runWeeklyEditor(pool,"u",runId,undefined,undefined,
+      async(_run,original,requested)=>{
+        calls.push([...requested])
+        const payload=structuredClone(original)
+        const partial=mode==="partial"
+        const resolved=partial?["p4"]:requested
+        for(const key of resolved)payload.copies[key]!.variants[0]!.caption+=" გადასინჯულია."
+        if(mode==="outside")payload.copies.p2!.variants[0]!.caption="არასანქცირებული ცვლილება"
+        payload.review!.issues=payload.review!.issues.filter(i=>!resolved.includes(i.postKey))
+        for(const post of payload.review!.editorial!.posts)if(resolved.includes(post.postKey))post.issues=[]
+        const unresolved=partial?[{key:"p8",reason:"ფაქტი წყაროებით ვერ დავადასტურეთ.",question:"რომელი მოდელია ფოტოზე?"}]:[]
+        return {payload,resolved,unresolved,failed:[]}
+      }))
+    await Promise.all([complete(),complete()])
+    assert.deepEqual(calls,[expected])
+    const checked=await read()
+    const turn=checked.editor!.turns.at(-1)!
+    assert.equal(turn.status,"done")
+    assert.equal(turn.action,"restore")
+    assert.equal(checked.editor?.recheck?.state,"done")
+    assert.deepEqual(checked.editor?.recheck?.resolved,expected)
+    assert.doesNotMatch(JSON.stringify(checked),/შიდა მითითება|შიდა საფუძველი/)
+    assert.equal(checked.editor?.texts?.available,9)
+    assert.equal(checked.editor?.texts?.approved,0)
+    assert.equal(checked.plan?.status,"ready")
+    assert.equal(checked.posts?.approved,false)
+    const revised=await raw()
+    assert.deepEqual(revised.outline,before.outline)
+    for(const key of keys){
+      if(expected.includes(key))assert.notDeepEqual(revised.copies[key],before.copies[key])
+      else assert.deepEqual(revised.copies[key],before.copies[key])
+    }
+    assert.equal(await enqueue(),false)
+    const restored=await advance("editor-restore",checked,{turnId:turn.id})
+    assert.deepEqual(await raw(),before)
+    assert.equal(restored.editor?.texts?.available,7)
+    assert.equal((await request("editor-restore",{expected:checked.token,turnId:turn.id})).status,409)
+    // The next writing cycle gets a new assignment. A repeated worker or
+    // refresh must never issue the same paid assignment a second time.
+    await advance("undo",restored,{undo:"copy"})
+    await prepare()
+    assert.deepEqual((await Promise.all([enqueue(),enqueue()])).sort(),[false,true])
+    assert.equal((await read()).editor?.recheck?.state,"pending")
+    await complete("partial")
+    const partial=await read()
+    assert.deepEqual(calls,[expected,expected])
+    assert.deepEqual(partial.editor?.recheck?.resolved,["p4"])
+    assert.equal(partial.editor?.recheck?.unresolved[0]?.question,"რომელი მოდელია ფოტოზე?")
+    assert.equal(partial.editor?.texts?.available,8)
+    assert.equal(partial.editor?.texts?.approved,0)
+    assert.equal(partial.posts?.approved,false)
+    assert.deepEqual((await raw()).copies.p8,before.copies.p8)
+    assert.equal(await enqueue(),false)
+    await advance("undo",partial,{undo:"copy"})
+    await prepare()
+    const safe=await raw()
+    assert.equal(await enqueue(),true)
+    await complete("outside")
+    assert.equal((await read()).editor?.turns.at(-1)?.status,"failed")
+    assert.deepEqual(await raw(),safe)
+    assert.equal(await enqueue(),false)
+  })
   assert.equal((await snapshot(await request("read", {}, "b"))).study, null)
   assert.deepEqual(await profiles(), before)
   assert.equal((await pool.query("SELECT body FROM brand_work_notes")).rows[0].body, "original strategy notes")
@@ -550,5 +663,4 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run �
   process.env.OPENAI_API_KEY = "test-only-studio-no-provider"
   assert.equal((await request("read")).status, 403)
   assert.equal((await request("start", start, "b")).status, 403)
-  assert.equal(dispatches, rewind ? 9 : 5)
 })

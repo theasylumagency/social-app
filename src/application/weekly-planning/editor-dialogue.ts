@@ -210,7 +210,7 @@ export async function consultWeeklyEditor(run:PlanningRun,batch:PostsBatch|null,
   if(postKey!==undefined && scope.length!==1) throw Error("EDITOR_UNKNOWN_POST")
   const allowed=scope.filter(p=>p.allowed.length)
   const directions=plan.contentDirections.map(({direction,purpose,rationale},i)=>({directionKey:"d"+(i+1),direction,purpose,rationale}))
-  const ownerContext=history.filter(t=>t.postKey===postKey && t.status==="done" && t.reply &&
+  const ownerContext=history.filter(t=>!t.team && t.postKey===postKey && t.status==="done" && t.reply &&
     (material ? t.material?.postKeys.length===scope.length && scope.every(p=>t.material?.postKeys.includes(p.postKey)) : !t.material)).slice(-10)
     .map(({stage,title,question,reply,applied,restored,dismissed})=>({stage,title,question,reply,applied,restored,dismissed}))
   const instructionNotes=[question,...ownerContext.map(t=>t.question),run.payload.priority,run.payload.revisionNote].filter(Boolean)
@@ -222,7 +222,9 @@ export async function consultWeeklyEditor(run:PlanningRun,batch:PostsBatch|null,
       const shared=group(post)
       return illustrationEligible(post,run,batch.payload) && (!shared || posts.every((p,i)=>group(p)!==shared||material.postKeys.includes("p"+(i+1))))
     }))
-  const basis={brand:brand&&{name:brand.name,summary:brand.summary,constraints:brand.constraints},
+  const check=history.findLast(t=>t.teamCheck)?.teamCheck
+  const teamQuestions=check?.unresolved.filter(p=>p.question && (!postKey || postKey===p.key))
+  const basis={...(teamQuestions?.length?{teamQuestions}:{}),brand:brand&&{name:brand.name,summary:brand.summary,constraints:brand.constraints},
     language:dossier.input.language,week:run.week,objective:plan.objective,directions,
     strategy:run.payload.socialStrategy?.payload.proposal?.objective,
     stage,scope:material?"material":postKey===undefined?"week":"post",standing:request.standing??[]}

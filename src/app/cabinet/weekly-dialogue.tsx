@@ -3,7 +3,7 @@ import type { EditorDesk, EditorTurn } from "../../lib/brand/weekly-editor"
 import { Dictation } from "../dictation"
 import { MaterialReview } from "./material-review"
 
-export type EditorCommand = "editor" | "editor-apply" | "editor-restore" | "editor-dismiss" | "editor-material"
+export type EditorCommand = "editor" | "editor-apply" | "editor-restore" | "editor-dismiss" | "editor-material" | "editor-recheck"
 type Controls = {
   desk: EditorDesk
   prefix: string
@@ -15,6 +15,8 @@ type Controls = {
   failedPhoto: string | undefined
   sendingTexts: boolean
   failedTexts: boolean
+  sendingRecheck: boolean
+  failedRecheck: boolean
   refresh: ()=>void
   send: (cmd:EditorCommand, fields:FormData)=>void
 }
@@ -31,14 +33,14 @@ function Reply({turn, controls}:{turn:EditorTurn; controls:Controls}) {
   }
   const proposal=turn.action==="apply" && !turn.applied && !turn.restored && !turn.dismissed
   return <div className="rs-exchange">
-    <div className="rs-customer">
+    {!turn.team && <div className="rs-customer">
       <small>შენ · {stage[turn.stage]}{turn.title?" · "+turn.title:""}</small>
       <p>{turn.question}</p>
-    </div>
-    {turn.status==="pending" && <p className="rs-dialogue-state">რედაქტორი ამზადებს პასუხს…</p>}
-    {turn.status==="failed" && <p role="alert">პასუხი ვერ მივიღეთ. შეგიძლია შეტყობინება ხელახლა გაგზავნო.</p>}
+    </div>}
+    {turn.status==="pending" && <p className="rs-dialogue-state">{turn.team?"გუნდი პოსტებს ამოწმებს…":"რედაქტორი ამზადებს პასუხს…"}</p>}
+    {turn.status==="failed" && <p role="alert">{turn.team?"გადამოწმება ვერ დასრულდა.":"პასუხი ვერ მივიღეთ. შეგიძლია შეტყობინება ხელახლა გაგზავნო."}</p>}
     {turn.status==="done" && <div className="rs-director-reply">
-      <strong>UNDA · კვირის რედაქტორი</strong>
+      <strong>UNDA · {turn.team?"გუნდის გადამოწმება":"კვირის რედაქტორი"}</strong>
       {turn.reply && <p>{turn.reply}</p>}
       {turn.material && <MaterialSources turn={turn}/>}
       {turn.decision==="strategy" && <a href="/cabinet?tab=strategy">სტრატეგიული დირექტორის გვერდზე გადასვლა</a>}
@@ -46,7 +48,7 @@ function Reply({turn, controls}:{turn:EditorTurn; controls:Controls}) {
         ?"ამ მითითებას მომავალ კვირებშიც გავითვალისწინებთ."
         :"მიღების შემთხვევაში ამ მითითებას მომავალ კვირებშიც გავითვალისწინებთ."}</small>}
       {!!turn.preview?.length && <details className="we-preview" open={proposal}>
-        <summary>{proposal?"შემოთავაზებული ცვლილება":"შემოთავაზებული ვერსია"}</summary>
+        <summary>{turn.team?"გადამოწმების შედეგი":proposal?"შემოთავაზებული ცვლილება":"შემოთავაზებული ვერსია"}</summary>
         {turn.preview.map((row,i)=><div key={i}><strong>{row.title}</strong><p>{row.text}</p></div>)}
       </details>}
       {turn.dismissed ? <small>ეს შეთავაზება აღარ მოქმედებს.</small> : turn.restored ? <small>წინა ვერსია აღდგენილია.</small> : turn.applied ? <small>ცვლილება შეტანილია.</small> : null}
@@ -107,7 +109,8 @@ export function EditorDialogue({postKey,title}:{postKey?:string|undefined; title
   const id=useId()
   const history=(controls?.desk.turns ?? []).filter(turn=>!postKey || turn.postKey===postKey || turn.material?.postKeys.includes(postKey))
   const latest=history.at(-1)
-  const own=history.filter(t=>!t.material && t.postKey===postKey).at(-1)
+  const own=history.filter(t=>!t.team && !t.material && t.postKey===postKey).at(-1)
+  const question=postKey && controls?.desk.recheck?.unresolved.find(issue=>issue.key===postKey)?.question
   const initiallyOpen=!!own && (own.status!=="done" || own.action==="apply")
   const [open,toggle]=useState(initiallyOpen)
   const [visited,visit]=useState(initiallyOpen)
@@ -120,7 +123,7 @@ export function EditorDialogue({postKey,title}:{postKey?:string|undefined; title
         strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round">
         <path d="M7 18H5a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-6l-6 4zM7 9h10M7 13h6"/>
       </svg>
-      {postKey?"ამ პოსტზე საუბარი":"რედაქტორთან საუბარი"}
+      {question?"რედაქტორისთვის პასუხის მიწერა":postKey?"ამ პოსტზე საუბარი":"რედაქტორთან საუბარი"}
       {!!history.length && <small aria-hidden="true">{history.length}</small>}
     </button>
     <div id={id} className="rs-thread" hidden={!open}>
@@ -144,14 +147,15 @@ type PhotoMode=NonNullable<EditorTurn["material"]>["mode"]
 
 function requestId(prefix:string,index:number) {return prefix+"-request-"+index}
 
-function visit(id:string,chat=false){
+export function visit(id:string,chat=false){
   const section=document.getElementById(id)
   if(!section)return
   const toggle=chat ? section.querySelector<HTMLButtonElement>(".rs-talk-toggle") : null
   if(toggle?.getAttribute("aria-expanded")==="false")toggle.click()
   const target=toggle ?? section
   target.focus({preventScroll:true})
-  target.scrollIntoView?.({block:"start"})
+  const anchor=chat ? section.querySelector(".op-need") ?? target : target
+  anchor.scrollIntoView?.({block:"start"})
 }
 
 function SourcesIcon(){
@@ -297,7 +301,7 @@ export function EditorHead() {
   const changes=desk.turns.some(t=>t.action==="apply")
   return <div className="we-head">
     {desk.requests.map((request,i)=><OwnerRequest key={request.photo?.id ?? i} request={request} index={i} controls={controls}/>)}
-    {pending ? !desk.turns.at(-1)?.material && <p role="status">კვირის რედაქტორი პასუხს ამზადებს…</p>
+    {pending ? !desk.turns.at(-1)?.material && !desk.turns.at(-1)?.team && <p role="status">კვირის რედაქტორი პასუხს ამზადებს…</p>
       : changes && <p role="status">რედაქტორის შემოთავაზება მიმოწერაშია. განიხილე ცვლილება, რომ გავაგრძელოთ.</p>}
     <EditorDialogue/>
   </div>
@@ -307,11 +311,11 @@ export function EditorFooter(){
   const controls=useContext(EditorContext)
   if(!controls)return null
   const {desk,prefix}=controls
-  const {texts}=desk
+  const {texts,recheck}=desk
   const pending=desk.turns.at(-1)?.status==="pending"
   const review=desk.turns.some(t=>t.action==="apply")
   const unanswered=desk.requests.findIndex(r=>!r.photo?.turnId)
-  const holds=Object.values(texts?.holds??{})
+  const holds=Object.entries(texts?.holds??{}).filter(([key])=>!recheck?.keys.includes(key)).map(([,hold])=>hold)
   const team=holds.filter(code=>code!=="brand" && code!=="proposal").length
   const proposals=holds.filter(code=>code==="proposal").length
   const needsPhoto=unanswered>=0 && !!desk.requests[unanswered]?.photo
@@ -319,16 +323,25 @@ export function EditorFooter(){
     {texts && <p aria-live="polite">
       <strong>{texts.approved===texts.total && texts.total>0?"ყველა ტექსტი დამტკიცებულია":"დამტკიცებული ტექსტები · "+texts.approved+" / "+texts.total}</strong>
       {!!team && <span>{team} პოსტს გუნდის გადამოწმება სჭირდება. ამ პოსტებზე შენგან პასუხს არ ველოდებით.</span>}
+      {recheck && <span>{recheck.state==="pending"?"გუნდი პოსტებს ამოწმებს…"
+        :recheck.state==="available"?recheck.keys.length+" პოსტი გადასამოწმებელია."
+        :recheck.unresolved.some(r=>r.question)?"რედაქტორს შენთან შეკითხვა აქვს."
+        :recheck.failed.length || recheck.state==="failed"?"გადამოწმება ბოლომდე ვერ მოხერხდა."
+        :recheck.unresolved.length?recheck.unresolved.length+" პოსტი ისევ დასაზუსტებელია."
+        :"გადამოწმება დასრულდა."}</span>}
       {!!proposals && <span>{proposals} პოსტზე რედაქტორი შენს გადაწყვეტილებას ელოდება. შეგიძლია მიიღო ცვლილება ან დატოვო არსებული ვერსია.</span>}
       {!!texts.waiting && !proposals && <span>{texts.waiting} პოსტისთვის ვიზუალური მასალა დასაზუსტებელია.</span>}
     </p>}
     {controls.sendingTexts && <p role="status">ტექსტების დამტკიცება ინახება…</p>}
     {controls.failedTexts && <div role="alert">{controls.problem}
       <button type="button" className="cab-tool" onClick={controls.refresh}>მდგომარეობის გადამოწმება</button></div>}
-    {pending ? <p role="status">რედაქტორი პასუხს ამზადებს…</p>
+    {pending ? !desk.turns.at(-1)?.team && <p role="status">რედაქტორი პასუხს ამზადებს…</p>
       : review ? !proposals && <p>ცვლილების შესახებ გადაწყვეტილებას რედაქტორი შენგან ელოდება.</p>
-      : !team && !!(desk.blocked || desk.internalCount) && !texts?.available && <p>გამოქვეყნებამდე გუნდს დარჩენილი საკითხების გადამოწმება სჭირდება.</p>}
+      : !team && !recheck && !!(desk.blocked || desk.internalCount) && !texts?.available && <p>გამოქვეყნებამდე გუნდს დარჩენილი საკითხების გადამოწმება სჭირდება.</p>}
     <div className="we-choices">
+      {recheck && <button type="button" className="cab-tool" aria-controls={prefix+"-recheck"} onClick={()=>visit(prefix+"-recheck")}>
+        {recheck.unresolved.some(r=>r.question)?"რედაქტორის შეკითხვის ნახვა ↑":recheck.canStart?"გადასამოწმებელი პოსტების ნახვა ↑":"გუნდის შეფასების ნახვა ↑"}
+      </button>}
       {!!desk.requests.length && !proposals && <button type="button" className="cab-tool" onClick={()=>visit(requestId(prefix,Math.max(0,unanswered)))}>
         {needsPhoto && <SourcesIcon/>}
         {unanswered<0?"ფოტოების შესახებ პასუხის ნახვა ↑":needsPhoto?"ფოტოების შესახებ პასუხის გაცემა ↑":"რედაქტორისთვის პასუხის მიწერა ↑"}

@@ -1,3 +1,4 @@
+import { teamStatus } from "./editor-recheck"
 import { createHash } from "node:crypto"
 import type { Pool, PoolClient } from "pg"
 import type { PlanningRun, PreparationItem } from "../../blueprints/social/weekly-planning/model"
@@ -59,6 +60,9 @@ export async function completeDesk(db:Pool|PoolClient,run:PlanningRun,posts:Post
     const answer=[...desk.turns].reverse().find(t=>t.material?.requestId===request.photo!.id && t.stage===desk.stage)
     if(answer && answer.status!=="failed")request.photo.turnId=answer.id
   }
-  if(posts && desk.stage==="copy")desk.texts=(await reviewTexts(db,run,posts,tasks,desk.turns)).summary
+  if(posts && desk.stage==="copy"){
+    desk.texts=(await reviewTexts(db,run,posts,tasks,desk.turns)).summary
+    await teamStatus(db,run,posts,desk)
+  }
   return desk
 }

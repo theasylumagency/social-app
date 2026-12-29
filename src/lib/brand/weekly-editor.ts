@@ -9,7 +9,17 @@ export type EditorMaterial={
   thumbnails?:string[]
 }
 export type EditorRequest={text:string;postKeys:string[];photo?:{id:string;website:boolean;illustration:boolean;turnId?:string}}
+export type TeamCheck={
+  keys:string[]
+  resolved:string[]
+  unresolved:{key:string;reason:string;question?:string}[]
+  failed:string[]
+}
 export type EditorTurn={
+  /** An internal assignment has no owner-authored message. Only the current
+   * version can supply live status or an outstanding owner question. */
+  team?:boolean
+  teamCheck?:TeamCheck
   material?:EditorMaterial
   id:string
   stage:EditorStage
@@ -29,6 +39,7 @@ export type EditorTurn={
 export type TextHold="proposal"|"brand"|"evidence"|"wording"|"visual"|"review"|"basis"|"incomplete"
 export type EditorDesk={
   stage:EditorStage
+  recheck?:TeamCheck & {state:"available"|"pending"|"done"|"failed";canStart:boolean}
   writable:boolean
   requests:EditorRequest[]
   texts?:{total:number;approved:number;available:number;waiting:number;availableKeys?:string[];approvedKeys?:string[];holds?:Record<string,TextHold>}

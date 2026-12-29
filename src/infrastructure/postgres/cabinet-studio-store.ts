@@ -163,7 +163,7 @@ async function load(pool: Pool, owner: string, brand: string, week: string) {
   if(run && editor)await completeDesk(pool,run,posts,planning.preparation??[],editor)
   const token = createHash("sha256").update(JSON.stringify([brand, week, study?.id, study?.revision, study?.status,
     scope?.key, open?.updatedAt, channelStudy?.key,channelStudy?.status,channelStudy?.reports.length, strategy?.id, strategy?.revision, strategy?.status, strategy?.updatedAt, strategy?.payload.conversation?.at(-1)?.id, strategy?.payload.conversation?.at(-1)?.status,
-    run?.id, run?.version, run?.status, run?.updatedAt, posts?.status, posts?.updatedAt,editor?.turns,editor?.requests,editor?.texts])).digest("hex")
+    run?.id, run?.version, run?.status, run?.updatedAt, posts?.status, posts?.updatedAt,editor?.turns,editor?.requests,editor?.texts,editor?.recheck])).digest("hex")
   const held = heldDrafts(posts, studioEnabled() && creativeExplorationEnabled() && !planning.stale &&
     study?.status === "confirmed" && strategy?.status === "approved" && !!run && run.id === posts?.runId &&
     ["ready","approved"].includes(run.status) && !run.payload.review?.concerns.some(c => c.severity === "blocking"))
@@ -303,7 +303,7 @@ export async function cabinetStudio(pool: Pool, owner: string, form: FormData, d
       if (!studioEnabled()) return error(503, "კვლევის მომზადება დროებით მიუწვდომელია.")
       if (form.get("expected") !== state.token || strategy?.payload.conversation?.at(-1)?.status==="pending") return stale()
       if(state.editor?.turns.some(t=>t.status==="pending"))return stale()
-      const editorAction=["studio.editor-material","studio.editor-texts","studio.editor","studio.editor-apply","studio.editor-dismiss","studio.editor-restore"].includes(action)
+      const editorAction=["studio.editor-recheck","studio.editor-material","studio.editor-texts","studio.editor","studio.editor-apply","studio.editor-dismiss","studio.editor-restore"].includes(action)
       if(!editorAction && state.editor?.turns.some(t=>t.action==="apply"))return stale()
       if (state.intake && action!=="studio.start" && action!=="studio.restore") return stale()
       if (!state.intake && [study,state.channelStudy,strategy,run,...(posts?.payload.studioPause?[]:[posts])].some(row => busy(row?.status))) return stale()

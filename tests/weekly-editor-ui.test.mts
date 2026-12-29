@@ -242,5 +242,78 @@ test("weekly dialogue follows the shown post after sorting, separates copy from 
   await refresh()
   assert.ok(doc.querySelector(first+" textarea[name=comment]"))
   assert.equal(doc.querySelector(main),null)
+  // A team handoff is its own operation. The server chooses the posts, never
+  // the client, and a refresh must never repeat the request.
+  view.posts.approved=false
+  editor.blocked=true
+  editor.turns=[]
+  const ready=Array.from({length:7},(_,i)=>"p"+(i+3))
+  view.posts.items.push(...ready.map(postKey=>({...view.posts!.items[0]!,postKey,date:"2027-01-07",title:"მზადაა "+postKey})))
+  editor.texts={total:9,available:7,approved:0,waiting:0,availableKeys:ready,approvedKeys:[],holds:{p1:"review",p2:"evidence"}}
+  editor.recheck={state:"available",keys:["p1","p2"],resolved:[],failed:[],unresolved:[],canStart:true}
+  view.token="recheck1"
+  await refresh()
+  const start=".we-recheck > button.cab-button"
+  const row=".we-recheck li button"
+  assert.equal(doc.querySelectorAll(row).length,2)
+  assert.match(doc.querySelector(row)!.textContent,/Facebook/)
+  assert.equal(doc.querySelectorAll(".we-eligible li").length,7)
+  assert.equal(doc.querySelectorAll(start).length,1)
+  assert.equal(doc.querySelector(start)?.textContent,"გუნდს გადავამოწმებინოთ")
+  await click(".we-next button")
+  assert.equal(doc.activeElement,doc.querySelector(".we-recheck"))
+  await click(row)
+  assert.equal(doc.activeElement,doc.querySelector(".op-written"))
+  const check:EditorTurn={id:"check",stage:"copy",status:"pending",question:"INTERNAL assignment",team:true}
+  editor.turns.push(check)
+  editor.recheck.state="pending";editor.recheck.canStart=false
+  view.token="recheck2"
+  await act(async()=>{
+    const button=doc.querySelector<HTMLButtonElement>(start)!
+    button.click()
+    button.click()
+  })
+  assert.deepEqual([...calls.at(-1)!.entries()].sort(),[["action","studio.editor-recheck"],["expected","recheck1"],["id","brand"]])
+  assert.equal(doc.querySelector(main),null)
+  assert.equal(doc.querySelector(start),null)
+  assert.equal(doc.querySelectorAll('.op-signoff[data-phase="ready"]').length,7)
+  assert.match(doc.querySelector(".we-recheck")!.textContent,/გუნდი ამოწმებს 2 პოსტს/)
+  assert.doesNotMatch(doc.body.textContent,/INTERNAL|რედაქტორი პასუხს ამზადებს|შენგან პასუხს არ ველოდებით/)
+  await refresh()
+  assert.equal(calls.filter(c=>c.get("action")==="studio.editor-recheck").length,1)
+  check.status="failed"
+  editor.recheck.state="failed";editor.recheck.failed=["p1","p2"];editor.recheck.canStart=true
+  await refresh()
+  assert.match(doc.querySelector(".we-recheck")!.textContent,/გადამოწმება ვერ დასრულდა/)
+  assert.equal(doc.querySelector(start)?.textContent,"ხელახლა გადავამოწმებინოთ")
+  assert.doesNotMatch(doc.body.textContent,/INTERNAL|შეტყობინება ხელახლა გაგზავნო/)
+  editor.turns.push({id:"retry",stage:"copy",team:true,question:"INTERNAL review",status:"done",action:"restore",applied:true,
+    reply:"პირველი პოსტი გადავამოწმეთ."})
+  editor.recheck={state:"done",keys:["p1","p2"],resolved:["p2"],failed:[],canStart:false,
+    unresolved:[{key:"p1",reason:"თარიღის დამადასტურებელი წყარო ვერ ვიპოვეთ.",question:"რომელ დღეს იწყება გამოფენა?"}]}
+  editor.texts.holds={p1:"review"}
+  editor.texts.available=8
+  editor.texts.availableKeys=[...ready,"p2"]
+  await click(start)
+  assert.equal(calls.at(-1)?.get("action"),"studio.editor-recheck")
+  assert.equal(doc.querySelectorAll(".we-eligible li").length,8)
+  assert.equal(doc.querySelector(start),null)
+  assert.match(doc.querySelector(".op-written")!.textContent,/გადამოწმებულია · ტექსტი მზადაა/)
+  assert.match(doc.querySelector(".we-recheck")!.textContent,/რომელ დღეს იწყება გამოფენა/)
+  assert.match(doc.querySelector(".we-next")!.textContent,/რედაქტორს შენთან შეკითხვა აქვს/)
+  assert.doesNotMatch(doc.body.textContent,/INTERNAL|შენგან პასუხს არ ველოდებით/)
+  assert.match(doc.querySelector(top)!.textContent,/გუნდის გადამოწმება.*წინა ვერსიის აღდგენა/)
+  await click(".we-recheck li:last-child button")
+  const questionPost=".op-day:nth-child(2) .op-written"
+  assert.match(doc.querySelector(questionPost)!.textContent,/თარიღის დამადასტურებელი წყარო.*რომელ დღეს იწყება/)
+  assert.equal(doc.activeElement,doc.querySelector(questionPost+" .rs-talk-toggle"))
+  assert.equal(doc.activeElement?.getAttribute("aria-expanded"),"true")
+  assert.equal((await send(questionPost+" .we-post","ხუთშაბათს.")).get("postKey"),"p1")
+  editor.recheck={...editor.recheck,resolved:["p1","p2"],unresolved:[]}
+  editor.texts.holds={};editor.texts.available=9;editor.texts.availableKeys=[...ready,"p1","p2"]
+  await refresh()
+  assert.match(doc.querySelector(".we-recheck")!.textContent,/გუნდმა გადაამოწმა და განაახლა 2 პოსტის ტექსტი.*წინა ვერსიის აღდგენა/)
+  assert.equal(doc.querySelectorAll('.op-signoff[data-phase="ready"]').length,9)
+  assert.equal(doc.querySelectorAll('.op-signoff[data-phase="approved"]').length,0)
   assert.ok(!calls.some(c=>["studio.approve","studio.write","studio.posts"].includes(String(c.get("action")))))
 })

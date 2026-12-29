@@ -180,8 +180,12 @@ function StepResults({ view, tab, ctx, disabled }: { view: StudioSnapshot; tab: 
     const failed = item.status === "failed"
     const status = step==="posts" && view.posts?.approved ? "დამტკიცებულია"
       : step==="posts" && view.posts?.status==="ready" && view.editor && !view.posts.held
-        ? view.editor.turns.some(t=>t.status==="pending") ? "რედაქტორი პასუხს ამზადებს"
+        ? view.editor.recheck?.state==="pending" ? "გუნდი პოსტებს ამოწმებს"
+        : view.editor.turns.some(t=>t.status==="pending") ? "რედაქტორი პასუხს ამზადებს"
         : view.editor.turns.some(t=>t.action==="apply") ? "განსახილველი ცვლილება"
+        : view.editor.recheck?.unresolved.some(issue=>issue.question) ? "რედაქტორის შეკითხვა"
+        : view.editor.recheck?.state==="failed" || view.editor.recheck?.failed.length ? "გადამოწმება ვერ დასრულდა"
+        : view.editor.recheck?.state==="available" || view.editor.recheck?.unresolved.length ? "ნაწილი დასაზუსტებელია"
         : view.editor.texts?.approved && view.editor.texts.approved===view.editor.texts.total ? "ტექსტები დამტკიცებულია"
         : view.editor.requests.some(r=>!r.photo?.turnId) ? "რედაქტორის შეკითხვა" : "ტექსტები განსახილველად"
       : step === "posts" && view.posts?.held
@@ -478,6 +482,7 @@ function Session(ctx: Props) {
       sendingPhoto:pending==="editor-material"?photoId:undefined,
       failedPhoto:error?.action==="editor-material"?photoId:undefined,
       sendingTexts:pending==="editor-texts",failedTexts:error?.action==="editor-texts",
+      sendingRecheck:pending==="editor-recheck",failedRecheck:error?.action==="editor-recheck",
       refresh:()=>void request("read"),
       send:(action,fields)=>{
         fields.set("expected",view.token)

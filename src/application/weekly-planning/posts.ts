@@ -316,7 +316,7 @@ export async function reviewPosts(run: PlanningRun, payload: PostsPayload, reaso
 
 // Eight legacy posts can include up to twenty-four distinct channel variants.
 const REVIEW_BATCH = 8
-export async function advancePostReview(run: PlanningRun, payload: PostsPayload, reason: BrandReasoner, creativeReason: BrandReasoner = reason): Promise<PostsReview | null> {
+export async function advancePostReview(run: PlanningRun, payload: PostsPayload, reason: BrandReasoner, creativeReason: BrandReasoner = reason, correctionKey?: string): Promise<PostsReview | null> {
   const executionRun = payload.operatingRules ? { ...run, payload: { ...run.payload, operatingRules: payload.operatingRules } } : run
   const postKeys = payload.outline!.posts.map((_, i) => `p${i + 1}`)
   const directed = payload.creative?.mode === "directed"
@@ -336,8 +336,13 @@ export async function advancePostReview(run: PlanningRun, payload: PostsPayload,
   const repaired = new Set(prior?.issues.filter(i => i.severity === "blocking").map(i => i.postKey))
   const incremental = !!prior && repaired.size > 0 && postKeys.every(k =>
     repaired.has(k) || prior.editorial?.posts.some(p => p.postKey === k && !p.issues.length))
-  const preserved = incremental ? prior : retained?.review
-  const requested = postKeys.slice(count).filter(k => !incremental || repaired.has(k))
+  // A follow-up to a completed review requests an isolated assessment. The
+  // editor merges it only if the correction passes, keeping every other row.
+  if (correctionKey !== undefined && (!postKeys.includes(correctionKey) || retained || payload.reviewProgress ||
+      !payload.review?.issues.some(i => i.postKey === correctionKey && i.severity === "blocking")))
+    throw Error("Invalid correction target")
+  const preserved = correctionKey ? undefined : incremental ? prior : retained?.review
+  const requested = correctionKey ? [correctionKey] : postKeys.slice(count).filter(k => !incremental || repaired.has(k))
   const progress = payload.reviewProgress
   const start = progress?.completed ?? 0
   if (progress && (start < 1 || start >= requested.length || !Number.isSafeInteger(start))) throw Error("Invalid review progress")
@@ -382,8 +387,9 @@ export async function advancePostReview(run: PlanningRun, payload: PostsPayload,
     }
     // Compare new copy with every retained draft even when the DB returned copies out of order.
     const order = [...postKeys.filter(k => !requested.includes(k)), ...requested]
-    const ordered = directed ? { ...payload, copies: Object.fromEntries(order.map(key => [key, payload.copies[key]!])) } : payload
+    const ordered = directed || correctionKey ? { ...payload, copies: Object.fromEntries(order.map(key => [key, payload.copies[key]!])) } : payload
     const deterministic = [...calendarIssues(run.week, payload), ...duplicateCopyIssues(ordered, run.payload.priorCopy)]
+    if (correctionKey) return { ...review, issues: [...review.issues, ...deterministic.filter(i => i.postKey === correctionKey)] }
     const additional = deterministic.filter(i => !preserved || !review.issues.some(
       prior => prior.postKey === i.postKey && prior.severity === i.severity && prior.message === i.message))
     return { ...review, issues: [...review.issues, ...additional] }

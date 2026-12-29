@@ -34,6 +34,7 @@ export async function editorHistory(db:Db,run:PlanningRun,batch:PostsBatch|null,
       AND e.payload->>'planAt'=$3) AS current,e.payload?'proposal' AS proposal,e.payload?'previous' AS previous
     FROM weekly_planning_events e WHERE ${currentThread} ORDER BY e.id`,[run.id,batch?.updatedAt??null,run.updatedAt])
   return result.rows.map(({turn,current,proposal,previous})=>{
+    if(turn.team && (!current || turn.restored))delete turn.teamCheck
     if(!current && turn.status==="pending")return {...turn,status:"failed"}
     if(!current || turn.stage!==stage || !writable || turn.dismissed || turn.restored)return turn
     if(previous&&turn.applied)return {...turn,action:"restore"}

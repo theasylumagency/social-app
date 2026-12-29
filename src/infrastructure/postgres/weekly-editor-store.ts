@@ -1,3 +1,6 @@
+import { recheckTeamPosts, type TeamRecheck } from "../../application/weekly-planning/team-recheck"
+import { checkedScope, editingAllowed, recheckKeys } from "./editor-recheck"
+import type { TeamCheck } from "../../lib/brand/weekly-editor"
 import { preparationView } from "../../application/weekly-planning/preparation"
 import { readPhotos, savePhotos, materialContext } from "./editor-photos"
 import { reviewTexts } from "./editor-signoff"
@@ -13,12 +16,12 @@ import type { PlanningRun } from "../../blueprints/social/weekly-planning/model"
 import type { PostsBatch } from "../../blueprints/social/weekly-planning/posts"
 import type { EditorDesk, EditorTurn } from "../../lib/brand/weekly-editor"
 import { createBrandReasoner, type BrandReasoner } from "../models/brand-reasoning"
-import { DEFAULT_ROLE_MODEL } from "../models/runtime-policy"
+import { DEFAULT_ROLE_MODEL, postStageModel } from "../models/runtime-policy"
 import { requireChannelStudy } from "./channel-study"
 import { readPlanningRun, recordPlanningModelRun } from "./weekly-planning-store"
 import { readWeeklyPosts } from "./weekly-posts-store"
 import { readStrategyView } from "./social-strategy-store"
-import { studioBrand, studioProfile, freeGrant } from "./studio-access"
+import { studioBrand, studioProfile, freeGrant, studioEnabled } from "./studio-access"
 import { editorHistory, editorRecord, editorRules, editorStage, type DraftVersion, type EditorRecord } from "./editor-threads"
 
 function requireState(ok:unknown):asserts ok {
@@ -38,12 +41,7 @@ async function locked<T>(pool:Pool,shown:Draft,fn:(ctx:Locked)=>Promise<T>) {
     await c.query("SELECT pg_advisory_xact_lock(hashtext($1))",["weekly-plan:"+brand+":"+week])
     const profile=await studioProfile(c,owner,brand)
     requireState(profile)
-    const current=await c.query(`SELECT r.payload,NOT EXISTS(SELECT 1 FROM weekly_video_production v WHERE v.run_id=r.id)
-      AND NOT EXISTS(SELECT 1 FROM weekly_post_assets a WHERE a.run_id=r.id)
-      AND NOT EXISTS(SELECT 1 FROM visual_generations g WHERE g.brand_id=r.brand_id AND g.target->>'runId'=r.id::text
-        AND g.status IN ('pending','succeeded'))
-      AND NOT EXISTS(SELECT 1 FROM cabinet_week_versions v WHERE v.brand_id=r.brand_id AND v.week_start=r.week_start
-        AND v.created_at>r.created_at) AS editable
+    const current=await c.query(`SELECT r.payload,${editingAllowed} AS editable
       FROM weekly_planning_runs r WHERE r.id=$1 AND r.brand_id=$2 AND r.owner_user_id=$3 AND r.week_start=$4
       AND date_trunc('milliseconds',r.updated_at)=$5 AND r.status=$6 AND r.lease_token IS NULL
       AND NOT EXISTS(SELECT 1 FROM weekly_planning_runs n WHERE n.brand_id=r.brand_id AND n.week_start=r.week_start
@@ -76,12 +74,103 @@ function sameView(expected:EditorDesk,history:EditorTurn[]){
   requireState(isDeepStrictEqual(expected.turns,history))
 }
 
+
+async function scope(ctx:Locked){
+  const {c,posts,run,history}=ctx
+  if(!ctx.editable || !posts || editorStage(run,posts)!=="copy" ||
+     history.some(t=>t.action==="apply"))return []
+  const tasks=preparationView(run,posts.payload,await listPostAssets(c,run.ownerId,run.id))
+  return recheckKeys(posts,(await reviewTexts(c,run,posts,tasks,history)).summary)
+}
+
+async function assignTeam(ctx:Locked,automatic:boolean) {
+  const {run,posts,c,history}=ctx
+  if(!posts || history.some(t=>t.status==="pending" || (automatic && t.team)))return false
+  const keys=await scope(ctx)
+  if(!keys.length)return false
+  const turn:EditorTurn={id:randomUUID(),stage:"copy",team:true,title:"გუნდის გადამოწმება",
+    question:"კვირის რედაქტორმა გადასამოწმებელი ტექსტები ავტორებს დაუბრუნა.",
+    status:"pending",teamCheck:{keys,resolved:[],unresolved:[],failed:[]}}
+  const record:EditorRecord={turn,planAt:run.updatedAt,batchAt:posts.updatedAt}
+  await c.query("INSERT INTO weekly_planning_events(run_id,kind,payload) VALUES($1,'weekly-editor',$2::jsonb)",[run.id,JSON.stringify(record)])
+  return true
+}
+
+// Called only at completion of a fresh paid drafting cycle. Reading a finished
+// week never starts a new paid assignment. Polls may resume an already queued one.
+export async function queueTeamRecheck(pool:Pool,owner:string,id:string) {
+  if(!studioBrand() || freeGrant() || !studioEnabled())return false
+  const run=await readPlanningRun(pool,owner,id)
+  if(!run || run.brandId!==studioBrand() || run.status!=="ready")return false
+  const posts=await readWeeklyPosts(pool,owner,id)
+  if(!posts || editorStage(run,posts)!=="copy")return false
+  return locked(pool,{run,posts},ctx=>assignTeam(ctx,true))
+}
+
+async function finishTeamCheck(pool:Pool,shown:Draft,last:EditorTurn,lease:string,
+  injected:BrandReasoner|undefined,recheck:typeof recheckTeamPosts) {
+  const {run,posts}=shown
+  const keys=last.teamCheck?.keys
+  requireState(posts && keys?.length)
+  const deadline=Date.now()+5*60_000
+  // Use the existing role models and usage ledger, without a new execution or
+  // publication grant. Do not start a request too late for the current lease.
+  const reason:BrandReasoner=injected??(async call=>{
+    if(Date.now()>=deadline)throw Error("Recheck time limit")
+    const writer=/^(post_writer_|video_script_)/.test(call.step)
+    return createBrandReasoner(log=>recordPlanningModelRun(pool,run.id,log),{
+      model:postStageModel(writer?"writing":"review"),requestTimeoutMs:60000,reasoningEffort:"low"
+    })(call)
+  })
+  let answer:TeamRecheck|undefined
+  let outcome:TeamCheck={keys,resolved:[],unresolved:[],failed:keys}
+  try {
+    const result=await recheck(run,structuredClone(posts.payload),[...keys],reason)
+    outcome=checkedScope(posts.payload,keys,result)
+    answer=result
+  } catch { /* Keep the exact held draft and make an explicit retry available. */ }
+  await locked(pool,shown,async ctx=>{
+    const {c}=ctx
+    const row=await editorRecord(c,run.id,last.id)
+    if(!row || row.payload.lease!==lease || row.payload.turn.status!=="pending")return
+    const data=row.payload
+    delete data.lease
+    delete data.expires
+    if(!answer || !isDeepStrictEqual(keys,await scope(ctx))){
+      outcome={keys,resolved:[],unresolved:[],failed:keys}
+    }
+    const success=outcome.resolved.length
+    const failed=outcome.failed.length===keys.length
+    data.turn={...last,teamCheck:outcome,status:failed?"failed":"done",
+      reply:failed?"გადამოწმება ვერ დასრულდა. არსებული ვერსია შენახულია.":
+        [success?"ხელახლა შევამოწმეთ და განვაახლეთ "+success+" პოსტის ტექსტი.":"",
+          outcome.unresolved.length?"დარჩენილი შენიშვნები შესაბამის პოსტებთანაა.":"",
+          outcome.failed.length?"ზოგიერთი ტექსტის გადამოწმება ვერ დასრულდა.":""].filter(Boolean).join(" ")}
+    if(success && answer){
+      const changed=await c.query(`UPDATE weekly_post_batches SET payload=$2::jsonb,
+        updated_at=greatest(clock_timestamp(),updated_at+interval '1 millisecond')
+        WHERE run_id=$1 AND status='ready' AND step='ready' AND approved_at IS NULL
+        AND lease_token IS NULL RETURNING updated_at`,[run.id,JSON.stringify(answer.payload)])
+      requireState(changed.rowCount)
+      data.previous={posts:posts.payload}
+      data.batchAt=changed.rows[0].updated_at.toISOString()
+      data.turn.applied=true
+    }
+    await save(c,row.id,data)
+  })
+}
+
 export async function editWeek(pool:Pool,shown:Draft,desk:EditorDesk,action:string,form:FormData) {
   const photos=action==="studio.editor-material"?await readPhotos(form):[]
   await locked(pool,shown,async ({c,run,posts,history,editable,website})=>{
     sameView(desk,history)
     requireState(desk.writable && !history.some(t=>t.status==="pending"))
     const id=run.id
+    if(action==="studio.editor-recheck"){
+      requireState(desk.stage==="copy" && desk.recheck?.canStart &&
+        await assignTeam({c,run,posts,history,editable,website},false))
+      return
+    }
     if(action==="studio.editor-material" || action==="studio.editor-texts"){
       requireState(posts && !posts.approvedAt && run.status==="ready" && !history.some(t=>t.action==="apply" && !(t.material && action==="studio.editor-texts")))
       const tasks=preparationView(run,posts.payload,await listPostAssets(c,run.ownerId,id))
@@ -192,7 +281,7 @@ function proposal(run:PlanningRun,posts:PostsBatch|null,turn:EditorTurn,result:E
 }
 
 export async function runWeeklyEditor(pool:Pool,owner:string,id:string,injected?:BrandReasoner,
-  inspect:typeof materialContext=materialContext){
+  inspect:typeof materialContext=materialContext,recheck:typeof recheckTeamPosts=recheckTeamPosts){
   const run=await readPlanningRun(pool,owner,id)
   if(!run || run.brandId!==studioBrand() || freeGrant())return
   const posts=await readWeeklyPosts(pool,owner,id)
@@ -201,12 +290,24 @@ export async function runWeeklyEditor(pool:Pool,owner:string,id:string,injected?
     if(last?.status!=="pending")return
     const row=await editorRecord(c,id,last.id)
     if(!row || (row.payload.expires??0)>Date.now())return
+    if(last.team && (row.payload.lease || !editable || !isDeepStrictEqual(last.teamCheck?.keys,
+        await scope({c,run,posts,history,editable,website})))){
+      // An expired team lease is a visible failure, never an unbounded paid loop.
+      const data=row.payload
+      delete data.lease
+      delete data.expires
+      data.turn.status="failed"
+      if(data.turn.teamCheck)data.turn.teamCheck.failed=data.turn.teamCheck.keys
+      await save(c,row.id,data)
+      return
+    }
     const lease=randomUUID()
     await save(c,row.id,{...row.payload,lease,expires:Date.now()+8*60_000})
     return {last,history:history.slice(0,-1),editable,lease,website,standing:await editorRules(c,owner,run.brandId)}
   })
   if(!job)return
   const {last,history,lease,standing}=job
+  if(last.team)return finishTeamCheck(pool,{run,posts},last,lease,injected,recheck)
   let result:EditorDecision|undefined,patch:DraftVersion|undefined
   let material:Awaited<ReturnType<typeof materialContext>>|undefined
   try{
