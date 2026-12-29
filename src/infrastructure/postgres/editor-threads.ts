@@ -65,5 +65,5 @@ export async function assertEditorSettled(c:PoolClient,runId:string){
     WHERE ${currentThread} AND date_trunc('milliseconds',r.updated_at)=(e.payload->>'planAt')::timestamptz
     AND date_trunc('milliseconds',p.updated_at) IS NOT DISTINCT FROM (e.payload->>'batchAt')::timestamptz
     AND (e.payload#>>'{turn,status}'='pending' OR e.payload?'proposal') LIMIT 1`,[runId])
-  if(outstanding.rowCount)throw Error("Unfinished editor request")
+  if(outstanding.rows.length)throw Error("Unfinished editor request")
 }
