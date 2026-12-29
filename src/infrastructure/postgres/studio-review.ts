@@ -59,6 +59,7 @@ async function apply(c:PoolClient,owner:string,brand:string,s:Inputs,forward:boo
     AND r.status IN ('ready','failed')
     AND NOT EXISTS(SELECT 1 FROM weekly_planning_runs n WHERE n.brand_id=r.brand_id AND n.week_start=r.week_start
       AND n.version>r.version AND n.status<>'superseded')
+    AND NOT EXISTS(SELECT 1 FROM weekly_planning_events x WHERE x.run_id=r.id AND x.kind='studio-order')
     AND NOT EXISTS(SELECT 1 FROM weekly_video_production q WHERE q.run_id=r.id)
     AND NOT EXISTS(SELECT 1 FROM cabinet_week_versions v WHERE v.brand_id=r.brand_id AND v.week_start=r.week_start AND v.created_at>r.created_at)
     FOR UPDATE`,[owner,brand,run.id,week,run.updatedAt])

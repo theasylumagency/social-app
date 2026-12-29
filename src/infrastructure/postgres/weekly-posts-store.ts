@@ -12,7 +12,7 @@ import { emptyPosts, type PostsBatch, type PostsPayload, type PostAsset } from "
 const access = "r.owner_user_id=$1 AND EXISTS(SELECT 1 FROM brands b JOIN workspaces w ON w.id=b.workspace_id WHERE b.id=r.brand_id AND w.owner_user_id=$1)"
 type Row = { run_id: string; status: PostsBatch["status"]; step: PostsBatch["step"]; payload: PostsPayload; error: string | null; lease_until: Date | null; approved_at: Date | null; approved_by_user_id: string | null; updated_at: Date }
 const fromRow = (r: Row): PostsBatch => ({ runId: r.run_id, status: r.status, step: r.step, payload: r.payload, error: r.error, leaseUntil: r.lease_until?.toISOString() ?? null, approvedAt: r.approved_at?.toISOString() ?? null, approvedByUserId: r.approved_by_user_id, updatedAt: r.updated_at.toISOString() })
-export async function readWeeklyPosts(pool: Pool, ownerId: string, runId: string): Promise<PostsBatch | null> {
+export async function readWeeklyPosts(pool: Pool | PoolClient, ownerId: string, runId: string): Promise<PostsBatch | null> {
   const rows = await pool.query<Row>(`SELECT p.* FROM weekly_post_batches p JOIN weekly_planning_runs r ON r.id=p.run_id WHERE ${access} AND r.id=$2`, [ownerId, runId])
   return rows.rows[0] ? fromRow(rows.rows[0]) : null
 }
@@ -20,7 +20,7 @@ export async function beginWeeklyPosts(pool: Pool, ownerId: string, runId: strin
   const c = await pool.connect()
   try {
     await c.query("BEGIN")
-    const r = await c.query(`SELECT r.id FROM weekly_planning_runs r WHERE ${access} AND ${draftOperation(ownerId).sql} AND r.id=$2 AND r.version=$3 AND r.status IN ('ready','approved') AND NOT EXISTS(SELECT 1 FROM weekly_planning_runs n WHERE n.brand_id=r.brand_id AND n.week_start=r.week_start AND n.version>r.version) FOR UPDATE`, [ownerId, runId, version, ...draftOperation(ownerId).params])
+    const r = await c.query(`SELECT r.id FROM weekly_planning_runs r WHERE ${access} AND ${draftOperation(ownerId).sql} AND r.id=$2 AND r.version=$3 AND r.status IN ('ready','approved') AND NOT EXISTS(SELECT 1 FROM weekly_planning_events e WHERE e.run_id=r.id AND e.kind='studio-order') AND NOT EXISTS(SELECT 1 FROM weekly_planning_runs n WHERE n.brand_id=r.brand_id AND n.week_start=r.week_start AND n.version>r.version) FOR UPDATE`, [ownerId, runId, version, ...draftOperation(ownerId).params])
     if (!r.rowCount) throw Error("მხოლოდ მიმდინარე დასრულებული გეგმის პოსტების მომზადებაა შესაძლებელი.")
     if (!await validWeeklyChannels(c,ownerId,runId)) throw Error("მიერთებული არხები შეიცვალა. განაახლეთ სტრატეგია.")
     await assertEditorSettled(c,runId)
@@ -57,7 +57,7 @@ export async function beginWeeklyPosts(pool: Pool, ownerId: string, runId: strin
 export async function claimWeeklyPosts(pool: Pool, ownerId: string, runId: string) {
   if (!await validWeeklyChannels(pool,ownerId,runId)) return null
   const token = randomUUID()
-  const rows = await pool.query<Row>(`UPDATE weekly_post_batches p SET status='running',lease_token=$3,lease_until=now()+interval '${OPERATOR_LEASE_MS} milliseconds',updated_at=now() FROM weekly_planning_runs r WHERE r.id=p.run_id AND ${access} AND ${draftOperation(ownerId).sql} AND r.id=$2 AND r.status IN ('ready','approved') AND NOT EXISTS(SELECT 1 FROM weekly_planning_runs n WHERE n.brand_id=r.brand_id AND n.week_start=r.week_start AND n.version>r.version) AND EXISTS(SELECT 1 FROM auth_user u WHERE u.id=$1 AND u."emailVerified"=true) AND p.payload->>'studioPause' IS DISTINCT FROM 'true' AND (p.status='queued' OR (p.status='running' AND p.lease_until<now())) RETURNING p.*`, [ownerId, runId, token, ...draftOperation(ownerId).params])
+  const rows = await pool.query<Row>(`UPDATE weekly_post_batches p SET status='running',lease_token=$3,lease_until=now()+interval '${OPERATOR_LEASE_MS} milliseconds',updated_at=now() FROM weekly_planning_runs r WHERE r.id=p.run_id AND ${access} AND ${draftOperation(ownerId).sql} AND r.id=$2 AND r.status IN ('ready','approved') AND NOT EXISTS(SELECT 1 FROM weekly_planning_events e WHERE e.run_id=r.id AND e.kind='studio-order') AND NOT EXISTS(SELECT 1 FROM weekly_planning_runs n WHERE n.brand_id=r.brand_id AND n.week_start=r.week_start AND n.version>r.version) AND EXISTS(SELECT 1 FROM auth_user u WHERE u.id=$1 AND u."emailVerified"=true) AND p.payload->>'studioPause' IS DISTINCT FROM 'true' AND (p.status='queued' OR (p.status='running' AND p.lease_until<now())) RETURNING p.*`, [ownerId, runId, token, ...draftOperation(ownerId).params])
   return rows.rows[0] ? { batch: fromRow(rows.rows[0]), token } : null
 }
 export async function saveWeeklyPosts(pool: Pool, runId: string, token: string, payload: PostsPayload, step: PostsBatch["step"]) {
@@ -113,7 +113,7 @@ export async function mutatePostAsset(pool: Pool, ownerId: string, runId: string
     await c.query("BEGIN")
     await c.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`weekly-assets:${ownerId}`])
     const found = await c.query<{ payload: PostsPayload; visual_brand: VisualBrand }>(
-      `SELECT p.payload,r.payload#>'{basis,payload,understanding}' AS visual_brand FROM weekly_post_batches p JOIN weekly_planning_runs r ON r.id=p.run_id WHERE ${access} AND r.id=$2 AND r.status IN ('ready','approved') AND NOT EXISTS(SELECT 1 FROM weekly_planning_runs n WHERE n.brand_id=r.brand_id AND n.week_start=r.week_start AND n.version>r.version) FOR UPDATE OF p,r`, [ownerId, runId])
+      `SELECT p.payload,r.payload#>'{basis,payload,understanding}' AS visual_brand FROM weekly_post_batches p JOIN weekly_planning_runs r ON r.id=p.run_id WHERE ${access} AND r.id=$2 AND r.status IN ('ready','approved') AND NOT EXISTS(SELECT 1 FROM weekly_planning_events e WHERE e.run_id=r.id AND e.kind='studio-order') AND NOT EXISTS(SELECT 1 FROM weekly_planning_runs n WHERE n.brand_id=r.brand_id AND n.week_start=r.week_start AND n.version>r.version) FOR UPDATE OF p,r`, [ownerId, runId])
     const post = found.rows[0]?.payload.outline?.posts[weeklyPostIndex(key)]
     if (!post || !Number.isInteger(slot) || slot < 0 || slot >= post.visual.frames.length || !["image", "carousel", "story"].includes(post.format)) throw Error("ამ პოსტისთვის გამოსახულების ატვირთვა ვერ მოხერხდა. განაახლეთ გვერდი.")
     if (upload) {

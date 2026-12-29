@@ -1,3 +1,4 @@
+import { orderView } from "./studio-order"
 import { completeDesk } from "./editor-signoff"
 import { PhotoInputError } from "./editor-photos"
 import type { EditorDesk } from "../../lib/brand/weekly-editor"
@@ -161,9 +162,18 @@ async function load(pool: Pool, owner: string, brand: string, week: string) {
         posts?.payload.review?.issues.some(i=>i.severity==="blocking") ? {blocked:true} : {}),
   }:undefined
   if(run && editor)await completeDesk(pool,run,posts,planning.preparation??[],editor)
+  if(run && posts && editor){
+    const order=await orderView(pool,run,posts,editor)
+    if(order){
+      editor.order=order
+      if(order.state!=="quote"){
+        for(const turn of editor.turns)delete turn.action
+      }
+    }
+  }
   const token = createHash("sha256").update(JSON.stringify([brand, week, study?.id, study?.revision, study?.status,
     scope?.key, open?.updatedAt, channelStudy?.key,channelStudy?.status,channelStudy?.reports.length, strategy?.id, strategy?.revision, strategy?.status, strategy?.updatedAt, strategy?.payload.conversation?.at(-1)?.id, strategy?.payload.conversation?.at(-1)?.status,
-    run?.id, run?.version, run?.status, run?.updatedAt, posts?.status, posts?.updatedAt,editor?.turns,editor?.requests,editor?.texts,editor?.recheck])).digest("hex")
+    run?.id, run?.version, run?.status, run?.updatedAt, posts?.status, posts?.updatedAt,editor?.turns,editor?.requests,editor?.texts,editor?.recheck,editor?.order])).digest("hex")
   const held = heldDrafts(posts, studioEnabled() && creativeExplorationEnabled() && !planning.stale &&
     study?.status === "confirmed" && strategy?.status === "approved" && !!run && run.id === posts?.runId &&
     ["ready","approved"].includes(run.status) && !run.payload.review?.concerns.some(c => c.severity === "blocking"))
@@ -173,7 +183,7 @@ type State = Awaited<ReturnType<typeof load>>
 
 function present(state: State): StudioSnapshot {
   const {week, token, study, strategy, run, posts, planning, held}=state
-  const canUndo=(!posts||posts.payload.studioReview)&&(!strategy||strategy.status!=="proposed"||strategy.payload.council)&&!state.preview
+  const canUndo=(!state.editor?.order||state.editor.order.state==="quote")&&(!posts||posts.payload.studioReview)&&(!strategy||strategy.status!=="proposed"||strategy.payload.council)&&!state.preview
     ?undoKind(state):null
   const plan = run?.payload.plan
   const paused=!!posts?.payload.studioPause
@@ -189,7 +199,8 @@ function present(state: State): StudioSnapshot {
         advice.boost.study?.audience, advice.boost.study?.question, advice.boost.study?.stopRule,
         advice.series?.next, advice.series?.continueWhen, advice.series?.closeWhen].filter(Boolean).join(" · "))
     }
-    const date = new Date(Date.parse(week + "T00:00:00Z") + post.dayOffset * 86400000).toISOString().slice(0,10)
+    const date = (state.editor?.order && state.editor.order.state!=="quote" ?
+      state.editor.order.moves.find(m=>m.postKey==="p"+(index+1))?.to:undefined) ?? new Date(Date.parse(week + "T00:00:00Z") + post.dayOffset * 86400000).toISOString().slice(0,10)
     return (posts?.payload.copies["p"+(index+1)]?.variants ?? []).map(v => ({
       channel:v.channel, date, title:post.title, ...(state.editor ? {
         postKey:"p"+(index+1),format:post.format,caption:v.caption,frames:v.frames,script:v.script,
@@ -303,7 +314,9 @@ export async function cabinetStudio(pool: Pool, owner: string, form: FormData, d
       if (!studioEnabled()) return error(503, "კვლევის მომზადება დროებით მიუწვდომელია.")
       if (form.get("expected") !== state.token || strategy?.payload.conversation?.at(-1)?.status==="pending") return stale()
       if(state.editor?.turns.some(t=>t.status==="pending"))return stale()
-      const editorAction=["studio.editor-recheck","studio.editor-material","studio.editor-texts","studio.editor","studio.editor-apply","studio.editor-dismiss","studio.editor-restore"].includes(action)
+      if(state.editor?.order && state.editor.order.state!=="quote" && action!=="studio.editor")return stale()
+      if(state.editor?.order && action==="studio.approve")return stale()
+      const editorAction=["studio.produce","studio.reopen","studio.editor-recheck","studio.editor-material","studio.editor-texts","studio.editor","studio.editor-apply","studio.editor-dismiss","studio.editor-restore"].includes(action)
       if(!editorAction && state.editor?.turns.some(t=>t.action==="apply"))return stale()
       if (state.intake && action!=="studio.start" && action!=="studio.restore") return stale()
       if (!state.intake && [study,state.channelStudy,strategy,run,...(posts?.payload.studioPause?[]:[posts])].some(row => busy(row?.status))) return stale()

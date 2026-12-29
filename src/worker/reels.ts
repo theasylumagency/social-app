@@ -1,3 +1,5 @@
+import { advanceOrder } from "../infrastructure/postgres/order-queue"
+import { startOrderMovie,runOrderMovie } from "../infrastructure/postgres/order-movie"
 import { automaticVideoAllowed } from "../infrastructure/postgres/weekly-video-store"
 import type { Pool,PoolClient } from "pg"
 import { flowPrompt,omniPrompt,reelDirectionCall,type ReelMemory,type ReelDirection } from "../blueprints/social/reels"
@@ -96,6 +98,12 @@ async function inspect(pool:Pool,j:Job,deps:Deps) {
 }
 
 export async function runReelTick(pool:Pool,owner:string,deps:Deps={}):Promise<boolean>{
+  if(!Object.keys(deps).length && process.env.UNDA_REEL_OWNER_ID===owner && process.env.GEMINI_API_KEY && process.env.BILLING_MODE==="flitt-sandbox"){
+    try{
+      const next=await advanceOrder(pool,startOrderMovie)
+      if(next){await runOrderMovie(pool,next.owner,next.brand,next.jobId);return true}
+    }catch{ console.error("Studio film dispatch deferred") }
+  }
   const j=await claim(pool,owner)
   if(!j)return false
   let authorized=false

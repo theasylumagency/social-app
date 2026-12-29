@@ -38,7 +38,7 @@ function pilotLimit(value: string | undefined, fallback: number, maximum: number
 // Test cards can refill a wallet without funding the actual provider bill.
 // Serialize admissions across instances only through the INSERT and COMMIT.
 // Count all new attempts, including failures, independently of credit refunds.
-async function checkPilotLimits(c: PoolClient, workspaceId: string) {
+export async function checkPilotLimits(c: PoolClient, workspaceId: string) {
   if (process.env.BILLING_MODE !== "flitt-sandbox" || process.env.NODE_ENV !== "production") return
   const local = pilotLimit(process.env.UNDA_VISUAL_PILOT_WORKSPACE_24H, 30, 1000)
   const global = pilotLimit(process.env.UNDA_VISUAL_PILOT_GLOBAL_24H, 90, 10000)
@@ -84,7 +84,7 @@ export async function createPendingVisualGeneration(pool: Pool, access: Workspac
 export async function listVisualGenerationsForWorkspace(pool: Pool, access: WorkspaceAccess, filter: { id?: string; runId?: string; brandId?: string } = {}) {
   const r = await pool.query<Row>(`SELECT g.*,a.width,a.height FROM visual_generations g
     JOIN workspaces w ON w.id=g.workspace_id LEFT JOIN visual_assets a ON a.generation_id=g.id
-    WHERE w.id=$1 AND w.owner_user_id=$2 AND ($3::uuid IS NULL OR g.id=$3)
+    WHERE w.id=$1 AND w.owner_user_id=$2 AND NOT (g.metadata ? 'orderId') AND ($3::uuid IS NULL OR g.id=$3)
       AND ($4::text IS NULL OR g.target->>'runId'=$4)
       AND ($5::text IS NULL OR g.brand_id=$5)
     ORDER BY g.created_at DESC,g.id DESC LIMIT 50`,
@@ -98,12 +98,12 @@ export async function readVisualAsset(pool: Pool, access: WorkspaceAccess, id: s
 }
 
 export async function claimVisualGeneration(pool: Pool, id: string) {
-  const r = await pool.query<Row & { owner_user_id: string }>(`UPDATE visual_generations g SET started_at=now(),lease_token=$2,
+  const r = await pool.query<Row & { owner_user_id: string; metadata:{overlay?:{heading:string;body:string}} }>(`UPDATE visual_generations g SET started_at=now(),lease_token=$2,
     lease_until=now()+($3 * interval '1 second') FROM workspaces w
     WHERE g.id=$1 AND g.workspace_id=w.id AND g.status='pending' AND g.started_at IS NULL
     RETURNING g.*,w.owner_user_id`, [id, randomUUID(), VISUAL_LEASE_SECONDS])
   const row = r.rows[0]
-  return row ? { id: row.id, access: { workspaceId: row.workspace_id, userId: row.owner_user_id }, token: row.lease_token!, prompt: row.prompt, model: row.model, quality: row.quality, aspectRatio: row.aspect_ratio } : null
+  return row ? { id: row.id, access: { workspaceId: row.workspace_id, userId: row.owner_user_id }, token: row.lease_token!, overlay:row.metadata?.overlay, prompt: row.prompt, model: row.model, quality: row.quality, aspectRatio: row.aspect_ratio } : null
 }
 
 export async function markVisualGenerationFailed(pool: Pool, id: string, token: string, message: string) {

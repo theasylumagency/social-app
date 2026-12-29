@@ -19,7 +19,8 @@ export function recheckKeys(posts:PostsBatch, texts:EditorDesk["texts"]):string[
     !blocked.some(i=>i.postKey===key && i.message===editorial?.confirmation?.unresolved) ? [key] : [])
 }
 
-export const editingAllowed=`NOT EXISTS(SELECT 1 FROM weekly_video_production v WHERE v.run_id=r.id)
+export const editingAllowed=`NOT EXISTS(SELECT 1 FROM weekly_planning_events x WHERE x.run_id=r.id AND x.kind='studio-order')
+      AND NOT EXISTS(SELECT 1 FROM weekly_video_production v WHERE v.run_id=r.id)
       AND NOT EXISTS(SELECT 1 FROM weekly_post_assets a WHERE a.run_id=r.id)
       AND NOT EXISTS(SELECT 1 FROM visual_generations g WHERE g.brand_id=r.brand_id AND g.target->>'runId'=r.id::text
         AND g.status IN ('pending','succeeded'))

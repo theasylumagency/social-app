@@ -1,3 +1,6 @@
+import { advanceOrder } from "../src/infrastructure/postgres/order-queue"
+import { runVisualGeneration } from "../src/application/visuals/generate"
+import { getVisualCreditBalance } from "../src/infrastructure/postgres/visual-credit-store"
 import sharp from "sharp"
 import { photoResponse } from "../src/infrastructure/postgres/editor-photos"
 import { sourcePresentation } from "../src/blueprints/social/brand-discovery/presentation"
@@ -490,6 +493,16 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run Â
     assert.deepEqual(await raw(),beforeDraft)
     assert.equal((await request("editor-texts",{expected:considered.token})).status,409)
     const acceptedCopy=await advance("editor-texts",considered,{approved:"yes"})
+    const retracted=await advance("reopen",acceptedCopy)
+    assert.deepEqual(await raw(),beforeDraft)
+    assert.deepEqual(retracted.editor?.turns,acceptedCopy.editor?.turns)
+    assert.equal(retracted.editor?.texts?.approved,0)
+    assert.equal((await request("reopen",{expected:acceptedCopy.token})).status,409)
+    assert.equal((await request("reopen",{expected:retracted.token})).status,409)
+    assert.equal((await pool.query("SELECT 1 FROM visual_generations")).rowCount,0)
+    assert.equal((await pool.query("SELECT 1 FROM visual_credit_ledger")).rowCount,0)
+    const restoredSignoff=await advance("editor-texts",retracted,{approved:"yes"})
+    assert.equal(restoredSignoff.editor?.texts?.approved,3)
     assert.equal(acceptedCopy.editor?.texts?.approved,3)
     assert.equal(acceptedCopy.editor?.texts?.waiting,1)
     assert.equal(acceptedCopy.editor?.texts?.available,0)
@@ -499,7 +512,7 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run Â
     assert.equal((await request("approve",{expected:acceptedCopy.token,approved:"yes"})).status,409)
     const image=await sharp({create:{width:100,height:144,channels:3,background:"#faed12"}}).png().toBuffer()
     const upload=new FormData()
-    for(const [k,v] of Object.entries({action:"studio.editor-material",mode:"upload",requestId,id:"a",expected:acceptedCopy.token}))
+    for(const [k,v] of Object.entries({action:"studio.editor-material",mode:"upload",requestId,id:"a",expected:restoredSignoff.token}))
       upload.set(k,v)
     upload.set("photo",new Blob([new Uint8Array(image)],{type:"image/png"}),"private-name.png")
     const sendImage=()=>cabinetStudio(pool,"u",upload,()=>{})
@@ -544,7 +557,7 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run Â
     assert.equal((await pool.query("SELECT count(*)::int n FROM weekly_planning_events WHERE run_id=$1 AND kind='studio-posts-reverted'",[runId])).rows[0].n,2)
   }
   assert.equal(dispatches, rewind ? 9 : 5)
-  if(!rewind)await t.test("two blocked copies return to the team exactly once, independently of the other seven",async()=>{
+  if(!rewind)await t.test("two blocked copies return to the team exactly once, independently of the other seven",async sub=>{
     process.env.OPENAI_API_KEY="test-only-studio-no-provider"
     const view=await read()
     assert.equal((await request("editor-recheck",{expected:view.token})).status,409)
@@ -693,6 +706,54 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run Â
     assert.equal((await read()).editor?.turns.at(-1)?.status,"failed")
     assert.deepEqual(await raw(),safe)
     assert.equal(await enqueue(),false)
+    await advance("editor-recheck",await read())
+    await complete()
+    await sub.test("a specific quote orders the week once, manages all holds and cannot publish",async()=>{
+      const access={userId:"u",workspaceId:"w"}
+      const shown=await read()
+      const quote=shown.editor?.order
+      assert.ok(quote)
+      assert.deepEqual(quote.blocked,[])
+      assert.equal(quote.total,9)
+      assert.equal(quote.balance,600)
+      assert.equal((await pool.query("SELECT 1 FROM visual_credit_ledger")).rowCount,0)
+      const input={expected:shown.token,approved:"yes",quoted:quote.quoted}
+      assert.equal((await request("produce",{...input,quoted:"other"})).status,409)
+      assert.equal((await request("produce",{...input,approved:""})).status,409)
+      assert.equal((await request("produce",input,"a","v")).status,403)
+      const race=await Promise.all([request("produce",input),request("produce",input)])
+      assert.deepEqual(race.map(r=>r.status).sort(),[200,409])
+      const receipt=await snapshot(race.find(r=>r.ok)!)
+      assert.equal(receipt.editor?.texts?.approved,9)
+      assert.equal(receipt.editor?.order?.state,"working")
+      assert.equal(receipt.undo,undefined)
+      assert.equal(receipt.posts?.approved,false)
+      assert.equal((await request("reopen",{expected:receipt.token})).status,409)
+      assert.equal((await request("undo",{expected:receipt.token,undo:"copy"})).status,409)
+      assert.equal((await request("produce",input)).status,409)
+      assert.deepEqual(await getVisualCreditBalance(pool,access),{remainingCredits:600,reservedCredits:9,availableCredits:591})
+      const sample=await sharp({create:{width:1024,height:1280,channels:3,background:"#f7aa30"}}).webp().toBuffer()
+      let rendered=0
+      for(let i=0;i<7;i++){
+        await Promise.all([advanceOrder(pool),advanceOrder(pool)])
+        const jobs=await pool.query("SELECT id FROM visual_generations WHERE status='pending'")
+        assert.ok(jobs.rows.length<=2)
+        for(const row of jobs.rows){
+          const render=async()=>{
+            if(++rendered===4)throw Error("Unavailable")
+            return {content:sample,width:1024,height:1280,metadata:{},providerRequestId:null,providerAssetId:null,providerCostUsd:null}
+          }
+          await Promise.all([runVisualGeneration(pool,row.id,render),runVisualGeneration(pool,row.id,render)])
+        }
+      }
+      assert.equal(rendered,9)
+      const outcome=await read()
+      assert.equal(outcome.editor?.order?.spent,8)
+      assert.equal(outcome.editor?.order?.media.length,8)
+      assert.equal(outcome.editor?.order?.state,"partial")
+      assert.deepEqual(await getVisualCreditBalance(pool,access),{remainingCredits:592,reservedCredits:0,availableCredits:592})
+      assert.equal((await pool.query("SELECT 1 FROM reel_jobs")).rowCount,0)
+    })
   })
   assert.equal((await snapshot(await request("read", {}, "b"))).study, null)
   assert.deepEqual(await profiles(), before)

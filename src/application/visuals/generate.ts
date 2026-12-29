@@ -1,3 +1,4 @@
+import { applyCard } from "../weekly-planning/order-card"
 import type { Pool } from "pg"
 import { VisualError } from "./policy"
 import { generateImageFromPrompt, type ImageMetering } from "../../infrastructure/openai/image-generation"
@@ -12,7 +13,8 @@ export async function runVisualGeneration(pool: Pool, id: string, generate = gen
   const quote = generate === generateImageFromPrompt ? usdToGel() : Promise.resolve(null)
   let meter: ImageMetering = { requestId: null, usage: null, model: claim.model }
   try {
-    const image = await generate(claim, { onMetering: observed => { meter = observed } })
+    const generated = await generate(claim, { onMetering: observed => { meter = observed } })
+    const image = claim.overlay ? await applyCard(generated,claim.overlay) : generated
     const exchange = await quote
     await markVisualGenerationSucceeded(pool, claim.access, id, claim.token, {
       ...image, metadata: { ...image.metadata, exchange, attachmentTracking: true },

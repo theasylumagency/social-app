@@ -41,6 +41,7 @@ export type EditorTurn={
 }
 export type TextHold="proposal"|"brand"|"evidence"|"wording"|"visual"|"review"|"basis"|"incomplete"
 export type EditorDesk={
+  order?:import("./production-order").OrderView
   stage:EditorStage
   recheck?:TeamCheck & {state:"available"|"pending"|"done"|"failed";canStart:boolean}
   writable:boolean

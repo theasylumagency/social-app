@@ -6,6 +6,7 @@ import type { EditorDesk } from "../../lib/brand/weekly-editor"
 import type { StudioSnapshot } from "../../lib/brand/studio-model"
 import { useContext } from "react"
 import { EditorContext, EditorDialogue, EditorHead, EditorFooter, RequestMarker, visit } from "./weekly-dialogue"
+import { OrderLink, OrderMedia, WeeklyOrder } from "./weekly-order"
 import { PresentationCover } from "./presentation"
 
 type Item = OutlineDocument["items"][number]
@@ -76,7 +77,7 @@ export function OutlinePresentation({document:doc}:{document:OutlineDocument}) {
   return <div className="ps-studio op-studio" lang="ka">
     <PresentationCover byline="კვირის რედაქტორი">
       <div className="ps-meta"><span>{doc.brand}</span><span>{weekLabel(doc.week)}</span></div>
-      <h3>{doc.items.length ? doc.items.length+" პოსტის მონახაზი" : "ამ კვირაში პოსტები დაგეგმილი არ არის"}</h3>
+      <h3>{doc.items.length ? doc.items.length+" პოსტის ჩანაფიქრი" : "ამ კვირაში პოსტები დაგეგმილი არ არის"}</h3>
       {(doc.lead || doc.goal) && <p className="ps-lead">{doc.lead || doc.goal}</p>}
       {!!doc.channels.length && <div className="op-counts">
         {doc.channels.map(c=><span key={c.channel}>{channelName(c.channel)} <strong>{c.count}</strong></span>)}
@@ -193,6 +194,8 @@ function CopyChanges({item}:{item:WrittenItem}) {
 function WrittenPost({item}:{item:WrittenItem}) {
   const controls=useContext(EditorContext)
   const texts=controls?.desk.texts
+  const order=controls?.desk.order
+  const move=order?.state==="quote" && order.moves.find(row=>row.postKey===item.postKey)
   const check=item.postKey && controls?.desk.recheck?.keys.includes(item.postKey) ? controls.desk.recheck : undefined
   const issue=check?.unresolved.find(row=>row.key===item.postKey)
   const phase=issue?.question?"რედაქტორი შენს პასუხს ელოდება":issue?"დასაზუსტებელია"
@@ -218,12 +221,14 @@ function WrittenPost({item}:{item:WrittenItem}) {
     <div className="op-meta">
       <strong>{channelName(item.channel)}</strong>
       {item.format && <span>{formatName(item.format)}</span>}
-      {item.postKey && texts?.availableKeys && <span className="op-signoff" data-phase={accepted?"approved":available?"ready":"waiting"}>
-        {accepted?"ტექსტი დამტკიცებულია":available?(check?.resolved.includes(item.postKey) || comparedTurn(controls?.desk,item.postKey)?"გადამოწმებულია · ტექსტი მზადაა დასამტკიცებლად":"ტექსტი მზადაა დასამტკიცებლად")
+      {item.postKey && texts?.availableKeys && (!order || order.state==="quote") && <span className="op-signoff" data-phase={accepted?"approved":available?"ready":"waiting"}>
+        {accepted?"ტექსტი დამტკიცებულია":available?(check?.resolved.includes(item.postKey) || comparedTurn(controls?.desk,item.postKey)?"გადამოწმებულია · მონახაზი მზადაა":"მონახაზი მზადაა")
           :phase??status??"რედაქტორის გადასახედია"}
       </span>}
     </div>
     <h4>{item.title}</h4>
+    {move && <small>შეთავაზებული თარიღი · {displayDate(move.to)}</small>}
+    {item.postKey && <OrderMedia postKey={item.postKey} title={item.title}/>}
     {caption && <div className="op-caption"><span>პოსტის ტექსტი</span><p>{caption}</p></div>}
     {slides.length>0 && <details className="op-copy-detail">
       <summary>ბარათების ტექსტები · {slides.length}</summary>
@@ -254,24 +259,30 @@ function WrittenPost({item}:{item:WrittenItem}) {
 }
 
 export function CopyPresentation({posts,week,objective}:{posts:ReadyPosts;week:string;objective:string}) {
-  const total=useContext(EditorContext)?.desk.texts?.total ?? posts.items.length
+  const desk=useContext(EditorContext)?.desk
+  const total=desk?.texts?.total ?? posts.items.length
+  const order=desk?.order
+  const started=order && order.state!=="quote"
   const days=new Map<string,WrittenItem[]>()
   const counts=new Map<string,number>()
   for(const item of posts.items){
-    if(!days.has(item.date))days.set(item.date,[])
-    days.get(item.date)!.push(item)
+    const move=started && order.moves.find(row=>row.postKey===item.postKey)
+    const date=move ? move.to : item.date
+    if(!days.has(date))days.set(date,[])
+    days.get(date)!.push(item)
     counts.set(item.channel,(counts.get(item.channel) ?? 0)+1)
   }
   return <div className="ps-studio op-studio op-texts" lang="ka">
     <PresentationCover byline="კვირის რედაქტორი">
       <div className="ps-meta"><span>{weekLabel(week)}</span></div>
-      <h3>{total ? total+" პოსტის ტექსტი" : "კვირის ტექსტები"}</h3>
+      <h3>{started ? "კვირის პოსტები" : total ? total+" პოსტის მონახაზი" : "კვირის პოსტების მონახაზები"}</h3>
       {objective && <p className="ps-lead">{objective}</p>}
       <div className="op-counts">{[...counts].map(([channel,count])=><span key={channel}>
         {channelName(channel)} <strong>{count}</strong>
       </span>)}</div>
+      <OrderLink/>
     </PresentationCover>
-    <TeamReview items={posts.items}/>
+    {!started && <TeamReview items={posts.items}/>}
     <EditorHead/>
     <div className="op-calendar">
       {[...days.keys()].sort().map(date=><section className="op-day" key={date} aria-label={displayDate(date)}>
@@ -282,5 +293,6 @@ export function CopyPresentation({posts,week,objective}:{posts:ReadyPosts;week:s
       </section>)}
     </div>
     {!posts.approved && <EditorFooter/>}
+    <WeeklyOrder/>
   </div>
 }

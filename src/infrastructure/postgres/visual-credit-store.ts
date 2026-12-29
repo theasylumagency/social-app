@@ -65,6 +65,14 @@ async function buckets(c: PoolClient, workspace: string) {
       SELECT fund,allowance_start,delta,0 AS pending FROM visual_credit_ledger WHERE workspace_id=$1
       UNION ALL SELECT credit_fund,allowance_start,0,1 FROM visual_generations WHERE workspace_id=$1 AND status='pending'
       UNION ALL SELECT fund,allowance_start,0,credits FROM reel_credit_reservations WHERE workspace_id=$1
+      -- Waiting work is reserved, never debited. A worker atomically replaces
+      -- each hold with a normal generation or reel reservation, or releases it.
+      UNION ALL SELECT h->>'fund',(h->>'start')::timestamptz,0,(h->>'credits')::int
+        FROM weekly_planning_events e
+        CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN e.kind='studio-order' THEN e.payload->'items' END) item
+        CROSS JOIN LATERAL jsonb_array_elements(item->'holds') h
+        WHERE e.kind='studio-order' AND e.payload->>'workspace'=$1
+          AND e.payload->>'state'='working' AND item->>'status'='waiting'
     ) entries GROUP BY fund,allowance_start`, [workspace])).rows
 }
 const unused = (b: Bucket) => b.remaining - b.reserved

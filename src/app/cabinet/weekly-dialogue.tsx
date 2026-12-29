@@ -3,7 +3,7 @@ import type { EditorDesk, EditorTurn } from "../../lib/brand/weekly-editor"
 import { Dictation } from "../dictation"
 import { MaterialReview } from "./material-review"
 
-export type EditorCommand = "editor" | "editor-apply" | "editor-restore" | "editor-dismiss" | "editor-material" | "editor-recheck"
+export type EditorCommand = "produce" | "reopen" | "editor" | "editor-apply" | "editor-restore" | "editor-dismiss" | "editor-material" | "editor-recheck"
 type Controls = {
   desk: EditorDesk
   prefix: string
@@ -13,6 +13,8 @@ type Controls = {
   problem: string | undefined
   sendingPhoto: string | undefined
   failedPhoto: string | undefined
+  ordering?: "produce" | "reopen" | undefined
+  orderError?: string | undefined
   sendingTexts: boolean
   failedTexts: boolean
   sendingRecheck: boolean
@@ -21,7 +23,7 @@ type Controls = {
   send: (cmd:EditorCommand, fields:FormData)=>void
 }
 export const EditorContext = createContext<Controls | null>(null)
-const stage = {plan:"კვირის გეგმა",outline:"მონახაზი",copy:"ტექსტი"}
+const stage = {plan:"კვირის გეგმა",outline:"ჩანაფიქრი",copy:"მონახაზი"}
 const maxLength=3000
 
 function Reply({turn, controls}:{turn:EditorTurn; controls:Controls}) {
@@ -311,7 +313,7 @@ export function EditorFooter(){
   const controls=useContext(EditorContext)
   if(!controls)return null
   const {desk,prefix}=controls
-  const {texts,recheck}=desk
+  const {texts,recheck,order}=desk
   const pending=desk.turns.at(-1)?.status==="pending"
   const review=desk.turns.some(t=>t.action==="apply")
   const unanswered=desk.requests.findIndex(r=>!r.photo?.turnId)
@@ -319,9 +321,10 @@ export function EditorFooter(){
   const team=holds.filter(code=>code!=="brand" && code!=="proposal").length
   const proposals=holds.filter(code=>code==="proposal").length
   const needsPhoto=unanswered>=0 && !!desk.requests[unanswered]?.photo
+  if(order && (order.state!=="quote" || !order.blocked.length))return null
   return <div className="we-next">
     {texts && <p aria-live="polite">
-      <strong>{texts.approved===texts.total && texts.total>0?"ყველა ტექსტი დამტკიცებულია":"დამტკიცებული ტექსტები · "+texts.approved+" / "+texts.total}</strong>
+      {!order && <strong>{texts.approved===texts.total && texts.total>0?"ყველა ტექსტი დამტკიცებულია":"დამტკიცებული ტექსტები · "+texts.approved+" / "+texts.total}</strong>}
       {!!team && <span>{team} პოსტს გუნდის გადამოწმება სჭირდება. ამ პოსტებზე შენგან პასუხს არ ველოდებით.</span>}
       {recheck && <span>{recheck.state==="pending"?"გუნდი პოსტებს ამოწმებს…"
         :recheck.state==="available"?recheck.keys.length+" პოსტი გადასამოწმებელია."
@@ -346,7 +349,7 @@ export function EditorFooter(){
         {needsPhoto && <SourcesIcon/>}
         {unanswered<0?"ფოტოების შესახებ პასუხის ნახვა ↑":needsPhoto?"ფოტოების შესახებ პასუხის გაცემა ↑":"რედაქტორისთვის პასუხის მიწერა ↑"}
       </button>}
-      {(desk.writable || desk.turns.length>0) && <button type="button" className="cab-tool" onClick={()=>visit(prefix+"-chat",true)}>
+      {!order && (desk.writable || desk.turns.length>0) && <button type="button" className="cab-tool" onClick={()=>visit(prefix+"-chat",true)}>
         {review?"ცვლილების განხილვა ↑":"კვირის მიმოწერა ↑"}
       </button>}
     </div>

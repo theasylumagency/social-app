@@ -94,3 +94,66 @@
 .op-studio .op-meta .op-signoff { white-space:normal; font-size:13px; color:var(--muted) }
 .op-studio .op-meta .op-signoff[data-phase="approved"] { color:var(--green) }
 .op-studio .op-meta .op-signoff[data-phase="waiting"] { color:var(--gold) }
+
+/* Studio handoff. Keep prices and the single spending action together at
+   every width, including the narrow column beside the cabinet menu. */
+.op-studio .wo-link { margin-top:10px; min-height:42px; text-align:start; font-size:14px }
+.op-studio .wo-order {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:16px; scroll-margin-block:88px;
+  margin-top:24px; padding:clamp(14px,4cqi,32px); font-size:15px; line-height:1.65;
+  border:1px solid color-mix(in srgb,var(--green) 32%,var(--line)); border-radius:18px;
+  background:linear-gradient(135deg,var(--ps-tint),var(--paper) 65%);
+  font-variant-numeric:tabular-nums;
+}
+.op-studio .wo-order:focus-visible { outline:2px solid var(--green); outline-offset:4px }
+.op-studio .wo-order :is(h3,p,dl,ul,dd) { margin:0 }
+.op-studio .wo-order h3 { color:var(--ink); font-size:clamp(19px,3cqi,25px) }
+.op-studio .wo-order :is(p,small) { max-width:74ch }
+.op-studio .wo-legacy,.op-studio .wo-blocked { padding:13px 16px; background:var(--tint); border-radius:11px }
+.op-studio .wo-legacy p { color:var(--ink) }
+.op-studio .wo-legacy .cab-tool { padding-bottom:2px; text-align:start }
+.op-studio .wo-moves>strong { color:var(--gold) }
+.op-studio .wo-moves ul { padding:0; list-style:none }
+.op-studio .wo-moves li {
+  display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:2px 18px;
+  line-height:1.55; padding-top:7px;
+}
+.op-studio .wo-moves li+li { border-top:1px solid var(--line) }
+.op-studio .wo-moves li span { flex:1 1 240px }
+.op-studio .wo-moves li strong { font-size:14px; font-weight:560 }
+.op-studio .wo-moves li small { flex-basis:100% }
+.op-studio .wo-cost { width:100%; border-collapse:collapse; line-height:1.45 }
+.op-studio .wo-cost :is(th,td) { padding:11px 0; text-align:start; vertical-align:top }
+.op-studio .wo-cost :is(th,td):not(:first-child) { text-align:end; padding-left:12px }
+.op-studio .wo-cost thead th { font-size:13px; color:var(--muted); font-weight:500 }
+.op-studio .wo-cost tbody :is(th,td) { border-top:1px solid var(--line); font-weight:490 }
+.op-studio .wo-cost tfoot :is(th,td) { border-top:1px solid var(--line); font-size:17px; font-weight:620; color:var(--green) }
+.op-studio .wo-balance { display:flex; flex-wrap:wrap; gap:10px 38px; background:var(--ps-tint); padding:15px; border-radius:12px }
+.op-studio .wo-balance dt { font-size:14px; color:var(--muted); font-weight:500 }
+.op-studio .wo-balance dd { font-size:18px; font-weight:600 }
+.op-studio .wo-order form { margin:0 }
+.cab-rs .op-studio .wo-order form .cab-button { font-size:16px; padding:13px 24px; min-height:50px; white-space:normal; max-width:100% }
+.op-studio .wo-order form + p { margin-top:-7px; font-size:14px }
+.op-studio .wo-order .wo-chat { justify-self:start; text-align:start; margin-top:-6px }
+.op-studio .wo-order .wo-blocked p { color:var(--gold) }
+.op-studio .wo-progress>div { display:flex; align-items:center; gap:18px; margin-block:12px }
+.op-studio .wo-progress progress { flex:1 1 auto; min-width:0; height:10px; accent-color:var(--green) }
+.op-studio .wo-progress span { flex-shrink:0; font-weight:600 }
+.op-studio .wo-progress p { color:var(--ink); margin-top:6px }
+.op-studio .wo-media { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr)); gap:9px }
+.op-studio .wo-media a { position:relative; align-self:start }
+.op-studio .wo-media span {
+  position:absolute; top:5px; right:5px; display:grid; place-items:center; min-width:25px; min-height:25px;
+  font-size:13px; border-radius:20px; color:white; background:#000b;
+}
+.op-studio .wo-media :is(img,video) { display:block; width:100%; max-height:68vh; height:auto; object-fit:contain; border-radius:10px }
+@container presentation (max-width:430px) {
+  .op-studio .wo-cost { table-layout:fixed; font-size:14px }
+  .op-studio .wo-cost :is(th,td):not(:first-child) { padding-inline-start:5px; width:28% }
+  .op-studio .wo-cost thead th { font-size:12px }
+  .cab-rs .op-studio .wo-order form .cab-button { width:100%; padding-inline:14px }
+}
+@media print {
+  .op-studio .wo-order { break-inside:avoid }
+  .op-studio .wo-order :is(form,button),.op-studio .wo-link { display:none }
+}

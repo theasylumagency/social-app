@@ -48,6 +48,9 @@ export async function reviewTexts(db:Pool|PoolClient,run:PlanningRun,posts:Posts
   const accepted=await db.query<{revision:string}>(`SELECT item->>'revision' AS revision
     FROM weekly_planning_events e CROSS JOIN LATERAL jsonb_array_elements(e.payload->'receipts') item
     WHERE e.run_id=$1 AND e.kind='editor-texts' AND e.payload->>'by'=$2 AND NOT EXISTS(
+      SELECT 1 FROM weekly_planning_events z WHERE z.run_id=e.run_id AND z.kind='editor-reopened'
+        AND z.payload->>'by'=$2 AND z.payload->>'receipt'=e.id::text AND z.id>e.id)
+      AND NOT EXISTS(
       SELECT 1 FROM weekly_planning_events r WHERE r.run_id=e.run_id AND r.kind='studio-posts-reverted' AND r.id>e.id)`,
     [run.id,run.ownerId])
   return textReview(run,posts,tasks,new Set(accepted.rows.map(row=>row.revision)),

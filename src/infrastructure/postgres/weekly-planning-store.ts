@@ -349,6 +349,8 @@ export async function approvePlanningRun(pool: Pool, ownerId: string, id: string
     await assertEditorSettled(c,id)
     if ((await readStrategyView(c, ownerId, run.brandId)).active?.id !== run.payload.socialStrategy?.id || !run.payload.socialStrategy) throw new PlanningConflict("ჯერ კვირის გეგმა მოქმედ სოციალურ სტრატეგიას მოარგეთ.")
     const posts = await c.query<{ status: string; payload: PostsPayload; approved_at: Date | null }>("SELECT status,payload,approved_at FROM weekly_post_batches WHERE run_id=$1 FOR UPDATE", [id])
+    if((await c.query("SELECT 1 FROM weekly_planning_events WHERE run_id=$1 AND kind='studio-order'",[id])).rowCount)
+      throw new PlanningConflict("მომზადებული პოსტები ცალკე განიხილე.")
     if (run.status === "approved" && (!posts.rowCount || posts.rows[0]?.approved_at)) return
     const channels = posts.rows[0]?.payload.outline?.posts.flatMap(post => post.channels.map(item => item.channel)) ?? []
     if (!await validWeeklyChannels(c,ownerId,id,channels)) throw new PlanningConflict("მიერთებული არხები შეიცვალა. განაახლეთ სტრატეგია.")

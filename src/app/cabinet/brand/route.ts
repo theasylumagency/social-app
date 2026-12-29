@@ -1,3 +1,4 @@
+import { orderMedia } from "../../../infrastructure/postgres/order-media"
 import { limitedBody } from "../../_server/limited-body"
 import { photoResponse } from "../../../infrastructure/postgres/editor-photos"
 import { materialRequest } from "./materials"
@@ -28,6 +29,11 @@ import {POST as generate} from "../../api/visuals/generate/route"
 import {POST as attach} from "../../api/visuals/attach/route"
 export async function GET(request:Request){
   const params=new URL(request.url).searchParams
+  if(params.has("orderMovie") || params.has("orderAsset")){
+    const session=await currentSession()
+    if(!session?.user.emailVerified)return new Response(null,{status:403})
+    return orderMedia(request,getDatabasePool(),session.user.id)
+  }
   if(params.has("editorPhoto")){
     const session=await currentSession()
     if(!session?.user.emailVerified)return new Response(null,{status:403})

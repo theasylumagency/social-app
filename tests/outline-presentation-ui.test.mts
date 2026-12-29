@@ -29,7 +29,7 @@ function render(document:OutlineDocument) {
 test("outline studio leads with a grouped calendar, separates format from rationale and discloses details on demand",()=>{
   const doc=sample()
   const page=render(doc)
-  assert.match(page.querySelector(".ps-studio .ps-cover")!.textContent,/კვირის რედაქტორი.*სახელოსნო.*3 პოსტის მონახაზი/)
+  assert.match(page.querySelector(".ps-studio .ps-cover")!.textContent,/კვირის რედაქტორი.*სახელოსნო.*3 პოსტის ჩანაფიქრი/)
   assert.deepEqual(Array.from(page.querySelectorAll("time"),t=>t.dateTime),["2026-12-29","2027-01-03"])
   assert.equal(page.querySelectorAll(".op-day")[1]!.querySelectorAll("article").length,2)
   const posts=page.querySelectorAll("article")

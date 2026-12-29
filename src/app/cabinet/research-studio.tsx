@@ -1,6 +1,7 @@
 "use client"
 
 import { IntakeView, NetworkReview, Outcome, ProgressView, StudioResult, type StudioContext } from "./studio-path"
+import { orderStep } from "./weekly-order"
 import { OriginalVideos } from "./original-videos"
 import { OutlinePresentation, CopyPresentation } from "./outline-presentation"
 import { EditorContext, EditorHead, type EditorCommand } from "./weekly-dialogue"
@@ -23,9 +24,9 @@ const titles = {
   content: "კვირის პოსტების მონახაზები",
 }
 const buttons: Record<Change, string> = {
-  "editor-texts":"ტექსტების დამტკიცება", write:"ტექსტების მომზადება", approve:"გეგმისა და ტექსტების დამტკიცება",
+  "editor-texts":"ტექსტების დამტკიცება", write:"მონახაზების მომზადება", approve:"გეგმისა და ტექსტების დამტკიცება",
   start: "ბრენდის კვლევის დაწყება", confirm: "კვლევას ვადასტურებ", strategy: "სტრატეგიის მომზადება",
-  accept: "ვეთანხმები სტრატეგიას", week: "კვირის დაგეგმვა", posts: "პოსტების მონახაზების მომზადება",
+  accept: "ვეთანხმები სტრატეგიას", week: "კვირის დაგეგმვა", posts: "პოსტების ჩანაფიქრების მომზადება",
   retry: "ხელახლა ცდა", "retry-held": "მხოლოდ გადადებული ჩანაფიქრების ხელახლა მომზადება",
 }
 const labels = { study: "კვლევა", strategy: "სტრატეგია", plan: "კვირის გეგმა", posts: "პოსტები" }
@@ -40,6 +41,7 @@ const states: Record<string, string> = {
 const waiting = (value?: string) => value === "queued" || value === "running"
 
 function nextAction({ study, channelStudy, strategy, plan, posts, editor }: StudioSnapshot): Change | null {
+  if(editor?.order)return null
   const materialReview=editor?.turns.some(t=>t.action==="apply" && t.material)
   if(editor?.turns.some(t=>t.status==="pending" || (t.action==="apply" && !t.material)))return null
   if(materialReview && !(editor?.stage==="copy" && posts?.status==="ready"))return null
@@ -72,7 +74,7 @@ function Drafts({ posts, view }: { posts: NonNullable<StudioSnapshot["posts"]>; 
   const structured=!!view.editor && posts.status==="ready"
   if (posts.presentation && posts.status==="review") return <OutlinePresentation document={posts.presentation}/>
   return <>
-    {posts.approved&&<p>გეგმა და ტექსტები დამტკიცებულია. გამოქვეყნების უფლება ამ მოქმედებით არ გაცემულა.</p>}
+    {posts.approved && !view.editor?.order && <p>გეგმა და ტექსტები დამტკიცებულია. გამოქვეყნების უფლება ამ მოქმედებით არ გაცემულა.</p>}
     {posts.status==="review"&&<p>არხების სპეციალისტებმა შეარჩიეს იდეები, ფორმატები და თარიღები. ქვემოთ ჩანს თითოეული არჩევანის მიზეზი. ტექსტები ჯერ არ დაგვიწერია.</p>}
     {!structured && !!posts.decisions?.length&&<details><summary>როგორ მიიღეს გუნდებმა გადაწყვეტილებები</summary><List rows={posts.decisions}/></details>}
     {posts.held && <div className="rs-check">
@@ -178,7 +180,8 @@ function StepResults({ view, tab, ctx, disabled }: { view: StudioSnapshot; tab: 
       </div>
     }
     const failed = item.status === "failed"
-    const status = step==="posts" && view.posts?.approved ? "დამტკიცებულია"
+    const status = step==="posts" && view.editor?.order ? orderStep[view.editor.order.state]
+      : step==="posts" && view.posts?.approved ? "დამტკიცებულია"
       : step==="posts" && view.posts?.status==="ready" && view.editor && !view.posts.held
         ? view.editor.recheck?.state==="pending" ? "გუნდი პოსტებს ამოწმებს"
         : view.editor.turns.some(t=>t.status==="pending") ? "რედაქტორი პასუხს ამზადებს"
@@ -187,7 +190,7 @@ function StepResults({ view, tab, ctx, disabled }: { view: StudioSnapshot; tab: 
         : view.editor.recheck?.state==="failed" || view.editor.recheck?.failed.length ? "გადამოწმება ვერ დასრულდა"
         : view.editor.recheck?.state==="available" || view.editor.recheck?.unresolved.length ? "ნაწილი დასაზუსტებელია"
         : view.editor.texts?.approved && view.editor.texts.approved===view.editor.texts.total ? "ტექსტები დამტკიცებულია"
-        : view.editor.requests.some(r=>!r.photo?.turnId) ? "რედაქტორის შეკითხვა" : "ტექსტები განსახილველად"
+        : view.editor.requests.some(r=>!r.photo?.turnId) ? "რედაქტორის შეკითხვა" : "მონახაზები განსახილველად"
       : step === "posts" && view.posts?.held
       ? view.posts.items.length ? "ნაწილობრივ მზადაა" : "გადადებულია"
       : states[item.status] ?? "გადასახედი"
@@ -322,8 +325,8 @@ function Action({ cmd, view, disabled, send }: {
       {cmd === "week" && <label>ამ კვირაში რას მივაქციოთ განსაკუთრებული ყურადღება? (სურვილისამებრ)
         <textarea name="priority" rows={3} maxLength={1200} placeholder="თუ ველს ცარიელს დატოვებ, შეთანხმებულ მიზანს დავეყრდნობით." />
       </label>}
-      {cmd === "posts" && <p>რედაქტორი მოამზადებს ბრიფს. კრეატიული დირექტორი და არხების სპეციალისტები შეარჩევენ იდეებს. ტექსტების მომზადებამდე განრიგს ერთად გადავხედავთ.</p>}
-      {cmd==="write"&&<p>არხების სპეციალისტები ცალ-ცალკე დაწერენ ტექსტებს და მოამზადებენ დავალებებს ფოტოგრაფის, ილუსტრატორის ან ვიდეოგუნდისთვის.</p>}
+      {cmd === "posts" && <p>გუნდი თითოეული არხისთვის შეარჩევს იდეებს, ფორმატებსა და თარიღებს. მონახაზების მომზადებამდე განრიგს ერთად გადავხედავთ.</p>}
+      {cmd==="write"&&<p>თითოეულ პოსტს დავურთავთ ტექსტს და, საჭიროების მიხედვით, ვიზუალურ ჩანაფიქრს, ბარათების შინაარსს ან სცენარს.</p>}
       {cmd==="editor-texts" && view.editor?.texts && <div className="we-signoff">
         <input type="hidden" name="approved" value="yes"/>
         <strong>შეგიძლია დაამტკიცო {view.editor.texts.available} პოსტის ტექსტი.</strong>
@@ -352,12 +355,13 @@ function Session(ctx: Props) {
   const active = useRef<AbortController | null>(null)
   const stageAnchor = useRef<HTMLDivElement>(null)
   const editorPrefix=useId()
-  const follow = useRef<"posts"|"plan"|null>(null)
+  const follow = useRef<"posts"|"plan"|"order"|null>(null)
   const request = useCallback(async (cmd: ActionName, fields = new FormData()) => {
     if (active.current || (cmd !== "read" && !enabled)) return
     const controller = new AbortController()
     active.current = controller
     setPending(cmd); setError(null)
+    if(cmd==="produce" || cmd==="reopen")follow.current="order"
     if(cmd==="editor-material")setPhotoId(String(fields.get("requestId") ?? ""))
     const fail=(message:string)=>setError({message,talk:cmd==="talk",editor:cmd.startsWith("editor"),action:cmd})
     fields.set("action", "studio." + cmd)
@@ -413,19 +417,27 @@ function Session(ctx: Props) {
   }, [choosing, request, view?.study])
   const strategy=choosing ? null : view?.strategy
   const editing=!choosing && view?.editor?.turns.at(-1)?.status==="pending"
+  const producing=!choosing && view?.editor?.order?.state==="working"
   const talking=strategy?.conversation?.at(-1)?.status==="pending" || editing
   const working = view && !choosing && (waiting(view.channelStudy?.status) ? "networks" : steps.find(step => waiting(view[step]?.status)))
   useEffect(() => {
-    if ((!working && !talking) || pending || error) return
-    const timer = setTimeout(() => void request("read"), talking ? 4_000 : 16_000)
+    if ((!working && !talking && !producing) || pending || error) return
+    const timer = setTimeout(() => void request("read"), talking ? 4_000 : producing ? 8_000 : 16_000)
     return () => clearTimeout(timer)
-  }, [working, talking, pending, error, view, request])
+  }, [working, talking, producing, pending, error, view, request])
   const progress=view?.posts?.progress
   const phase=working==="posts"?progress?.phase:working
   useEffect(()=>{
     const focus=follow.current
     if(!focus || !view || pending)return
     const node=stageAnchor.current
+    if(focus==="order"){
+      follow.current=null
+      const order=node?.parentElement?.querySelector<HTMLElement>(".wo-order") ?? node
+      order?.focus({preventScroll:true})
+      order?.scrollIntoView?.({block:"nearest"})
+      return
+    }
     if(error || working===focus){
       if(!error && node?.dataset.following===phase)return
       if(node)node.dataset.following=phase||focus
@@ -457,7 +469,7 @@ function Session(ctx: Props) {
     <div role="status" aria-atomic="true">
       {pending && pending !== "read" ? "მოთხოვნა იგზავნება…" : working && working!=="study" && !error
         ? working==="posts" && progress ? <div className="rs-outline-status">
-            <span>{progress.phase==="outline"?"პოსტების მონახაზები მზადდება":"ტექსტები მზადდება"}</span>
+            <span>{progress.phase==="outline"?"პოსტების ჩანაფიქრები მზადდება":"მონახაზები მზადდება"}</span>
             <strong>{progress.stage}</strong>
             <p>{progress.detail}</p>
             <small>გვერდი ავტომატურად ახლდება. {progress.phase==="outline"?"ტექსტების დაწერამდე განრიგს შენ განიხილავ.":"გამოქვეყნება ცალკე დასტურდება."}</small>
@@ -477,10 +489,12 @@ function Session(ctx: Props) {
     {working==="study"&&view?.study&&!error&&<ProgressView study={view.study} brandName={brandName||"ბრენდი"} previous={view.previousResearch}/>}
     {!choosing && view?.study?.progress&&view.study.status==="failed"&&<ResearchProgress study={view.study}/>}
     {!choosing && view && <EditorContext.Provider key={view.plan?.id} value={view.editor ? {
-      desk:view.editor,prefix:editorPrefix,brand:brandId,disabled:blocked || !!working || !enabled,approved:!!view.posts?.approved,
+      desk:view.editor,prefix:editorPrefix,brand:brandId,disabled:blocked || !!working || !enabled,approved:!!view.posts?.approved || !!view.editor.order && view.editor.order.state!=="quote",
       problem:error && (error.editor || editing) ? error.message : undefined,
       sendingPhoto:pending==="editor-material"?photoId:undefined,
       failedPhoto:error?.action==="editor-material"?photoId:undefined,
+      ordering:pending==="produce" || pending==="reopen"?pending:undefined,
+      orderError:error?.action==="produce" || error?.action==="reopen" ? error.message : undefined,
       sendingTexts:pending==="editor-texts",failedTexts:error?.action==="editor-texts",
       sendingRecheck:pending==="editor-recheck",failedRecheck:error?.action==="editor-recheck",
       refresh:()=>void request("read"),
@@ -520,9 +534,9 @@ function Session(ctx: Props) {
       </details>)}
       {view.study?.status==="ready"&&<p>წინა კვლევის აღსადგენად ჯერ გააუქმე მიმდინარე ვერსია. ორივე შენახული დარჩება.</p>}
     </details>}
-    {!choosing && view?.undo && enabled && !working && !talking && !view.editor?.turns.some(t=>t.action==="apply") && <details className="rs-check" key={view.token+"undo"}>
+    {!choosing && view?.undo && (!view.editor?.order || view.editor.order.state==="quote" && !view.editor.texts?.approved) && enabled && !working && !talking && !view.editor?.turns.some(t=>t.action==="apply") && <details className="rs-check" key={view.token+"undo"}>
       <summary>ერთი ნაბიჯით უკან</summary>
-      <p>{{study:"გაუქმდება დაუდასტურებელი კვლევა. ბრენდის მონაცემები შენარჩუნდება.",strategy:view.strategy?.clarification?"ამ დაზუსტებას გავაუქმებთ და წინა შეთავაზებას დაგიბრუნებთ განსახილველად.":"გაუქმდება სტრატეგიის წინადადება. დადასტურებული კვლევა შენარჩუნდება.",plan:"გაუქმდება ამ კვირის სამუშაო გეგმა. დამტკიცებული სტრატეგია შენარჩუნდება.",outline:"გაუქმდება არხების მონახაზები. კვირის მიზანი და გეგმა შენარჩუნდება.",copy:"გაუქმდება ტექსტების ეს ვერსია. არხების შეთანხმებულ განრიგს დავუბრუნდებით."}[view.undo]}</p>
+      <p>{{study:"გაუქმდება დაუდასტურებელი კვლევა. ბრენდის მონაცემები შენარჩუნდება.",strategy:view.strategy?.clarification?"ამ დაზუსტებას გავაუქმებთ და წინა შეთავაზებას დაგიბრუნებთ განსახილველად.":"გაუქმდება სტრატეგიის წინადადება. დადასტურებული კვლევა შენარჩუნდება.",plan:"გაუქმდება ამ კვირის სამუშაო გეგმა. დამტკიცებული სტრატეგია შენარჩუნდება.",outline:"გაუქმდება პოსტების ჩანაფიქრები. კვირის მიზანი და გეგმა შენარჩუნდება.",copy:"გაუქმდება მონახაზების ეს ვერსია. არხების შეთანხმებულ განრიგს დავუბრუნდებით."}[view.undo]}</p>
       <p>გაუქმებულ პასუხს გუნდი შემდეგ ცდაში ვერ ნახავს. უკვე გაწეული ხარჯი აღრიცხვაში დარჩება. ხელახალი ცდა ცალკე იწყება.</p>
       <button type="button" className="cab-tool" disabled={blocked} onClick={()=>{
         const fields=new FormData()

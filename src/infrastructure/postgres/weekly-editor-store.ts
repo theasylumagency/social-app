@@ -1,3 +1,4 @@
+import { commission,existingOrder,reopenDrafts } from "./studio-order"
 import { recheckTeamPosts, type TeamRecheck, type TeamFeedback } from "../../application/weekly-planning/team-recheck"
 import { checkedScope, editingAllowed, recheckKeys } from "./editor-recheck"
 import type { TeamCheck } from "../../lib/brand/weekly-editor"
@@ -199,9 +200,19 @@ async function finishTeamCheck(pool:Pool,shown:Draft,last:EditorTurn,lease:strin
 export async function editWeek(pool:Pool,shown:Draft,desk:EditorDesk,action:string,form:FormData) {
   const photos=action==="studio.editor-material"?await readPhotos(form):[]
   await locked(pool,shown,async ({c,run,posts,history,editable,website})=>{
-    sameView(desk,history)
+    if(action==="studio.editor" && desk.order && desk.order.state!=="quote"){
+      sameView(desk,history.map(({action:_,...turn})=>turn))
+    }else sameView(desk,history)
     requireState(desk.writable && !history.some(t=>t.status==="pending"))
     const id=run.id
+    if(action==="studio.produce" || action==="studio.reopen"){
+      requireState(desk.stage==="copy" && posts && !posts.approvedAt && run.status==="ready"
+        && !history.some(t=>t.action==="apply"))
+      if(action==="studio.reopen")await reopenDrafts(c,run,posts,desk)
+      else await commission(c,run,posts,desk,form)
+      return
+    }
+    if(action!=="studio.editor" && await existingOrder(c,id))throw Error("Production already started")
     if(action==="studio.editor-recheck"){
       requireState(desk.stage==="copy" && desk.recheck?.canStart &&
         await assignTeam({c,run,posts,history,editable,website},false))

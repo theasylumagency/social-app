@@ -58,7 +58,7 @@ test("weekly dialogue follows the shown post after sorting, separates copy from 
   const refresh=async()=>click(".rs-toolbar .cab-tool")
   await act(async()=>root.render(createElement(ResearchStudio,{brandId:"brand",tab:"week",enabled:true,inline:true})))
   await act(async()=>{await new Promise(r=>setTimeout(r,60))})
-  assert.equal(doc.querySelector(main)?.textContent,"პოსტების მონახაზების მომზადება")
+  assert.equal(doc.querySelector(main)?.textContent,"პოსტების ჩანაფიქრების მომზადება")
   assert.equal(doc.querySelector(top+" .rs-talk-toggle")?.textContent,"რედაქტორთან საუბარი")
   await click(top+" .rs-talk-toggle")
   assert.ok(doc.querySelector(top+' button[aria-label="ქართულად კარნახი"]'))
@@ -79,7 +79,7 @@ test("weekly dialogue follows the shown post after sorting, separates copy from 
   }}
   await refresh()
   assert.equal(doc.querySelectorAll(".we-post").length,2)
-  assert.equal(doc.querySelector(main)?.textContent,"ტექსტების მომზადება")
+  assert.equal(doc.querySelector(main)?.textContent,"მონახაზების მომზადება")
   await click(first+" .rs-talk-toggle")
   const turn:EditorTurn={id:"turn",postKey:"p2",stage:"outline",title:"სათაური",question:"გთხოვ შეცვალე.",status:"pending"}
   editor.turns.push(turn)
@@ -305,7 +305,7 @@ test("weekly dialogue follows the shown post after sorting, separates copy from 
   assert.equal(calls.at(-1)?.get("action"),"studio.editor-recheck")
   assert.equal(doc.querySelectorAll(".we-eligible li").length,8)
   assert.equal(doc.querySelector(start),null)
-  assert.match(doc.querySelector(".op-written")!.textContent,/გადამოწმებულია · ტექსტი მზადაა/)
+  assert.match(doc.querySelector(".op-written")!.textContent,/გადამოწმებულია · მონახაზი მზადაა/)
   assert.equal(doc.querySelectorAll(".we-changes").length,1)
   assert.equal(doc.querySelector(".we-changes summary")?.textContent,"რა შეიცვალა?")
   assert.deepEqual([...doc.querySelectorAll(".we-changes dd")].map(node=>node.textContent),["ძველი სცენა","წაიშალა"])
@@ -321,7 +321,7 @@ test("weekly dialogue follows the shown post after sorting, separates copy from 
   await refresh()
   assert.equal(doc.querySelectorAll(".we-changes").length,1)
   assert.deepEqual([...doc.querySelectorAll(".we-changes dd")].map(node=>node.textContent),["ძველი სცენა","წაიშალა"])
-  assert.match(doc.querySelector(".op-written")!.textContent,/გადამოწმებულია · ტექსტი მზადაა/)
+  assert.match(doc.querySelector(".op-written")!.textContent,/გადამოწმებულია · მონახაზი მზადაა/)
   assert.doesNotMatch(doc.body.textContent,/INTERNAL/)
   editor.turns.pop()
   editor.recheck=firstCheck
