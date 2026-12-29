@@ -133,7 +133,9 @@ test("authentication and workspace isolation against PostgreSQL", { skip: !proce
     assert.equal(owner.cookies.has("unda.session_token"), false)
     const welcome = messages.findLast((item) => item.to === email && item.subject.includes("რეგისტრაცია წარმატებით"))
     assert.ok(welcome, "Expected welcome email after verification")
-    assert.match(welcome.text, /ერთი მზა პოსტი/)
+    assert.match(welcome.text, /ერთი ბრენდის უფასო კვლევა/)
+    assert.match(welcome.text, /უფასო კვლევა ერთჯერადია/)
+    assert.doesNotMatch(welcome.text, /ერთი მზა პოსტი/)
     assert.doesNotMatch(welcome.html ?? "", /კიდევ ორი ბიზნესი/)
   })
 

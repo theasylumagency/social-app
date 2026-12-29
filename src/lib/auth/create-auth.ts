@@ -70,7 +70,8 @@ export function createAuth({ pool, origin, secret, providers, sendEmail }: AuthC
         "/send-verification-email": { window: 60, max: 3 },
       },
     },
-    advanced: { cookiePrefix: "unda", useSecureCookies: origin.startsWith("https://") },
+    // Tests and deployed handlers must enforce the same trusted-origin policy.
+    advanced: { disableOriginCheck: false, cookiePrefix: "unda", useSecureCookies: origin.startsWith("https://") },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
         if (!betaClosed()) return
