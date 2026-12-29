@@ -1,0 +1,6 @@
+src/app/cabinet/outline-presentation.tsx
+src/infrastructure/postgres/editor-threads.ts
+src/infrastructure/postgres/weekly-editor-store.ts
+src/lib/brand/weekly-editor.ts
+tests/cabinet-studio.integration.test.mts
+tests/weekly-editor-ui.test.mts

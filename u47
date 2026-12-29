@@ -1,0 +1,7 @@
+#!/bin/bash
+set -euo pipefail
+cd -- "$(dirname -- "$0")"
+if [[ "${1:-check}" == manifest ]]; then
+  exec python3 -I -B u47.py "$@"
+fi
+exec sudo python3 -I -B u47.py "$@"

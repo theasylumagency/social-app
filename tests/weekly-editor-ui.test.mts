@@ -314,6 +314,18 @@ test("weekly dialogue follows the shown post after sorting, separates copy from 
   assert.match(doc.querySelector(".we-next")!.textContent,/რედაქტორს შენთან შეკითხვა აქვს/)
   assert.doesNotMatch(doc.body.textContent,/INTERNAL|შენგან პასუხს არ ველოდებით/)
   assert.match(doc.querySelector(top)!.textContent,/გუნდის გადამოწმება.*წინა ვერსიის აღდგენა/)
+  // A retry on the other post never hides this accepted comparison.
+  const firstCheck=editor.recheck
+  editor.recheck={...firstCheck,keys:["p1"],resolved:[]}
+  editor.turns.push({id:"next-post",team:true,stage:"copy",status:"done",teamCheck:editor.recheck,question:""})
+  await refresh()
+  assert.equal(doc.querySelectorAll(".we-changes").length,1)
+  assert.deepEqual([...doc.querySelectorAll(".we-changes dd")].map(node=>node.textContent),["ძველი სცენა","წაიშალა"])
+  assert.match(doc.querySelector(".op-written")!.textContent,/გადამოწმებულია · ტექსტი მზადაა/)
+  assert.doesNotMatch(doc.body.textContent,/INTERNAL/)
+  editor.turns.pop()
+  editor.recheck=firstCheck
+  await refresh()
   await click(".we-recheck li:last-child button")
   const questionPost=".op-day:nth-child(2) .op-written"
   assert.match(doc.querySelector(questionPost)!.textContent,/თარიღის დამადასტურებელი წყარო.*რომელ დღეს იწყება/)

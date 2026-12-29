@@ -2,6 +2,7 @@ import { displayDate, weekLabel } from "../../application/dashboard/model"
 import { SOCIAL_CHANNEL_NAMES, isSocialChannel } from "../../core/domain/operating-policy"
 import type { PostFormat } from "../../blueprints/social/weekly-planning/posts"
 import type { OutlineDocument } from "../../lib/brand/outline-document"
+import type { EditorDesk } from "../../lib/brand/weekly-editor"
 import type { StudioSnapshot } from "../../lib/brand/studio-model"
 import { useContext } from "react"
 import { EditorContext, EditorDialogue, EditorHead, EditorFooter, RequestMarker, visit } from "./weekly-dialogue"
@@ -151,13 +152,19 @@ function TeamReview({items}:{items:WrittenItem[]}) {
   </section>
 }
 
+// The newest request may concern a different post. The server drops
+// comparisons on stale versions, including reverts and rewrites.
+function comparedTurn(desk:EditorDesk|undefined,key:string){
+  return desk?.turns.findLast(t=>t.team && t.applied && !t.restored && t.status==="done" &&
+    t.teamCheck && (t.teamCheck.resolved.includes(key) || t.teamCarried?.includes(key)) && t.teamBefore?.[key])
+}
+
 function CopyChanges({item}:{item:WrittenItem}) {
   const desk=useContext(EditorContext)?.desk
   const key=item.postKey
-  if(!key || desk?.recheck?.state!=="done" || !desk.recheck.resolved.includes(key))return null
-  const turn=desk.turns.findLast(t=>t.teamCheck && t.team && !t.restored)
-  if(turn?.status!=="done" || !turn.teamCheck?.resolved.includes(key))return null
-  const before=turn.teamBefore?.[key]?.variants.find(v=>v.channel===item.channel)
+  if(!key || desk?.texts?.holds?.[key])return null
+  const turn=comparedTurn(desk,key)
+  const before=turn?.teamBefore?.[key]?.variants.find(v=>v.channel===item.channel)
   if(!before)return null
   const changes:{label:string;previous:string}[]=[]
   const compare=(label:string,previous="",current="")=>{
@@ -212,7 +219,7 @@ function WrittenPost({item}:{item:WrittenItem}) {
       <strong>{channelName(item.channel)}</strong>
       {item.format && <span>{formatName(item.format)}</span>}
       {item.postKey && texts?.availableKeys && <span className="op-signoff" data-phase={accepted?"approved":available?"ready":"waiting"}>
-        {accepted?"ტექსტი დამტკიცებულია":available?(check?.resolved.includes(item.postKey)?"გადამოწმებულია · ტექსტი მზადაა დასამტკიცებლად":"ტექსტი მზადაა დასამტკიცებლად")
+        {accepted?"ტექსტი დამტკიცებულია":available?(check?.resolved.includes(item.postKey) || comparedTurn(controls?.desk,item.postKey)?"გადამოწმებულია · ტექსტი მზადაა დასამტკიცებლად":"ტექსტი მზადაა დასამტკიცებლად")
           :phase??status??"რედაქტორის გადასახედია"}
       </span>}
     </div>

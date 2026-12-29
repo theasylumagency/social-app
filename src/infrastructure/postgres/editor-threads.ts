@@ -38,6 +38,7 @@ export async function editorHistory(db:Db,run:PlanningRun,batch:PostsBatch|null,
   return result.rows.map(({turn,current,proposal,previous})=>{
     if(turn.team && (!current || turn.restored)){
       delete turn.teamCheck
+      delete turn.teamCarried
       delete turn.teamBefore
     }
     if(!current && turn.status==="pending")return {...turn,status:"failed"}

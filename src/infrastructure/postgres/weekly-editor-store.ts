@@ -177,6 +177,19 @@ async function finishTeamCheck(pool:Pool,shown:Draft,last:EditorTurn,lease:strin
           channel,caption,frames:frames.map(({heading,body})=>({heading,body})),script,onScreenText
         }))
       }]))
+      // A second successful handoff advances the entire batch timestamp.
+      // Carry forward only already-visible comparisons for unchanged posts.
+      // Never carry forward approvals, questions, private drafts or restore rights.
+      for(const turn of ctx.history){
+        if(!turn.team || !turn.applied || turn.restored || turn.status!=="done" || !turn.teamCheck)continue
+        for(const key of [...turn.teamCheck.resolved,...(turn.teamCarried??[])]){
+          const old=turn.teamBefore?.[key]
+          if(!old || keys.includes(key))continue
+          data.turn.teamBefore[key]=old
+          const carried=data.turn.teamCarried??=[]
+          if(!carried.includes(key))carried.push(key)
+        }
+      }
       data.batchAt=changed.rows[0].updated_at.toISOString()
       data.turn.applied=true
     }

@@ -21,6 +21,7 @@ export type EditorTurn={
   team?:boolean
   teamCheck?:TeamCheck
   /** Previously displayed words only. No review, internal notes or rejected drafts. */
+  teamCarried?:string[]
   teamBefore?:Record<string,{variants:{channel:string;caption:string;frames:{heading:string;body:string}[];script:string;onScreenText:string[]}[]}>
   material?:EditorMaterial
   id:string
