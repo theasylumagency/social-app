@@ -205,7 +205,41 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run �
   let proposed = await read()
   assert.equal(proposed.strategy?.objective, proposal.objective)
   assert.equal((await request("week", { expected: proposed.token })).status, 409)
+  const comment="ჩვენი სახელოსნო თებერვალში იხსნება."
+  for (const invalid of ["     ","მოკლე","ა".repeat(3001),[comment,comment]])
+    assert.equal((await request("revise",{expected:proposed.token,comment:invalid})).status,400)
+  assert.equal((await request("accept",{expected:proposed.token,comment})).status,400)
+  assert.equal((await request("revise",{expected:proposed.token,comment},"a","v")).status,403)
+  assert.equal((await request("revise",{expected:proposed.token,comment},"b")).status,409)
+  const revision=await advance("revise",proposed,{comment})
+  assert.equal(revision.strategy?.status,"queued")
+  assert.equal(revision.strategy.clarification?.statement,comment)
+  assert.equal(revision.strategy.clarification?.previous.objective,proposal.objective)
+  assert.deepEqual(revision.study,proposed.study)
+  assert.equal(revision.plan,null)
+  assert.equal((await request("revise",{expected:proposed.token,comment})).status,409)
+  assert.equal((await request("accept",{expected:proposed.token})).status,409)
+  const revised=await withinStudio("u","a",()=>claimStrategy(pool,"u",revision.strategy!.id))
+  assert.ok(revised)
+  assert.equal(revised.strategy.payload.previousProposal?.objective,proposal.objective)
+  assert.equal(revised.strategy.payload.reason,"founderFeedback")
+  assert.equal(revised.strategy.payload.approvedAt,null)
+  assert.equal(revised.strategy.payload.comment,comment)
+  await pool.query("UPDATE social_strategies SET status='proposed',payload=$2,lease_token=NULL,lease_until=NULL,updated_at=now() WHERE id=$1",
+    [revision.strategy.id,{...revised.strategy.payload,sources:[],proposal:{...proposal,objective:"Updated goal"}}])
+  const review=await read()
+  assert.equal(review.strategy?.status,"proposed")
+  assert.equal(review.strategy.objective,"Updated goal")
+  assert.equal((await request("week",{expected:review.token})).status,409)
+  assert.equal(dispatches,3)
+  dispatches--
   if(rewind){
+    const restored=await advance("undo",review,{undo:"strategy"})
+    assert.equal(restored.strategy?.id,proposed.strategy.id)
+    assert.equal(restored.strategy?.status,"proposed")
+    assert.equal(restored.strategy?.objective,proposal.objective)
+    assert.equal(restored.strategy?.clarification,undefined)
+    proposed=restored
     assert.equal(proposed.undo,"strategy")
     const old=await advance("undo",proposed,{undo:"strategy"})
     assert.equal(old.strategy,null)
@@ -220,9 +254,10 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run �
     proposed=await read()
     assert.equal(dispatches,3)
     dispatches--
-  }
+  } else proposed=review
   const accepted = await advance("accept", proposed)
   assert.equal(accepted.strategy?.status, "approved")
+  assert.equal((await request("revise",{expected:accepted.token,comment})).status,409)
   assert.equal(accepted.plan, null)
   assert.equal(dispatches, 2)
 

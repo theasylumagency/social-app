@@ -1,5 +1,5 @@
 import { requireChannelStudy } from "../infrastructure/postgres/channel-study"
-import { adviseStrategy, completeCouncilProse, DIRECTOR_PROMPT, directorSchema } from "../blueprints/social/strategy/council"
+import { adviseStrategy, completeCouncilProse, DIRECTOR_PROMPT, directorSchema, REVISION_PROMPT } from "../blueprints/social/strategy/council"
 import { hasDraftSubscription, freeGrant } from "../infrastructure/postgres/studio-access"
 import { creativeProduction } from "../blueprints/social/weekly-planning/production"
 import { productionForWeek } from "../infrastructure/postgres/weekly-video-store"
@@ -69,17 +69,17 @@ export async function runSocialStrategy(pool: Pool, ownerId: string, id: string,
     }
     const council = study ? undefined : p.council
     const growth = council && await adviseStrategy(reason, council, context, checkpoint, active)
-    const proposed = await reason<SocialStrategyProposal & {weeklyGoal?: string; spend?: string; reviewWhen?: string}>({
+    const proposed = await reason<SocialStrategyProposal & {weeklyGoal?: string; spend?: string; reviewWhen?: string; revisionSummary?: string}>({
       step: "social_strategy", ...(study ? { version: "study-strategy-v3", prompt: STUDY_STRATEGY_PROMPT } : {
-        version: council ? "strategic-director-v1" : "social-strategy-v6", prompt: strategyPrompt(active) +
+        version: council?.clarification ? "strategic-director-revision-v1" : council ? "strategic-director-v1" : "social-strategy-v6", prompt: strategyPrompt(active) +
           "\nWhen motion is available, consider where video advances the objective. Leave individual dates, volume and execution to the channel specialists." +
-          (council ? "\n" + DIRECTOR_PROMPT : "")
+          (council ? "\n" + DIRECTOR_PROMPT : "") + (council?.clarification ? "\n" + REVISION_PROMPT : "")
       }),
       input: study ? { ...study.input, socialSources: socialSources.map(s => ({ ...s, text: s.text.slice(0, 4000) })) } : {
         ...context, previousProposal: currentProposal(p.previousProposal), revisionReason: p.reason,
         founderComment: p.comment, ...(council ? {council} : {}),
       },
-      schema: council ? directorSchema(schema) : schema,
+      schema: council ? directorSchema(schema, !!council.clarification) : schema,
       validate: value => {
         const proposal = value as SocialStrategyProposal & Record<string, unknown>
         return [...validateStrategyProposal(proposal, p.sources!, active), ...completeCouncilProse([
@@ -87,9 +87,9 @@ export async function runSocialStrategy(pool: Pool, ownerId: string, id: string,
         ])]
       },
     })
-    const {weeklyGoal, spend, reviewWhen, ...proposal} = proposed
+    const {weeklyGoal, spend, reviewWhen, revisionSummary, ...proposal} = proposed
     if (council && growth && weeklyGoal && spend && reviewWhen) {
-      council.decision = {spend,reviewWhen}
+      council.decision = {spend,reviewWhen,...(revisionSummary?{revisionSummary}:{})}
       proposal.weeklyBrief = {week, goal:weeklyGoal, audience:growth.audience, byChannel:growth.byChannel}
     }
     if (state) await requireChannelStudy(pool,ownerId,s.brandId,s)

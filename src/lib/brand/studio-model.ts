@@ -21,6 +21,13 @@ export type StudioPreview = {
   question?: string
 }
 
+export type StrategyExcerpt = {
+  objective: string
+  rationale: string
+  advice?: { spend:string; reviewWhen:string; revisionSummary?:string }
+  brief?: {goal:string;audience:string;byChannel:{channel:string;audience:string}[]}
+}
+
 export type StudioSnapshot = {
   week: string
   token: string
@@ -35,7 +42,10 @@ export type StudioSnapshot = {
     stage?:string
     progress?:{attempts:number;elapsed:number;sources:number;comparisons:number;audiences:number;preview?:StudioPreview}
     id: string; revision: number; status: string; summary: string; questions: string[]; prices: number; goals: {id: string; title: string}[]; error: string | null }
-  strategy: null | { advice?:{spend:string;reviewWhen:string}; brief?: {goal:string;audience:string;byChannel:{channel:string;audience:string}[]}; id: string; revision: number; status: string; objective: string; rationale: string; error: string | null }
+  strategy: null | StrategyExcerpt & {
+    id: string; revision: number; status: string; error: string | null
+    clarification?: { statement:string; receivedAt:string; previous:StrategyExcerpt & {revision:number} }
+  }
   plan: null | { id: string; version: number; status: string; objective: string; directions: string[]; error: string | null }
   posts: null | { approved?:boolean;decisions?:string[];held?: HeldDrafts; status: string; error: string | null; items: {title:string; channel:string; date:string; copy:string; visual:string}[]; tasks:string[]; notes:string[] }
 }

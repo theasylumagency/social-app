@@ -55,6 +55,21 @@ export async function proposeStrategy(pool: Pool, ownerId: string, input: { id: 
     const count = await c.query<{ n: number }>("SELECT count(*)::int n FROM social_strategies WHERE owner_user_id=$1 AND created_at>now()-interval '1 hour'", [ownerId])
     if (count.rows[0]!.n >= 8) throw Error("ბოლო საათში ბევრი რეკომენდაცია მოითხოვეთ. სცადეთ მოგვიანებით.")
     const payload: StrategyPayload = { ...(paidStudio ? { council: {} } : {}), ...(state ? {channelStudy:state.report} : {}), basis:state?.basis ?? basis, sources: null, proposal: null, previousProposal: replacingPreview ? null : view.latest?.payload.proposal ?? view.latest?.payload.previousProposal ?? null, reason: view.latest && !replacingPreview ? input.reason as StrategyPayload["reason"] : null, comment: typeof input.comment === "string" ? input.comment.trim() : "", approvedAt: null }
+    if (input.parentId && payload.council && payload.reason==="founderFeedback") {
+      // Re-check under the same lock as approval. A delayed comment cannot
+      // revise an accepted draft, a changed account set or another dossier.
+      const parent=view.latest
+      if (parent?.status!=="proposed" || !parent.payload.proposal || !state ||
+          parent.payload.channelStudy?.key!==state.report.key ||
+          parent.payload.basis.sessionId!==state.basis.sessionId || parent.payload.basis.revision!==state.basis.revision)
+        throw Error("სტრატეგიის საფუძველი შეიცვალა. განაახლეთ გვერდი.")
+      const previous=parent.payload.council
+      payload.council.clarification={
+        parentRevision:parent.revision,
+        ...(previous?.decision?{previousDecision:{spend:previous.decision.spend,reviewWhen:previous.decision.reviewWhen}}:{}),
+        notes:[...(previous?.clarification?.notes ?? []), {source:"owner",receivedAt:new Date().toISOString(),statement:payload.comment}],
+      }
+    }
     const created = await c.query<Row>("INSERT INTO social_strategies(id,brand_id,owner_user_id,revision,status,payload) VALUES($1,$2,$3,$4,'queued',$5::jsonb) RETURNING *", [input.id, input.brandId, ownerId, (await c.query("SELECT coalesce(max(revision),0)+1 AS n FROM social_strategies WHERE brand_id=$1",[input.brandId])).rows[0].n, JSON.stringify(payload)])
     return fromRow(created.rows[0]!)
   })

@@ -1,0 +1,9 @@
+src/app/cabinet/research-studio.tsx
+src/blueprints/social/strategy/council.ts
+src/infrastructure/postgres/cabinet-studio-store.ts
+src/infrastructure/postgres/social-strategy-store.ts
+src/lib/brand/studio-model.ts
+src/worker/social-strategy.ts
+tests/cabinet-research-studio-ui.test.mts
+tests/cabinet-studio.integration.test.mts
+tests/strategy-council.test.mts

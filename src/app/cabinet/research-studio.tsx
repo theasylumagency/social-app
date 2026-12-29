@@ -7,10 +7,10 @@ import { BrandMaterials } from "./brand-materials"
 import { SOCIAL_CHANNEL_NAMES, SOCIAL_CHANNELS, isSocialChannel } from "../../core/domain/operating-policy"
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react"
 import { isWeek, weekLabel } from "../../application/dashboard/model"
-import type { StudioSnapshot } from "../../lib/brand/studio-model"
+import type { StrategyExcerpt, StudioSnapshot } from "../../lib/brand/studio-model"
 
 type Props = StudioContext & { video?:boolean; inline?: boolean; tab: "brand" | "strategy" | "week" | "content"; enabled: boolean }
-type Command = "write" | "approve" | "read" | "start" | "confirm" | "strategy" | "accept" | "week" | "posts" | "retry" | "retry-held"
+type Command = "write" | "approve" | "read" | "start" | "confirm" | "strategy" | "accept" | "revise" | "week" | "posts" | "retry" | "retry-held"
 type Change = Exclude<Command, "read">
 const titles = {
   brand: "ბრენდის სიღრმისეული კვლევა",
@@ -22,6 +22,7 @@ const buttons: Record<Change, string> = {
   write:"ტექსტების მომზადება", approve:"გეგმისა და ტექსტების დამტკიცება",
   start: "ბრენდის კვლევის დაწყება", confirm: "კვლევას ვადასტურებ", strategy: "სტრატეგიის მომზადება",
   accept: "ვეთანხმები სტრატეგიას", week: "კვირის დაგეგმვა", posts: "პოსტების მონახაზების მომზადება",
+  revise: "სტრატეგიის გადახედვა",
   retry: "ხელახლა ცდა", "retry-held": "მხოლოდ გადადებული ჩანაფიქრების ხელახლა მომზადება",
 }
 const labels = { study: "კვლევა", strategy: "სტრატეგია", plan: "კვირის გეგმა", posts: "პოსტები" }
@@ -81,13 +82,11 @@ function Drafts({ posts }: { posts: NonNullable<StudioSnapshot["posts"]> }) {
   </>
 }
 
-function Material({ view, step }: { view: StudioSnapshot; step: Step }) {
-  const { study, strategy, plan, posts } = view
-  if (step === "study" && study) return <>
-    {study.status!=="failed"&&(study.presentation ? <Presentation document={study.presentation}/> : study.summary && <p>{study.summary}</p>)}
-    {study.ownerResponses?.map((r,i)=><div className="rs-answer" key={i}><strong>{r.question}</strong><p>{r.answer}</p></div>)}
-  </>
-  if (step === "strategy" && strategy) return <>
+function Recommendation({strategy}:{strategy:StrategyExcerpt}) {
+  return <>
+    {strategy.advice?.revisionSummary && <div className="rs-check">
+      <strong>რა შეიცვალა და რატომ</strong><p>{strategy.advice.revisionSummary}</p>
+    </div>}
     {strategy.objective && <h3>{strategy.objective}</h3>}
     {strategy.rationale && <p>{strategy.rationale}</p>}
     {strategy.advice&&<><strong>რეკომენდაცია ხარჯზე</strong><p>{strategy.advice.spend}</p>
@@ -96,6 +95,26 @@ function Material({ view, step }: { view: StudioSnapshot; step: Step }) {
       <strong>აუდიტორია</strong><p>{strategy.brief.audience}</p>
       <List rows={strategy.brief.byChannel.map(item=>(isSocialChannel(item.channel)?SOCIAL_CHANNEL_NAMES[item.channel]:item.channel)+" · "+item.audience)}/></>}
   </>
+}
+function Material({ view, step }: { view: StudioSnapshot; step: Step }) {
+  const { study, strategy, plan, posts } = view
+  if (step === "study" && study) return <>
+    {study.status!=="failed"&&(study.presentation ? <Presentation document={study.presentation}/> : study.summary && <p>{study.summary}</p>)}
+    {study.ownerResponses?.map((r,i)=><div className="rs-answer" key={i}><strong>{r.question}</strong><p>{r.answer}</p></div>)}
+  </>
+  if (step === "strategy" && strategy) {
+    const note=strategy.clarification
+    return <>
+      <Recommendation strategy={strategy}/>
+      {note && <>
+        <div className="rs-answer"><strong>შენი დაზუსტება</strong><p>{note.statement}</p></div>
+        <details>
+          <summary className="rs-row">წინა შეთავაზება · ვერსია {note.previous.revision}</summary>
+          <div className="rs-material"><Recommendation strategy={note.previous}/></div>
+        </details>
+      </>}
+    </>
+  }
   if (step === "plan" && plan) return <>
     {plan.objective && <h3>{plan.objective}</h3>}
     <List rows={plan.directions} />
@@ -130,7 +149,8 @@ function StepResults({ view, tab, ctx, disabled }: { view: StudioSnapshot; tab: 
   return <div className="rs-phases">{steps.map((step, index) => {
     const item = view[step]
     const label = <><span className="rs-number">0{index + 1}</span>{labels[step]}</>
-    if (!item || waiting(item.status) || item.status === "draft") return null
+    if (!item || item.status === "draft" ||
+        (waiting(item.status) && !(step==="strategy" && view.strategy?.clarification))) return null
     if(step==="study" && item.status!=="failed"){
       const study=<Material step={step} view={view}/>
       if(item.status==="ready"&&view.channelStudy?.status==="ready"&&!view.strategy)
@@ -160,9 +180,21 @@ function StepResults({ view, tab, ctx, disabled }: { view: StudioSnapshot; tab: 
 function Action({ cmd, view, disabled, send }: {
   cmd: Change; view: StudioSnapshot; disabled: boolean; send: (cmd: Change, data: FormData) => void
 }) {
+  const [editing,setEditing]=useState(false)
+  const [issue,setIssue]=useState("")
+  const revising=cmd==="accept" && editing
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!disabled) send(cmd, new FormData(event.currentTarget))
+    if (disabled) return
+    const fields=new FormData(event.currentTarget)
+    if (revising) {
+      const comment=fields.get("comment")
+      if(typeof comment!=="string" || comment.trim().length<10 || comment.length>3000){
+        setIssue("დაზუსტება უნდა შეიცავდეს 10-დან 3000 სიმბოლომდე.")
+        return
+      }
+      send("revise",fields)
+    } else send(cmd,fields)
   }
   return <form onSubmit={submit}>
     <fieldset disabled={disabled}>
@@ -191,7 +223,13 @@ function Action({ cmd, view, disabled, send }: {
         <p>შენს პასუხებს სტრატეგიის მომზადებისას გავითვალისწინებთ. კვლევის დადასტურება გამოქვეყნების უფლებას არ გვაძლევს.</p>
       </>}
       {cmd === "strategy" && <p>კვლევის მიხედვით შევარჩევთ აუდიტორიას, მიზანსა და არხებს. რეკომენდაციას შენ განიხილავ.</p>}
-      {cmd === "accept" && <p>დადასტურების შემდეგ ამ მიზანს კვირის დაგეგმვისას გამოვიყენებთ.</p>}
+      {cmd === "accept" && (revising ? <>
+        <label className="rs-answer"><strong>რა უნდა იცოდეს გუნდმა ან რისი შეცვლა გსურს?</strong>
+          <textarea name="comment" rows={4} required maxLength={3000} onChange={()=>setIssue("")}/>
+          <small>გუნდი შენს დაზუსტებას გაითვალისწინებს და სტრატეგიას ხელახლა წარმოგიდგენს. მის დამტკიცებას და ინფორმაციის გამოქვეყნებას ცალკე გადაწყვეტ.</small>
+        </label>
+        {issue && <p role="alert">{issue}</p>}
+      </> : <p>დადასტურების შემდეგ ამ მიზანს კვირის დაგეგმვისას გამოვიყენებთ.</p>)}
       {cmd === "week" && <label>ამ კვირაში რას მივაქციოთ განსაკუთრებული ყურადღება? (სურვილისამებრ)
         <textarea name="priority" rows={3} maxLength={1200} placeholder="თუ ველს ცარიელს დატოვებ, შეთანხმებულ მიზანს დავეყრდნობით." />
       </label>}
@@ -199,7 +237,11 @@ function Action({ cmd, view, disabled, send }: {
       {cmd==="write"&&<p>არხების სპეციალისტები ცალ-ცალკე დაწერენ ტექსტებს და მოამზადებენ დავალებებს ფოტოგრაფის, ილუსტრატორის ან ვიდეოგუნდისთვის.</p>}
       {cmd==="approve"&&<label><input type="checkbox" required name="approved" value="yes"/> გავეცანი განრიგსა და ტექსტებს. დამტკიცების შემდეგ ამ ვერსიის გაუქმება აქედან აღარ შემეძლება. ვიდეოს შექმნა და გამოქვეყნება ცალკე დასტურდება.</label>}
       {cmd === "retry-held" && <p>ხელახლა მომზადება AI-ის დამატებით გამოყენებას მოითხოვს და შეიძლება ხარჯი გამოიწვიოს. მომზადებული პოსტები უცვლელი დარჩება.</p>}
-      <button className="cab-button" type="submit" disabled={disabled}>{buttons[cmd]}</button>
+      {cmd==="accept" ? <div className="rs-intake-actions">
+        <button className="cab-button" type="submit" disabled={disabled}>{buttons[revising?"revise":"accept"]}</button>
+        <button className="cab-tool" type="button" disabled={disabled}
+          onClick={()=>{setEditing(!editing);setIssue("")}}>{revising?"გაუქმება":"მინდა დავაზუსტო"}</button>
+      </div> : <button className="cab-button" type="submit" disabled={disabled}>{buttons[cmd]}</button>}
     </fieldset>
   </form>
 }
@@ -280,7 +322,9 @@ function Session(ctx: Props) {
     {error && <p role="alert">{error}</p>}
     <div role="status">
       {pending && pending !== "read" ? "მოთხოვნა იგზავნება…" : working && working!=="study" && !error
-        ? (working==="networks" ? "სამივე არხს ვაფასებთ" : labels[working]+" მზადდება")+". შეგიძლია მოგვიანებით დაბრუნდე."
+        ? (working==="networks" ? "სამივე არხს ვაფასებთ" :
+          working==="strategy" && view?.strategy?.clarification ? "შენი დაზუსტება მივიღეთ. გუნდი სტრატეგიას ხელახლა განიხილავს" :
+          labels[working]+" მზადდება")+". შეგიძლია მოგვიანებით დაბრუნდე."
         : pending&&!view ? "კვლევის მონაცემები იტვირთება…" : ""}
     </div>
     {view?.intake && <IntakeView ctx={ctx} previous={view.previousResearch} intake={view.intake} enabled={enabled} disabled={!!pending || !!error}
@@ -316,7 +360,7 @@ function Session(ctx: Props) {
     </details>}
     {!choosing && view?.undo && enabled && !working && <details className="rs-check" key={view.token+"undo"}>
       <summary>ერთი ნაბიჯით უკან</summary>
-      <p>{{study:"გაუქმდება დაუდასტურებელი კვლევა. ბრენდის მონაცემები შენარჩუნდება.",strategy:"გაუქმდება სტრატეგიის წინადადება. დადასტურებული კვლევა შენარჩუნდება.",plan:"გაუქმდება ამ კვირის სამუშაო გეგმა. დამტკიცებული სტრატეგია შენარჩუნდება.",outline:"გაუქმდება არხების მონახაზები. კვირის მიზანი და გეგმა შენარჩუნდება.",copy:"გაუქმდება ტექსტების ეს ვერსია. არხების შეთანხმებულ განრიგს დავუბრუნდებით."}[view.undo]}</p>
+      <p>{{study:"გაუქმდება დაუდასტურებელი კვლევა. ბრენდის მონაცემები შენარჩუნდება.",strategy:view.strategy?.clarification?"ამ დაზუსტებას გავაუქმებთ და წინა შეთავაზებას დაგიბრუნებთ განსახილველად.":"გაუქმდება სტრატეგიის წინადადება. დადასტურებული კვლევა შენარჩუნდება.",plan:"გაუქმდება ამ კვირის სამუშაო გეგმა. დამტკიცებული სტრატეგია შენარჩუნდება.",outline:"გაუქმდება არხების მონახაზები. კვირის მიზანი და გეგმა შენარჩუნდება.",copy:"გაუქმდება ტექსტების ეს ვერსია. არხების შეთანხმებულ განრიგს დავუბრუნდებით."}[view.undo]}</p>
       <p>გაუქმებულ პასუხს გუნდი შემდეგ ცდაში ვერ ნახავს. უკვე გაწეული ხარჯი აღრიცხვაში დარჩება. ხელახალი ცდა ცალკე იწყება.</p>
       <button type="button" className="cab-tool" disabled={!!pending||!!error} onClick={()=>{
         const fields=new FormData()

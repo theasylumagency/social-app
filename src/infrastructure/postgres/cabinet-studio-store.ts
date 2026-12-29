@@ -189,6 +189,9 @@ function present(state: State): StudioSnapshot {
     }:null, ...(state.archive.length?{archive:state.archive}:{}),strategy:null,plan:null,posts:null
   }
   const preview=study && state.tracking && busy(study.status) ? progressPreview(study.payload) : undefined
+  const review=strategy?.payload.council?.clarification
+  const note=review?.notes.at(-1)
+  const earlier=strategy?.payload.previousProposal
   return { week, token, ...previous, channelStudy:state.channelStudy, ...(state.archive.length?{archive:state.archive}:{}), ...(canUndo?{undo:canUndo}:{}),
     study: study && { id:study.id, revision:study.revision, status:study.status,
       ...(state.stage ? {stage:state.stage}:{}),
@@ -202,6 +205,12 @@ function present(state: State): StudioSnapshot {
       prices:study.payload.prices?.length ?? 0, goals:study.payload.goals.map(({id,title})=>({id,title})),
       error:study.status === "failed" ? ("error" in study&&study.error?study.error:unavailable) : null },
     strategy:strategy && { id:strategy.id, revision:strategy.revision, status:strategy.status,
+      ...(review && note && earlier ? {clarification:{
+        statement:note.statement,receivedAt:note.receivedAt,
+        previous:{revision:review.parentRevision, objective:earlier.objective, rationale:earlier.rationale,
+          ...(earlier.weeklyBrief?{brief:earlier.weeklyBrief}:{}),
+          ...(review.previousDecision?{advice:review.previousDecision}:{})},
+      }}:{}),
       ...(strategy.payload.council?.decision ? {advice:strategy.payload.council.decision}:{}),
       ...(strategy.payload.proposal?.weeklyBrief?{brief:strategy.payload.proposal.weeklyBrief}:{}),
       objective:strategy.payload.proposal?.objective ?? "", rationale:strategy.payload.proposal?.rationale ?? "",
@@ -292,7 +301,14 @@ export async function cabinetStudio(pool: Pool, owner: string, form: FormData, d
           await confirmDiscovery(pool,owner,study.id,study.revision,form.getAll("goal"),study.payload.input.language,form.getAll("answer"),form.get("correction")??"")
         } else if (action === "studio.strategy" && study?.status==="confirmed" && state.actionable && !strategy) {
           await proposeStrategy(pool,owner,{id:randomUUID(),brandId:brand})
+        } else if (action === "studio.revise" && strategy?.status==="proposed" && study?.status==="confirmed" && state.actionable) {
+          const comments=form.getAll("comment")
+          const comment=comments[0]
+          if (comments.length!==1 || typeof comment!=="string" || comment.trim().length<10 || comment.length>3000)
+            return error(400,"დაზუსტება უნდა შეიცავდეს 10-დან 3000 სიმბოლომდე.")
+          await proposeStrategy(pool,owner,{id:randomUUID(),brandId:brand,parentId:strategy.id,reason:"founderFeedback",comment})
         } else if (action === "studio.accept" && strategy?.status==="proposed" && study?.status==="confirmed") {
+          if (form.has("comment")) return error(400,"დაზუსტებისთვის აირჩიე „სტრატეგიის გადახედვა“.")
           await approveStrategy(pool,owner,brand,strategy.id,strategy.revision)
         } else if (action === "studio.week" && strategy?.status==="approved" && !run && study?.status==="confirmed") {
           const priority = form.get("priority") ?? ""

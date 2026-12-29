@@ -131,6 +131,35 @@ test("paid cabinet preserves amendments, retries the missing strategist only, an
   assert.match((await readMaterials(db,"u","a"))!.growth!,/first estimate/)
   assert.equal((await readMaterials(db,"u","b"))?.growth,null)
   assert.equal((await db.query("SELECT count(*)::int n FROM social_strategy_model_runs")).rows[0].n,6)
+  await t.test("a new owner fact reaches every independent review before director comparison, with no approval",async()=>{
+    const fact="სახელოსნო 4 თებერვალს იხსნება."
+    const comment=fact+" სარეკლამო ბიუჯეტი 480 ლარია."
+    const next=await withinStudio("u","a",()=>proposeStrategy(db,"u",{id:randomUUID(),brandId:"a",parentId:done.id,
+      reason:"founderFeedback",comment}))
+    assert.equal(next.payload.council?.clarification?.parentRevision,done.revision)
+    assert.equal(next.payload.council?.clarification?.notes[0]?.source,"owner")
+    assert.deepEqual(next.payload.basis,done.payload.basis)
+    const revised:Parameters<typeof provider>[0]=[]
+    const revisionSummary="გახსნამდე გავითვალისწინებთ ახალ ვადას."
+    globalThis.fetch=provider(revised,{...mocks,social_strategy:()=>({...mocks.social_strategy(),revisionSummary})})
+    await withinStudio("u","a",()=>runSocialStrategy(db,"u",next.id))
+    assert.equal(revised.length,5)
+    for(const call of revised.slice(0,4)){
+      assert.ok(call.input.includes(fact))
+      assert.doesNotMatch(call.input,/480 ლარია|previousProposal|recommended range|founderComment/)
+      assert.match(call.instructions,/private planning context/)
+    }
+    const director=JSON.parse(revised[4]!.input)
+    assert.equal(director.previousProposal.objective,plan.objective)
+    assert.equal(director.founderComment,comment)
+    assert.equal(director.council.clarification.previousDecision.spend,"recommended range")
+    const view=await readStrategyView(db,"u","a")
+    assert.equal(view.latest?.status,"proposed")
+    assert.equal(view.latest?.payload.council?.decision?.revisionSummary,revisionSummary)
+    assert.equal(view.active,null)
+    assert.equal(view.latest?.payload.proposal?.weeklyBrief?.goal,"weekly goal")
+    assert.equal((await db.query("SELECT status FROM social_strategies WHERE id=$1",[done.id])).rows[0].status,"proposed")
+  })
   await t.test("changing connections fences the proposal and independently checkpoints evidence for both direct Meta destinations", async () => {
     await db.query(`
       UPDATE social_provider_account_bindings SET connection_status='disconnected' WHERE brand_id='a';

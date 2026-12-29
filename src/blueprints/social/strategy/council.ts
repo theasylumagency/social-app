@@ -17,7 +17,12 @@ export type StrategyCouncil = {
   growth?: GrowthAdvice
   asOf?: string
   challenges?: { weakPoint: string; lowerCost: string }
-  decision?: { spend: string; reviewWhen: string }
+  decision?: { spend: string; reviewWhen: string; revisionSummary?: string }
+  clarification?: {
+    parentRevision: number
+    previousDecision?: { spend: string; reviewWhen: string }
+    notes: { source: "owner"; receivedAt: string; statement: string }[]
+  }
 }
 const text = {type: "string", minLength: 1, maxLength: 3200}
 const object = (properties: Record<string,unknown>) => ({
@@ -71,8 +76,13 @@ export async function adviseStrategy(
 ) {
   if (!channels.length) throw Error("ერთი სოციალური გვერდი მაინც დააკავშირეთ.")
   const rules = baseRules + "\nOnly these networks are connected: " + channels.join(", ") +
-    ". Rely on their specialist reports. Do not assume future connections, or assign activity to other networks. Owner responses are clarifications, never approvals."
-  const facts = independentFacts(input)
+    ". Rely on their specialist reports. Do not assume future connections, or assign activity to other networks. Owner responses are clarifications, never approvals." +
+    (council.clarification ? "\n" + CLARIFICATION_RULES : "")
+  // The team works from the same dated business facts before the director
+  // compares proposals. No previous estimate or owner spending limit is shared.
+  const facts = independentFacts(council.clarification
+    ? {...input, ownerClarifications:council.clarification.notes}
+    : input)
   // Sequential saves let a retry reuse a completed opinion. No prior opinion,
   // draft recommendation or target budget goes into either independent call.
   if (!council.brand) {
@@ -137,6 +147,12 @@ Provide spend and reviewWhen separately. Distinguish a proposed trial and full e
 If the owner's means differ, explain what remains feasible, the loss and timing. If early results exceed the goal suggest saving funds or increasing the outcome within the existing cap, only as options.
 Keep advertising recommendations, budgets and internal disagreements out of the weekly brief and public copy. Never infer an authorization from a comment.`
 
-export function directorSchema(schema: Record<string, unknown>) {
-  return object({ ...schema.properties as Record<string, unknown>, weeklyGoal: text, spend: text, reviewWhen: text })
+const CLARIFICATION_RULES = `Consider the owner's dated statements in order. Distinguish new business facts from preferences and questions. Use the timing stated by the owner, not the receipt time as an effective date. Reconcile corrections with older observations. Leave missing details open. This is private planning context, never permission for a public claim, announcement, expense or publication.`
+
+export const REVISION_PROMPT = CLARIFICATION_RULES + `
+Review the previous proposal and its spending and review decisions in light of the clarification. Decide which advice is relevant. In revisionSummary, open with a short paragraph in clear Georgian stating what changed, why, and what still stands. If the direction remains sound, explain why. Account for any timing constraints in the affected decisions, milestones, measurement and weekly goal. Attribute new facts to the owner, keeping their applicable dates when given. Keep private information out of public claims and record relevant limitations in mustNotClaim.`
+
+export function directorSchema(schema: Record<string, unknown>, revised=false) {
+  return object({ ...schema.properties as Record<string, unknown>, weeklyGoal: text, spend: text, reviewWhen: text,
+    ...(revised ? {revisionSummary:{...text,maxLength:760}} : {}) })
 }

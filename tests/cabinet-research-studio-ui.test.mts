@@ -93,10 +93,41 @@ test("cabinet research is opt-in, versioned, separated by brand, and ends at rev
   view.token = "s4"
   await submit()
   check("retry", "s3")
+  const edit="form .cab-tool"
+  const before=calls.length
+  assert.equal(doc.querySelector(edit)?.textContent,"მინდა დავაზუსტო")
+  await click(edit)
+  assert.equal(doc.querySelector("button[type=submit]")?.textContent,"სტრატეგიის გადახედვა")
+  assert.equal(doc.querySelectorAll("form textarea").length,1)
+  assert.doesNotMatch(doc.body.textContent,/ვეთანხმები სტრატეგიას/)
+  doc.querySelector("textarea")!.value="             "
+  await submit()
+  assert.match(doc.querySelector("[role=alert]")!.textContent,/10-დან/)
+  await click(edit)
+  assert.equal(calls.length,before)
+  assert.equal(doc.querySelector("form textarea"),null)
+  await click(edit)
+  const statement="სახელოსნო თებერვალში იხსნება."
+  doc.querySelector("textarea")!.value=statement
+  view.strategy={...view.strategy,revision:2,id:"revised",status:"queued",objective:"",
+    clarification:{statement,receivedAt:"2026-12-21T10:00:00Z",previous:{revision:1,objective:"ძველი მიზანი",rationale:""}}}
+  view.token="s4-queued"
+  await submit()
+  assert.equal(check("revise","s4").get("comment"),statement)
+  assert.match(doc.body.textContent,/დაზუსტება მივიღეთ/)
+  assert.match(doc.body.textContent,/ძველი მიზანი/)
+  assert.equal(doc.querySelector("button[type=submit]"),null)
+  view.token="s4-review"
+  view.strategy={...view.strategy,status:"proposed",objective:"ახალი მიზანი",
+    advice:{revisionSummary:"ახალი გარემოება.",spend:"საცდელი ხარჯი",reviewWhen:"მომავალ კვირას"}}
+  await act(async () => { for (const fn of [...timers]) { timers.delete(fn); fn() } })
+  check("read")
+  assert.match(doc.body.textContent.replace(/\s+/g," "),/ახალი გარემოება.*ახალი მიზანი.*სახელოსნო თებერვალში იხსნება.*წინა შეთავაზება.*ძველი მიზანი/)
+  assert.equal(calls.filter(f=>f.get("action")==="studio.accept").length,0)
   view.strategy.status = "approved"
   view.token = "s5"
   await submit()
-  check("accept", "s4")
+  assert.equal(check("accept", "s4-review").has("comment"),false)
   doc.querySelector("textarea")!.value = "შერჩევა"
   view.plan = { id: "p", version: 1, status: "ready", objective: "კვირა", directions: ["ერთხელ"], error: null }
   view.token = "s6"
