@@ -5,5 +5,6 @@ export type OrderView={
   count:number; total:number; balance:number; lines:PlanLine[]; moves:PlanMove[]
   blocked:string[]; reused:number; quoted:string
   finished:number; units:number; spent:number
+  activity?:"waiting"|"images"|"movie"
   media:{postKey:string;slot:number;kind:"image"|"video";reference?:boolean;url:string}[]
 }

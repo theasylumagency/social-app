@@ -1,5 +1,5 @@
 import { advanceOrder } from "../src/infrastructure/postgres/order-queue"
-import { runVisualGeneration } from "../src/application/visuals/generate"
+import { runReelTick } from "../src/worker/reels"
 import { getVisualCreditBalance } from "../src/infrastructure/postgres/visual-credit-store"
 import sharp from "sharp"
 import { photoResponse } from "../src/infrastructure/postgres/editor-photos"
@@ -33,7 +33,8 @@ import { copyFixture, scheduleFixture } from "./weekly-posts-fixture"
 for(const rewind of [false,true])test((rewind?"independent rollback and re-run Â· ":"") + "paid cabinet studio requires explicit decisions from research to drafts, with checkout isolation and no publishing",
   { skip: !process.env.DATABASE_URL }, async t => {
   const original = { OPENAI_API_KEY: process.env.OPENAI_API_KEY, BILLING_MODE: process.env.BILLING_MODE,
-    SOCIAL_STUDIO_ENABLED: process.env.SOCIAL_STUDIO_ENABLED }
+    SOCIAL_STUDIO_ENABLED: process.env.SOCIAL_STUDIO_ENABLED, UNDA_REEL_OWNER_ID:process.env.UNDA_REEL_OWNER_ID,
+    GEMINI_API_KEY:process.env.GEMINI_API_KEY }
   t.after(() => {
     for (const [key, value] of Object.entries(original)) {
       if (value === undefined) delete process.env[key]
@@ -733,25 +734,40 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run Â
       assert.equal((await request("produce",input)).status,409)
       assert.deepEqual(await getVisualCreditBalance(pool,access),{remainingCredits:600,reservedCredits:9,availableCredits:591})
       const sample=await sharp({create:{width:1024,height:1280,channels:3,background:"#f7aa30"}}).webp().toBuffer()
+      // The deployed private worker has a different pilot owner than this
+      // customer. Neither a standalone operator nor another submission runs.
+      process.env.UNDA_REEL_OWNER_ID="v"
+      process.env.GEMINI_API_KEY="local-fixture"
+      process.env.OPENAI_API_KEY="local-fixture"
+      await pool.query(`INSERT INTO visual_generations(id,request_id,workspace_id,brand_id,request_fingerprint,prompt,
+        model,quality,aspect_ratio,request_kind,status,created_at,metadata)
+        VALUES ($1,$1,'other','foreign','ordinary','unrelated','mock','low','1:1','generate','pending',now()-interval '1 hour','{}'),
+          ($2,$2,'other','foreign','other','unrelated','mock','low','1:1','generate','pending',now(),$3)`,
+        [randomUUID(),randomUUID(),{orderId:randomUUID()}])
       let rendered=0
-      for(let i=0;i<7;i++){
-        await Promise.all([advanceOrder(pool),advanceOrder(pool)])
-        const jobs=await pool.query("SELECT id FROM visual_generations WHERE status='pending'")
-        assert.ok(jobs.rows.length<=2)
-        for(const row of jobs.rows){
-          const render=async()=>{
-            if(++rendered===4)throw Error("Unavailable")
-            return {content:sample,width:1024,height:1280,metadata:{},providerRequestId:null,providerAssetId:null,providerCostUsd:null}
-          }
-          await Promise.all([runVisualGeneration(pool,row.id,render),runVisualGeneration(pool,row.id,render)])
-        }
+      const render=async()=>{
+        if(++rendered===4)throw Error("Unavailable")
+        return {content:sample,width:1024,height:1280,metadata:{},providerRequestId:null,providerAssetId:null,providerCostUsd:null}
       }
-      assert.equal(rendered,9)
+      const tick=()=>runReelTick(pool,"v",{image:render})
+      await tick()
+      assert.equal(rendered,2)
+      // Simulate a process exit between dispatch and settlement. Resume the
+      // unstarted image, fail the expired paid lease without resubmitting.
+      await Promise.all([advanceOrder(pool),advanceOrder(pool)])
+      const jobs=(await pool.query("SELECT id FROM visual_generations WHERE workspace_id='w' AND status='pending'")).rows
+      assert.equal(jobs.length,2)
+      await pool.query(`UPDATE visual_generations SET started_at=now()-interval '11 minutes',
+        lease_token=$1,lease_until=now()-interval '1 minute' WHERE id=$2`,[randomUUID(),jobs[0].id])
+      for(let i=0;i<7;i++)await Promise.all([tick(),tick()])
+      assert.equal(rendered,8)
+      assert.equal((await pool.query("SELECT 1 FROM visual_generations WHERE workspace_id='other' AND status='pending' AND started_at IS NULL")).rowCount,2)
+      assert.equal((await pool.query("SELECT 1 FROM visual_generations WHERE workspace_id='w'")).rowCount,9)
       const outcome=await read()
-      assert.equal(outcome.editor?.order?.spent,8)
-      assert.equal(outcome.editor?.order?.media.length,8)
+      assert.equal(outcome.editor?.order?.spent,7)
+      assert.equal(outcome.editor?.order?.media.length,7)
       assert.equal(outcome.editor?.order?.state,"partial")
-      assert.deepEqual(await getVisualCreditBalance(pool,access),{remainingCredits:592,reservedCredits:0,availableCredits:592})
+      assert.deepEqual(await getVisualCreditBalance(pool,access),{remainingCredits:593,reservedCredits:0,availableCredits:593})
       assert.equal((await pool.query("SELECT 1 FROM reel_jobs")).rowCount,0)
     })
   })

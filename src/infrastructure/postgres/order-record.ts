@@ -71,5 +71,8 @@ export function projection(order:ProductionOrder):OrderView{
     const positions=j.targets.map(t=>Number(t.postKey.slice(1))).join(", ")
     return "პოსტი №" + positions + " · " + (j.type==="movie"?"ვიდეო ვერ მომზადდა.":"სურათი №"+(j.targets[0]!.slot+1)+" ვერ მომზადდა.")
   })
-  return {...order.estimate,quoted:"",state:order.state,blocked,finished,spent,media:media.sort((a,b)=>a.slot-b.slot)}
+  const activity:OrderView["activity"]=order.items.some(t=>t.type==="movie" && t.status==="active")?"movie"
+    :order.items.some(t=>t.type==="image" && t.status==="active")?"images":"waiting"
+  return {...order.estimate,quoted:"",state:order.state,blocked,finished,spent,media:media.sort((a,b)=>a.slot-b.slot),
+    ...(order.state==="working"?{activity}:{})}
 }

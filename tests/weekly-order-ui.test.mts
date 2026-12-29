@@ -115,6 +115,14 @@ test("the weekly quote replaces both approval paths, keeps the editor and never 
   assert.equal(doc.querySelector(reopen),null)
   assert.equal(timers.size,1)
   assert.match(doc.querySelector(".wo-progress")!.textContent,/პოსტები მზადდება/)
+  assert.match(doc.querySelector(".wo-progress")!.textContent,/2 პოსტისთვის 4 მასალას ვამზადებთ.*რიგშია/)
+  assert.match(doc.querySelector(".wo-link")!.textContent,/მასალები · 0 \/ 4/)
+  order.activity="images"
+  await refresh()
+  assert.match(doc.querySelector(".wo-progress")!.textContent,/სურათებზე ვმუშაობთ/)
+  order.activity="movie"
+  await refresh()
+  assert.match(doc.querySelector(".wo-progress")!.textContent,/ვიდეოზე ვმუშაობთ/)
   assert.deepEqual(Array.from(doc.querySelectorAll(".op-calendar time"),node=>node.getAttribute("datetime")),["2026-12-31","2027-01-02"])
   order.state="partial";order.finished=4;order.spent=22
   order.media=[

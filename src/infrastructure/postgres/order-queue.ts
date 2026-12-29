@@ -24,6 +24,14 @@ async function collect({c,order,owner,brand,workspace}:Context) {
   const active=order.items.filter(item=>item.status==="active")
   if(!active.length)return
   const ids=active.map(item=>item.job)
+  // The private worker does not run the general visual queue's expiry sweep.
+  // Release only this order's abandoned leases. Never requeue a paid call.
+  const images=active.filter(item=>item.type==="image").map(item=>item.job)
+  if(images.length)await c.query(`UPDATE visual_generations SET status='failed',completed_at=now(),
+      lease_token=NULL,lease_until=NULL,error_message='გენერაცია შეწყდა. კრედიტი არ ჩამოჭრილა.'
+    WHERE id=ANY($1::uuid[]) AND brand_id=$2 AND workspace_id=$3 AND metadata->>'orderId'=$4
+      AND status='pending' AND (lease_until<now() OR (started_at IS NULL AND created_at<now()-interval '30 minutes'))`,
+    [images,brand,workspace,order.id])
   if(order.activeMovie)await c.query(`UPDATE reel_jobs SET state='unknown',updated_at=now()
     WHERE id=$1 AND owner_id=$2 AND brand_id=$3 AND profile->>'studioOrder'='true'
     AND state IN ('directing','rendering') AND updated_at<now()-interval '30 minutes'`,
@@ -91,9 +99,19 @@ async function movie(ctx:Context,start:MovieStart) {
   }
 }
 
-// Choose a workspace before locking the order. Image and movie completions
-// never share a long-running transaction or a provider credential.
 export async function advanceOrder(pool:Pool,startMovie?:MovieStart) {
+  return (await advance(pool,startMovie,!startMovie))?.dispatch
+}
+
+// One private worker handles both media types on the closed-beta host. Select
+// one order per tick, preferring a ready film before its next pair of images.
+export function advanceStudioMedia(pool:Pool,startMovie:MovieStart) {
+  return advance(pool,startMovie,true)
+}
+
+// Choose a workspace before locking the order. No transaction stays open
+// across a provider call, including when resuming an unclaimed image.
+async function advance(pool:Pool,startMovie:MovieStart|undefined,allowImages:boolean) {
   const c=await pool.connect()
   try{
     await c.query("BEGIN")
@@ -102,7 +120,7 @@ export async function advanceOrder(pool:Pool,startMovie?:MovieStart) {
       FROM weekly_planning_events e JOIN weekly_planning_runs r ON r.id=e.run_id
       WHERE e.kind='studio-order' AND e.payload->>'state'='working'
         AND (NOT $1::boolean OR e.payload->'items' @> '[{"type":"movie","status":"waiting"}]'::jsonb OR e.payload?'activeMovie')
-      ORDER BY coalesce((e.payload->>'checkedAt')::timestamptz,e.created_at),e.id LIMIT 1`,[!!startMovie])
+      ORDER BY coalesce((e.payload->>'checkedAt')::timestamptz,e.created_at),e.id LIMIT 1`,[!allowImages])
     const row=picked.rows[0]
     if(!row){await c.query("COMMIT");return}
     const {owner,brand,workspace,run}=row
@@ -130,16 +148,26 @@ export async function advanceOrder(pool:Pool,startMovie?:MovieStart) {
       fingerprint([posts.payload.outline,posts.payload.copies,await listPostAssets(c,owner,run)])===order.revision &&
       await withinStudio(owner,brand,()=>validWeeklyChannels(c,owner,run,order.channels))
     let dispatch
+    let images:string[]=[]
     if(!eligible){
       for(const j of order.items)if(j.status==="waiting")stop(j)
     }else{
       for(const item of order.items)if(item.status==="waiting" && item.holds.reduce((n,h)=>n+h.credits,0)!==cost(item))
         stop(item)
       if(startMovie)dispatch=await movie(ctx,startMovie)
-      else {
+      if(!dispatch && !order.activeMovie && allowImages){
         const active=order.items.filter(t=>t.type==="image" && t.status==="active").length
         const next=order.items.filter(t=>t.type==="image" && t.status==="waiting").slice(0,Math.max(0,2-active))
         for(const item of next)if(item.type==="image")await image(ctx,item)
+        if(startMovie){
+          // Only return jobs authorized by this exact still-current order.
+          // runVisualGeneration atomically claims before any model request.
+          const ids=order.items.filter(t=>t.type==="image" && t.status==="active").map(t=>t.job)
+          if(ids.length)images=(await c.query<{id:string}>(`SELECT id FROM visual_generations
+              WHERE id=ANY($1::uuid[]) AND request_id=id AND brand_id=$2 AND workspace_id=$3
+              AND metadata->>'orderId'=$4 AND status='pending' AND started_at IS NULL
+              ORDER BY created_at,id LIMIT 2`,[ids,brand,workspace,order.id])).rows.map(row=>row.id)
+        }
         if(order.items.some(t=>t.type==="movie" && t.status==="waiting") &&
            !(await c.query("SELECT 1 FROM reel_worker WHERE last_seen>now()-interval '5 minutes' LIMIT 1")).rowCount)
           for(const t of order.items)if(t.type==="movie" && t.status==="waiting")stop(t)
@@ -148,7 +176,7 @@ export async function advanceOrder(pool:Pool,startMovie?:MovieStart) {
     order.checkedAt=new Date().toISOString()
     await saveOrder(c,run,order)
     await c.query("COMMIT")
-    return dispatch
+    return {dispatch,images}
   }catch(error){
     await c.query("ROLLBACK")
     throw error

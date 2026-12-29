@@ -17,7 +17,7 @@ export function OrderLink() {
   if(!controls || !order)return null
   const label=order.state==="quote"
     ? order.blocked.length ? "რა დარჩა მოსამზადებელი" : "მომზადების ღირებულება · "+order.total+" კრედიტი"
-    : order.state==="working" ? "მზადდება · "+order.finished+" / "+order.units : "შედეგის ნახვა"
+    : order.state==="working" ? "მასალები · "+order.finished+" / "+order.units : "შედეგის ნახვა"
   const id=controls.prefix+"-order"
   return <button type="button" className="cab-tool wo-link" aria-controls={id}
     onClick={()=>visit(id)}>{label} ↓</button>
@@ -61,8 +61,11 @@ function ProductionProgress({order}:{order:OrderView}) {
   return <>
     <div className="wo-progress" aria-live="polite">
       <h3>{orderStep[state]}</h3>
+      {state==="working" && <p>{order.count} პოსტისთვის {units} მასალას ვამზადებთ.{" "}
+        {order.activity==="movie"?"ახლა ვიდეოზე ვმუშაობთ.":order.activity==="images"?"ახლა სურათებზე ვმუშაობთ.":
+          "შეკვეთა რიგშია. ხელახლა გაგზავნა საჭირო არ არის."}</p>}
       {units>0 && <div>
-        <progress value={finished} max={units} aria-label="დასრულებული სამუშაო"/>
+        <progress value={finished} max={units} aria-label="დამუშავებული მასალები"/>
         <span>{finished} / {units}</span>
       </div>}
       <p>ჩამოიჭრა {spent} კრედიტი{state==="working"?" · შეთანხმებული ხარჯი "+total+" კრედიტია":""}.</p>

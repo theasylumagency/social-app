@@ -1,0 +1,7 @@
+src/app/cabinet/weekly-order.tsx
+src/infrastructure/postgres/order-queue.ts
+src/infrastructure/postgres/order-record.ts
+src/lib/brand/production-order.ts
+src/worker/reels.ts
+tests/cabinet-studio.integration.test.mts
+tests/weekly-order-ui.test.mts

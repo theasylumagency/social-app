@@ -1,4 +1,6 @@
-import { advanceOrder } from "../infrastructure/postgres/order-queue"
+import { advanceStudioMedia } from "../infrastructure/postgres/order-queue"
+import { runVisualGeneration } from "../application/visuals/generate"
+import { assertVisualEnabled, readVisualPolicy } from "../application/visuals/policy"
 import { startOrderMovie,runOrderMovie } from "../infrastructure/postgres/order-movie"
 import { automaticVideoAllowed } from "../infrastructure/postgres/weekly-video-store"
 import type { Pool,PoolClient } from "pg"
@@ -9,7 +11,7 @@ import { renderOmni,OmniError,omniModel,type OmniMeter } from "../infrastructure
 import { observerModel,observeOmni } from "../infrastructure/omni/observe"
 import { readMovie,reelAccess,reelPhoto,reelTransaction,type Profile } from "../infrastructure/postgres/reel-store"
 
-type Deps={reason?:BrandReasoner;render?:typeof renderOmni;observe?:typeof observeOmni}
+type Deps={reason?:BrandReasoner;render?:typeof renderOmni;observe?:typeof observeOmni;image?:Parameters<typeof runVisualGeneration>[2]}
 type Job={
   id:string;owner_id:string;brand_id:string;concept:string;goal:string;profile:Profile & { weeklySource?:boolean };photo_id:string|null;photo_id_2:string|null;photo_id_3:string|null;reference_jpeg:Buffer|null
   state:"directing"|"rendering"|"ready";direction:ReelDirection;omni_prompt:string
@@ -98,11 +100,20 @@ async function inspect(pool:Pool,j:Job,deps:Deps) {
 }
 
 export async function runReelTick(pool:Pool,owner:string,deps:Deps={}):Promise<boolean>{
-  if(!Object.keys(deps).length && process.env.UNDA_REEL_OWNER_ID===owner && process.env.GEMINI_API_KEY && process.env.BILLING_MODE==="flitt-sandbox"){
+  if((!Object.keys(deps).length || deps.image) && process.env.UNDA_REEL_OWNER_ID===owner && process.env.GEMINI_API_KEY && process.env.BILLING_MODE==="flitt-sandbox"){
     try{
-      const next=await advanceOrder(pool,startOrderMovie)
-      if(next){await runOrderMovie(pool,next.owner,next.brand,next.jobId);return true}
-    }catch{ console.error("Studio film dispatch deferred") }
+      assertVisualEnabled(readVisualPolicy(),process.env.OPENAI_API_KEY)
+      const next=await advanceStudioMedia(pool,startOrderMovie)
+      const film=next?.dispatch
+      if(film){await runOrderMovie(pool,film.owner,film.brand,film.jobId,deps);return true}
+      if(next?.images.length){
+        // Heartbeats and private uploads have independent clocks. Await the
+        // complete pair here so the next tick cannot overlap provider work.
+        const jobs=await Promise.allSettled(next.images.map(id=>runVisualGeneration(pool,id,deps.image)))
+        if(jobs.some(job=>job.status==="rejected"))console.error("Studio image settlement deferred")
+        return true
+      }
+    }catch{ console.error("Studio media dispatch deferred") }
   }
   const j=await claim(pool,owner)
   if(!j)return false
