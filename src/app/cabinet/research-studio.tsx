@@ -13,7 +13,7 @@ import { isWeek, weekLabel } from "../../application/dashboard/model"
 import type { StrategyExcerpt, StudioSnapshot } from "../../lib/brand/studio-model"
 
 type Props = StudioContext & { video?:boolean; inline?: boolean; tab: "brand" | "strategy" | "week" | "content"; enabled: boolean }
-type Command = "write" | "approve" | "read" | "start" | "confirm" | "strategy" | "accept" | "talk" | "week" | "posts" | "retry" | "retry-held"
+type Command = "editor-texts" | "write" | "approve" | "read" | "start" | "confirm" | "strategy" | "accept" | "talk" | "week" | "posts" | "retry" | "retry-held"
 type Change = Exclude<Command, "read" | "talk">
 type ActionName = Command | "restore" | "undo" | EditorCommand
 const titles = {
@@ -23,7 +23,7 @@ const titles = {
   content: "კვირის პოსტების მონახაზები",
 }
 const buttons: Record<Change, string> = {
-  write:"ტექსტების მომზადება", approve:"გეგმისა და ტექსტების დამტკიცება",
+  "editor-texts":"ტექსტების დამტკიცება", write:"ტექსტების მომზადება", approve:"გეგმისა და ტექსტების დამტკიცება",
   start: "ბრენდის კვლევის დაწყება", confirm: "კვლევას ვადასტურებ", strategy: "სტრატეგიის მომზადება",
   accept: "ვეთანხმები სტრატეგიას", week: "კვირის დაგეგმვა", posts: "პოსტების მონახაზების მომზადება",
   retry: "ხელახლა ცდა", "retry-held": "მხოლოდ გადადებული ჩანაფიქრების ხელახლა მომზადება",
@@ -40,7 +40,9 @@ const states: Record<string, string> = {
 const waiting = (value?: string) => value === "queued" || value === "running"
 
 function nextAction({ study, channelStudy, strategy, plan, posts, editor }: StudioSnapshot): Change | null {
-  if(editor?.turns.some(t=>t.action==="apply" || t.status==="pending"))return null
+  const materialReview=editor?.turns.some(t=>t.action==="apply" && t.material)
+  if(editor?.turns.some(t=>t.status==="pending" || (t.action==="apply" && !t.material)))return null
+  if(materialReview && !(editor?.stage==="copy" && posts?.status==="ready"))return null
   const existing = [study, channelStudy, strategy, plan, posts]
   if (existing.some(item => waiting(item?.status))) return null
   if (existing.some(item => item?.status === "failed")) return "retry"
@@ -54,7 +56,10 @@ function nextAction({ study, channelStudy, strategy, plan, posts, editor }: Stud
   if (!plan) return posts ? null : "week"
   if(posts?.status==="review")return posts.presentation || posts.items.length ? "write" : null
   if(posts?.status==="ready" && !posts.approved && posts.items.length && !posts.tasks.length && !posts.held &&
-    !editor?.requests.length && !editor?.internalCount && !editor?.blocked)return "approve"
+    !materialReview && !editor?.requests.length && !editor?.internalCount && !editor?.blocked)return "approve"
+  if(posts?.status==="ready" && !posts.approved && posts.items.length && !posts.held &&
+    editor?.stage==="copy" && editor.writable && editor.texts && editor.texts.available>0)return "editor-texts"
+  if(materialReview)return null
   if (posts?.status === "ready" && posts.held?.canRetry && posts.held.items.length) return "retry-held"
   return !posts && ["ready", "approved"].includes(plan.status) ? "posts" : null
 }
@@ -175,7 +180,8 @@ function StepResults({ view, tab, ctx, disabled }: { view: StudioSnapshot; tab: 
     const failed = item.status === "failed"
     const status = step==="posts" && view.posts?.approved ? "დამტკიცებულია"
       : step==="posts" && view.posts?.status==="ready" && view.editor && !view.posts.held
-        ? view.editor.requests.length ? "საჭიროა შენი პასუხი" : "ტექსტები განსახილველად"
+        ? view.editor.texts?.approved && view.editor.texts.approved===view.editor.texts.total ? "ტექსტები დამტკიცებულია"
+        : view.editor.requests.some(r=>!r.photo?.turnId) ? "რედაქტორის შეკითხვა" : "ტექსტები განსახილველად"
       : step === "posts" && view.posts?.held
       ? view.posts.items.length ? "ნაწილობრივ მზადაა" : "გადადებულია"
       : states[item.status] ?? "გადასახედი"
@@ -278,7 +284,7 @@ function Action({ cmd, view, disabled, send }: {
     event.preventDefault()
     if (!disabled) send(cmd,new FormData(event.currentTarget))
   }
-  return <form onSubmit={submit}>
+  return <form className={cmd==="editor-texts"?"we-approval":undefined} onSubmit={submit}>
     <fieldset disabled={disabled}>
       {cmd === "start" && <>
         <label>პოსტების ენა<select name="language" defaultValue="ka">
@@ -312,6 +318,11 @@ function Action({ cmd, view, disabled, send }: {
       </label>}
       {cmd === "posts" && <p>რედაქტორი მოამზადებს ბრიფს. კრეატიული დირექტორი და არხების სპეციალისტები შეარჩევენ იდეებს. ტექსტების მომზადებამდე განრიგს ერთად გადავხედავთ.</p>}
       {cmd==="write"&&<p>არხების სპეციალისტები ცალ-ცალკე დაწერენ ტექსტებს და მოამზადებენ დავალებებს ფოტოგრაფის, ილუსტრატორის ან ვიდეოგუნდისთვის.</p>}
+      {cmd==="editor-texts" && view.editor?.texts && <div className="we-signoff">
+        <input type="hidden" name="approved" value="yes"/>
+        <strong>შეგიძლია დაამტკიცო {view.editor.texts.available} პოსტის ტექსტი.</strong>
+        <p>ფოტოები და ვიდეოები ცალკე განიხილება. ამ ღილაკით წარმოება და გამოქვეყნება არ დაიწყება.</p>
+      </div>}
       {cmd==="approve"&&<label><input type="checkbox" required name="approved" value="yes"/> გავეცანი განრიგსა და ტექსტებს. დამტკიცების შემდეგ ამ ვერსიის გაუქმება აქედან აღარ შემეძლება. ვიდეოს შექმნა და გამოქვეყნება ცალკე დასტურდება.</label>}
       {cmd === "retry-held" && <p>ხელახლა მომზადება AI-ის დამატებით გამოყენებას მოითხოვს და შეიძლება ხარჯი გამოიწვიოს. მომზადებული პოსტები უცვლელი დარჩება.</p>}
       <button className="cab-button" type="submit" disabled={disabled}>{buttons[cmd]}</button>
@@ -325,25 +336,29 @@ function Session(ctx: Props) {
   const { brandId, tab, enabled, inline, brandName, video }=ctx
   const [view, setView] = useState<StudioSnapshot | null>(null)
   const [pending, setPending] = useState<ActionName | null>("read")
-  const [error, setError] = useState<{message:string;talk:boolean;editor:boolean}|null>(null)
+  const [error, setError] = useState<{message:string;talk:boolean;editor:boolean;action:ActionName}|null>(null)
+  const [photoId,setPhotoId]=useState("")
   const active = useRef<AbortController | null>(null)
   const stageAnchor = useRef<HTMLDivElement>(null)
+  const editorPrefix=useId()
   const follow = useRef<"posts"|"plan"|null>(null)
   const request = useCallback(async (cmd: ActionName, fields = new FormData()) => {
     if (active.current || (cmd !== "read" && !enabled)) return
     const controller = new AbortController()
     active.current = controller
     setPending(cmd); setError(null)
-    const fail=(message:string)=>setError({message,talk:cmd==="talk",editor:cmd.startsWith("editor") })
+    if(cmd==="editor-material")setPhotoId(String(fields.get("requestId") ?? ""))
+    const fail=(message:string)=>setError({message,talk:cmd==="talk",editor:cmd.startsWith("editor"),action:cmd})
     fields.set("action", "studio." + cmd)
     fields.set("id", brandId)
-    const timeout = setTimeout(() => controller.abort(), 45_000)
+    const timeout = setTimeout(() => controller.abort(), cmd==="editor-material" ? 90_000 : 45_000)
     try {
       const response = await fetch("/cabinet/brand", { method: "POST", body: fields, cache: "no-store", signal: controller.signal })
       const data = await response.json().catch(() => null)
       if (active.current !== controller) return
       if (!response.ok) {
-        const fallback = response.status === 409 ? "მონაცემები შეიცვალა. ჯერ განაახლე შედეგი." :
+        const fallback = response.status === 413 && cmd==="editor-material" ? "ფოტოები ზედმეტად დიდია. შეამცირე მათი ჯამური ზომა და სცადე ხელახლა." :
+          response.status === 409 ? "მონაცემები შეიცვალა. ჯერ განაახლე შედეგი." :
           response.status === 403 ? "შეამოწმე ბრენდი და გამოწერის სტატუსი." : "მოთხოვნა ვერ შესრულდა."
         fail(typeof data?.message === "string" && /[ა-ჰ]/u.test(data.message) ? data.message : fallback)
         return
@@ -451,8 +466,11 @@ function Session(ctx: Props) {
     {working==="study"&&view?.study&&!error&&<ProgressView study={view.study} brandName={brandName||"ბრენდი"} previous={view.previousResearch}/>}
     {!choosing && view?.study?.progress&&view.study.status==="failed"&&<ResearchProgress study={view.study}/>}
     {!choosing && view && <EditorContext.Provider key={view.plan?.id} value={view.editor ? {
-      desk:view.editor,brand:brandId,disabled:blocked || !!working || !enabled,approved:!!view.posts?.approved,
+      desk:view.editor,prefix:editorPrefix,brand:brandId,disabled:blocked || !!working || !enabled,approved:!!view.posts?.approved,
       problem:error && (error.editor || editing) ? error.message : undefined,
+      sendingPhoto:pending==="editor-material"?photoId:undefined,
+      failedPhoto:error?.action==="editor-material"?photoId:undefined,
+      sendingTexts:pending==="editor-texts",failedTexts:error?.action==="editor-texts",
       refresh:()=>void request("read"),
       send:(action,fields)=>{
         fields.set("expected",view.token)

@@ -123,6 +123,83 @@ test("weekly dialogue follows the shown post after sorting, separates copy from 
   assert.match(doc.querySelector(".op-copy-detail")!.textContent,/სცენა.*ეკრანზე გამოსატანი ტექსტი.*წარწერა/)
   assert.match(doc.querySelector(".op-day:last-child")!.textContent,/ბარათი 1.*პირველი.*სახელოსნო.*სილუეტი/)
   assert.match(doc.querySelector(first)!.textContent,/გთხოვ შეცვალე/)
+  // One choice for shared media, always reachable from either post.
+  const photo={id:"req",website:true,illustration:true}
+  editor.requests=[{text:"საერთო კადრი\nგვჭირდება ფოტო.",postKeys:["p1","p2"],photo}]
+  editor.texts={total:2,approved:0,available:2,waiting:2,approvedKeys:[],availableKeys:["p1","p2"]}
+  await refresh()
+  assert.equal(doc.querySelectorAll(".we-requests").length,1)
+  assert.equal(doc.querySelectorAll(".we-marker").length,2)
+  assert.equal(doc.querySelectorAll('.op-signoff[data-phase="ready"]').length,2)
+  await click(".we-next button:first-child")
+  assert.equal(doc.activeElement,doc.querySelector(".we-requests"))
+  await click(".we-marker")
+  assert.equal(doc.activeElement,doc.querySelector(".we-requests"))
+  assert.equal(doc.querySelector(main)?.textContent,"ტექსტების დამტკიცება")
+  const options=".we-requests .we-choices button"
+  const answer:EditorTurn={id:"photo-turn",stage:"copy",question:"ფოტოები არ მაქვს",status:"done",reply:"ვიპოვე ერთი ვარიანტი.",
+    material:{requestId:"req",postKeys:["p1","p2"],mode:"unavailable",uploaded:0,
+      sources:[{label:"ნიმუში",page:"https://example.org/p"},{label:"არასანდო",page:"javascript:alert(1)"}]}}
+  editor.turns.push(answer)
+  editor.requests[0]!.photo!.turnId=answer.id
+  await click(options+":last-child")
+  assert.deepEqual([...calls.at(-1)!.entries()].sort(),[["action","studio.editor-material"],["expected","t4"],
+    ["id","brand"],["mode","unavailable"],["requestId","req"]])
+  assert.match(doc.querySelector(".we-answered")!.textContent,/ვიპოვე ერთი ვარიანტი/)
+  assert.equal(doc.querySelectorAll(".we-answer a").length,1)
+  assert.equal(doc.querySelector(".we-answer a")?.getAttribute("href"),"https://example.org/p")
+  assert.ok(!doc.querySelector(".we-answered details[open]"))
+  await click(".we-answered summary")
+  await click(options+":nth-child(2)")
+  assert.equal(calls.at(-1)?.get("mode"),"website")
+  await click(options+":nth-child(3)")
+  assert.equal(calls.at(-1)?.get("mode"),"illustration")
+  await click(options+":first-child")
+  const file=doc.querySelector<HTMLInputElement>(".we-upload input[type=file]")!
+  const chooseFiles=async(files:File[])=>act(async()=>{
+    Object.defineProperty(file,"files",{value:files,configurable:true})
+    file.dispatchEvent(new win.Event("change",{bubbles:true}))
+  })
+  const upload=".we-upload .cab-button"
+  const jpg=new win.File(["a"],"a.jpg",{type:"image/jpeg"})
+  await chooseFiles(Array(7).fill(jpg))
+  assert.match(doc.querySelector(".we-upload [role=alert]")!.textContent,/6 ფოტო/)
+  await chooseFiles([new win.File([new Uint8Array(8*1024*1024)],"b.png",{type:"image/png"}),jpg])
+  assert.match(doc.querySelector(".we-upload [role=alert]")!.textContent,/8 მბ/)
+  await chooseFiles([jpg,jpg])
+  const consent=doc.querySelectorAll<HTMLInputElement>(".we-upload input[type=checkbox]")
+  assert.equal(consent.length,2)
+  assert.ok(doc.querySelector(upload+"[disabled]"))
+  await act(async()=>{consent[0]!.click()})
+  assert.ok(doc.querySelector(upload+"[disabled]"))
+  await act(async()=>{consent[1]!.click()})
+  assert.ok(!doc.querySelector(upload+"[disabled]"))
+  await click(upload)
+  const sent=calls.at(-1)!
+  assert.equal(sent.get("action"),"studio.editor-material")
+  assert.equal(sent.get("mode"),"upload")
+  assert.equal(sent.get("rights"),"yes")
+  assert.equal(sent.get("analysis"),"yes")
+  assert.equal(sent.getAll("photo").length,2)
+  answer.action="apply"
+  answer.material!.postKeys=["p2"]
+  editor.texts={total:2,approved:0,available:1,waiting:2,approvedKeys:[],availableKeys:["p1"]}
+  await refresh()
+  assert.equal(doc.querySelectorAll('.op-signoff[data-phase="waiting"]').length,1)
+  assert.equal(doc.querySelector(".we-requests .we-choices"),null)
+  assert.match(doc.querySelector(".we-signoff")!.textContent,/1 პოსტის/)
+  delete answer.action
+  editor.texts={total:2,approved:2,available:0,waiting:2,approvedKeys:["p1","p2"],availableKeys:[]}
+  photo.website=photo.illustration=false
+  await click(main)
+  assert.equal(calls.at(-1)?.get("action"),"studio.editor-texts")
+  assert.equal(calls.at(-1)?.get("approved"),"yes")
+  assert.equal(doc.querySelector(main),null)
+  assert.match(doc.querySelector(".we-next")!.textContent,/ყველა ტექსტი დამტკიცებულია.*2 პოსტისთვის/)
+  assert.equal(doc.querySelectorAll(options).length,2)
+  assert.equal(doc.querySelectorAll('.op-signoff[data-phase="approved"]').length,2)
+  editor.turns.pop()
+  delete editor.texts
   editor.requests=[]
   view.posts.tasks=[]
   await refresh()

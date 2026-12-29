@@ -1,3 +1,5 @@
+import sharp from "sharp"
+import { photoResponse } from "../src/infrastructure/postgres/editor-photos"
 import { sourcePresentation } from "../src/blueprints/social/brand-discovery/presentation"
 import { channelReasoner, connectedFixture } from "./channel-study-fixture"
 import { researchChannels, runChannelStudy } from "../src/infrastructure/postgres/channel-study"
@@ -409,6 +411,7 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run �
   const payload = { ...batch.batch.payload, outline: scheduleFixture(),
     copies: { p1: copyFixture(), p2: copyFixture(), p3: copyFixture() }, review: { summary: "შემოწმდა", issues: [] } }
   if(rewind){
+    payload.outline.posts[1]!.visual.source="client_original"
     payload.copies.p2.variants=payload.copies.p2.variants.slice(0,1)
     payload.outline.posts[1]!.channels=payload.outline.posts[1]!.channels.slice(0,1)
   }
@@ -462,7 +465,71 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run �
     const restored=await advance("editor-restore",changed,{turnId:turn.id})
     assert.deepEqual(await raw(),beforeDraft)
     assert.equal(restored.editor!.turns.at(-1)?.restored,true)
-    const back=await advance("undo",restored,{undo:"copy"})
+    const requestId=restored.editor!.requests.find(r=>r.postKeys.includes("p2") && r.photo)!.photo!.id
+    const no={mode:"unavailable",requestId}
+    assert.equal((await request("editor-material",{...no,requestId:"obsolete",expected:restored.token})).status,409)
+    assert.equal((await request("editor-material",{...no,expected:restored.token},"b")).status,409)
+    assert.equal((await request("editor-material",{...no,expected:restored.token},"a","v")).status,403)
+    const sent=await advance("editor-material",restored,no)
+    assert.equal(sent.editor?.turns.at(-1)?.question,"ფოტოები არ გვაქვს.")
+    assert.deepEqual(sent.editor?.turns.at(-1)?.material?.postKeys,["p2"])
+    assert.equal((await request("editor-material",{...no,expected:restored.token})).status,409)
+    const simulateMaterial=()=>withinStudio("u","a",()=>runWeeklyEditor(pool,"u",runId,reason([{...answer,mediaPlan:"original"}]),
+      async(_pool,_run,_id,material,req)=>({
+        mode:material.mode,postKeys:material.postKeys,text:req.text,website:true,uploaded:0,
+        images:[{page:"https://example.com/p/item",label:"საერთო ხედი"}],observation:"ფირფიტა არ ჩანს."
+      })))
+    await simulateMaterial()
+    const considered=await read()
+    const latest=considered.editor!.turns.at(-1)!
+    assert.equal(latest.status,"done")
+    assert.equal(considered.editor!.requests.find(r=>r.photo?.id===requestId)?.photo?.turnId,latest.id)
+    assert.equal(latest.material?.sources?.[0]?.label,"საერთო ხედი")
+    assert.deepEqual(await raw(),beforeDraft)
+    assert.equal((await request("editor-texts",{expected:considered.token})).status,409)
+    const acceptedCopy=await advance("editor-texts",considered,{approved:"yes"})
+    assert.equal(acceptedCopy.editor?.texts?.approved,3)
+    assert.equal(acceptedCopy.editor?.texts?.waiting,1)
+    assert.equal(acceptedCopy.editor?.texts?.available,0)
+    assert.equal(acceptedCopy.posts?.approved,false)
+    assert.equal(acceptedCopy.plan?.status,"ready")
+    assert.equal((await request("editor-texts",{expected:considered.token,approved:"yes"})).status,409)
+    assert.equal((await request("approve",{expected:acceptedCopy.token,approved:"yes"})).status,409)
+    const image=await sharp({create:{width:100,height:144,channels:3,background:"#faed12"}}).png().toBuffer()
+    const upload=new FormData()
+    for(const [k,v] of Object.entries({action:"studio.editor-material",mode:"upload",requestId,id:"a",expected:acceptedCopy.token}))
+      upload.set(k,v)
+    upload.set("photo",new Blob([new Uint8Array(image)],{type:"image/png"}),"private-name.png")
+    const sendImage=()=>cabinetStudio(pool,"u",upload,()=>{})
+    assert.equal((await sendImage()).status,422)
+    upload.set("rights","yes")
+    assert.equal((await sendImage()).status,422)
+    upload.set("analysis","yes")
+    const uploaded=await snapshot(await sendImage())
+    const photo=uploaded.editor?.turns.at(-1)?.material
+    assert.equal(photo?.uploaded,1)
+    assert.doesNotMatch(JSON.stringify(uploaded),/private-name|iVBORw0/)
+    const params=new URL(photo!.thumbnails![0]!,"https://example.com").searchParams
+    assert.equal((await photoResponse(pool,"v",params)).status,404)
+    const originalPhoto=await photoResponse(pool,"u",params)
+    assert.equal(originalPhoto.status,200)
+    assert.equal(originalPhoto.headers.get("content-type"),"image/jpeg")
+    let seen=false
+    await withinStudio("u","a",()=>runWeeklyEditor(pool,"u",runId,async<T,>(call:BrandModelCall)=>{
+      if(call.step==="material_review"){
+        seen=!!call.materialJpeg
+        return {observation:"ერთი ფერის ფონია."} as T
+      }
+      assert.match(JSON.stringify(call.input),/ერთი ფერის ფონია/)
+      return {...answer,mediaPlan:"original"} as T
+    }))
+    assert.ok(seen)
+    const response=await read()
+    assert.equal(response.editor?.turns.at(-1)?.status,"done")
+    assert.equal(response.editor?.texts?.waiting,1)
+    assert.deepEqual(await raw(),beforeDraft)
+    const back=await advance("undo",response,{undo:"copy"})
+    assert.equal((await photoResponse(pool,"u",params)).status,404)
     assert.deepEqual(back.editor?.turns,[])
     assert.equal(back.posts?.status,"review")
     assert.equal(back.undo,"outline")
@@ -483,5 +550,5 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run �
   process.env.OPENAI_API_KEY = "test-only-studio-no-provider"
   assert.equal((await request("read")).status, 403)
   assert.equal((await request("start", start, "b")).status, 403)
-  assert.equal(dispatches, rewind ? 8 : 5)
+  assert.equal(dispatches, rewind ? 9 : 5)
 })

@@ -1430,3 +1430,24 @@ export async function inspectPublicPage(url: string): Promise<{ url: string; tex
   return { url: page.url, text: corpusDocument(page.html, page.url).text.slice(0, 12000), socialLinks: [...socialLinks].slice(0, 12),
     ...(samples ? { publicLanguages: samples } : {}) }
 }
+
+/** Reuse the catalog's DNS, origin, transaction, body and redirect checks.
+ * A redirect may normalize a trailing slash but cannot select another path.
+ * The caller's deadline covers the whole group of public page reads. */
+export async function inspectCatalogHtml(website: string, page: string, signal: AbortSignal,
+  dependencies: Pick<WebsiteDiscoveryDependencies, "fetchPage" | "resolveAddresses"> = {},
+): Promise<{ url: string; html: Buffer }> {
+  const root = normalizeWebsiteUrl(website)
+  const target = normalizeWebsiteUrl(page)
+  const read = dependencies.fetchPage ?? fetch
+  const result = await fetchHtmlPage(target, (input, init) => {
+    signal.throwIfAborted()
+    const current = new URL(String(input))
+    if (current.pathname.replace(/\/$/, "") !== target.pathname.replace(/\/$/, "") ||
+        current.search !== target.search || current.origin !== root.origin)
+      throw new WebsiteDiscoveryError("invalidUrl", "Unexpected catalog redirect")
+    return read(current, { ...init, credentials: "omit", cache: "no-store",
+      signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal })
+  }, dependencies.resolveAddresses ?? defaultResolveAddresses, root.origin)
+  return { url: result.url, html: result.html }
+}

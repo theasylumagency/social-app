@@ -1,3 +1,5 @@
+import { limitedBody } from "../../_server/limited-body"
+import { photoResponse } from "../../../infrastructure/postgres/editor-photos"
 import { materialRequest } from "./materials"
 import { getReels,postReels } from "./reels"
 import { cabinetStudio } from "../../../infrastructure/postgres/cabinet-studio-store"
@@ -25,6 +27,12 @@ import {GET as visualAsset} from "../../api/visuals/assets/route"
 import {POST as generate} from "../../api/visuals/generate/route"
 import {POST as attach} from "../../api/visuals/attach/route"
 export async function GET(request:Request){
+  const params=new URL(request.url).searchParams
+  if(params.has("editorPhoto")){
+    const session=await currentSession()
+    if(!session?.user.emailVerified)return new Response(null,{status:403})
+    return photoResponse(getDatabasePool(),session.user.id,params)
+  }
   if(new URL(request.url).searchParams.has("materials"))return materialRequest(request)
   if(new URL(request.url).searchParams.has("original")){
     const session=await currentSession()
@@ -53,7 +61,11 @@ export async function POST(request:Request){
   if(op==="attach")return attach(request)
   const auth=await authenticateAccountRequest(request)
   if(auth.error)return auth.error
-  const data=await request.formData()
+  let data:FormData
+  try{
+    const body=await limitedBody(request,8*1024*1024+65536)
+    data=await new Response(body,{headers:{"content-type":request.headers.get("content-type")??""}}).formData()
+  }catch{return Response.json({message:"შეამოწმე შევსებული ველები. ფოტოების საერთო ზომა 8 მბ-ს არ უნდა აღემატებოდეს."},{status:413})}
   const action=String(data.get("action"))
   if(action.startsWith("studio."))return cabinetStudio(getDatabasePool(),auth.session.user.id,data,after)
   if(action.startsWith("insights."))return cabinetInsights(getDatabasePool(),auth.session.user.id,data)

@@ -250,9 +250,9 @@
 /* Conversations stay next to the week or the specific channel placement. */
 .cab-rs .we-head { display:grid; gap:12px; margin-block:14px }
 .cab-rs .we-head:empty { display:none }
-.cab-rs .we-check,.cab-rs .we-requests {
+.cab-rs .we-requests {
   font-size:14px; padding:12px 17px; border-radius:12px; line-height:1.65;
-  color:var(--ink); background:var(--tint); max-width:82ch;
+  color:var(--ink); background:var(--tint); min-width:0;
 }
 .cab-rs .we-requests { border-inline-start:2px solid var(--gold) }
 .cab-rs .we-requests strong { color:var(--gold) }
@@ -280,3 +280,48 @@
 .cab-rs .we-preview p { margin-top:6px }
 .cab-rs .we-chat .rs-director-reply > button { justify-self:start }
 @media print { .cab-rs .we-chat { display:none } }
+
+/* A single request can supply multiple posts without separate approvals. */
+.cab-rs :is(.we-requests,.we-head .rs-talk-toggle) { scroll-margin-block-start:100px }
+.cab-rs .we-requests p { max-width:82ch; white-space:pre-line }
+.cab-rs .we-requests > small { display:block; margin-top:7px; color:var(--muted) }
+.cab-rs .we-requests:focus { outline:2px solid var(--gold); outline-offset:3px }
+.cab-rs .we-requests.we-answered { border-color:var(--green) }
+.cab-rs .we-requests.we-answered strong { color:var(--green) }
+.cab-rs .we-requests .we-answer { margin-block:9px }
+.cab-rs .we-choices {
+  display:flex; flex-wrap:wrap; align-items:stretch; gap:8px; margin-block:12px 8px;
+}
+.cab-rs .we-choices button,.cab-rs .we-marker {
+  display:inline-flex; align-items:center; justify-content:center; gap:8px; text-align:start;
+  min-height:42px; max-width:100%; white-space:normal; overflow-wrap:anywhere;
+  border:1px solid var(--line); background:var(--paper); color:var(--ink); border-radius:10px;
+  cursor:pointer; font-family:inherit; font-size:14px; font-weight:540; line-height:1.5;
+  padding:9px 14px; text-decoration:none;
+}
+.cab-rs :is(.we-choices button,.we-marker) svg { flex-shrink:0 }
+.cab-rs :is(.we-choices button,.we-marker):is(:hover:enabled,:focus-visible,[aria-expanded=true]) {
+  color:var(--green); border-color:var(--green); background:var(--accent-soft)
+}
+.cab-rs .we-requests :is(.we-upload,.we-choices) { min-width:0 }
+.cab-rs fieldset.we-upload {
+  border-top:1px solid var(--line); padding-top:13px; margin-top:12px; gap:10px;
+}
+.cab-rs .we-upload label { display:flex; gap:9px; max-width:78ch; align-items:flex-start; cursor:pointer }
+.cab-rs .we-upload label:first-child { flex-direction:column }
+.cab-rs .we-upload input[type="file"] { max-width:100%; font:inherit }
+.cab-rs .we-upload .cab-button { justify-self:start }
+.cab-rs .we-sources { display:flex; flex-wrap:wrap; align-items:baseline; gap:6px 18px; margin-top:9px }
+.cab-rs .we-sources a { color:var(--blue); text-decoration:underline; text-underline-offset:4px }
+.cab-rs .we-sources strong { flex-basis:100% }
+.cab-rs .we-next { display:grid; gap:9px; margin-block:20px 0; font-size:15px; line-height:1.65 }
+.cab-rs .we-next strong { color:var(--green); font-variant-numeric:tabular-nums }
+.cab-rs .we-next span { display:block; color:var(--muted) }
+.cab-rs .we-next .we-choices { margin-block:0 }
+.cab-rs form.we-approval { margin-top:0; padding:18px; border-radius:14px; background:var(--accent-soft); line-height:1.6 }
+.cab-rs .we-signoff p { margin:5px 0 0; max-width:76ch }
+@container presentation (max-width: 540px) {
+  .cab-rs .we-choices button,.cab-rs .we-upload .cab-button { width:100% }
+  .cab-rs .we-requests { padding-inline:13px }
+}
+@media print { .cab-rs :is(.we-choices,.we-marker,.we-upload) { display:none } }

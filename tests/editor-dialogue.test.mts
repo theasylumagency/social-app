@@ -123,3 +123,112 @@ test("week-wide assignment revises only selected copies, while the plan can hold
   assert.equal(plan.permanent,true)
   assert.equal(plan.payload,undefined)
 })
+
+async function photoFixture() {
+  const {run,batch}=await example()
+  const selections=batch.payload.editorial!.selections!
+  for(const [i,key] of ["p1","p2"].entries()){
+    const post=batch.payload.outline!.posts[i]!
+    const channel=i===0 ? "instagram":"facebook"
+    post.channels=[{channel,reason:"მყიდველის შეკითხვა"}]
+    batch.payload.copies[key]!.variants[0]!.channel=channel
+    post.creativeDirectionKey="c"+(i+1)
+    post.visual.source="client_original"
+    post.visual.kind="photo"
+    post.visual.producer="photographer"
+    selections[post.creativeDirectionKey]={...selections.c2!,producer:"photographer",sourceId:"instagram-1",share:"PRIVATE SHARED"}
+  }
+  const material={mode:"unavailable" as const,postKeys:["p1","p2"],text:"გთხოვ, გაგვიზიარე ამ ნივთის ფოტოები.",
+    website:true,images:[{label:"საერთო ხედი",page:"https://example.org/item"}],uploaded:0}
+  const req={history:[],question:"ფოტოები არ გვაქვს.",material}
+  const change={...edit,instruction:"მოამზადე შესავსები დამხმარე ბარათი.",mediaPlan:"illustration",
+    assignments:material.postKeys.map(postKey=>({postKey,fields:["visual"],brief:"აღწერისთვის გამოიყენე ცარიელი ველები."}))}
+  const drawing={visual:{preview:"შესავსები ბარათი.",description:"მარტივი სქემა ორი ველით.",frames:["სათაური და ორი ცარიელი ველი"]}}
+  const assessment={...pass,assessments:material.postKeys.map(postKey=>({postKey,scene:"educational",source:"independent",claims:"none"}))}
+  return {run,batch,material,req,change,drawing,assessment}
+}
+
+test("a shared missing photo allows one reviewed illustrative proposal covering only the requested placements",async()=>{
+  const {run,batch,req,change,drawing,assessment}=await photoFixture()
+  const original=structuredClone(batch)
+  const calls:BrandModelCall[]=[]
+  const decision=await consultWeeklyEditor(run,batch,req,model([change,drawing,drawing,assessment],calls))
+  assert.deepEqual(batch,original)
+  assert.equal(decision.permanent,false)
+  assert.equal(decision.preview?.length,2)
+  assert.deepEqual(decision.payload?.copies,batch.payload.copies)
+  assert.deepEqual(decision.payload?.review,batch.payload.review)
+  assert.deepEqual(decision.payload?.preparationEvidence,batch.payload.preparationEvidence)
+  assert.deepEqual(decision.payload?.outline?.posts[2],batch.payload.outline?.posts[2])
+  assert.equal(calls[0]!.step,"weekly_editor_dialogue")
+  assert.equal(calls[3]!.step,"weekly_editor_check")
+  for(const [i,post] of decision.payload!.outline!.posts.slice(0,2).entries()){
+    assert.equal(post.visual.kind,"graphic")
+    assert.equal(post.visual.producer,"illustrator")
+    assert.equal(post.visual.source,"illustrative")
+    assert.equal(post.format,batch.payload.outline?.posts[i]?.format)
+    assert.equal(post.visual.frames.length,batch.payload.outline?.posts[i]?.visual.frames.length)
+    assert.equal(decision.payload?.editorial?.selections?.[post.creativeDirectionKey!]?.share,change.instruction)
+  }
+  assert.doesNotMatch(JSON.stringify(calls[0]?.input),/შეფასების ნაბიჯი 3|PRIVATE SHARED/)
+  assert.doesNotMatch(JSON.stringify(calls[1]?.input),/example.org|ფოტოები არ გვაქვს/)
+  assert.match(JSON.stringify(calls[3]?.input),/შესავსები ბარათი/)
+})
+
+test("website and upload choices give context, not inspection or licence authority, and no other post enters the conversation",async()=>{
+  const {run,batch,req,material}=await photoFixture()
+  for(const mode of ["website","upload"] as const){
+    const calls:BrandModelCall[]=[]
+    const observation="მინიატურაზე ზედა მხარე არ ჩანს."
+    const result=await consultWeeklyEditor(run,batch,{...req,material:{...material,mode,...(mode==="upload"?{observation,uploaded:1}:{})}},model([{...answer,mediaPlan:"original"}],calls))
+    assert.deepEqual(result,{decision:"answer",reply:answer.reply})
+    assert.equal(calls.length,1)
+    const input=JSON.stringify(calls[0]!.input)
+    assert.match(input,/საერთო ხედი/)
+    assert.match(input,/example.org/)
+    assert.equal(input.includes(observation),mode==="upload")
+    assert.doesNotMatch(input,/შეფასების ნაბიჯი 3|PRIVATE/)
+    assert.match(calls[0]!.prompt,/REDUCED contact sheet/)
+  }
+})
+
+test("unrelated, duplicate, narrowed or standing assignments cannot override the material scope",async()=>{
+  const {run,batch,req,material,change}=await photoFixture()
+  for(const postKeys of [[],["p2","p2"],["p1","p3"],["p3","p77"]])
+    await assert.rejects(consultWeeklyEditor(run,batch,{...req,material:{...material,postKeys}},model([])),/EDITOR_UNKNOWN_MATERIAL/)
+  for(const v of [
+    {...change,duration:"standing"},
+    {...change,assignments:change.assignments.slice(0,1)},
+    {...change,assignments:[target,change.assignments[0]]},
+    {...change,assignments:[change.assignments[0],{...change.assignments[1],postKey:"p3"}]},
+    {...change,mediaPlan:"none"},
+  ])await assert.rejects(consultWeeklyEditor(run,batch,req,model([v])),/INVALID_EDITOR_REPLY/)
+})
+
+test("an educational source change cannot counterfeit a factual example or remove a proof requirement",async()=>{
+  const {run,batch,req,change,drawing,assessment}=await photoFixture()
+  const before=structuredClone(batch)
+  const unsafe=await consultWeeklyEditor(run,batch,req,model([change,drawing,drawing,
+    {...assessment,assessments:assessment.assessments.map(a=>a.postKey==="p2"?{...a,source:"original"}:a)}]))
+  assert.equal(unsafe.decision,"clarify")
+  assert.equal(unsafe.payload,undefined)
+  assert.deepEqual(batch,before)
+  batch.payload.outline!.posts[0]!.brief.job="ნახატზე იპოვე მხატვრის ხელმოწერა"
+  const eligible:BrandModelCall[]=[]
+  await consultWeeklyEditor(run,batch,req,model([{...answer,mediaPlan:"original"}],eligible))
+  assert.match(JSON.stringify(eligible[0]!.input),/"canReframe":false/)
+  await assert.rejects(consultWeeklyEditor(run,batch,req,model([change])),/INVALID_EDITOR_REPLY/)
+})
+
+test("a failed shared specialist or readback returns a non-executing alternative without a partial draft",async()=>{
+  const {run,batch,req,change,drawing}=await photoFixture()
+  const untouched=structuredClone(batch)
+  for(const results of [[change,drawing,null],[change,drawing,drawing,null]]) {
+    const result=await consultWeeklyEditor(run,batch,req,model(results))
+    assert.equal(result.decision,"clarify")
+    assert.match(result.reply,/უცვლელია/)
+    assert.equal(result.payload,undefined)
+    assert.equal(result.preview,undefined)
+    assert.deepEqual(batch,untouched)
+  }
+})

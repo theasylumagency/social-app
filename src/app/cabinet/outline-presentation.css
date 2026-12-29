@@ -87,3 +87,10 @@
   .op-studio.op-texts .op-post { break-inside:auto }
   .op-studio .op-copy-detail li { break-inside:avoid }
 }
+.op-studio .op-post button.we-marker {
+  color:var(--gold); font-size:14px; background:var(--tint); justify-self:start;
+  min-height:39px; padding:7px 11px; text-align:start;
+}
+.op-studio .op-meta .op-signoff { white-space:normal; font-size:13px; color:var(--muted) }
+.op-studio .op-meta .op-signoff[data-phase="approved"] { color:var(--green) }
+.op-studio .op-meta .op-signoff[data-phase="waiting"] { color:var(--gold) }

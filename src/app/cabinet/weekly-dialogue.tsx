@@ -3,13 +3,18 @@ import type { EditorDesk, EditorTurn } from "../../lib/brand/weekly-editor"
 import { Dictation } from "../dictation"
 import { MaterialReview } from "./material-review"
 
-export type EditorCommand = "editor" | "editor-apply" | "editor-restore" | "editor-dismiss"
+export type EditorCommand = "editor" | "editor-apply" | "editor-restore" | "editor-dismiss" | "editor-material"
 type Controls = {
   desk: EditorDesk
+  prefix: string
   brand: string
   disabled: boolean
   approved: boolean
   problem: string | undefined
+  sendingPhoto: string | undefined
+  failedPhoto: string | undefined
+  sendingTexts: boolean
+  failedTexts: boolean
   refresh: ()=>void
   send: (cmd:EditorCommand, fields:FormData)=>void
 }
@@ -35,6 +40,7 @@ function Reply({turn, controls}:{turn:EditorTurn; controls:Controls}) {
     {turn.status==="done" && <div className="rs-director-reply">
       <strong>UNDA · კვირის რედაქტორი</strong>
       {turn.reply && <p>{turn.reply}</p>}
+      {turn.material && <MaterialSources turn={turn}/>}
       {turn.decision==="strategy" && <a href="/cabinet?tab=strategy">სტრატეგიული დირექტორის გვერდზე გადასვლა</a>}
       {turn.permanent && !turn.dismissed && !turn.restored && <small>{turn.applied
         ?"ამ მითითებას მომავალ კვირებშიც გავითვალისწინებთ."
@@ -99,15 +105,15 @@ function Composer({controls,postKey,retry,open}:{controls:Controls;postKey?:stri
 export function EditorDialogue({postKey,title}:{postKey?:string|undefined; title?:string|undefined}) {
   const controls=useContext(EditorContext)
   const id=useId()
-  const history=(controls?.desk.turns ?? []).filter(turn=>!postKey || turn.postKey===postKey)
+  const history=(controls?.desk.turns ?? []).filter(turn=>!postKey || turn.postKey===postKey || turn.material?.postKeys.includes(postKey))
   const latest=history.at(-1)
-  const own=history.filter(t=>t.postKey===postKey).at(-1)
+  const own=history.filter(t=>!t.material && t.postKey===postKey).at(-1)
   const initiallyOpen=!!own && (own.status!=="done" || own.action==="apply")
   const [open,toggle]=useState(initiallyOpen)
   const [visited,visit]=useState(initiallyOpen)
   if(!controls || (!controls.desk.writable && !history.length)) return null
   const earlier=history.slice(0,-1)
-  return <section className={"rs-director we-chat"+(postKey?" we-post":"")} aria-labelledby={id+"-title"}>
+  return <section id={postKey?undefined:controls.prefix+"-chat"} className={"rs-director we-chat"+(postKey?" we-post":"")} aria-labelledby={id+"-title"}>
     <button type="button" className="rs-talk-toggle" id={id+"-title"} aria-expanded={open}
       aria-controls={id} onClick={()=>{visit(true);toggle(!open)}}>
       <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -132,6 +138,157 @@ export function EditorDialogue({postKey,title}:{postKey?:string|undefined; title
   </section>
 }
 
+type Request=EditorDesk["requests"][number]
+type PhotoRequest=NonNullable<Request["photo"]>
+type PhotoMode=NonNullable<EditorTurn["material"]>["mode"]
+
+function requestId(prefix:string,index:number) {return prefix+"-request-"+index}
+
+function visit(id:string,chat=false){
+  const section=document.getElementById(id)
+  if(!section)return
+  const toggle=chat ? section.querySelector<HTMLButtonElement>(".rs-talk-toggle") : null
+  if(toggle?.getAttribute("aria-expanded")==="false")toggle.click()
+  const target=toggle ?? section
+  target.focus({preventScroll:true})
+  target.scrollIntoView?.({block:"start"})
+}
+
+function SourcesIcon(){
+  return <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round">
+    <rect x="2.5" y="4" width="19" height="16" rx="3"/><circle cx="8" cy="9" r="1.5"/>
+    <path d="m3 17 5-4 3.5 3 5-6 5 6"/>
+  </svg>
+}
+
+function MaterialSources({turn}:{turn:EditorTurn}){
+  const sources=turn.material?.sources ?? []
+  const thumbs=(turn.material?.thumbnails ?? []).filter(url=>url.startsWith("/cabinet/brand?"))
+  if(!sources.length && !thumbs.length)return null
+  return <div className="we-sources">
+    {sources.length>0 && <strong>ვებგვერდიდან შერჩეული მასალა</strong>}
+    {sources.map((source,i)=>{
+      try{
+        const url=new URL(source.page)
+        if(!["http:","https:"].includes(url.protocol) || url.username || url.password)return null
+        return <a href={url.href} key={i} target="_blank" rel="noopener noreferrer">{source.label || url.hostname} ↗</a>
+      }catch{return null}
+    })}
+    {thumbs.map((url,i)=><a key={url} href={url} target="_blank" rel="noopener noreferrer">ატვირთული ფოტო {i+1} ↗</a>)}
+  </div>
+}
+
+// A card links back to the one shared request so two placements can never
+// collect conflicting consents for the same photos.
+export function RequestMarker({postKey}:{postKey:string}){
+  const editor=useContext(EditorContext)
+  if(!editor)return null
+  return <>{editor.desk.requests.map((request,index)=>{
+    if(!request.postKeys.includes(postKey))return null
+    const anchor=requestId(editor.prefix,index)
+    const answer=request.photo?.turnId && editor.desk.turns.find(turn=>turn.id===request.photo?.turnId)
+    const label=answer ? answer.status==="pending"?"ფოტოებზე პასუხი მზადდება":"ფოტოები და რედაქტორის პასუხი"
+      : request.photo?"ფოტოების არჩევა":"რედაქტორის შეკითხვა"
+    return <button key={anchor} type="button" className="we-marker" aria-controls={anchor} onClick={()=>visit(anchor)}>
+      {request.photo && <SourcesIcon/>}
+      {label}{request.postKeys.length>1?" · საერთო მასალა":""} ↑
+    </button>
+  })}</>
+}
+
+function Upload({disabled,send}:{disabled:boolean;send:(files:File[])=>void}){
+  const [files,select]=useState<File[]>([])
+  const [rights,allow]=useState(false)
+  const [analysis,consent]=useState(false)
+  const total=files.reduce((n,f)=>n+f.size,0)
+  const issue=files.length>6?"აირჩიე მაქსიმუმ 6 ფოტო.":total>8*1024*1024?"ფოტოების ჯამური ზომა 8 მბ-ს აღემატება.":
+    files.some(f=>!f.size || !["image/png","image/jpeg","image/webp"].includes(f.type))?"აირჩიე JPG, PNG ან WebP ფორმატის ფოტოები.":""
+  const ready=!!files.length&&!issue&&rights&&analysis&&!disabled
+  return <fieldset className="we-upload" disabled={disabled}>
+    <label>აირჩიე ფოტოები
+      <input type="file" multiple accept="image/jpeg,image/png,image/webp" onChange={e=>{
+        select(Array.from(e.target.files ?? []))
+        allow(false);consent(false)
+      }}/>
+    </label>
+    <small>JPG, PNG ან WebP · მაქსიმუმ 6 ფოტო, ჯამში 8 მბ.</small>
+    {issue && <p role="alert">{issue}</p>}
+    {files.length>0 && !issue && <>
+      <p>{files.map(f=>f.name).join(" · ")}</p>
+      <label><input type="checkbox" checked={rights} onChange={e=>allow(e.target.checked)}/>
+        ვადასტურებ, რომ მაქვს ფოტოების გამოყენების უფლება და UNDA-ს ნებას ვაძლევ, ისინი დახურულად შეინახოს და მითითებული პოსტების მოსამზადებლად გამოიყენოს.</label>
+      <label><input type="checkbox" checked={analysis} onChange={e=>consent(e.target.checked)}/>
+        თანახმა ვარ, UNDA-მ ანალიზისთვის ფოტოების შემცირებული ასლები OpenAI-ს გადასცეს.</label>
+      <button type="button" className="cab-button" disabled={!ready} onClick={()=>{if(ready)send(files)}}>ფოტოების გაგზავნა</button>
+      <small>ამით გამოქვეყნების უფლებას არ გასცემ.</small>
+    </>}
+  </fieldset>
+}
+
+function PhotoChoices({photo,controls}:{photo:PhotoRequest;controls:Controls}){
+  const [upload,select]=useState(false)
+  const uploadID=useId()
+  function choose(mode:PhotoMode,files?:File[]){
+    if(controls.disabled)return
+    const fields=new FormData()
+    fields.set("requestId",photo.id)
+    fields.set("mode",mode)
+    if(mode==="upload"){
+      if(!files?.length)return
+      fields.set("rights","yes")
+      fields.set("analysis","yes")
+      for(const file of files)fields.append("photo",file)
+    }
+    controls.send("editor-material",fields)
+  }
+  return <>
+    <div className="we-choices">
+      <button type="button" className="cab-tool" aria-expanded={upload} aria-controls={uploadID}
+        disabled={controls.disabled} onClick={()=>select(!upload)}><SourcesIcon/>ფოტოებს ავტვირთავ</button>
+      {photo.website && <button type="button" className="cab-tool" disabled={controls.disabled} onClick={()=>choose("website")}>
+        მოძებნეთ ჩემს ვებგვერდზე
+      </button>}
+      {photo.illustration && <button type="button" className="cab-tool" disabled={controls.disabled} onClick={()=>choose("illustration")}>
+        შემომთავაზეთ ილუსტრაცია
+      </button>}
+      <button type="button" className="cab-tool" disabled={controls.disabled} onClick={()=>choose("unavailable")}>ფოტოები არ მაქვს</button>
+    </div>
+    <div id={uploadID} hidden={!upload}>
+      {upload && <Upload disabled={controls.disabled} send={files=>choose("upload",files)}/>}
+    </div>
+    {!upload && <small>რედაქტორი ჯერ ვარიანტს შემოგთავაზებს. ვიზუალი ავტომატურად არ შეიქმნება.</small>}
+  </>
+}
+
+function OwnerRequest({request,index,controls}:{request:Request;index:number;controls:Controls}){
+  const {photo}=request
+  const {desk,prefix}=controls
+  const turn=photo && [...desk.turns].reverse().find(t=>t.id===photo.turnId || t.material?.requestId===photo.id)
+  const done=turn?.status==="done"
+  const controlsOpen=desk.writable && !controls.approved && !desk.turns.some(t=>t.action==="apply")
+  const title=request.text.split("\n")[0]
+  const heading=photo ? (request.postKeys.length>1?"საერთო ფოტოები პოსტებისთვის":"ფოტოები პოსტისთვის") : "რედაქტორის შეკითხვა"
+  const choose=photo && controlsOpen && <PhotoChoices photo={photo} controls={controls} key={turn?.id ?? "initial"}/>
+  return <section id={requestId(prefix,index)} className={"we-requests"+(done?" we-answered":"")} tabIndex={-1}>
+    <strong>{done?"რედაქტორის პასუხი":heading}</strong>
+    <p>{turn && title!==request.text?title:!done?request.text:turn.title}</p>
+    {turn && turn.status!=="failed" && <small>შენი პასუხი · {turn.question}</small>}
+    {turn?.status==="pending" && <p role="status">{turn.material?.mode==="website"?"რედაქტორი ვებგვერდს ამოწმებს…":"რედაქტორი პასუხს ამზადებს…"}</p>}
+    {turn?.status==="failed" && <p role="alert">ამჯერად პასუხი ვერ მივიღეთ. შეგიძლია ისევ აირჩიო, როგორ გავაგრძელოთ.</p>}
+    {done && <div className="we-answer" aria-live="polite">
+      <p>{turn.reply}</p>
+      <MaterialSources turn={turn}/>
+      {turn.action==="apply" && <button type="button" className="cab-tool" onClick={()=>visit(prefix+"-chat",true)}>შემოთავაზების განხილვა</button>}
+    </div>}
+    {photo && controls.sendingPhoto===photo.id && <p role="status">მასალის შესახებ პასუხი იგზავნება…</p>}
+    {controls.problem && photo && (controls.failedPhoto===photo.id || turn?.status==="pending") && <div role="alert">{controls.problem}
+      <button type="button" className="cab-tool" onClick={controls.refresh}>მდგომარეობის გადამოწმება</button></div>}
+    {turn?.status!=="pending" && (done && choose ? <details><summary>სხვა ვარიანტის არჩევა</summary>{choose}</details> : choose)}
+    {desk.writable && !photo && <button className="cab-tool" type="button" onClick={()=>visit(prefix+"-chat",true)}>რედაქტორისთვის პასუხის მიწერა</button>}
+  </section>
+}
+
 export function EditorHead() {
   const controls=useContext(EditorContext)
   if(!controls)return null
@@ -139,16 +296,41 @@ export function EditorHead() {
   const pending=desk.turns.at(-1)?.status==="pending"
   const changes=desk.turns.some(t=>t.action==="apply")
   return <div className="we-head">
-    {desk.requests.length>0 && <div className="op-need we-requests">
-      <strong>რედაქტორს შენი დახმარება სჭირდება</strong>
-      {desk.requests.map((request,i)=><p key={i}>{request.text}</p>)}
-      <p>პასუხი შეგიძლია რედაქტორს აქვე მისწერო.</p>
-    </div>}
-    {pending ? <p role="status">კვირის რედაქტორი პასუხს ამზადებს…</p>
-      : changes ? <p role="status">რედაქტორის შემოთავაზება მიმოწერაშია. განიხილე ცვლილება, რომ გავაგრძელოთ.</p>
-      : desk.stage==="copy" && !controls.approved && !!(desk.blocked || desk.internalCount) && <p className="we-check">
-        დამტკიცებამდე გუნდს საკითხები აქვს გადასამოწმებელი. შენიშვნა ან დამატებითი ინფორმაცია რედაქტორს გაუზიარე.
-      </p>}
+    {desk.requests.map((request,i)=><OwnerRequest key={request.photo?.id ?? i} request={request} index={i} controls={controls}/>)}
+    {pending ? !desk.turns.at(-1)?.material && <p role="status">კვირის რედაქტორი პასუხს ამზადებს…</p>
+      : changes && <p role="status">რედაქტორის შემოთავაზება მიმოწერაშია. განიხილე ცვლილება, რომ გავაგრძელოთ.</p>}
     <EditorDialogue/>
+  </div>
+}
+
+export function EditorFooter(){
+  const controls=useContext(EditorContext)
+  if(!controls)return null
+  const {desk,prefix}=controls
+  const {texts}=desk
+  const pending=desk.turns.at(-1)?.status==="pending"
+  const review=desk.turns.some(t=>t.action==="apply")
+  const unanswered=desk.requests.findIndex(r=>!r.photo?.turnId)
+  const needsPhoto=unanswered>=0 && !!desk.requests[unanswered]?.photo
+  return <div className="we-next">
+    {texts && <p aria-live="polite">
+      <strong>{texts.approved===texts.total && texts.total>0?"ყველა ტექსტი დამტკიცებულია":"დამტკიცებული ტექსტები · "+texts.approved+" / "+texts.total}</strong>
+      {!!texts.waiting && <span>{texts.waiting} პოსტისთვის ვიზუალური მასალა დასაზუსტებელია.</span>}
+    </p>}
+    {controls.sendingTexts && <p role="status">ტექსტების დამტკიცება ინახება…</p>}
+    {controls.failedTexts && <div role="alert">{controls.problem}
+      <button type="button" className="cab-tool" onClick={controls.refresh}>მდგომარეობის გადამოწმება</button></div>}
+    {pending ? <p role="status">რედაქტორი პასუხს ამზადებს…</p>
+      : review ? <p>ცვლილების შესახებ გადაწყვეტილებას რედაქტორი შენგან ელოდება.</p>
+      : !!(desk.blocked || desk.internalCount) && !texts?.available && <p>გამოქვეყნებამდე გუნდს დარჩენილი საკითხების გადამოწმება სჭირდება.</p>}
+    <div className="we-choices">
+      {!!desk.requests.length && <button type="button" className="cab-tool" onClick={()=>visit(requestId(prefix,Math.max(0,unanswered)))}>
+        {needsPhoto && <SourcesIcon/>}
+        {unanswered<0?"ფოტოების შესახებ პასუხის ნახვა ↑":needsPhoto?"ფოტოების შესახებ პასუხის გაცემა ↑":"რედაქტორისთვის პასუხის მიწერა ↑"}
+      </button>}
+      {(desk.writable || desk.turns.length>0) && <button type="button" className="cab-tool" onClick={()=>visit(prefix+"-chat",true)}>
+        {review?"ცვლილების განხილვა ↑":"კვირის მიმოწერა ↑"}
+      </button>}
+    </div>
   </div>
 }

@@ -3,7 +3,8 @@ import type { PostOutline, PostsBatch } from "../../blueprints/social/weekly-pla
 import { SOCIAL_CHANNEL_NAMES } from "../../core/domain/operating-policy"
 import { isVideoFormat } from "../../blueprints/social/weekly-planning/production"
 
-type Request = { text: string; postKeys: string[] }
+import { illustrationEligible } from "../../application/weekly-planning/editor-dialogue"
+import type { EditorRequest as Request } from "./weekly-editor"
 type Preparation = { requests: Request[]; internalCount: number }
 
 // Use a closed vocabulary. Production notes can contain internal instructions,
@@ -22,7 +23,7 @@ function originalRequest(posts: PostOutline[], missing: boolean) {
   const what = details.length > 1
     ? "ერთი და იმავე მოწყობილობის ფოტოები გვჭირდება — " + details.slice(0, -1).join(", ") + " და " + details.at(-1)
     : details.length ? "ფოტოზე გვჭირდება " + details[0] : "ამ ჩანაფიქრისთვის ბრენდის ორიგინალი მასალა გვჭირდება"
-  return what + ". თუ გაქვს, გაგვიზიარე. " + rights
+  return what + ". თუ გაქვს, ატვირთე და დაგვიდასტურე გამოყენების უფლება. თუ არ გაქვს, სხვა გზას შემოგთავაზებთ."
 }
 
 function brandRequest(t: PreparationItem, batch: PostsBatch, run: PlanningRun) {
@@ -78,13 +79,21 @@ export function editorPreparation(tasks: readonly PreparationItem[], posts: Post
   }
   for (const [id, group] of originals) {
     const postKeys = [...group.postKeys]
-    requests.set(id, {text: originalRequest(postKeys.map(key => byKey.get(key)!), group.missing), postKeys})
+    const rows=postKeys.map(k=>byKey.get(k)!)
+    const photo=group.missing && rows.every(p=>["image","carousel","story"].includes(p.format))
+    const basis=run.payload?.basis?.payload
+    // Only offer another visual approach when the task can stand on its own.
+    // A separate editorial and factual review is required before any revision.
+    const illustration=photo && !!basis && rows.every(p=>p.channels.length===1 && illustrationEligible(p,run,posts.payload))
+    const revisions=postKeys.map(key=>open.find(t=>t.id===key+"-original")!.revision)
+    requests.set(id,{text:originalRequest(rows,group.missing),postKeys,
+      ...(photo ? {photo:{id:revisions.join("."),website:!!basis?.input?.website,illustration}} : {})})
   }
-  const scoped = [...requests.values()].map(({text, postKeys}) => {
+  const scoped = [...requests.values()].map(({text, postKeys, photo}) => {
     const rows = postKeys.map(key => byKey.get(key)!)
     const titles = [...new Set(rows.map(row => row.title))].map(title => "„" + title + "“")
     const channels = [...new Set(rows.flatMap(row => row.channels.map(c => SOCIAL_CHANNEL_NAMES[c.channel])))]
-    return {text: channels.join(" / ") + " · " + titles.join(" და ") + "\n" + text, postKeys}
+    return {text: channels.join(" / ") + " · " + titles.join(" და ") + "\n" + text, postKeys,...(photo?{photo}:{})}
   })
   return {requests: scoped, internalCount}
 }

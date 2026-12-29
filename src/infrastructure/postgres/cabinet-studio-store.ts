@@ -1,3 +1,5 @@
+import { completeDesk } from "./editor-signoff"
+import { PhotoInputError } from "./editor-photos"
 import type { EditorDesk } from "../../lib/brand/weekly-editor"
 import { editorHistory, editorStage } from "./editor-threads"
 import { editWeek, runWeeklyEditor } from "./weekly-editor-store"
@@ -158,9 +160,10 @@ async function load(pool: Pool, owner: string, brand: string, week: string) {
     ...(run.payload.review?.concerns.some(c=>c.severity==="blocking") ||
         posts?.payload.review?.issues.some(i=>i.severity==="blocking") ? {blocked:true} : {}),
   }:undefined
+  if(run && editor)await completeDesk(pool,run,posts,planning.preparation??[],editor)
   const token = createHash("sha256").update(JSON.stringify([brand, week, study?.id, study?.revision, study?.status,
     scope?.key, open?.updatedAt, channelStudy?.key,channelStudy?.status,channelStudy?.reports.length, strategy?.id, strategy?.revision, strategy?.status, strategy?.updatedAt, strategy?.payload.conversation?.at(-1)?.id, strategy?.payload.conversation?.at(-1)?.status,
-    run?.id, run?.version, run?.status, run?.updatedAt, posts?.status, posts?.updatedAt,editor?.turns])).digest("hex")
+    run?.id, run?.version, run?.status, run?.updatedAt, posts?.status, posts?.updatedAt,editor?.turns,editor?.requests,editor?.texts])).digest("hex")
   const held = heldDrafts(posts, studioEnabled() && creativeExplorationEnabled() && !planning.stale &&
     study?.status === "confirmed" && strategy?.status === "approved" && !!run && run.id === posts?.runId &&
     ["ready","approved"].includes(run.status) && !run.payload.review?.concerns.some(c => c.severity === "blocking"))
@@ -300,7 +303,7 @@ export async function cabinetStudio(pool: Pool, owner: string, form: FormData, d
       if (!studioEnabled()) return error(503, "კვლევის მომზადება დროებით მიუწვდომელია.")
       if (form.get("expected") !== state.token || strategy?.payload.conversation?.at(-1)?.status==="pending") return stale()
       if(state.editor?.turns.some(t=>t.status==="pending"))return stale()
-      const editorAction=["studio.editor","studio.editor-apply","studio.editor-dismiss","studio.editor-restore"].includes(action)
+      const editorAction=["studio.editor-material","studio.editor-texts","studio.editor","studio.editor-apply","studio.editor-dismiss","studio.editor-restore"].includes(action)
       if(!editorAction && state.editor?.turns.some(t=>t.action==="apply"))return stale()
       if (state.intake && action!=="studio.start" && action!=="studio.restore") return stale()
       if (!state.intake && [study,state.channelStudy,strategy,run,...(posts?.payload.studioPause?[]:[posts])].some(row => busy(row?.status))) return stale()
@@ -356,7 +359,10 @@ export async function cabinetStudio(pool: Pool, owner: string, form: FormData, d
           else if (run && posts?.status==="failed" && !planning.stale) await beginWeeklyPosts(pool,owner,run.id,run.version,true)
           else return stale()
         } else return stale()
-      } catch { return error(409,"ეტაპი ვერ შესრულდა. გადაამოწმეთ მონაცემები და სცადეთ მოგვიანებით.") }
+      } catch(e) {
+        if(e instanceof PhotoInputError)return error(422,e.message)
+        return error(409,"ეტაპი ვერ შესრულდა. გადაამოწმეთ მონაცემები და სცადეთ მოგვიანებით.")
+      }
       state = await load(pool,owner,brand,week)
     }
     continueDraft(pool,owner,brand,state,dispatch)

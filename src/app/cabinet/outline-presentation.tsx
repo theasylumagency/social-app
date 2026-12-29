@@ -4,7 +4,7 @@ import type { PostFormat } from "../../blueprints/social/weekly-planning/posts"
 import type { OutlineDocument } from "../../lib/brand/outline-document"
 import type { StudioSnapshot } from "../../lib/brand/studio-model"
 import { useContext } from "react"
-import { EditorContext, EditorDialogue, EditorHead } from "./weekly-dialogue"
+import { EditorContext, EditorDialogue, EditorHead, EditorFooter, RequestMarker } from "./weekly-dialogue"
 import { PresentationCover } from "./presentation"
 
 type Item = OutlineDocument["items"][number]
@@ -43,6 +43,7 @@ function Placement({item}: {item:Item}) {
         {item.signal && <div><dt>რას დავაკვირდებით</dt><dd>{item.signal}</dd></div>}
       </dl>
     </details>}
+    {item.postKey && <RequestMarker postKey={item.postKey}/>}
     {item.postKey && <EditorDialogue postKey={item.postKey} title={item.title}/>}
   </article>
 }
@@ -102,6 +103,9 @@ type ReadyPosts=NonNullable<StudioSnapshot["posts"]>
 type WrittenItem=ReadyPosts["items"][number]
 
 function WrittenPost({item}:{item:WrittenItem}) {
+  const texts=useContext(EditorContext)?.desk.texts
+  const accepted=item.postKey && texts?.approvedKeys?.includes(item.postKey)
+  const available=item.postKey && texts?.availableKeys?.includes(item.postKey)
   const slides=item.frames ?? []
   const screen=item.onScreenText ?? []
   const caption=item.caption ?? item.copy
@@ -109,6 +113,9 @@ function WrittenPost({item}:{item:WrittenItem}) {
     <div className="op-meta">
       <strong>{channelName(item.channel)}</strong>
       {item.format && <span>{formatName(item.format)}</span>}
+      {item.postKey && texts?.availableKeys && <span className="op-signoff" data-phase={accepted?"approved":available?"ready":"waiting"}>
+        {accepted?"ტექსტი დამტკიცებულია":available?"ტექსტი მზადაა დასამტკიცებლად":"ტექსტი დასაზუსტებელია"}
+      </span>}
     </div>
     <h4>{item.title}</h4>
     {caption && <div className="op-caption"><span>პოსტის ტექსტი</span><p>{caption}</p></div>}
@@ -130,11 +137,13 @@ function WrittenPost({item}:{item:WrittenItem}) {
     {item.visualPreview && <details className="op-copy-detail">
       <summary>ვიზუალური ჩანაფიქრი</summary><p>{item.visualPreview}</p>
     </details>}
+    {item.postKey && <RequestMarker postKey={item.postKey}/>}
     {item.postKey && <EditorDialogue postKey={item.postKey} title={item.title}/>}
   </article>
 }
 
 export function CopyPresentation({posts,week,objective}:{posts:ReadyPosts;week:string;objective:string}) {
+  const total=useContext(EditorContext)?.desk.texts?.total ?? posts.items.length
   const days=new Map<string,WrittenItem[]>()
   const counts=new Map<string,number>()
   for(const item of posts.items){
@@ -145,7 +154,7 @@ export function CopyPresentation({posts,week,objective}:{posts:ReadyPosts;week:s
   return <div className="ps-studio op-studio op-texts" lang="ka">
     <PresentationCover byline="კვირის რედაქტორი">
       <div className="ps-meta"><span>{weekLabel(week)}</span></div>
-      <h3>{posts.items.length ? posts.items.length+" პოსტის ტექსტი" : "კვირის ტექსტები"}</h3>
+      <h3>{total ? total+" პოსტის ტექსტი" : "კვირის ტექსტები"}</h3>
       {objective && <p className="ps-lead">{objective}</p>}
       <div className="op-counts">{[...counts].map(([channel,count])=><span key={channel}>
         {channelName(channel)} <strong>{count}</strong>
@@ -160,6 +169,6 @@ export function CopyPresentation({posts,week,objective}:{posts:ReadyPosts;week:s
         </div>
       </section>)}
     </div>
-    {!posts.approved && <p className="op-notice">ტექსტები განსახილველადაა. გამოქვეყნება ცალკე დასტურდება.</p>}
+    {!posts.approved && <EditorFooter/>}
   </div>
 }
