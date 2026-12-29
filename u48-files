@@ -23,5 +23,6 @@ src/worker/brand-discovery.ts
 tests/buyer-coverage.test.mts
 tests/channel-research.test.mts
 tests/desk-context.test.mts
+tests/team-posts.test.mts
 tests/team-recheck.test.mts
 tests/weekly-brief.test.mts

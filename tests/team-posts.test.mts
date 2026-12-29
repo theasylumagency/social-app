@@ -86,7 +86,7 @@ test("directed copy gets one evidence-based final read, with no critic or creati
   const seen: string[] = []
   const reviewed = await reviewPosts(run, payload, reason(call => {
     seen.push(call.step)
-    assert.equal(call.version, "directed-review-v2")
+    assert.equal(call.version, "directed-review-v3")
     assert.match(call.prompt, /No new creative judgement/)
     assert.match(call.prompt, /Georgian case/)
     assert.match(call.prompt, /permissions/)
@@ -100,6 +100,7 @@ test("directed copy gets one evidence-based final read, with no critic or creati
     const report = (patch: object = {}, postKey = "p1") => ({
       summary: "გადასამოწმებელია", posts: [{ postKey, issues: [{ ...issue, ...patch }] }],
     })
+    assert.deepEqual(validateSchema(report({ kind: "readability" }), call.schema), [])
     assert.ok(validateSchema(report({ kind: "CTAQuality" }), call.schema).length)
     assert.ok(call.validate!(report({ observedText: "გამოგონილი ციტატა" })).length)
     assert.ok(call.validate!(report({ kind: "languageRule" })).length)
