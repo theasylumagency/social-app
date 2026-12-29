@@ -18,3 +18,5 @@ tests/cabinet-studio.integration.test.mts
 tests/channel-research.test.mts
 tests/free-research.integration.test.mts
 tests/paid-continuation.integration.test.mts
+tests/short-study.integration.test.mts
+tests/strategy-council.test.mts

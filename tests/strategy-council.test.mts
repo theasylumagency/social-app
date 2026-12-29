@@ -1,4 +1,4 @@
-import { readChannelStudy, retryChannelStudy, runChannelStudy } from "../src/infrastructure/postgres/channel-study"
+import { readChannelStudy, researchChannels, researchScope, retryChannelStudy, runChannelStudy } from "../src/infrastructure/postgres/channel-study"
 import { approveStrategy } from "../src/infrastructure/postgres/social-strategy-store"
 import { completeCouncilProse } from "../src/blueprints/social/strategy/council"
 import { operatingStrategySchema, validateStrategyProposal } from "../src/blueprints/social/strategy/model"
@@ -16,7 +16,7 @@ import test from "node:test"
 import { Pool } from "pg"
 import { independentFacts } from "../src/blueprints/social/strategy/council"
 import { planningEvidenceSnapshot } from "../src/blueprints/social/weekly-planning/account-evidence"
-import { claimDiscovery, confirmDiscovery, finishDiscoveryStep, saveDiscoveryDraft, startDiscovery } from "../src/infrastructure/postgres/brand-discovery-store"
+import { claimDiscovery, confirmDiscovery, finishDiscoveryStep, saveDiscoveryDraft, startPaidDiscovery } from "../src/infrastructure/postgres/brand-discovery-store"
 import { editMaterials, MaterialConflict, ownerCorrection, readMaterials } from "../src/infrastructure/postgres/brand-materials-store"
 import { withinStudio } from "../src/infrastructure/postgres/studio-access"
 import { readStrategyView, proposeStrategy, retryStrategy } from "../src/infrastructure/postgres/social-strategy-store"
@@ -68,13 +68,22 @@ test("paid cabinet preserves amendments, retries the missing strategist only, an
   assert.equal((await ownerCorrection(db,"v","a")),null)
   assert.equal((await readMaterials(db,"u","b"))?.body,"")
   await assert.rejects(()=>editMaterials(db,"u","a","overwrite",first!.version),MaterialConflict)
-  const input={website:"",notes:note,language:"ka" as const}
+  await db.query("UPDATE brand_profiles SET notes=$1 WHERE brand_id='a'",[note])
+  await withinStudio("u","a",()=>connectedFixture(db,"u","a",["facebook","instagram","linkedin"]))
+  const scope=await researchScope(db,"u","a")
+  const input={website:"",notes:"Workshop\n"+note,language:"ka" as const}
   const draft=await saveDiscoveryDraft(db,"u",randomUUID(),input,"a")
-  await startDiscovery(db,"u",draft.id,draft.revision,input)
+  assert.ok(await withinStudio("u","a",()=>startPaidDiscovery(db,"u","a",draft,scope.key,input)))
   const lease=(await claimDiscovery(db,"u",draft.id))!
   const complete=await completeFixture(lease.session)
+  complete.payload.paidResearch=await withinStudio("u","a",()=>researchChannels(db,"u","a",complete,channelReasoner()))
+  assert.equal(complete.payload.paidResearch.reports.length,3)
   await finishDiscoveryStep(db,lease.session,lease.token,complete.payload,"ready")
+  await db.query("UPDATE social_provider_account_bindings SET connection_status='disconnected' WHERE brand_id='a' AND channel='linkedin'")
+  await assert.rejects(()=>withinStudio("u","a",()=>confirmDiscovery(db,"u",draft.id,draft.revision,[],"ka")),/კვლევის არხები შეიცვალა/)
+  await db.query("UPDATE social_provider_account_bindings SET connection_status='connected' WHERE brand_id='a' AND channel='linkedin'")
   await withinStudio("u","a",()=>confirmDiscovery(db,"u",draft.id,draft.revision,[],"ka"))
+  assert.deepEqual((await withinStudio("u","a",()=>readChannelStudy(db,"u","a")))?.reports,complete.payload.paidResearch.reports)
   const ready=await readMaterials(db,"u","a")
   assert.equal(ready?.body,body)
   assert.match(ready!.markdown,/Workshop repairs leather/)
@@ -99,7 +108,6 @@ test("paid cabinet preserves amendments, retries the missing strategist only, an
   const basis={sessionId:draft.id,revision:draft.revision,confirmedAt:"",payload:complete.payload}
   await db.query("INSERT INTO social_strategies(id,brand_id,owner_user_id,revision,status,payload) VALUES($1,'a','u',1,'proposed',$2)",
     [draft.id,{basis,proposal:plan}])
-  await withinStudio("u","a",()=>connectedFixture(db,"u","a",["facebook","instagram","linkedin"]))
   const job=await withinStudio("u","a",()=>proposeStrategy(db,"u",{id:randomUUID(),brandId:"a"}))
   assert.equal(job.revision,2)
   const run=()=>withinStudio("u","a",()=>runSocialStrategy(db,"u",job.id))

@@ -1,4 +1,6 @@
 import { fixtureOutput } from "./brand-discovery-fixture"
+import { connectedFixture } from "./channel-study-fixture"
+import { withinStudio } from "../src/infrastructure/postgres/studio-access"
 import type { BrandModelCall } from "../src/infrastructure/models/brand-reasoning"
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
@@ -89,7 +91,7 @@ test("the short study ends with a diagnosis, resumes without paying twice and le
     assert.deepEqual(done.result.competitors, [])
     assert.equal(done.result.presentation.origin,"research")
   })
-  await t.test("after payment the same discovery continues and the first week starts empty", async () => {
+  await t.test("after payment discovery waits for a connection and explicit start, then continues with an empty first week", async () => {
     const study = (await getFreeStudy(pool, "first"))!, workspace = (await pool.query("SELECT id FROM workspaces WHERE owner_user_id='first'")).rows[0].id
     await pool.query(`INSERT INTO sandbox_checkouts(id,workspace_id,plan,period,amount,state,cycle_start,cycle_end,access_plan,access_period,checked_at)
       VALUES('paid',$1,'solo','month',24900,'approved',now(),now()+interval '1 month','solo','month',now())`, [workspace])
@@ -97,7 +99,9 @@ test("the short study ends with a diagnosis, resumes without paying twice and le
     const work: (() => Promise<void>)[] = []
     requests.length = 0
   const mock = (step: string) => (r: { input: string }) => fixtureOutput({ step, input: JSON.parse(r.input) } as BrandModelCall)
+  const assess = () => ({ summary: "შეფასება", evidence: "წყარო", advice: "რჩევა", unknown: "უცნობი" })
   globalThis.fetch = provider(requests, {
+    channel_research_facebook: assess, channel_research_instagram: assess, channel_research_linkedin: assess,
     market_review: () => ({local:[],international:[]}),
     audiences: mock("audiences"), profiles: mock("profiles"), envelope: mock("envelope"),
     buyer_decision: () => ({ decisions: [{
@@ -107,12 +111,29 @@ test("the short study ends with a diagnosis, resumes without paying twice and le
       marketComparison: "გამძლეობის და ფასის შედარება", firstTest: "შეკითხვები ფოტოებით", disconfirm: "არ არის დაინტერესება",
     }] }),
   })
-    const body = await (await cabinetStudio(pool, "first", form, job => { work.push(job) })).json()
+    const readView = async () => (await cabinetStudio(pool, "first", form, job => { work.push(job) })).json()
+    const afterPayment = await readView()
+    assert.equal(afterPayment.study,null)
+    assert.deepEqual(afterPayment.intake.active,[])
+    const week = await cabinetWeek(pool, "first", study.brandId!, currentWeek(), { action: "read" })
+    assert.ok(!week?.plan?.items?.length)
+    await withinStudio("first",study.brandId!,()=>connectedFixture(pool,"first",study.brandId!,["facebook"]))
+    const connected = await readView()
+    assert.deepEqual(connected.intake.active,["facebook"])
+    assert.equal(work.length,0)
+    assert.deepEqual(steps(),[])
+    form.set("action","studio.start")
+    form.set("language","ka")
+    form.set("expected",connected.token)
+    const body = await readView()
+    form.set("action","studio.read")
+    form.delete("expected")
     assert.equal(body.study.status, "queued")
     assert.ok(!body.strategy)
     assert.equal(work.length, 1)
     await work[0]!()
-    assert.deepEqual(steps(), ["market_review","audiences","buyer_decision","profiles","envelope","presentation"])
+    assert.deepEqual(steps().slice(1,4).sort(), ["channel_research_facebook","channel_research_instagram","channel_research_linkedin"])
+    assert.deepEqual(steps().filter(step=>!step.startsWith("channel_research_")), ["market_review","audiences","buyer_decision","profiles","envelope","presentation"])
     const paid = await (await cabinetStudio(pool, "first", form, job => { work.push(job) })).json()
     assert.equal(paid.study.status, "ready")
     assert.equal(paid.study.presentation.origin, "director")
@@ -122,8 +143,12 @@ test("the short study ends with a diagnosis, resumes without paying twice and le
     assert.equal(study.result?.engine, "diagnosis")
     assert.deepEqual(JSON.parse(requests[0]!.input).previousLeads,
       study.result.competitors.map(({name,url})=>({name,url})))
-    const week = await cabinetWeek(pool, "first", study.brandId!, currentWeek(), { action: "read" })
-    assert.ok(!week?.plan?.items?.length)
+    // With a connected account the older week preview can suggest slots.
+    // The paid studio must still have no strategy, team plan or scheduled work.
+    assert.equal(paid.plan,null)
+    assert.equal(paid.posts,null)
+    assert.equal((await pool.query("SELECT 1 FROM weekly_planning_runs WHERE brand_id=$1",[study.brandId])).rowCount,0)
+    assert.equal((await pool.query("SELECT 1 FROM cabinet_week_versions WHERE brand_id=$1",[study.brandId])).rowCount,0)
   })
 
   await t.test("another account may study the same site, because a stranger could have typed it first", async () => {
