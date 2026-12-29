@@ -183,11 +183,19 @@ test("weekly dialogue follows the shown post after sorting, separates copy from 
   assert.equal(sent.getAll("photo").length,2)
   answer.action="apply"
   answer.material!.postKeys=["p2"]
-  editor.texts={total:2,approved:0,available:1,waiting:2,approvedKeys:[],availableKeys:["p1"]}
+  editor.texts={total:2,approved:0,available:1,waiting:2,approvedKeys:[],availableKeys:["p1"],holds:{p2:"proposal"}}
   await refresh()
   assert.equal(doc.querySelectorAll('.op-signoff[data-phase="waiting"]').length,1)
   assert.equal(doc.querySelector(".we-requests .we-choices"),null)
   assert.match(doc.querySelector(".we-signoff")!.textContent,/1 პოსტის/)
+  assert.match(doc.querySelector(".we-next")!.textContent,/1 პოსტზე რედაქტორი შენს გადაწყვეტილებას/)
+  assert.match(doc.querySelector(".we-eligible")!.textContent,/რომელ პოსტებს ვამტკიცებ/)
+  assert.equal(doc.querySelectorAll(".we-eligible li").length,1)
+  assert.match(doc.querySelector(".op-signoff")!.textContent,/შენი გადაწყვეტილება/)
+  editor.texts.holds={p2:"review"}
+  await refresh()
+  assert.match(doc.querySelector(".op-signoff")!.textContent,/რედაქტორმა ტექსტი/)
+  assert.match(doc.querySelector(".we-next")!.textContent,/შენგან პასუხს არ ველოდებით/)
   delete answer.action
   editor.texts={total:2,approved:2,available:0,waiting:2,approvedKeys:["p1","p2"],availableKeys:[]}
   photo.website=photo.illustration=false

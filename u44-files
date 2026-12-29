@@ -1,0 +1,8 @@
+src/app/cabinet/outline-presentation.tsx
+src/app/cabinet/research-studio.css
+src/app/cabinet/research-studio.tsx
+src/app/cabinet/weekly-dialogue.tsx
+src/infrastructure/postgres/editor-signoff.ts
+src/lib/brand/weekly-editor.ts
+tests/editor-workflow.test.mts
+tests/weekly-editor-ui.test.mts

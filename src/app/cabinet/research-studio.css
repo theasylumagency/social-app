@@ -325,3 +325,8 @@
   .cab-rs .we-requests { padding-inline:13px }
 }
 @media print { .cab-rs :is(.we-choices,.we-marker,.we-upload) { display:none } }
+
+.cab-rs .we-eligible { margin:8px 0; font-size:15px }
+.cab-rs .we-eligible summary { color:var(--blue); cursor:pointer; width:fit-content; padding:4px 0 }
+.cab-rs .we-eligible ul { padding-inline-start:1.25em; margin:8px 0; overflow-wrap:anywhere }
+.cab-rs .we-eligible li+li { margin-top:5px }

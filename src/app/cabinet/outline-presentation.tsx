@@ -106,6 +106,17 @@ function WrittenPost({item}:{item:WrittenItem}) {
   const texts=useContext(EditorContext)?.desk.texts
   const accepted=item.postKey && texts?.approvedKeys?.includes(item.postKey)
   const available=item.postKey && texts?.availableKeys?.includes(item.postKey)
+  const hold=item.postKey ? texts?.holds?.[item.postKey] : undefined
+  const status=hold && {
+    proposal:"შენი გადაწყვეტილება · ახალი ვარიანტი",
+    brand:"რედაქტორი შენს პასუხს ელოდება",
+    evidence:"გუნდმა ინფორმაცია უნდა გადაამოწმოს",
+    wording:"რედაქტორმა ტექსტი უნდა დახვეწოს",
+    visual:"გუნდმა ტექსტი და ვიზუალი უნდა შეათანხმოს",
+    review:"რედაქტორმა ტექსტი უნდა გადაამოწმოს",
+    basis:"რედაქტორმა ჩანაფიქრი ხელახლა უნდა შეაფასოს",
+    incomplete:"გუნდმა მომზადება უნდა დაასრულოს",
+  }[hold]
   const slides=item.frames ?? []
   const screen=item.onScreenText ?? []
   const caption=item.caption ?? item.copy
@@ -114,7 +125,7 @@ function WrittenPost({item}:{item:WrittenItem}) {
       <strong>{channelName(item.channel)}</strong>
       {item.format && <span>{formatName(item.format)}</span>}
       {item.postKey && texts?.availableKeys && <span className="op-signoff" data-phase={accepted?"approved":available?"ready":"waiting"}>
-        {accepted?"ტექსტი დამტკიცებულია":available?"ტექსტი მზადაა დასამტკიცებლად":"ტექსტი დასაზუსტებელია"}
+        {accepted?"ტექსტი დამტკიცებულია":available?"ტექსტი მზადაა დასამტკიცებლად":status??"რედაქტორის გადასახედია"}
       </span>}
     </div>
     <h4>{item.title}</h4>

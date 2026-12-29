@@ -311,20 +311,25 @@ export function EditorFooter(){
   const pending=desk.turns.at(-1)?.status==="pending"
   const review=desk.turns.some(t=>t.action==="apply")
   const unanswered=desk.requests.findIndex(r=>!r.photo?.turnId)
+  const holds=Object.values(texts?.holds??{})
+  const team=holds.filter(code=>code!=="brand" && code!=="proposal").length
+  const proposals=holds.filter(code=>code==="proposal").length
   const needsPhoto=unanswered>=0 && !!desk.requests[unanswered]?.photo
   return <div className="we-next">
     {texts && <p aria-live="polite">
       <strong>{texts.approved===texts.total && texts.total>0?"ყველა ტექსტი დამტკიცებულია":"დამტკიცებული ტექსტები · "+texts.approved+" / "+texts.total}</strong>
-      {!!texts.waiting && <span>{texts.waiting} პოსტისთვის ვიზუალური მასალა დასაზუსტებელია.</span>}
+      {!!team && <span>{team} პოსტს გუნდის გადამოწმება სჭირდება. ამ პოსტებზე შენგან პასუხს არ ველოდებით.</span>}
+      {!!proposals && <span>{proposals} პოსტზე რედაქტორი შენს გადაწყვეტილებას ელოდება. შეგიძლია მიიღო ცვლილება ან დატოვო არსებული ვერსია.</span>}
+      {!!texts.waiting && !proposals && <span>{texts.waiting} პოსტისთვის ვიზუალური მასალა დასაზუსტებელია.</span>}
     </p>}
     {controls.sendingTexts && <p role="status">ტექსტების დამტკიცება ინახება…</p>}
     {controls.failedTexts && <div role="alert">{controls.problem}
       <button type="button" className="cab-tool" onClick={controls.refresh}>მდგომარეობის გადამოწმება</button></div>}
     {pending ? <p role="status">რედაქტორი პასუხს ამზადებს…</p>
-      : review ? <p>ცვლილების შესახებ გადაწყვეტილებას რედაქტორი შენგან ელოდება.</p>
-      : !!(desk.blocked || desk.internalCount) && !texts?.available && <p>გამოქვეყნებამდე გუნდს დარჩენილი საკითხების გადამოწმება სჭირდება.</p>}
+      : review ? !proposals && <p>ცვლილების შესახებ გადაწყვეტილებას რედაქტორი შენგან ელოდება.</p>
+      : !team && !!(desk.blocked || desk.internalCount) && !texts?.available && <p>გამოქვეყნებამდე გუნდს დარჩენილი საკითხების გადამოწმება სჭირდება.</p>}
     <div className="we-choices">
-      {!!desk.requests.length && <button type="button" className="cab-tool" onClick={()=>visit(requestId(prefix,Math.max(0,unanswered)))}>
+      {!!desk.requests.length && !proposals && <button type="button" className="cab-tool" onClick={()=>visit(requestId(prefix,Math.max(0,unanswered)))}>
         {needsPhoto && <SourcesIcon/>}
         {unanswered<0?"ფოტოების შესახებ პასუხის ნახვა ↑":needsPhoto?"ფოტოების შესახებ პასუხის გაცემა ↑":"რედაქტორისთვის პასუხის მიწერა ↑"}
       </button>}

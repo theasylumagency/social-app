@@ -26,11 +26,12 @@ export type EditorTurn={
   restored?:boolean
   dismissed?:boolean
 }
+export type TextHold="proposal"|"brand"|"evidence"|"wording"|"visual"|"review"|"basis"|"incomplete"
 export type EditorDesk={
   stage:EditorStage
   writable:boolean
   requests:EditorRequest[]
-  texts?:{total:number;approved:number;available:number;waiting:number;availableKeys?:string[];approvedKeys?:string[]}
+  texts?:{total:number;approved:number;available:number;waiting:number;availableKeys?:string[];approvedKeys?:string[];holds?:Record<string,TextHold>}
   internalCount:number
   blocked?:boolean
   turns:EditorTurn[]

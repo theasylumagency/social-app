@@ -28,6 +28,7 @@ test("only revised wording loses acceptance, pending linked proposal leaves seve
   assert.equal(first.summary.waiting,2)
   const partial=textReview(run,posts,tasks,new Set(),group)
   assert.equal(partial.summary.available,7)
+  assert.deepEqual(partial.summary.holds,{p2:"proposal",p7:"proposal"})
   assert.ok(partial.receipts.every(r=>!group.includes(r.key)))
   const accepted=new Set(first.receipts.map(r=>r.revision))
   outline.posts[0]!.visual.description="სხვა ფონი"
@@ -39,7 +40,9 @@ test("only revised wording loses acceptance, pending linked proposal leaves seve
   assert.ok(tasks.every(t=>t.answer===null))
   assert.equal(posts.approvedAt,null)
   posts.payload.review!.issues.push({postKey:"p2",severity:"blocking",message:"საჭიროა დაზუსტება"})
-  assert.deepEqual(textReview(run,posts,tasks,accepted).summary.availableKeys,["p7"])
+  const held=textReview(run,posts,tasks,accepted)
+  assert.deepEqual(held.summary.availableKeys,["p7"])
+  assert.deepEqual(held.summary.holds,{p2:"review"})
 })
 
 test("no photos starts private website inspection with actual image data, tolerates unavailable candidates and offers no file or usage credentials",async()=>{

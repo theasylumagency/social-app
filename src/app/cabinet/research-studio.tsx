@@ -9,7 +9,7 @@ import { Dictation } from "../dictation"
 import { BrandMaterials } from "./brand-materials"
 import { SOCIAL_CHANNEL_NAMES, SOCIAL_CHANNELS, isSocialChannel } from "../../core/domain/operating-policy"
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react"
-import { isWeek, weekLabel } from "../../application/dashboard/model"
+import { displayDate, isWeek, weekLabel } from "../../application/dashboard/model"
 import type { StrategyExcerpt, StudioSnapshot } from "../../lib/brand/studio-model"
 
 type Props = StudioContext & { video?:boolean; inline?: boolean; tab: "brand" | "strategy" | "week" | "content"; enabled: boolean }
@@ -180,7 +180,9 @@ function StepResults({ view, tab, ctx, disabled }: { view: StudioSnapshot; tab: 
     const failed = item.status === "failed"
     const status = step==="posts" && view.posts?.approved ? "დამტკიცებულია"
       : step==="posts" && view.posts?.status==="ready" && view.editor && !view.posts.held
-        ? view.editor.texts?.approved && view.editor.texts.approved===view.editor.texts.total ? "ტექსტები დამტკიცებულია"
+        ? view.editor.turns.some(t=>t.status==="pending") ? "რედაქტორი პასუხს ამზადებს"
+        : view.editor.turns.some(t=>t.action==="apply") ? "განსახილველი ცვლილება"
+        : view.editor.texts?.approved && view.editor.texts.approved===view.editor.texts.total ? "ტექსტები დამტკიცებულია"
         : view.editor.requests.some(r=>!r.photo?.turnId) ? "რედაქტორის შეკითხვა" : "ტექსტები განსახილველად"
       : step === "posts" && view.posts?.held
       ? view.posts.items.length ? "ნაწილობრივ მზადაა" : "გადადებულია"
@@ -321,6 +323,11 @@ function Action({ cmd, view, disabled, send }: {
       {cmd==="editor-texts" && view.editor?.texts && <div className="we-signoff">
         <input type="hidden" name="approved" value="yes"/>
         <strong>შეგიძლია დაამტკიცო {view.editor.texts.available} პოსტის ტექსტი.</strong>
+        {view.editor.texts.availableKeys && view.posts && view.editor.texts.available<view.editor.texts.total &&
+          <details className="we-eligible"><summary>რომელ პოსტებს ვამტკიცებ?</summary>
+            <ul>{view.posts.items.filter(row=>row.postKey && view.editor?.texts?.availableKeys?.includes(row.postKey)).sort((a,b)=>a.date.localeCompare(b.date)).map(row=>
+              <li key={row.postKey+"-"+row.channel}>{displayDate(row.date)} · {isSocialChannel(row.channel)?SOCIAL_CHANNEL_NAMES[row.channel]:row.channel} · {row.title}</li>)}</ul>
+          </details>}
         <p>ფოტოები და ვიდეოები ცალკე განიხილება. ამ ღილაკით წარმოება და გამოქვეყნება არ დაიწყება.</p>
       </div>}
       {cmd==="approve"&&<label><input type="checkbox" required name="approved" value="yes"/> გავეცანი განრიგსა და ტექსტებს. დამტკიცების შემდეგ ამ ვერსიის გაუქმება აქედან აღარ შემეძლება. ვიდეოს შექმნა და გამოქვეყნება ცალკე დასტურდება.</label>}
