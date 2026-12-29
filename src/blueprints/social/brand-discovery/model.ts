@@ -40,6 +40,12 @@ export type DiscoveryStep = typeof DISCOVERY_STEPS[number]
 export type DiscoveryPayload = {
   input: DiscoveryInput
   paidResearch?: import('../strategy/channel-study').ChannelStudy
+  // Private, one-revision candidates only. Never expose them as live reports.
+  researchMemo?: {
+    marketKey?: string
+    channels?: Partial<Record<import("../strategy/channel-study").Network, string>>
+    previous?: { market: import("./markets").MarketReview; reports: import("../strategy/channel-study").ChannelReport[] }
+  }
   presentation?: import("./presentation").PresentationDocument
   ownerResponses?: { question: string; answer: string }[]
   sources: DiscoverySource[]
@@ -73,7 +79,8 @@ export type BrandDossier = { sessionId: string; revision: number; confirmedAt: s
 
 /** Keep the full source corpus on the server; the report includes verified excerpts. */
 export function publicDiscoveryPayload(payload: DiscoveryPayload): DiscoveryPayload {
-  const { prices, paidResearch, ...visible } = payload
+  const { prices, paidResearch, researchMemo, ...visible } = payload
+  void researchMemo
   void paidResearch // The account fingerprint is internal. The cabinet exposes only safe, current reports.
   // Keep price excerpts and raw source links private, just like page text.
   void prices

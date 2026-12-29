@@ -122,10 +122,7 @@ export function makeBuyerInput(p: DiscoveryPayload, audiences: unknown) {
     constraints: u.constraints, prices: priceContext(p.prices) ?? null,
   }
 }
-export function validateBuyerResearch(result: BuyerResearch, input: ReturnType<typeof makeBuyerInput>) {
-  const available = new Set(input.offers.map(o => o.offerKey))
-  const outstanding = new Set(available)
-  const prices = new Set(input.prices?.items.map(p => p.id))
+export function buyerPriceOwners(input: ReturnType<typeof makeBuyerInput>) {
   // Only bind exact, unique offer names. A translated line or product group
   // cannot safely be inferred from tokens, shared prices or list order.
   const clean = (text: string) => text.normalize("NFKC").trim().toLowerCase()
@@ -134,6 +131,13 @@ export function validateBuyerResearch(result: BuyerResearch, input: ReturnType<t
     const matches = input.offers.filter(o => clean(o.name) === clean(item.name))
     if (matches.length === 1) bound.set(item.id, matches[0]!.offerKey)
   }
+  return bound
+}
+export function validateBuyerResearch(result: BuyerResearch, input: ReturnType<typeof makeBuyerInput>) {
+  const available = new Set(input.offers.map(o => o.offerKey))
+  const outstanding = new Set(available)
+  const prices = new Set(input.prices?.items.map(p => p.id))
+  const bound = buyerPriceOwners(input)
   const errors: string[] = []
   for (const row of result.decisions) {
     for (const [key, value] of Object.entries(row)) {

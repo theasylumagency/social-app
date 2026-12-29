@@ -95,7 +95,7 @@ export const emptyPosts = (): PostsPayload => ({ outline: null, copies: {}, revi
 
 export function postRepairFeedback(review: PostsReview, postKey: string): PostRepairFeedback {
   return {
-    issues: review.issues.filter((issue) => issue.postKey === postKey).map((issue) => ({ ...issue })),
+    issues: review.issues.filter((issue) => issue.postKey === postKey && issue.severity === "blocking").map((issue) => ({ ...issue })),
     instructions: [...(review.editorial?.posts.find((post) => post.postKey === postKey)?.issues.map((issue) => issue.repairInstruction) ?? []), ...(review.creative?.posts.filter(post => post.postKey === postKey && needsCreativeRepair(post)).map(post => post.repairDirection) ?? [])],
   }
 }
@@ -127,10 +127,29 @@ const enumeration = (...values: string[]) => ({ type: "string", enum: values })
 export const POST_SCHEDULE_SCHEMA = obj({ summary: str(250), cadenceReason: str(650), channelReason: str(650), posts: { type: "array", minItems: 1, items: obj({
   contrast: PRODUCT_CONTRAST_SCHEMA, directionKey: str(10), dayOffset: { type: "integer", minimum: 0, maximum: 6 }, title: str(130), why: str(500), format: enumeration("text", "image", "carousel", "story", "reel"),
   channels: list(obj({ channel: enumeration(...SOCIAL_CHANNELS), reason: str(350) }), 1, 3),
-  brief: obj({ job: str(400), takeaway: str(400), points: list(str(400), 2, 5), mustNotSay: list(str(350), 1, 6) }),
+  brief: obj({ job: str(400), takeaway: str(400), points: list(str(400), 0, 5), mustNotSay: list(str(350), 1, 6) }),
   visual: obj({ source: enumeration("none", "client_original", "illustrative"), kind: enumeration("none", "graphic", "photo", "slides", "video"), description: str(900), aspectRatio: enumeration("none", "1:1", "4:5", "9:16"), frames: list(str(400), 0, 6) }),
 }) } })
 export const POST_COPY_SCHEMA = obj({ variants: list(obj({ channel: enumeration(...SOCIAL_CHANNELS), caption: str(3000, 0), frames: list(obj({ heading: str(160, 0), body: str(500) }), 0, 6), script: str(1800, 0), onScreenText: list(str(180), 0, 6) }), 1, 3) })
+
+/** Keep the broad saved-draft schema for reads. A new answer has exactly
+ * the shape of the chosen placement, including zero copy frames on images. */
+export function postCopySchema(post: PostOutline): JsonSchema {
+  const channels = post.channels.map(c => c.channel)
+  if (!channels.length || channels.length > 3 || new Set(channels).size !== channels.length)
+    throw Error("Invalid copy channels")
+  const frames = post.format === "carousel" || post.format === "story" ? post.visual.frames.length : 0
+  const video = isVideoFormat(post.format)
+  const story = post.format === "story" || post.format === "video_story"
+  const length = channels.length === 1 && channels[0] === "instagram" ? 2200 : 3000
+  return obj({ variants: list(obj({
+    channel: enumeration(...channels),
+    caption: story ? { ...enumeration(""), minLength: 0 } : str(length),
+    frames: list(obj({ heading: str(160, 0), body: str(500) }), frames, frames),
+    script: video ? str(1800, 0) : { ...enumeration(""), minLength: 0 },
+    onScreenText: list(str(180), 0, video ? 6 : 0),
+  }), channels.length, channels.length) })
+}
 
 /** A planner may set aside every new idea. Preserve existing selection contracts. */
 export function creativePostScheduleSchema(directions: CreativeExploration["directions"], open = false): JsonSchema {

@@ -2,8 +2,9 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { recheckTeamPosts } from "../src/application/weekly-planning/team-recheck"
 import { buildIdeaBank, IDEA_CHECKS } from "../src/blueprints/social/ideas"
-import type { PostsPayload } from "../src/blueprints/social/weekly-planning/posts"
-import { directedPostReview } from "../src/blueprints/social/weekly-planning/post-editorial"
+import { applyPostReview, POST_SCHEDULE_SCHEMA, postRepairFeedback, type PostsPayload } from "../src/blueprints/social/weekly-planning/posts"
+import { directedPostReview, DIRECTED_POST_REVIEW_SCHEMA } from "../src/blueprints/social/weekly-planning/post-editorial"
+import { validateSchema } from "../src/blueprints/social/brand-discovery/validation"
 import type { BrandModelCall, BrandReasoner } from "../src/infrastructure/models/brand-reasoning"
 import { completePlanningFixture, planningFixture } from "./weekly-planning-fixture"
 import { scheduleFixture } from "./weekly-posts-fixture"
@@ -97,6 +98,101 @@ test("only assigned drafts return to their authors and independent readers, pres
     assert.deepEqual(updated.copies[key], before.copies[key])
     assert.deepEqual(updated.review!.editorial!.posts.find(p => p.postKey === key), before.review!.editorial!.posts.find(p => p.postKey === key))
   }
+})
+
+test("a single takeaway needs no supporting list, and optional readability never commissions repairs", async () => {
+  const outline = scheduleFixture()
+  outline.posts[0]!.brief.points = []
+  assert.deepEqual(validateSchema(outline, POST_SCHEDULE_SCHEMA), [])
+  const { payload } = await week()
+  payload.repairs = 0
+  const issue = { ...defect("ძველი ტექსტი 7"), kind: "readability" as const, repairInstruction: "აბზაცი შეიძლება დამოკლდეს." }
+  const note = { summary: "წასაკითხად მზადაა.", posts: [{ postKey: "p8", issues: [issue] }] }
+  assert.deepEqual(validateSchema(note, DIRECTED_POST_REVIEW_SCHEMA), [])
+  const advice = directedPostReview(note)
+  assert.equal(advice.issues[0]?.severity, "advisory")
+  assert.deepEqual(advice.editorial?.posts[0]?.issues, [])
+  assert.equal(applyPostReview(payload, advice), "ready")
+  assert.equal(payload.repairs, 0)
+  assert.deepEqual(postRepairFeedback(advice, "p8"), { issues: [], instructions: [] })
+  for (const kind of ["fact", "permission", "safety", "language", "languageRule", "operatingRule", "commission", "visualMismatch"] as const) {
+    const both = directedPostReview({ ...note, posts: [{ postKey: "p8", issues: [issue, { ...defect("ძველი ტექსტი 7"), kind }] }] })
+    assert.equal(applyPostReview(structuredClone(payload), both), "writing", kind)
+    assert.deepEqual(postRepairFeedback(both, "p8").issues.map(i => i.severity), ["blocking"])
+    assert.deepEqual(postRepairFeedback(both, "p8").instructions, ["გადაამოწმე მტკიცება."])
+  }
+})
+
+test("unambiguous caption language is corrected without a screenplay call and the saved script stays locked", async () => {
+  const { run, payload } = await week()
+  const variant = payload.copies.p4!.variants[0]!
+  payload.review = directedPostReview({ summary: "წარწერა.", posts: [{ postKey: "p4",
+    issues: [{ ...defect(variant.caption), kind: "language" }] }] })
+  for (const overwrite of [false, true]) {
+    const calls: BrandModelCall[] = []
+    const fallback = mock(calls)
+    const reason: BrandReasoner = async <T,>(call: BrandModelCall) => {
+      if (call.step !== "post_writer_p4") return fallback<T>(call)
+      calls.push(call)
+      return { variants: [{ ...variant, caption: "შეხედე ნაკერს.", ...(overwrite ? { script: "ახალი ხმა" } : {}) }] } as T
+    }
+    const result = await recheckTeamPosts(run, payload, ["p4"], reason)
+    assert.deepEqual(calls.map(c => c.step), overwrite ? ["post_writer_p4"] : ["post_writer_p4", "post_review"])
+    assert.deepEqual(result.resolved, overwrite ? [] : ["p4"])
+    assert.deepEqual(result.failed, overwrite ? ["p4"] : [])
+    assert.deepEqual(result.payload.editorial?.scripts, payload.editorial?.scripts)
+  }
+  variant.caption += " ხმა"
+  payload.review = directedPostReview({ summary: "ორივე.", posts: [{ postKey: "p4",
+    issues: [{ ...defect("ხმა"), kind: "language" }] }] })
+  const calls: BrandModelCall[] = []
+  await recheckTeamPosts(run, payload, ["p4"], mock(calls))
+  assert.equal(calls[0]?.step, "video_script_p4")
+})
+
+test("the same finding in changed copy keeps its hold without another automated exchange", async () => {
+  const { run, payload } = await week()
+  const issue = defect("ძველი ტექსტი 7")
+  const calls: BrandModelCall[] = []
+  const fallback = mock(calls)
+  const reason: BrandReasoner = async <T,>(call: BrandModelCall) => {
+    if (call.step === "post_writer_p8") {
+      calls.push(call)
+      return { variants: [{ ...payload.copies.p8!.variants[0], caption: "აი, ძველი ტექსტი 7." }] } as T
+    }
+    if (call.step === "post_review") {
+      calls.push(call)
+      return { summary: "კვლავ შესასწორებელია.", posts: [{ postKey: "p8", issues: [issue] }] } as T
+    }
+    return fallback<T>(call)
+  }
+  const result = await recheckTeamPosts(run, payload, ["p8"], reason)
+  assert.deepEqual(calls.map(c => c.step), ["post_writer_p8", "post_review", "weekly_editor_followup"])
+  assert.deepEqual(result.payload, payload)
+  assert.equal(result.unresolved[0]?.key, "p8")
+  assert.equal(result.feedback?.p8?.copy.variants[0]!.caption, "აი, ძველი ტექსტი 7.")
+})
+
+test("the editor can compare the planned visual with the promise without asking the owner to do editorial work", async () => {
+  const { run, payload } = await week()
+  const post = payload.outline!.posts[7]!
+  const calls: BrandModelCall[] = []
+  const fallback = mock(calls)
+  const reason: BrandReasoner = async <T,>(call: BrandModelCall) => {
+    if (call.step === "post_review") return {
+      summary: "გადასამოწმებელია.", posts: [{ postKey: "p8", issues: [{ ...defect("კითხვა"), kind: "commission" }] }],
+    } as T
+    return fallback<T>(call)
+  }
+  const result = await recheckTeamPosts(run, payload, ["p8"], reason)
+  const data = calls.find(c => c.step === "weekly_editor_followup")!.input as {
+    task: object; plannedVisual: object; ownerDecisionPossible: boolean
+  }
+  assert.deepEqual(data.task, { job: post.brief.job, takeaway: post.brief.takeaway })
+  assert.deepEqual(data.plannedVisual, { format: post.format, description: post.visual.description, frames: post.visual.frames })
+  assert.equal(data.ownerDecisionPossible, false)
+  assert.equal(result.unresolved[0]?.question, undefined)
+  assert.deepEqual(result.payload, payload)
 })
 for (const mode of ["same", "blocked", "fail", "repeat", "mismatch", "wrong"]) test("retain prior copy and blocker on " + mode, async () => {
   const { run, payload } = await week()

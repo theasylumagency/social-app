@@ -31,6 +31,12 @@ export function teamModel(stage: import("../../blueprints/social/creative/team")
 export function creativeStageModel(stage: "exploration" | "critic", env: ModelEnvironment = process.env) {
   return configured(env, stage === "exploration" ? "OPENAI_CREATIVE_MODEL" : "OPENAI_CREATIVE_CRITIC_MODEL") ?? postStageModel(stage === "exploration" ? "writing" : "review", env)
 }
+/** This role only describes a hold already decided by the independent reader.
+ * It cannot approve a draft, remove an issue or choose a creative direction. */
+export function recheckModel(step: string, env: ModelEnvironment = process.env) {
+  if (step === "weekly_editor_followup") return configured(env, "OPENAI_EDITOR_SUMMARY_MODEL") ?? "gpt-6.2-sol"
+  return postStageModel(/^(post_writer_|video_script_)/.test(step) ? "writing" : "review", env)
+}
 export function postStageModel(step: "outline" | "writing" | "review" | "ready", env: ModelEnvironment = process.env) {
   if (step === "writing") return configured(env, "OPENAI_POST_WRITER_MODEL") ?? DEFAULT_ROLE_MODEL
   return configured(env, step === "outline" ? "OPENAI_POST_PLANNER_MODEL" : "OPENAI_POST_REVIEW_MODEL") ?? configured(env, "OPENAI_PLANNING_MODEL") ?? DEFAULT_ROLE_MODEL

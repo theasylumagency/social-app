@@ -40,7 +40,8 @@ export function materializeApprovedPost(input: { readonly run: PlanningRun; read
   const brief = assembleContentBrief({ id: stable("brief", run.id, postKey, channel) as ContentBrief["id"], weeklyPlanId: run.payload.plan.id,
     weeklyContentDirectionId: direction.id, contentId, audienceDirection: direction.audienceDirection, evidenceReferences: [], createdAt,
     proposal: { communicationJob: post.brief.job, keyTakeaway: post.brief.takeaway, supportingPoints: post.brief.points,
-      evidenceMode: "noProofNeeded", evidenceKeys: [], ctaIntent: "none", constraints: [], mustNotSay: post.brief.mustNotSay, rationale: post.why } })
+      evidenceMode: "noProofNeeded", evidenceKeys: [], ctaIntent: "none", constraints: [], mustNotSay: post.brief.mustNotSay, rationale: post.why } },
+    "approvedWeeklyPost")
   const draftFormat = format(post.format)
   const executionSpec = assembleContentExecutionSpecs({ contentBriefId: brief.id, eligibleChannels: [SOCIAL_CHANNELS[channel]],
     eligibleContentModes: [contentMode], createdAt, specs: [{ id: stable("execution", run.id, postKey, channel) as ContentExecutionSpec["id"],

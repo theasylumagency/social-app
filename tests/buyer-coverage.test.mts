@@ -22,18 +22,18 @@ coverage.o5=["d1","d2"]
 const decisions=[row("d2",["p1"]),row("d1",[])]
 function simulate(...proposals:unknown[]){
  const runs:BrandModelRun[]=[]
- const calls:{text:{format:{schema:Record<string,unknown>}}}[]=[]
+ const calls:{input:string,text:{format:{schema:Record<string,unknown>}}}[]=[]
  const reason=createBrandReasoner(async r=>{runs.push(r)},{apiKey:"local-fixture",extendedStudy:true,fetch:async(_,options)=>{
     calls.push(JSON.parse(String(options?.body)))
     return Response.json({status:"completed",output:[{type:"message",content:[{type:"output_text",text:JSON.stringify(proposals.shift())}]}]})
  }})
- return {runs,calls,execute:()=>analyzeBuyerDecisions(reason,input)}
+ return {runs,calls,execute:(source:Parameters<typeof analyzeBuyerDecisions>[1]=input)=>analyzeBuyerDecisions(reason,source)}
 }
 test("nine lines require nine explicit assignments and survive reordering and shared decisions",async()=>{
  const {execute,calls,runs}=simulate({coverage,decisions})
  const result=await execute()
  assert.equal(runs.length,1)
- assert.equal(runs[0]!.promptVersion,"buyer-coverage-v2")
+ assert.equal(runs[0]!.promptVersion,"buyer-coverage-v3")
  assert.deepEqual(validateSchema(result,BUYER_SCHEMA),[])
  assert.deepEqual(validateBuyerResearch(result,input),[])
  assert.deepEqual(result.decisions[0]!.offerKeys,["o5","o9"])
@@ -44,6 +44,43 @@ test("nine lines require nine explicit assignments and survive reordering and sh
    delete broken[offerKey]
    assert.match(validateSchema({coverage:broken,decisions},calls[0]!.text.format.schema).join(" "),/required/)
  }
+})
+test("the first request includes exact price ownership and rejects invented IDs before semantic review",async()=>{
+ const item=input.prices.items[0]!
+ const source={...input,prices:{...input.prices,items:[
+  item,{...item,id:"p2",name:" ITEM9 ",currency:"USD"},{...item,id:"p3",name:"item1"},{...item,id:"p4",name:"item"},
+ ]}}
+ const proposal={coverage,decisions:[row("d1",["p3"]),row("d2",["p2"])]}
+ const {execute,calls,runs}=simulate(proposal)
+ const result=await execute(source)
+ assert.equal(runs.length,1)
+ const request=JSON.parse(calls[0]!.input)
+ assert.deepEqual(request.priceIdsByOffer,{o1:["p3"],o9:["p1","p2"]})
+ assert.deepEqual(request.prices,source.prices)
+ assert.deepEqual(result.decisions.map(d=>d.priceIds),[["p3"],["p2"]])
+ const invented={coverage,decisions:[row("d1",["p5"]),row("d2",["p2"])]}
+ assert.match(validateSchema(invented,calls[0]!.text.format.schema).join(" "),/priceIds.*invalid enum/)
+ const missing={coverage,decisions:[row("d1",[]),row("d2",["p2"])]}
+ await assert.rejects(simulate(missing,missing).execute(source),/Reference the observed price for o1/)
+})
+test("ambiguous names stay unassigned and absent prices cannot generate references",async()=>{
+ const duplicate={...input,offers:input.offers.map(o=>o.offerKey==="o1"?{...o,name:"item9"}:o)}
+ const trial=simulate({coverage,decisions})
+ await trial.execute(duplicate)
+ assert.ok(!Object.hasOwn(JSON.parse(trial.calls[0]!.input),"priceIdsByOffer"))
+ const noPrices=simulate({coverage,decisions:[row("d2",[]),row("d1",[])]})
+ await noPrices.execute({...input,prices:null})
+ assert.match(validateSchema({coverage,decisions},noPrices.calls[0]!.text.format.schema).join(" "),/priceIds.*invalid item count/)
+})
+test("a large catalogue stays in the source data only and every reference is checked",async()=>{
+ const items=Array.from({length:209},(_,i)=>({...input.prices.items[0]!,id:"p"+(i+1),name:i===208?"item9":"variant"+i}))
+ const source={...input,prices:{...input.prices,items}}
+ const trial=simulate({coverage,decisions:[row("d2",["p209"]),row("d1",[])]})
+ await trial.execute(source)
+ assert.ok(!JSON.stringify(trial.calls[0]!.text.format.schema).includes("p209"))
+ assert.deepEqual(JSON.parse(trial.calls[0]!.input).priceIdsByOffer,{o9:["p209"]})
+ const invalid={coverage,decisions:[row("d2",["p209","p210"]),row("d1",[])]}
+ await assert.rejects(simulate(invalid,invalid).execute(source),/Unknown priceId/)
 })
 test("only a model repair can supply a missing line",async()=>{
  const {execute,runs}=simulate({coverage:{...coverage,o4:undefined},decisions},{coverage,decisions})

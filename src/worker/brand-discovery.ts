@@ -1,6 +1,6 @@
 import { directPresentation, sourcePresentation } from "../blueprints/social/brand-discovery/presentation"
 import { researchChannels, researchScope } from '../infrastructure/postgres/channel-study'
-import { compareMarkets } from "../blueprints/social/brand-discovery/markets"
+import { currentMarket } from "../application/brand-discovery/study-reuse"
 import type { StudyCompetitor } from "../blueprints/social/study/model"
 import { studioBrand, freeGrant } from "../infrastructure/postgres/studio-access"
 import { ownerCorrection } from "../infrastructure/postgres/brand-materials-store"
@@ -55,8 +55,11 @@ export async function runBrandDiscovery(pool: Pool, ownerId: string, id: string,
         if (session.step==="audiences" && session.payload.marketReview!==undefined && research.status!=="ready") {
           // Persist the independent findings before audience profiling. A later
           // presentation failure cannot resubmit completed specialist work.
-          const reports=await researchChannels(pool,ownerId,session.brandId,session,reason)
-          if (!await finishDiscoveryStep(pool,session,token,{...session.payload,paidResearch:reports},"audiences")) return
+          const channels={}
+          const reports=await researchChannels(pool,ownerId,session.brandId,session,reason,channels)
+          const researchMemo={...session.payload.researchMemo,channels}
+          delete researchMemo.previous
+          if (!await finishDiscoveryStep(pool,session,token,{...session.payload,paidResearch:reports,researchMemo},"audiences")) return
           continue
         }
       }
@@ -84,7 +87,7 @@ export async function runBrandDiscovery(pool: Pool, ownerId: string, id: string,
             WHERE owner_id=$1 AND brand_id=$2 AND status='ready'`,[ownerId,session.brandId])
           const leads=prior.rows[0]?.leads
           const analyst=createBrandReasoner(run=>recordDiscoveryModelRun(pool,session,run),{model:process.env.OPENAI_BRAND_MODEL?.trim()||DEFAULT_ROLE_MODEL,reasoningEffort:"low"})
-          return compareMarkets(payload,analyst,Array.isArray(leads)?leads:[],at).catch(e=>{
+          return currentMarket(session,payload,analyst,Array.isArray(leads)?leads:[],at).catch(e=>{
             // A missing lookup cannot authorize unsupported comparisons. A ledger
             // failure is not a lookup failure and must stay visible to the worker.
             if(modelFailure(e).kind==="unknown")throw e

@@ -7,6 +7,7 @@ import { MODEL_CALL_MAX_MS, MODEL_REQUEST_TIMEOUT_MS, MODEL_RETRY_BACKOFF_MS, mo
 export type BrandModelCall = {
   /** Sanitized, in-memory JPEG for a single, private material review only. */
   materialJpeg?: Buffer
+  cacheWriterPrefix?: boolean
   cacheSituationPrefix?: boolean; openText?: boolean; step: string; prompt: string; version: string; input: unknown; schema: JsonSchema; validate?: (value: unknown) => string[]
   /** Weak but valid. Asked to improve once; the first answer stands when that fails. */
   advise?: (value: unknown) => string[]
@@ -45,6 +46,25 @@ function situationMessages(model: string, instructions: string, input: unknown) 
   }
 }
 
+// Only identical brand voice, communication defaults and channel boundaries
+// precede the cache break. Never cache a private correction as shared context.
+// The original input remains complete for metering and validation retries.
+function writerMessages(model: string, instructions: string, call: BrandModelCall) {
+  if (!/^gpt-6[.-]/.test(model) || !call.cacheWriterPrefix || !/^post_writer_p[0-9]+$/.test(call.step)
+    || call.materialJpeg || call.search || !call.input || typeof call.input !== "object") return
+  const { contentLanguage, voice, communication, operatingRules, ...job } = call.input as Record<string, unknown>
+  if (!voice || !communication || !contentLanguage || !Array.isArray(operatingRules)) return
+  const text = JSON.stringify({ contentLanguage, voice, communication, operatingRules })
+  return {
+    prompt_cache_options: { mode: "explicit" },
+    input: [
+      { role: "developer", content: instructions },
+      { role: "user", content: [{ type: "input_text", text, prompt_cache_breakpoint: { mode: "explicit" } }] },
+      { role: "user", content: JSON.stringify(job) },
+    ],
+  }
+}
+
 export function createBrandReasoner(record: (run: BrandModelRun) => Promise<void>, options: { fetch?: typeof fetch; apiKey?: string; model?: string; reasoningEffort?: "none" | "low" | "medium" | undefined; sleep?: (ms: number) => Promise<unknown>; requestTimeoutMs?: number; extendedStudy?:boolean; singleAttempt?: boolean; maxOutputTokens?: number } = {}): BrandReasoner {
   return async <T>(call: BrandModelCall): Promise<T> => {
     const apiKey = options.apiKey ?? process.env.OPENAI_API_KEY
@@ -66,7 +86,8 @@ export function createBrandReasoner(record: (run: BrandModelRun) => Promise<void
     const deadline = extended ? Date.now()+MODEL_CALL_MAX_MS : Infinity
     const requestLimit = options.requestTimeoutMs ?? (extended ? 420_000 : BRAND_REASONING_TIMEOUT_MS)
     const maxOutputTokens = Math.min(options.maxOutputTokens ?? Infinity, call.version === "situation-observer-v1" ? 390 : focused ? 900 : extended ? 16000 : 10000)
-    const messages = focused ? situationMessages(model, instructions, call.input) : undefined
+    const sharedWriter = writerMessages(model, instructions, call)
+    const messages = focused ? situationMessages(model, instructions, call.input) : sharedWriter
     const inputText = JSON.stringify(call.input)
     if (call.materialJpeg && (call.step !== "material_review" || call.search || !options.singleAttempt ||
         call.materialJpeg.length > 1024*1024 || call.materialJpeg[0] !== 255 || call.materialJpeg[1] !== 216)) throw Error("INVALID_MATERIAL")
@@ -103,7 +124,7 @@ export function createBrandReasoner(record: (run: BrandModelRun) => Promise<void
           method: "POST", signal: AbortSignal.timeout(timeoutMs),
           headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
           body: JSON.stringify({ model, ...context,
-            text: { ...(freeExploration ? {} : { verbosity: "low" }), format: { type: "json_schema", name: `brand_${call.step}`, strict: true, schema: call.schema } },
+            text: { ...(freeExploration ? {} : { verbosity: "low" }), format: { type: "json_schema", name: sharedWriter ? "brand_post_writer" : `brand_${call.step}`, strict: true, schema: call.schema } },
             ...(options.reasoningEffort ? { reasoning: { effort: options.reasoningEffort } } : {}),
             // A repair works on the answer we already paid for and never searches again.
             ...(call.search && attempt === 0 ? { max_tool_calls: call.search.maxCalls, include: ["web_search_call.action.sources"],

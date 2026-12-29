@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from "node:crypto"
 import type { Pool, PoolClient } from "pg"
 import { NETWORKS, studyNetwork, type ChannelStudy, type Network } from "../../blueprints/social/strategy/channel-study"
-import type { DiscoverySession } from "../../blueprints/social/brand-discovery/model"
+import { studyDay, studyKey } from "../../application/brand-discovery/study-reuse"
+import type { DiscoveryPayload, DiscoverySession } from "../../blueprints/social/brand-discovery/model"
 import type { SocialStrategy } from "../../blueprints/social/strategy/model"
 import { createBrandReasoner, type BrandReasoner } from "../models/brand-reasoning"
 import { DEFAULT_ROLE_MODEL, OPERATOR_LEASE_MS } from "../models/runtime-policy"
@@ -15,6 +16,7 @@ const kind = "channel-study-v1"
 type Stored = ChannelStudy & { token?: string }
 type Accounts = Awaited<ReturnType<typeof channelAccounts>>
 type Scope = { key: string; active: Network[] }
+type ChannelKeys = Partial<Record<Network,string>>
 
 // Bind a research request to destinations and grants, never to metrics.
 // An unlinked and reconnected Page is a new grant even with the same Page ID.
@@ -35,16 +37,44 @@ function matches(scope:Scope, selected:Scope) {
     scope.active.every((channel,i)=>channel===selected.active[i])
 }
 
+// Only an additive change qualifies. A different destination, rotated grant,
+// removal or unknown legacy basis invalidates the prior candidates.
+export async function studyCandidates(db:Db, owner:string, brand:string, p:DiscoveryPayload, scope:Scope) {
+  const old=p.paidResearch, market=p.marketReview, memo=p.researchMemo
+  if (!old?.active.length || old.active.length>=scope.active.length ||
+      !market || !memo?.marketKey || !memo.channels || !market.local.length && !market.international.length ||
+      studyDay(market.checkedAt)!==studyDay(new Date().toISOString())) return
+  const accounts=await channelAccounts(db,owner,brand)
+  if (!matches(scope,accountScope(owner,brand,accounts))) return
+  const previous=accountScope(owner,brand,accounts.filter(a=>old.active.includes(a.channel)))
+  const reports=reusableReports(old,previous)
+  if (reports) return {marketKey:memo.marketKey,channels:memo.channels,previous:{market,reports}}
+}
+
 async function assess(pool:Pool, owner:string, brand:string, accounts:Accounts,
-  basis:Parameters<typeof studyNetwork>[1], reason:BrandReasoner, channel:Network) {
+  basis:Parameters<typeof studyNetwork>[1], reason:BrandReasoner, channel:Network, keys?:ChannelKeys) {
   const own=accounts.filter(a=>a.channel===channel)
   const evidence=await Promise.all(own.map(a=>accountEvidence(pool,owner,brand,a)))
+  if (keys && "ownerId" in basis) {
+    // Read provider evidence anew. Only normalize the poll clock, not published
+    // dates, measured posts, their counts or whether a measurement was available.
+    const measurements=evidence.map(({metrics,measuredPosts})=>({
+      metrics:metrics?{...metrics,observed:studyDay(metrics.observed)}:null,measuredPosts,
+    }))
+    const p=basis.payload
+    const key=studyKey(basis,["channel-research-v2",studyDay(new Date().toISOString()),channel,
+      accountScope(owner,brand,own).key,measurements,p.understanding,p.ownerResponses,p.landscape,
+      p.buyerResearch,p.marketReview,p.goals,p.feedback.selectedGoalIds])
+    keys[channel]=key
+    const previous=p.researchMemo?.previous?.reports.find(r=>r.channel===channel)
+    if (previous && previous.connected===!!own.length && p.researchMemo?.channels?.[channel]===key) return previous
+  }
   return studyNetwork(reason,basis,channel,evidence)
 }
 
 // The pre-confirmation read uses an explicitly chosen set of accounts. Do not
 // return a partial report or mix an old account's measurements into a new one.
-export async function researchChannels(pool:Pool, owner:string, brand:string, session:DiscoverySession, reason:BrandReasoner):Promise<ChannelStudy> {
+export async function researchChannels(pool:Pool, owner:string, brand:string, session:DiscoverySession, reason:BrandReasoner, keys:ChannelKeys={}):Promise<ChannelStudy> {
   const selected=session.payload.paidResearch
   if (session.ownerId!==owner || session.brandId!==brand || !session.payload.understanding ||
     selected?.status!=="queued" || freeGrant() || (studioBrand() && studioBrand()!==brand) ||
@@ -52,7 +82,7 @@ export async function researchChannels(pool:Pool, owner:string, brand:string, se
   const accounts=await channelAccounts(pool,owner,brand)
   const scope=accountScope(owner,brand,accounts)
   if (!matches(scope,selected)) throw Error("სოციალური გვერდები შეიცვალა. გადაამოწმეთ არხები.")
-  const results=await Promise.allSettled(NETWORKS.map(channel=>assess(pool,owner,brand,accounts,session,reason,channel)))
+  const results=await Promise.allSettled(NETWORKS.map(channel=>assess(pool,owner,brand,accounts,session,reason,channel,keys)))
   if (!await hasDraftSubscription(pool,owner,brand) || !matches(await researchScope(pool,owner,brand),selected))
     throw Error("სოციალური გვერდები შეიცვალა. გადაამოწმეთ არხები.")
   const reports=results.map(result=>{

@@ -137,13 +137,14 @@ function assertStringArray(
 
 function assertSupportingPoints(
     values: readonly string[],
+    minimum: 0 | 2,
 ): void {
     if (
-        values.length < 2 ||
+        values.length < minimum ||
         values.length > 5
     ) {
         throw new Error(
-            "ContentBrief supportingPoints must contain 2-5 items",
+            `ContentBrief supportingPoints must contain ${minimum}-5 items`,
         )
     }
 
@@ -241,6 +242,9 @@ function resolveEvidenceIds(
 
 export function assembleContentBrief(
     input: AssembleContentBriefInput,
+    // Only the approved weekly publication adapter can opt in. A semantic
+    // proposal must not decide whether its own supporting points are required.
+    source?: "approvedWeeklyPost",
 ): ContentBrief {
     const proposal =
         input.proposal
@@ -257,6 +261,7 @@ export function assembleContentBrief(
 
     assertSupportingPoints(
         proposal.supportingPoints,
+        source === "approvedWeeklyPost" ? 0 : 2,
     )
 
     assertStringArray(

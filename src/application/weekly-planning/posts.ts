@@ -1,3 +1,4 @@
+import { planningSummary } from "./desk-context"
 import { PRODUCTION_GUIDANCE } from "./production"
 import { creativeJob } from "../../blueprints/social/creative/team"
 import { SOCIAL_CHANNEL_NAMES } from "../../core/domain/operating-policy"
@@ -11,7 +12,7 @@ import { duplicateCopyIssues } from "../../blueprints/social/weekly-planning/dup
 import type { PlanningRun } from "../../blueprints/social/weekly-planning/model"
 import { compilePlanningContext } from "./advance"
 import type { BrandReasoner } from "../../infrastructure/models/brand-reasoning"
-import { cadenceTotal, countPostChannels, emptyPosts, POST_COPY_SCHEMA, POSTS_REVIEW_SCHEMA, independentPostScheduleSchema, minimumPurchaseSteps, validatePostConsiderations, validatePostSchedule, validatePostCopy, type PostSchedule, type PostCopy, type PostsPayload, type PostsReview } from "../../blueprints/social/weekly-planning/posts"
+import { cadenceTotal, countPostChannels, emptyPosts, postCopySchema, POSTS_REVIEW_SCHEMA, independentPostScheduleSchema, minimumPurchaseSteps, validatePostConsiderations, validatePostSchedule, validatePostCopy, type PostSchedule, type PostCopy, type PostsPayload, type PostsReview } from "../../blueprints/social/weekly-planning/posts"
 import { DIRECTED_REVIEW_LIMITS, DIRECTED_SCHEDULE_PROMPT, DIRECTED_WRITER_PROMPT, F1_SCHEDULE_PROMPT, POST_SCHEDULE_PROMPT, POST_WRITER_PROMPT, POSTS_REVIEW_PROMPT } from "../../blueprints/social/weekly-planning/prompts/posts"
 import { validatePlanningProse } from "../../blueprints/social/weekly-planning/validation"
 import { spreadPostDays } from "../../blueprints/social/weekly-planning/cadence"
@@ -174,14 +175,14 @@ export async function advancePostSchedule(run: PlanningRun, reason: BrandReasone
   })) : null
   const raw=postsContext(run,kept)
   const scoped = author && decisions ? {
-    ...raw, socialStrategy: {objective:raw.socialStrategy?.objective,mustNotClaim:raw.socialStrategy?.plan.mustNotClaim},
+    ...planningSummary(raw), socialStrategy: {objective:raw.socialStrategy?.objective,mustNotClaim:raw.socialStrategy?.plan.mustNotClaim},
     channelContext: {channel:author.channel}, recentResults:[],recentSignals:[],evidenceReview:[],
     channelBrief:existing.editorial?.briefs.channels[author.channel], decisions,
     assignedAudience:raw.weeklyBrief?.byChannel.find(c=>c.channel===author.channel)?.audience ?? raw.weeklyBrief?.audience,
     weeklyBrief:undefined, previousVersion:undefined,
   } : raw
   const result = await reason<PostSchedule>({
-    step: "post_schedule", version: directed ? "directed-schedule-v3" : f1 ? "founder-post-schedule-f1-v2" : "founder-post-schedule-v15",
+    step: "post_schedule", version: directed ? "directed-schedule-v4" : f1 ? "founder-post-schedule-f1-v2" : "founder-post-schedule-v15",
     prompt: (author ? "You are the " + author.channel + " specialist completing your own accepted channel plan after editorial coordination. Preserve decisions by key, especially the exact date offset, format, and chosen production role. Give the photographer, illustrator or both a direct brief. For a video supply the idea to the director and screenwriter without dictating a technique. Where share is set, carry that mutually agreed source into the brief and describe your channel's use of it. Otherwise choose independently. Sharing a plan grants no usage rights or approval to cross-post. " : "") +
       (directed ? DIRECTED_SCHEDULE_PROMPT : POST_SCHEDULE_PROMPT) + (run.payload.production || author ? PRODUCTION_GUIDANCE : "") + "\n" + ACCOUNT_RULES + "\n" + SCHEDULE_CONTRAST_RULE + "\n" + CALENDAR_INSTRUCTIONS + (!directed && candidates.length ? PROVISIONAL_SCHEDULE : "") + (f1 ? "\n" + F1_SCHEDULE_PROMPT : ""),
     input: { ...scoped, channelPlan, requestedCadence: cadence, retainedPosts,
@@ -253,13 +254,13 @@ export async function writePost(run: PlanningRun, payload: PostsPayload, key: st
   const conditions = draftPreparation(run, payload, key)
   const screenplay=payload.editorial?.scripts?.[key]
   return reason<PostCopy>({
-    step: `post_writer_${key}`, version: directed ? "directed-writer-v2" : "founder-post-writer-v11",
+    step: `post_writer_${key}`, version: directed ? "directed-writer-v3" : "founder-post-writer-v11",
     prompt: (directed ? DIRECTED_WRITER_PROMPT : POST_WRITER_PROMPT) + "\n" + CALENDAR_INSTRUCTIONS + conditions.prompt,
     input: {
       ...(screenplay?{screenplay}:{}),
       ...(payload.editorial ? {channelBrief:payload.editorial.briefs.channels[post.channels[0]!.channel],
         mandatory:payload.editorial.assignment?.[post.channels[0]!.channel]?.mandatory} : {}),
-      ...conditions.input, editorialDay: planningDays(run.week)[post.dayOffset], ...compilePostGenerationContext(executionRun, post),
+      ...conditions.input, editorialDay: planningDays(run.week)[post.dayOffset], ...compilePostGenerationContext(executionRun, post, directed),
       ...postFacts(executionRun, payload, post),
       ...(concept ? { creativeDirection: {
         ...withBuyer(concept, payload.creative?.input),
@@ -269,10 +270,11 @@ export async function writePost(run: PlanningRun, payload: PostsPayload, key: st
       siblingJobs: payload.outline!.posts.slice(Math.max(0, Number(key.slice(1)) - 19), Number(key.slice(1)) + 18)
         .filter(p => p !== post && p.channels.some(c => post.channels.some(selected => selected.channel === c.channel)))
         .map(p => ({ job: p.brief.job, takeaway: p.brief.takeaway })),
-      previousDraft: payload.repairDrafts?.[key] ?? null, reviewFeedback: payload.review?.issues.filter(i => i.postKey === key) ?? [],
+      previousDraft: payload.repairDrafts?.[key] ?? null, reviewFeedback: payload.review?.issues.filter(i => i.postKey === key && (!directed || i.severity === "blocking")) ?? [],
       repairInstructions: payload.repairFeedback?.[key]?.instructions ?? [],
     },
-    schema: POST_COPY_SCHEMA,
+    schema: postCopySchema(post),
+    ...(directed && payload.editorial && !payload.repairDrafts?.[key] ? { cacheWriterPrefix: true } : {}),
     validate: (v) => [
       ...validatePostCopy(v as PostCopy, post),
       ...(screenplay && !payload.repairDrafts?.[key] ? (v as PostCopy).variants.flatMap(c=>
@@ -357,8 +359,11 @@ export async function advancePostReview(run: PlanningRun, payload: PostsPayload,
   const conditions = draftPreparation(run, payload, pending)
   const input = {
     ...conditions.input, editorialDays: planningDays(run.week),
-    internalGuidance: commercialContext(run.payload.basis.payload),
-    postContexts, weeklyOutline: outline,
+    ...(directed ? {} : { internalGuidance: commercialContext(run.payload.basis.payload) }),
+    postContexts, weeklyOutline: directed ? {
+      posts: outline.posts.map(({ title, dayOffset, contrast, visual, format }) => ({ title, dayOffset, contrast, format,
+        visual: { kind: visual.kind, source: visual.source, producer: visual.producer, aspectRatio: visual.aspectRatio } })),
+    } : outline,
     drafts: Object.fromEntries(pending.map(key => [key, payload.copies[key]])),
   }
   const checks = "\n" + CALENDAR_INSTRUCTIONS + conditions.prompt +
@@ -397,10 +402,17 @@ export async function advancePostReview(run: PlanningRun, payload: PostsPayload,
   if (directed) {
     if (retained && !pending.length) return finish(retained.review)
     const posts = postContexts.map(context => ({ ...context, draft: payload.copies[context.postKey]! }))
+    // One shared style/voice envelope per batch, while proof, directives,
+    // the purpose, qualifications and planned images stay with each post.
+    const shared = postContexts[0]!
+    const readerInput = postContexts.length > 1 ? {
+      ...input, voice: shared.voice, communication: shared.communication,
+      postContexts: postContexts.map(({ voice: _voice, communication: _communication, ...specific }) => specific),
+    } : input
     const review = await reason<DirectedPostReview>({
-      step: "post_review", version: "directed-review-v2",
+      step: "post_review", version: "directed-review-v3",
       prompt: DIRECTED_POST_REVIEW_PROMPT + DIRECTED_REVIEW_LIMITS + checks,
-      input, schema: DIRECTED_POST_REVIEW_SCHEMA,
+      input: readerInput, schema: DIRECTED_POST_REVIEW_SCHEMA,
       validate: v => [...validateDirectedPostReview(v as DirectedPostReview, posts), ...validatePlanningProse(v, keys(run))],
     })
     return finish(directedPostReview(review))

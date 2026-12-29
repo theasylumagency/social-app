@@ -106,7 +106,7 @@ function patchSchema(fields:Field[],post:PostOutline) {
   const count=post.visual.frames.length
   const options:Record<Field,JsonSchema>={
     title:str(130),
-    purpose:obj({why:str(500),job:str(400),takeaway:str(400),points:list(str(400),5,2)}),
+    purpose:obj({why:str(500),job:str(400),takeaway:str(400),points:list(str(400),5)}),
     visual:obj({preview:str(420),description:str(900),frames:list(str(400),count,count)}),
     caption:str(post.channels[0]?.channel==="instagram"?2200:3000),
     frames:list(obj({heading:str(160,0),body:str(500)}),count,count),

@@ -52,7 +52,9 @@ export function compilePostGenerationContext(run: PlanningRun, post: PostOutline
   if (audiences.length !== new Set(audienceKeys).size) throw Error("Unknown post audience")
   return {
     contentLanguage: basis.input.language,
-    task: { brief: post.brief, format: post.format, channels: post.channels.map((c) => c.channel), frameCount: post.visual.frames.length, framePlan: post.visual.frames,
+    task: { brief: post.brief, format: post.format, channels: post.channels.map((c) => c.channel), frameCount: post.visual.frames.length,
+      copyFrameCount: post.format === "carousel" || post.format === "story" ? post.visual.frames.length : 0,
+      framePlan: post.visual.frames,
       visualBrief: post.visual.description,
       ...(isVideoFormat(post.format) ? { video: canGenerateVideo(post, p.production, u)
         ? { mode: "illustrative", seconds: 10, aspectRatio: "9:16", spokenLanguage: "ka" }

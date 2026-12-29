@@ -1,11 +1,14 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import type { Pool } from "pg"
-import { emptyDiscovery, type DiscoverySession } from "../src/blueprints/social/brand-discovery/model"
+import { emptyDiscovery, publicDiscoveryPayload, type DiscoverySession } from "../src/blueprints/social/brand-discovery/model"
 import type { BrandModelCall, BrandReasoner } from "../src/infrastructure/models/brand-reasoning"
 import { createFacebook } from "../src/infrastructure/meta/facebook"
 import { instagramResearch } from "../src/infrastructure/meta/instagram"
-import { readChannelStudy, researchChannels, researchScope } from "../src/infrastructure/postgres/channel-study"
+import { reviseDiscovery } from "../src/infrastructure/postgres/brand-discovery-store"
+import { currentMarket } from "../src/application/brand-discovery/study-reuse"
+import { understanding } from "./brand-discovery-fixture"
+import { readChannelStudy, researchChannels, researchScope, studyCandidates } from "../src/infrastructure/postgres/channel-study"
 import { withinStudio, withinFreeStudy } from "../src/infrastructure/postgres/studio-access"
 
 const page = {id:"23456",businessId:"3456",name:"Private Page",businessName:"Private Business"}
@@ -179,4 +182,112 @@ test("Facebook-only research includes independent Instagram and LinkedIn advice 
     assert.notEqual((await scope()).key,original.key)
   })
   assert.equal(network.mock.callCount(),0)
+})
+
+test("a newly linked account refreshes its own study, preserves dates and excludes changed grants or measurements", async t=>{
+  const env={...process.env}
+  process.env.BILLING_MODE="flitt-sandbox"
+  process.env.UNDA_ACCESS_MODE="test"
+  t.after(()=>{process.env=env})
+  const network=t.mock.method(globalThis,"fetch",async()=>{throw Error("unexpected provider")})
+  const account={provider:"meta-direct",channel:"facebook",account:page.id,id:"page",since:"111",profile:"",allowed:true,url:null}
+  const accounts=[account]
+  let reach=17
+  const pool={query:async(sql:string)=>{
+    if(sql.includes("JOIN billing_access"))return {rows:[{name:"Shop"}]}
+    if(sql.includes("WITH owned AS"))return {rows:accounts}
+    if(sql.includes("FROM facebook_posts"))return {rows:[{measured_at:new Date(0),metrics:{reach}}]}
+    throw Error("unexpected database operation")
+  }} as unknown as Pool
+  const p=emptyDiscovery({website:"",language:"ka",notes:"Shop"})
+  p.understanding=understanding
+  const session:DiscoverySession={ownerId:"u",brandId:"b",id:"job",revision:1,status:"running",step:"audiences",
+    payload:p,error:null,updatedAt:"",leaseUntil:null}
+  const current=()=>researchScope(pool,"u","b")
+  const at=new Date().toISOString()
+  const peer={name:"Other",url:"https://competitor.example/",offer:"Service",price:null,contrast:"Observation"}
+  const calls:string[]=[]
+  const reason:BrandReasoner=async <T,>(call:BrandModelCall)=>{
+    calls.push(call.step)
+    assert.doesNotMatch(JSON.stringify(call.input),/researchMemo|previousReport|grantId/)
+    if(call.step==="market_review")return {local:[peer],international:[]} as T
+    return {summary:call.step,evidence:"საფუძველი",advice:"რჩევა",unknown:"დასაზუსტებელი"} as T
+  }
+  await withinStudio("u","b",async()=>{
+    p.paidResearch={...await current(),status:"queued",reports:[]}
+    p.marketReview=await currentMarket(session,p,reason,[],at)
+    const channels={}
+    p.paidResearch=await researchChannels(pool,"u","b",session,reason,channels)
+    p.researchMemo!.channels=channels
+    assert.equal(calls.length,4)
+    accounts.push({...account,channel:"instagram",account:"987",id:"ig",allowed:false})
+    const scope=await current()
+    const carry=()=>studyCandidates(pool,"u","b",p,scope)
+    const memo=await carry()
+    assert.ok(memo)
+    account.since="112"
+    assert.equal(await studyCandidates(pool,"u","b",p,await current()),undefined)
+    account.since="111"
+    // Simulate the different object key order after a JSONB round trip.
+    const reread=<T,>(data:T):T=>JSON.parse(JSON.stringify(data,(_,v:unknown)=>
+      v && typeof v==="object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).reverse()) : v))
+    const next=emptyDiscovery(reread(p.input))
+    next.understanding=reread(p.understanding)
+    next.researchMemo=reread(memo)
+    next.paidResearch={...scope,status:"queued",reports:[]}
+    const updated={...session,payload:next,revision:2}
+    calls.length=0
+    next.marketReview=await currentMarket(updated,next,reason,[],at)
+    assert.equal(next.marketReview.checkedAt,at)
+    const run=()=>researchChannels(pool,"u","b",updated,reason)
+    const done=await run()
+    assert.deepEqual(calls,["channel_research_instagram"])
+    assert.deepEqual(done.reports.map(r=>r.connected),[true,true,false])
+    assert.equal(publicDiscoveryPayload(next).researchMemo,undefined)
+    reach=18
+    calls.length=0
+    await run()
+    assert.deepEqual(calls.sort(),["channel_research_facebook","channel_research_instagram"])
+    calls.length=0
+    await currentMarket({...updated,brandId:"other"},structuredClone(next),reason,[],at)
+    await currentMarket(updated,structuredClone(next),reason,[peer],at)
+    await currentMarket(updated,structuredClone(next),reason,[],new Date(Date.parse(at)+86400000).toISOString())
+    assert.deepEqual(calls,["market_review","market_review","market_review"])
+    p.marketReview.checkedAt="2001-01-01T00:00:00Z"
+    assert.equal(await carry(),undefined)
+    accounts.pop()
+    await assert.rejects(run)
+  })
+  assert.equal(network.mock.callCount(),0)
+})
+
+test("a business correction invalidates paid results without losing the selected grant or changing legacy free drafts", async()=>{
+  const p=emptyDiscovery({website:"",language:"ka",notes:"Shop"})
+  p.paidResearch={key:"grant",active:["facebook"],status:"ready",reports:[
+    {channel:"facebook",connected:true,summary:"prior",evidence:"prior",advice:"prior",unknown:"prior"},
+  ]}
+  p.marketReview={checkedAt:new Date().toISOString(),local:[],international:[]}
+  p.researchMemo={marketKey:"old"}
+  const saved:DiscoverySession["payload"][]=[]
+  const client={release(){},query:async(sql:string,args:string[])=>{
+    if(sql.includes("count(*)"))return {rows:[{count:0}]}
+    if(sql.includes("FOR UPDATE OF s"))return {rows:[{id:"job",brand_id:"b",owner_user_id:"u",revision:1,
+      status:"ready",step:"ready",payload:p,updated_at:new Date(),lease_until:null}]}
+    if(sql.startsWith("UPDATE brand_discovery_sessions")){
+      assert.equal(args[2],"understanding")
+      saved.push(JSON.parse(args[1]!))
+    }
+    return {rows:[]}
+  }}
+  const pool={connect:async()=>client} as unknown as Pool
+  const change=()=>reviseDiscovery(pool,"u","job",1,{kind:"business",note:"A new line of products"})
+  await change()
+  assert.deepEqual(saved[0]?.paidResearch,{key:"grant",active:["facebook"],status:"queued",reports:[]})
+  assert.equal(saved[0]?.marketReview,undefined)
+  assert.equal(saved[0]?.researchMemo,undefined)
+  delete p.paidResearch
+  delete p.researchMemo
+  await change()
+  assert.equal(saved[1]?.paidResearch,undefined)
+  assert.deepEqual(saved[1]?.marketReview,p.marketReview)
 })

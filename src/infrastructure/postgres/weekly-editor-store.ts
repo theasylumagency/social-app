@@ -16,7 +16,7 @@ import type { PlanningRun } from "../../blueprints/social/weekly-planning/model"
 import type { PostsBatch } from "../../blueprints/social/weekly-planning/posts"
 import type { EditorDesk, EditorTurn } from "../../lib/brand/weekly-editor"
 import { createBrandReasoner, type BrandReasoner } from "../models/brand-reasoning"
-import { DEFAULT_ROLE_MODEL, postStageModel } from "../models/runtime-policy"
+import { DEFAULT_ROLE_MODEL, recheckModel } from "../models/runtime-policy"
 import { requireChannelStudy } from "./channel-study"
 import { readPlanningRun, recordPlanningModelRun } from "./weekly-planning-store"
 import { readWeeklyPosts } from "./weekly-posts-store"
@@ -127,9 +127,8 @@ async function finishTeamCheck(pool:Pool,shown:Draft,last:EditorTurn,lease:strin
   // publication grant. Do not start a request too late for the current lease.
   const reason:BrandReasoner=injected??(async call=>{
     if(Date.now()>=deadline)throw Error("Recheck time limit")
-    const writer=/^(post_writer_|video_script_)/.test(call.step)
     return createBrandReasoner(log=>recordPlanningModelRun(pool,run.id,log),{
-      model:postStageModel(writer?"writing":"review"),requestTimeoutMs:60000,reasoningEffort:"low"
+      model:recheckModel(call.step),requestTimeoutMs:60000,reasoningEffort:"low"
     })(call)
   })
   let answer:TeamRecheck|undefined

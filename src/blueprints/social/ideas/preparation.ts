@@ -122,8 +122,15 @@ export function preparationTasks(payload: PostsPayload, week: string, brandId: s
       // Share only identical and equally scoped work. Per-asset checks and
       // delegations must remain tied to the individual execution.
       const claim = row.components.claims.find(c => c.id === f.claimId)
-      const shareable = f.reason === "unverified_claim" && !!claim && !!row.components.product?.trim()
-      const scope = shareable ? [day, claim.type, claim.kind, claim.evidenceRef, row.components.audience, row.components.moment] : [postKey, n]
+      // Directed reviewers do not label products. Only an explicit, unambiguous
+      // catalogue code in an identical technical question can supply that missing
+      // scope. Sharing the task never transfers a source, permission or approval.
+      const specific = !row.components.product && creative?.mode === "directed" &&
+        f.reason === "unverified_claim" && claim?.type === "technical" && claim.kind === "explicit"
+        ? technicalSubject(claim.text,creative.input.prices?.items) : null
+      const shareable = f.reason === "unverified_claim" && !!claim && (!!row.components.product?.trim() || !!specific)
+      const scope = shareable ? [day, claim.type, claim.kind, claim.evidenceRef, row.components.audience, row.components.moment,
+        ...(specific ? [specific,post.directionKey] : [])] : [postKey, n]
       const group = JSON.stringify([owner, f.reason, action, row.components.product, scope])
       const due = row.verdict.unlock[n]?.deadline
       const date = preparationDeadline(due && validDay(due) && due < deadline ? due : deadline, week, post.dayOffset, plannedOn)
@@ -140,4 +147,13 @@ export function preparationTasks(payload: PostsPayload, week: string, brandId: s
     })
   })
   return [...groups.values()]
+}
+
+// A partial code, number alone or more than one model is insufficient.
+// The working set is local to this brand, week and frozen plan revision.
+function technicalSubject(text: string, items: readonly {sku?:string; name:string}[] = []) {
+  const tokens = new Set(text.match(/[\p{L}\p{N}_\/-]+/gu))
+  const matches = items.filter(({sku}) => sku && sku.length >= 4 && /[a-z]/i.test(sku) && /\d/.test(sku) && tokens.has(sku))
+  const item = matches[0]
+  return item && matches.every(x => x.sku === item.sku && x.name === item.name) ? [item.sku,item.name] : null
 }

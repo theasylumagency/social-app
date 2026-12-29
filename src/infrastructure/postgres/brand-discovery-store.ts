@@ -1,4 +1,4 @@
-import { researchScope } from "./channel-study"
+import { researchScope, studyCandidates } from "./channel-study"
 import { studioProfile } from "./studio-access"
 import { studioBrand } from "./studio-access"
 import { OPERATOR_LEASE_MS } from "../models/runtime-policy"
@@ -115,17 +115,19 @@ export async function startPaidDiscovery(pool:Pool,owner:string,brand:string,exp
       (await c.query("SELECT 1 FROM brand_dossiers WHERE brand_id=$1 AND session_id=$2",[brand,old?.id??null])).rowCount) return false
     const session=old??await saveDiscoveryDraft(pool,owner,randomUUID(),input,brand,c)
     const prior=session.payload
-    const free=await c.query<{status:string}>(`SELECT status FROM free_studies WHERE owner_id=$1 AND brand_id=$2
+    const free=await c.query<{status:string;name:string;notes:string}>(`SELECT status,input->>'name' AS name,input->>'notes' AS notes
+      FROM free_studies WHERE owner_id=$1 AND brand_id=$2
       AND input#>>'{flow,id}'=$3 FOR SHARE`,[owner,brand,session.id])
     if (free.rows.length && free.rows[0]?.status!=="ready") throw new DiscoveryConflict("პირველადი კვლევა ჯერ არ დასრულებულა.")
     // Preserve the complete previous revision, including its individual
-    // reports. Only the underlying public brand facts may seed the next run.
+    // reports. Keep candidates separate until fresh evidence verifies the match.
     const archive=session.status!=="draft" && (session.status!=="queued" ||
       !!prior.paidResearch || !!prior.presentation || session.step!=="audiences")
     if (archive) await event(c,session,"studio-reverted")
     const revision=session.revision+(archive?1:0)
     const same=prior.input.website===input.website && prior.input.language===input.language &&
-      (prior.input.notes===input.notes || (free.rows.length>0 && prior.input.notes.startsWith("ბრენდის სახელი: "+current.name)
+      (prior.input.notes===input.notes || (free.rows[0]?.name===current.name && free.rows[0].notes===current.notes &&
+        prior.input.notes.startsWith("ბრენდის სახელი: "+current.name)
         && (!current.notes || prior.input.notes.includes(current.notes))))
     const reuse=same && !!prior.understanding && prior.sources.length>0
     const next=emptyDiscovery(reuse?prior.input:input)
@@ -137,6 +139,10 @@ export async function startPaidDiscovery(pool:Pool,owner:string,brand:string,exp
       next.evidence=prior.evidence
       if (prior.prices) next.prices=prior.prices
       if (prior.assortment) next.assortment=prior.assortment
+      if (session.status==="ready" && !prior.ownerResponses?.length) {
+        const candidates=await studyCandidates(c,owner,brand,prior,scope)
+        if (candidates) next.researchMemo=candidates
+      }
     }
     next.paidResearch={...scope,status:"queued",reports:[]}
     await event(c,{...session,payload:next,revision},"started")
@@ -178,6 +184,12 @@ export async function reviseDiscovery(pool: Pool, ownerId: string, id: string, r
       p.input.notes = notes
       p.sources = [...p.sources.filter((s) => s.key !== "founder"), { key: "founder", title: "თქვენი ინფორმაცია", url: null, text: notes, capturedAt: now }]
       p.understanding = null; p.hypotheses = []; p.evidence = []; p.feedback.stances = []
+      if (p.paidResearch) {
+        // The grant remains selected, but a changed brief requires new work.
+        delete p.marketReview
+        delete p.researchMemo
+        p.paidResearch={...p.paidResearch,status:"queued",reports:[]}
+      }
       step = p.sources.length ? "understanding" : "sources"
     } else {
       if (!p.hypotheses.length || !Array.isArray(changes.stances) || !Array.isArray(changes.founderAudiences) || changes.stances.length > 5 || changes.founderAudiences.length > 4) throw new Error("აუდიტორიის პასუხები არასწორია.")
