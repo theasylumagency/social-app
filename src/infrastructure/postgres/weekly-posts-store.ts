@@ -1,3 +1,4 @@
+import { assertEditorSettled } from "./editor-threads"
 import { validWeeklyChannels, validChannelLease } from "./channel-study"
 import { weeklyPostIndex } from "../../blueprints/social/weekly-planning/post-key"
 import { reopenHeldConcepts } from "../../application/weekly-planning/team"
@@ -22,6 +23,7 @@ export async function beginWeeklyPosts(pool: Pool, ownerId: string, runId: strin
     const r = await c.query(`SELECT r.id FROM weekly_planning_runs r WHERE ${access} AND ${draftOperation(ownerId).sql} AND r.id=$2 AND r.version=$3 AND r.status IN ('ready','approved') AND NOT EXISTS(SELECT 1 FROM weekly_planning_runs n WHERE n.brand_id=r.brand_id AND n.week_start=r.week_start AND n.version>r.version) FOR UPDATE`, [ownerId, runId, version, ...draftOperation(ownerId).params])
     if (!r.rowCount) throw Error("მხოლოდ მიმდინარე დასრულებული გეგმის პოსტების მომზადებაა შესაძლებელი.")
     if (!await validWeeklyChannels(c,ownerId,runId)) throw Error("მიერთებული არხები შეიცვალა. განაახლეთ სტრატეგია.")
+    await assertEditorSettled(c,runId)
     if (typeof retry !== "object") await c.query("INSERT INTO weekly_post_batches(run_id,status,step,payload) VALUES($1,'queued','outline',$2::jsonb) ON CONFLICT(run_id) DO NOTHING", [runId, JSON.stringify({...emptyPosts(),...(studioBrand()&&!freeGrant()?{studioReview:true}:{})})])
     if (studioBrand() && !freeGrant() && !retry) {
       // Reuse the durable F1 outline, including all receipts and conditions.

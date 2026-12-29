@@ -13,6 +13,7 @@ import { cabinetStudio } from "../src/infrastructure/postgres/cabinet-studio-sto
 import { withinStudio } from "../src/infrastructure/postgres/studio-access"
 import { claimDiscovery, finishDiscoveryStep, readBrandDossier } from "../src/infrastructure/postgres/brand-discovery-store"
 import { provider } from "./short-study-fixture"
+import { runWeeklyEditor } from "../src/infrastructure/postgres/weekly-editor-store"
 import { runDirectorTurn } from "../src/infrastructure/postgres/director-conversation"
 import { claimStrategy, readStrategyView } from "../src/infrastructure/postgres/social-strategy-store"
 import { claimPlanningRun, finishPlanningStep } from "../src/infrastructure/postgres/weekly-planning-store"
@@ -349,6 +350,7 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run �
   assert.equal(dispatches, 3)
 
   if(rewind){
+    assert.equal(planned.editor?.stage,"plan")
     assert.equal(planned.undo,"plan")
     const before=await advance("undo",planned,{undo:"plan"})
     assert.equal(before.plan,null)
@@ -390,6 +392,8 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run �
     const paused=await read()
     assert.equal(paused.posts?.status,"review")
     assert.equal(paused.undo,"outline")
+    assert.equal(paused.editor?.stage,"outline")
+    assert.equal(paused.posts.presentation?.items[0]?.postKey,"p1")
     assert.equal(paused.posts?.presentation?.items.length,scheduleFixture().posts.flatMap(p=>p.channels).length)
     assert.deepEqual(paused.posts?.tasks,[])
     assert.deepEqual(paused.posts?.items,[])
@@ -404,16 +408,62 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run �
   }
   const payload = { ...batch.batch.payload, outline: scheduleFixture(),
     copies: { p1: copyFixture(), p2: copyFixture(), p3: copyFixture() }, review: { summary: "შემოწმდა", issues: [] } }
+  if(rewind){
+    payload.copies.p2.variants=payload.copies.p2.variants.slice(0,1)
+    payload.outline.posts[1]!.channels=payload.outline.posts[1]!.channels.slice(0,1)
+  }
   assert.equal(await saveWeeklyPosts(pool, runId, batch.token, payload, "ready"), true)
   delete process.env.OPENAI_API_KEY
   const finished = await read()
   assert.equal(finished.posts?.status, "ready")
-  assert.equal(finished.posts.items.length, 6)
+  assert.equal(finished.posts.items.length, rewind?5:6)
   assert.equal(finished.posts.items[0]?.copy, copyFixture().variants[0]!.caption)
   if(rewind){
     process.env.OPENAI_API_KEY="test-only-studio-no-provider"
     assert.equal(finished.undo,"copy")
-    const back=await advance("undo",finished,{undo:"copy"})
+    const desk=await read()
+    assert.equal(desk.editor?.stage,"copy")
+    assert.equal(desk.editor?.writable,true)
+    assert.equal(desk.posts?.items[0]?.caption,copyFixture().variants[0]?.caption)
+    assert.equal(desk.posts?.items[0]?.visual,"")
+    const raw=async()=>(await pool.query("SELECT payload FROM weekly_post_batches WHERE run_id=$1",[runId])).rows[0].payload
+    const beforeDraft=await raw()
+    const reason=(answers:unknown[])=>async<T,>()=>answers.shift() as T
+    const answer={decision:"answer",reply:"ამ გადაწყვეტილების მიზეზი ჩანაწერში არ ჩანს.",duration:"once",instruction:"",assignments:[],directions:[]}
+    const ask={comment:"რატომ შეიცვალა ჩანაფიქრი?",postKey:"p2"}
+    assert.equal((await request("editor",{...ask,postKey:"p200",expected:desk.token})).status,409)
+    assert.equal((await request("editor",{...ask,expected:desk.token},"b")).status,409)
+    const thinking=await advance("editor",desk,ask)
+    assert.equal(thinking.editor!.turns[0]?.status,"pending")
+    assert.equal((await request("editor",{...ask,expected:desk.token})).status,409)
+    assert.equal((await request("undo",{undo:"copy",expected:thinking.token})).status,409)
+    const simulate=(answers:unknown[])=>withinStudio("u","a",()=>runWeeklyEditor(pool,"u",runId,reason(answers)))
+    await Promise.all([simulate([answer]),simulate([answer])])
+    const answered=await read()
+    assert.equal(answered.editor!.turns[0]?.reply,answer.reply)
+    assert.deepEqual(await raw(),beforeDraft)
+    assert.deepEqual(answered.posts,desk.posts)
+    await advance("editor",answered,{comment:"ტექსტი ცოტა შეამოკლე.",postKey:"p2"})
+    const edit={...answer,decision:"change",reply:"გთავაზობ უფრო მოკლე ვარიანტს.",instruction:"მეორე პოსტის ტექსტი უფრო მოკლე იყოს.",
+      assignments:[{postKey:"p2",fields:["caption"],brief:"აღწერისთვის დატოვე ერთი შეკითხვა."}]}
+    const caption="რა ჩანს ფოტოზე?"
+    await simulate([edit,{caption},{result:"pass",response:""}])
+    const preview=await read()
+    const turn=preview.editor!.turns.at(-1)!
+    assert.equal(turn.action,"apply",JSON.stringify(turn))
+    assert.equal(turn.preview?.[0]?.text,caption)
+    assert.deepEqual(await raw(),beforeDraft)
+    const changed=await advance("editor-apply",preview,{turnId:turn.id})
+    const expected=structuredClone(beforeDraft)
+    expected.copies.p2.variants[0].caption=caption
+    assert.deepEqual(await raw(),expected)
+    assert.equal(changed.editor!.turns.at(-1)?.action,"restore")
+    assert.equal((await request("editor-apply",{turnId:turn.id,expected:preview.token})).status,409)
+    const restored=await advance("editor-restore",changed,{turnId:turn.id})
+    assert.deepEqual(await raw(),beforeDraft)
+    assert.equal(restored.editor!.turns.at(-1)?.restored,true)
+    const back=await advance("undo",restored,{undo:"copy"})
+    assert.deepEqual(back.editor?.turns,[])
     assert.equal(back.posts?.status,"review")
     assert.equal(back.undo,"outline")
     assert.equal(await claimPosts(),null)
@@ -433,5 +483,5 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run �
   process.env.OPENAI_API_KEY = "test-only-studio-no-provider"
   assert.equal((await request("read")).status, 403)
   assert.equal((await request("start", start, "b")).status, 403)
-  assert.equal(dispatches, rewind ? 6 : 5)
+  assert.equal(dispatches, rewind ? 8 : 5)
 })

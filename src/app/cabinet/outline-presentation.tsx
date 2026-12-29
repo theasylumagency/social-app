@@ -2,6 +2,9 @@ import { displayDate, weekLabel } from "../../application/dashboard/model"
 import { SOCIAL_CHANNEL_NAMES, isSocialChannel } from "../../core/domain/operating-policy"
 import type { PostFormat } from "../../blueprints/social/weekly-planning/posts"
 import type { OutlineDocument } from "../../lib/brand/outline-document"
+import type { StudioSnapshot } from "../../lib/brand/studio-model"
+import { useContext } from "react"
+import { EditorContext, EditorDialogue, EditorHead } from "./weekly-dialogue"
 import { PresentationCover } from "./presentation"
 
 type Item = OutlineDocument["items"][number]
@@ -15,7 +18,7 @@ const unique = (rows:string[] = []) => [...new Set(rows.map(row=>row.trim()).fil
 
 function Placement({item}: {item:Item}) {
   const other = unique(item.sharedWith).filter(c=>c!==item.channel).map(channelName)
-  const needs = unique(item.needs)
+  const needs = useContext(EditorContext) ? [] : unique(item.needs)
   return <article className="op-post">
     <div className="op-meta">
       <strong>{channelName(item.channel)}</strong>
@@ -40,6 +43,7 @@ function Placement({item}: {item:Item}) {
         {item.signal && <div><dt>რას დავაკვირდებით</dt><dd>{item.signal}</dd></div>}
       </dl>
     </details>}
+    {item.postKey && <EditorDialogue postKey={item.postKey} title={item.title}/>}
   </article>
 }
 
@@ -59,8 +63,7 @@ function Decisions({doc}: {doc:OutlineDocument}) {
   </details>
 }
 
-/** An owner-facing, read-only view of the completed schedule. Opening a
- * rationale never requests a rewrite, authorises production, or submits a post. */
+/** Viewing the schedule is separate from requesting or accepting an edit. */
 export function OutlinePresentation({document:doc}:{document:OutlineDocument}) {
   const days = new Map<string,Item[]>()
   for (const item of doc.items) {
@@ -77,11 +80,12 @@ export function OutlinePresentation({document:doc}:{document:OutlineDocument}) {
         {doc.channels.map(c=><span key={c.channel}>{channelName(c.channel)} <strong>{c.count}</strong></span>)}
       </div>}
     </PresentationCover>
+    <EditorHead/>
     {days.size>0 && <div className="op-calendar">
       {[...days.keys()].sort().map(date=><section className="op-day" key={date} aria-label={displayDate(date)}>
         <time dateTime={date}>{displayDate(date)}</time>
         <div className="op-slots">
-          {days.get(date)!.map((item,i)=><Placement key={i} item={item}/>)}
+          {days.get(date)!.map((item,i)=><Placement key={item.channel+"/"+(item.postKey ?? i)} item={item}/>)}
         </div>
       </section>)}
     </div>}
@@ -91,5 +95,71 @@ export function OutlinePresentation({document:doc}:{document:OutlineDocument}) {
     </div>}
     <Decisions doc={doc}/>
     <p className="op-notice">ტექსტები ჯერ არ დაგვიწერია. ამ ეტაპზე არაფერი გამოქვეყნდება.</p>
+  </div>
+}
+
+type ReadyPosts=NonNullable<StudioSnapshot["posts"]>
+type WrittenItem=ReadyPosts["items"][number]
+
+function WrittenPost({item}:{item:WrittenItem}) {
+  const slides=item.frames ?? []
+  const screen=item.onScreenText ?? []
+  const caption=item.caption ?? item.copy
+  return <article className="op-post op-written">
+    <div className="op-meta">
+      <strong>{channelName(item.channel)}</strong>
+      {item.format && <span>{formatName(item.format)}</span>}
+    </div>
+    <h4>{item.title}</h4>
+    {caption && <div className="op-caption"><span>პოსტის ტექსტი</span><p>{caption}</p></div>}
+    {slides.length>0 && <details className="op-copy-detail">
+      <summary>ბარათების ტექსტები · {slides.length}</summary>
+      <ol>{slides.map((frame,i)=><li key={i}>
+        <span>ბარათი {i+1}</span>
+        {frame.heading && <strong>{frame.heading}</strong>}
+        {frame.body && <p>{frame.body}</p>}
+      </li>)}</ol>
+    </details>}
+    {(item.script || screen.length>0) && <details className="op-copy-detail">
+      <summary>{item.script && screen.length ? "სცენარი და წარწერები" : item.script ? "სცენარი" : "წარწერები"}</summary>
+      {item.script && <div><strong>სცენარი</strong><p>{item.script}</p></div>}
+      {screen.length>0 && <div><strong>ეკრანზე გამოსატანი ტექსტი</strong>
+        <ol>{screen.map((line,i)=><li key={i}>{line}</li>)}</ol>
+      </div>}
+    </details>}
+    {item.visualPreview && <details className="op-copy-detail">
+      <summary>ვიზუალური ჩანაფიქრი</summary><p>{item.visualPreview}</p>
+    </details>}
+    {item.postKey && <EditorDialogue postKey={item.postKey} title={item.title}/>}
+  </article>
+}
+
+export function CopyPresentation({posts,week,objective}:{posts:ReadyPosts;week:string;objective:string}) {
+  const days=new Map<string,WrittenItem[]>()
+  const counts=new Map<string,number>()
+  for(const item of posts.items){
+    if(!days.has(item.date))days.set(item.date,[])
+    days.get(item.date)!.push(item)
+    counts.set(item.channel,(counts.get(item.channel) ?? 0)+1)
+  }
+  return <div className="ps-studio op-studio op-texts" lang="ka">
+    <PresentationCover byline="კვირის რედაქტორი">
+      <div className="ps-meta"><span>{weekLabel(week)}</span></div>
+      <h3>{posts.items.length ? posts.items.length+" პოსტის ტექსტი" : "კვირის ტექსტები"}</h3>
+      {objective && <p className="ps-lead">{objective}</p>}
+      <div className="op-counts">{[...counts].map(([channel,count])=><span key={channel}>
+        {channelName(channel)} <strong>{count}</strong>
+      </span>)}</div>
+    </PresentationCover>
+    <EditorHead/>
+    <div className="op-calendar">
+      {[...days.keys()].sort().map(date=><section className="op-day" key={date} aria-label={displayDate(date)}>
+        <time dateTime={date}>{displayDate(date)}</time>
+        <div className="op-slots">
+          {days.get(date)!.map((item,i)=><WrittenPost key={item.channel+"/"+(item.postKey ?? i)} item={item}/>)}
+        </div>
+      </section>)}
+    </div>
+    {!posts.approved && <p className="op-notice">ტექსტები განსახილველადაა. გამოქვეყნება ცალკე დასტურდება.</p>}
   </div>
 }

@@ -13,7 +13,7 @@ export type OutlineDocument = {
   ideas?: number
   channels: {channel:string; reason:string; count:number}[]
   editor?: {result:string; comparison:string; unresolved?:string}
-  items: {channel:string; date:string; title:string; format:string; why:string; visual?:string; signal?:string; sharedWith?:string[]; needs?:string[]}[]
+  items: {postKey?:string;channel:string; date:string; title:string; format:string; why:string; visual?:string; signal?:string; sharedWith?:string[]; needs?:string[]}[]
   review?: string[]
 }
 
@@ -72,7 +72,7 @@ export function presentOutline(run:PlanningRun,batch:PostsBatch,tasks:Preparatio
     const visual=post.format==="text"?"":prose(selected?.visualPreview)
     const signal=prose(post.consideration?.boost.signal ?? selected?.signal, 280)
     return post.channels.map(({channel})=>({
-      channel,date,format:post.format,title:post.title,why:post.why,
+      postKey:"p"+(i+1),channel,date,format:post.format,title:post.title,why:post.why,
       ...(needs.length?{needs}:{}), ...(visual?{visual}:{}), ...(signal?{signal}:{}),
       ...((selected?.sourceId && selected.share) ? {group:selected.sourceId}:{}),
     }))

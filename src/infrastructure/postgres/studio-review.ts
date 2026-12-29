@@ -1,3 +1,4 @@
+import { assertEditorSettled } from "./editor-threads"
 import type { Pool, PoolClient } from "pg"
 import { emptyDiscovery } from "../../blueprints/social/brand-discovery/model"
 import type { DiscoveryPayload } from "../../blueprints/social/brand-discovery/model"
@@ -62,6 +63,7 @@ async function apply(c:PoolClient,owner:string,brand:string,s:Inputs,forward:boo
     AND NOT EXISTS(SELECT 1 FROM cabinet_week_versions v WHERE v.brand_id=r.brand_id AND v.week_start=r.week_start AND v.created_at>r.created_at)
     FOR UPDATE`,[owner,brand,run.id,week,run.updatedAt])
   requireRow(locked.rowCount)
+  await assertEditorSettled(c,run.id)
   if(kind==="plan"){
     const record=await c.query(`SELECT payload FROM weekly_planning_events WHERE run_id=$1 AND kind='studio-start' ORDER BY id DESC LIMIT 1`,[run.id])
     requireRow(record.rowCount)

@@ -246,3 +246,37 @@
 .cab-rs .rs-outline-status p, .cab-rs .rs-week-goal p { margin:0; max-width:70ch }
 .cab-rs .rs-week-goal { display:grid; gap:8px; padding:16px; background:var(--accent-soft); border-radius:12px }
 .cab-rs .rs-week-goal strong { color:var(--green) }
+
+/* Conversations stay next to the week or the specific channel placement. */
+.cab-rs .we-head { display:grid; gap:12px; margin-block:14px }
+.cab-rs .we-head:empty { display:none }
+.cab-rs .we-check,.cab-rs .we-requests {
+  font-size:14px; padding:12px 17px; border-radius:12px; line-height:1.65;
+  color:var(--ink); background:var(--tint); max-width:82ch;
+}
+.cab-rs .we-requests { border-inline-start:2px solid var(--gold) }
+.cab-rs .we-requests strong { color:var(--gold) }
+.cab-rs .we-requests p { margin-top:6px }
+.cab-rs .we-chat { min-width:0; font-size:15px; overflow-wrap:anywhere }
+.cab-rs .we-chat .rs-talk-toggle small {
+  display:inline-grid; place-items:center; min-width:23px; min-height:23px; font-size:13px;
+  font-variant-numeric:tabular-nums; background:var(--tint); padding:0 4px; border-radius:12px;
+}
+.cab-rs .we-post { padding-inline:14px; margin-top:3px }
+.cab-rs .we-post .rs-talk-toggle { padding-block:9px; min-height:45px; font-size:14px }
+.cab-rs .we-chat .rs-intake-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px }
+.cab-rs .we-chat .rs-intake-actions button { margin-left:0; white-space:normal }
+.cab-rs .we-chat :is(form,fieldset,textarea,input,select,details,.rs-thread,.rs-director-reply,.rs-exchange) {
+  min-width:0; max-width:100%; box-sizing:border-box;
+}
+.cab-rs .we-chat .rs-thread { max-width:74ch }
+.cab-rs .we-compose details { border-top:1px solid var(--line); padding-top:7px; font-size:14px }
+.cab-rs .we-compose details > :not(summary) { margin-block:9px }
+.cab-rs .we-compose details summary,.cab-rs .we-preview summary { color:var(--blue); cursor:pointer; min-height:35px }
+.cab-rs .we-compose label.ov-check { display:flex; align-items:start; gap:8px; font-size:14px }
+.cab-rs .we-preview { padding:10px 14px; background:var(--tint); border-radius:12px }
+.cab-rs .we-preview > div { padding:10px 0 }
+.cab-rs .we-preview > div + div { border-top:1px solid var(--line) }
+.cab-rs .we-preview p { margin-top:6px }
+.cab-rs .we-chat .rs-director-reply > button { justify-self:start }
+@media print { .cab-rs .we-chat { display:none } }

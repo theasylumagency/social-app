@@ -1,3 +1,6 @@
+import type { EditorDesk } from "../../lib/brand/weekly-editor"
+import { editorHistory, editorStage } from "./editor-threads"
+import { editWeek, runWeeklyEditor } from "./weekly-editor-store"
 import { startDirectorTurn, runDirectorTurn, canDiscuss } from "./director-conversation"
 import { researchScope, readChannelStudy, runChannelStudy, retryChannelStudy } from "./channel-study"
 import { undoKind, reviewStudioStep, savedPresentations, restorePresentation } from "./studio-review"
@@ -148,13 +151,20 @@ async function load(pool: Pool, owner: string, brand: string, week: string) {
     && (study.status!=="confirmed" || strategy.status!=="approved")
   const run = !strategy || provisional || planning.stale || strategy.status!=="approved" || (planning.run && planning.run.id===study?.id && (preview||strategy?.id!==study.id)) ? null : planning.run
   const posts = !run || provisional || planning.posts?.payload.outlineOnly ? null : planning.posts ?? null
+  const deskStage=run && !intake ? editorStage(run,posts) : undefined
+  const writable=studioEnabled() && actionable
+  const editor:EditorDesk|undefined=run && deskStage && planning.desk ? {
+    stage:deskStage,writable,...planning.desk,turns:await editorHistory(pool,run,posts,deskStage,writable),
+    ...(run.payload.review?.concerns.some(c=>c.severity==="blocking") ||
+        posts?.payload.review?.issues.some(i=>i.severity==="blocking") ? {blocked:true} : {}),
+  }:undefined
   const token = createHash("sha256").update(JSON.stringify([brand, week, study?.id, study?.revision, study?.status,
     scope?.key, open?.updatedAt, channelStudy?.key,channelStudy?.status,channelStudy?.reports.length, strategy?.id, strategy?.revision, strategy?.status, strategy?.updatedAt, strategy?.payload.conversation?.at(-1)?.id, strategy?.payload.conversation?.at(-1)?.status,
-    run?.id, run?.version, run?.status, run?.updatedAt, posts?.status, posts?.updatedAt])).digest("hex")
+    run?.id, run?.version, run?.status, run?.updatedAt, posts?.status, posts?.updatedAt,editor?.turns])).digest("hex")
   const held = heldDrafts(posts, studioEnabled() && creativeExplorationEnabled() && !planning.stale &&
     study?.status === "confirmed" && strategy?.status === "approved" && !!run && run.id === posts?.runId &&
     ["ready","approved"].includes(run.status) && !run.payload.review?.concerns.some(c => c.severity === "blocking"))
-  return { week, token, scope, intake, study, stage, tracking, archive, previousResearch, channelStudy, actionable, strategy, run, posts, planning, held, preview }
+  return { week, token, scope, intake, study, stage, tracking, archive, previousResearch, channelStudy, actionable, strategy, run, posts, planning, held, preview, editor }
 }
 type State = Awaited<ReturnType<typeof load>>
 
@@ -170,7 +180,7 @@ function present(state: State): StudioSnapshot {
   const notes: string[] = []
   const items = outline?.posts.flatMap((post, index) => {
     const advice = post.consideration
-    if (advice) {
+    if (advice && !state.editor) {
       const label = { test:"რეკლამის გამოცდა", observe:"დაკვირვება", skip:"რეკლამის გარეშე" }[advice.boost.decision]
       notes.push([post.title, advice.purchaseStep, label, advice.boost.reason, advice.boost.signal,
         advice.boost.study?.audience, advice.boost.study?.question, advice.boost.study?.stopRule,
@@ -178,11 +188,15 @@ function present(state: State): StudioSnapshot {
     }
     const date = new Date(Date.parse(week + "T00:00:00Z") + post.dayOffset * 86400000).toISOString().slice(0,10)
     return (posts?.payload.copies["p"+(index+1)]?.variants ?? []).map(v => ({
-      channel:v.channel, date, title:post.title, copy:[v.caption, ...v.frames.map(f => f.heading+"\n"+f.body),
-        v.script, ...v.onScreenText].filter(Boolean).join("\n\n"), visual:post.visual.description,
+      channel:v.channel, date, title:post.title, ...(state.editor ? {
+        postKey:"p"+(index+1),format:post.format,caption:v.caption,frames:v.frames,script:v.script,
+        onScreenText:v.onScreenText,copy:v.caption,visual:"",
+        ...(planning.visuals?.["p"+(index+1)]?{visualPreview:planning.visuals["p"+(index+1)]!}:{})
+      } : {copy:[v.caption, ...v.frames.map(f => f.heading+"\n"+f.body),
+        v.script, ...v.onScreenText].filter(Boolean).join("\n\n"), visual:post.visual.description}),
     }))
   }) ?? []
-  if (outline) notes.push(...(posts?.payload.review?.issues.map(i => i.message) ?? []))
+  if (outline && !state.editor) notes.push(...(posts?.payload.review?.issues.map(i => i.message) ?? []))
   const previous=state.previousResearch?{previousResearch:state.previousResearch}:{}
   if(state.intake) return {
     ...previous,
@@ -194,7 +208,7 @@ function present(state: State): StudioSnapshot {
   const review=strategy?.payload.council?.clarification
   const note=review?.notes.at(-1)
   const earlier=strategy?.payload.previousProposal
-  return { week, token, ...previous, channelStudy:state.channelStudy, ...(state.archive.length?{archive:state.archive}:{}), ...(canUndo?{undo:canUndo}:{}),
+  return { week, token, ...previous, ...(state.editor?{editor:state.editor}:{}),channelStudy:state.channelStudy, ...(state.archive.length?{archive:state.archive}:{}), ...(canUndo?{undo:canUndo}:{}),
     study: study && { id:study.id, revision:study.revision, status:study.status,
       ...(state.stage ? {stage:state.stage}:{}),
       ...(state.tracking ? {progress:{...state.tracking,...(preview?{preview}:{}),
@@ -224,8 +238,8 @@ function present(state: State): StudioSnapshot {
       error:planning.stale && study?.status==="confirmed" && strategy?.status==="approved" ? "ამ გეგმის საფუძველი შეიცვალა. შეამოწმეთ სტრატეგია." :
         run.status === "failed" ? unavailable : null },
     posts:posts ? { ...planning.studio, status:paused?"review":posts.status, approved:!!posts.approvedAt,
-      decisions:outline ? posts.payload.editorialDecisions??[] : [], ...(held ? {held} : {}), items,
-      tasks:outline ? [...new Set((planning.preparation ?? []).filter(t=>!t.answer)
+      decisions:outline && !state.editor ? posts.payload.editorialDecisions??[] : [], ...(held ? {held} : {}), items,
+      tasks:outline && !state.editor ? [...new Set((planning.preparation ?? []).filter(t=>!t.answer)
         .map(t=>[t.deadline,t.action].filter(Boolean).join(" · ")))] : [], notes,
       error:posts.status === "failed" ? unavailable : null } : null,
   }
@@ -248,10 +262,12 @@ const active = new Set<string>()
 function continueDraft(pool: Pool, owner: string, brand: string, state: State, dispatch: (work:()=>Promise<void>)=>void) {
   const { study, strategy, run, posts, planning } = state
   const talking=strategy?.payload.conversation?.at(-1)?.status==="pending"
-  if(state.intake || posts?.payload.studioPause && !talking)return
+  const editorPending=state.editor?.turns.at(-1)?.status==="pending"
+  if(state.intake || posts?.payload.studioPause && !talking && !editorPending)return
   const job = study && busy(study.status) ? {id:study.id, work:finishResearch} :
     busy(state.channelStudy?.status) ? {id:brand,work:runChannelStudy} :
     strategy && talking ? {id:strategy.id,work:runDirectorTurn} :
+    run && editorPending ? {id:run.id,work:runWeeklyEditor} :
     strategy && busy(strategy.status) ? {id:strategy.id, work:runSocialStrategy} :
     run && !planning.stale && busy(run.status) ? {id:run.id, work:runWeeklyPlanning} :
     run && !planning.stale && busy(posts?.status) ? {id:run.id, work:runWeeklyPosts} : null
@@ -283,10 +299,15 @@ export async function cabinetStudio(pool: Pool, owner: string, form: FormData, d
     if (action !== "studio.read") {
       if (!studioEnabled()) return error(503, "კვლევის მომზადება დროებით მიუწვდომელია.")
       if (form.get("expected") !== state.token || strategy?.payload.conversation?.at(-1)?.status==="pending") return stale()
+      if(state.editor?.turns.some(t=>t.status==="pending"))return stale()
+      const editorAction=["studio.editor","studio.editor-apply","studio.editor-dismiss","studio.editor-restore"].includes(action)
+      if(!editorAction && state.editor?.turns.some(t=>t.action==="apply"))return stale()
       if (state.intake && action!=="studio.start" && action!=="studio.restore") return stale()
       if (!state.intake && [study,state.channelStudy,strategy,run,...(posts?.payload.studioPause?[]:[posts])].some(row => busy(row?.status))) return stale()
       try {
-        if(action==="studio.restore" && study?.status==="draft" && !strategy && !run) {
+        if(editorAction && run && state.editor && !planning.stale && state.actionable){
+          await editWeek(pool,{run,posts},state.editor,action,form)
+        } else if(action==="studio.restore" && study?.status==="draft" && !strategy && !run) {
           const revision=Number(form.get("revision"))
           if(!state.archive.some(item=>item.revision===revision))return stale()
           await restorePresentation(pool,owner,brand,study,revision)

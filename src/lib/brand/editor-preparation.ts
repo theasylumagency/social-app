@@ -1,0 +1,90 @@
+import type { PlanningRun, PreparationItem } from "../../blueprints/social/weekly-planning/model"
+import type { PostOutline, PostsBatch } from "../../blueprints/social/weekly-planning/posts"
+import { SOCIAL_CHANNEL_NAMES } from "../../core/domain/operating-policy"
+import { isVideoFormat } from "../../blueprints/social/weekly-planning/production"
+
+type Request = { text: string; postKeys: string[] }
+type Preparation = { requests: Request[]; internalCount: number }
+
+// Use a closed vocabulary. Production notes can contain internal instructions,
+// source paths, third-party information, or private client correspondence.
+function originalRequest(posts: PostOutline[], missing: boolean) {
+  const rights = "შეგიძლია დაგვიდასტურო, რომ ამ მასალის გამოყენების უფლება გვაქვს?"
+  if (posts.every(p => isVideoFormat(p.format)))
+    return "ამ ჩანაფიქრისთვის ორიგინალი ვიდეო გვჭირდება. თუ უკვე გაქვს, გაგვიზიარე. " + rights
+  if (!missing) return "გთხოვ, გადახედე შერჩეულ მასალას. " + rights
+  const brief = posts.flatMap(p => [p.visual.description, ...p.visual.frames]).join(" ")
+  const details = [
+    /საერთო (?:ხედ|ფოტ)|მთლიან(?:ი|ად)|full view|wide shot/iu.test(brief) && "საერთო ხედი",
+    /ფირფიტ|nameplate|model plate/iu.test(brief) && "მოდელის ფირფიტა ახლოდან",
+    /შეერთების|სამაგრის|coupling|hitch/iu.test(brief) && "შეერთების ადგილი ახლოდან",
+  ].filter((d): d is string => !!d)
+  const what = details.length > 1
+    ? "ერთი და იმავე მოწყობილობის ფოტოები გვჭირდება — " + details.slice(0, -1).join(", ") + " და " + details.at(-1)
+    : details.length ? "ფოტოზე გვჭირდება " + details[0] : "ამ ჩანაფიქრისთვის ბრენდის ორიგინალი მასალა გვჭირდება"
+  return what + ". თუ გაქვს, გაგვიზიარე. " + rights
+}
+
+function brandRequest(t: PreparationItem, batch: PostsBatch, run: PlanningRun) {
+  const row = batch.payload.ideaBank?.find(r => r.brandId === run.brandId && t.ideaIds.includes(r.id))
+  // The order is fixed by preparationTasks. Neither the raw finding nor the
+  // unverified statement should be presented as an established business fact.
+  const i = Number(t.id.split("-").at(-1)) - 1
+  const finding = row?.verdict.findings[i]
+  const claim = row?.components.claims.find(c => c.id === finding?.claimId)
+  switch (claim?.type ?? finding?.reason) {
+    case "stock": return "შეგიძლია დაგვიზუსტო, არის თუ არა ეს პროდუქტი მარაგში?"
+    case "price": return "რა ფასი მოქმედებს და რა ვადით? თუ გაქვს, გაგვიზიარე მიმდინარე შეთავაზება."
+    case "delivery": return "რომელ მისამართებზე, რა ვადაში და რა პირობებით შეგიძლიათ მიწოდება?"
+    case "warranty": return "რა ვადით და რა პირობებით ვრცელდება გარანტია ამ პროდუქტზე?"
+    case "budget": return "ამ ჩანაფიქრისთვის რა ბიუჯეტი გაქვს გათვალისწინებული?"
+    case "client_approval": return "ეთანხმები ამ ჩანაფიქრს თუ რაიმეს შეცვლა გინდა?"
+    default: return "შეგიძლია გაგვიზიარო ინფორმაცია ან წყარო, რომლითაც ამ პოსტის დეტალებს გადავამოწმებთ?"
+  }
+}
+
+/**
+ * A question for the owner is not an evidence receipt. Keep the individual
+ * checks for every placement intact even when one answer can help two teams.
+ */
+export function editorPreparation(tasks: readonly PreparationItem[], posts: PostsBatch | null, run: PlanningRun): Preparation {
+  const open = tasks.filter(t => !t.answer)
+  if (!posts || posts.runId !== run.id || !posts.payload.outline) return {requests: [], internalCount: open.length}
+  const { outline, editorial } = posts.payload
+  const byKey = new Map(outline.posts.map((post, i) => ["p" + (i + 1), post]))
+  const requests = new Map<string, Request>()
+  const originals = new Map<string, { postKeys: Set<string>; missing: boolean }>()
+  let internalCount = 0
+  for (const task of open) {
+    const keys = task.postKeys
+    if (task.invalid || !keys.length || keys.some(k => !byKey.has(k))) {
+      internalCount++
+      continue
+    }
+    if (task.owner === "production" && keys.length === 1 && task.id === keys[0] + "-original") {
+      const key = keys[0]!
+      const post = byKey.get(key)!
+      const choice = editorial?.selections?.[post.creativeDirectionKey ?? ""]
+      const id = choice?.sourceId && choice.share ? "source/" + choice.sourceId : key
+      const group = originals.get(id) ?? { postKeys: new Set<string>(), missing: false }
+      group.postKeys.add(key)
+      group.missing ||= task.needsMedia
+      originals.set(id, group)
+    } else if (task.owner === "brand") {
+      const text = brandRequest(task, posts, run)
+      const id = JSON.stringify([text, keys.slice().sort()])
+      requests.set(id, {text, postKeys: [...new Set(keys)]})
+    } else internalCount++
+  }
+  for (const [id, group] of originals) {
+    const postKeys = [...group.postKeys]
+    requests.set(id, {text: originalRequest(postKeys.map(key => byKey.get(key)!), group.missing), postKeys})
+  }
+  const scoped = [...requests.values()].map(({text, postKeys}) => {
+    const rows = postKeys.map(key => byKey.get(key)!)
+    const titles = [...new Set(rows.map(row => row.title))].map(title => "„" + title + "“")
+    const channels = [...new Set(rows.flatMap(row => row.channels.map(c => SOCIAL_CHANNEL_NAMES[c.channel])))]
+    return {text: channels.join(" / ") + " · " + titles.join(" და ") + "\n" + text, postKeys}
+  })
+  return {requests: scoped, internalCount}
+}

@@ -203,7 +203,7 @@ export async function advanceEditorial(run:PlanningRun,payload:PostsPayload,mode
   const common={...background,audience:selectedAudience(run)}
   const studio=!!payload.studioReview
   const creativeContext="\n"+mediaPrompt(videoPaused)+"\n"+CALENDAR_INSTRUCTIONS
-  const clientNotes=[p.priority,p.revisionNote].filter(Boolean)
+  const clientNotes=[p.priority,p.revisionNote,...(p.editorInstructions??[])].filter(Boolean)
   const requested=Object.fromEntries(active.map(c=>[c,p.cadence ? p.cadence[c] ?? 0 : null]))
   const editor={...common,active,requested,clientNotes,operatingRules:payload.operatingRules ?? p.operatingRules ?? []}
   const protect=(v:unknown)=>privateNoteIssues(v,clientNotes)

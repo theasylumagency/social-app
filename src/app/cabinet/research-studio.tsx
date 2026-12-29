@@ -2,7 +2,8 @@
 
 import { IntakeView, NetworkReview, Outcome, ProgressView, StudioResult, type StudioContext } from "./studio-path"
 import { OriginalVideos } from "./original-videos"
-import { OutlinePresentation } from "./outline-presentation"
+import { OutlinePresentation, CopyPresentation } from "./outline-presentation"
+import { EditorContext, EditorHead, type EditorCommand } from "./weekly-dialogue"
 import { Presentation } from "./presentation"
 import { Dictation } from "../dictation"
 import { BrandMaterials } from "./brand-materials"
@@ -14,6 +15,7 @@ import type { StrategyExcerpt, StudioSnapshot } from "../../lib/brand/studio-mod
 type Props = StudioContext & { video?:boolean; inline?: boolean; tab: "brand" | "strategy" | "week" | "content"; enabled: boolean }
 type Command = "write" | "approve" | "read" | "start" | "confirm" | "strategy" | "accept" | "talk" | "week" | "posts" | "retry" | "retry-held"
 type Change = Exclude<Command, "read" | "talk">
+type ActionName = Command | "restore" | "undo" | EditorCommand
 const titles = {
   brand: "ბრენდის სიღრმისეული კვლევა",
   strategy: "კვლევაზე დაფუძნებული სტრატეგია",
@@ -37,7 +39,8 @@ const states: Record<string, string> = {
 }
 const waiting = (value?: string) => value === "queued" || value === "running"
 
-function nextAction({ study, channelStudy, strategy, plan, posts }: StudioSnapshot): Change | null {
+function nextAction({ study, channelStudy, strategy, plan, posts, editor }: StudioSnapshot): Change | null {
+  if(editor?.turns.some(t=>t.action==="apply" || t.status==="pending"))return null
   const existing = [study, channelStudy, strategy, plan, posts]
   if (existing.some(item => waiting(item?.status))) return null
   if (existing.some(item => item?.status === "failed")) return "retry"
@@ -50,7 +53,8 @@ function nextAction({ study, channelStudy, strategy, plan, posts }: StudioSnapsh
   if (strategy.status !== "approved") return null
   if (!plan) return posts ? null : "week"
   if(posts?.status==="review")return posts.presentation || posts.items.length ? "write" : null
-  if(posts?.status==="ready" && !posts.approved && posts.items.length && !posts.tasks.length && !posts.held)return "approve"
+  if(posts?.status==="ready" && !posts.approved && posts.items.length && !posts.tasks.length && !posts.held &&
+    !editor?.requests.length && !editor?.internalCount && !editor?.blocked)return "approve"
   if (posts?.status === "ready" && posts.held?.canRetry && posts.held.items.length) return "retry-held"
   return !posts && ["ready", "approved"].includes(plan.status) ? "posts" : null
 }
@@ -59,23 +63,25 @@ function List({ rows }: { rows: string[] }) {
   return rows.length ? <ul>{rows.map((row, index) => <li key={index}>{row}</li>)}</ul> : null
 }
 
-function Drafts({ posts }: { posts: NonNullable<StudioSnapshot["posts"]> }) {
+function Drafts({ posts, view }: { posts: NonNullable<StudioSnapshot["posts"]>; view: StudioSnapshot }) {
+  const structured=!!view.editor && posts.status==="ready"
   if (posts.presentation && posts.status==="review") return <OutlinePresentation document={posts.presentation}/>
   return <>
     {posts.approved&&<p>გეგმა და ტექსტები დამტკიცებულია. გამოქვეყნების უფლება ამ მოქმედებით არ გაცემულა.</p>}
     {posts.status==="review"&&<p>არხების სპეციალისტებმა შეარჩიეს იდეები, ფორმატები და თარიღები. ქვემოთ ჩანს თითოეული არჩევანის მიზეზი. ტექსტები ჯერ არ დაგვიწერია.</p>}
-    {!!posts.decisions?.length&&<details><summary>როგორ მიიღეს გუნდებმა გადაწყვეტილებები</summary><List rows={posts.decisions}/></details>}
+    {!structured && !!posts.decisions?.length&&<details><summary>როგორ მიიღეს გუნდებმა გადაწყვეტილებები</summary><List rows={posts.decisions}/></details>}
     {posts.held && <div className="rs-check">
       <h3>გადადებულია {posts.held.items.length} ჩანაფიქრი</h3>
       <List rows={posts.held.items.map(h => (isSocialChannel(h.channel) ? SOCIAL_CHANNEL_NAMES[h.channel] + " · " : "")
         + (h.reason === "neither" ? "ორივე ვარიანტი გადასამუშავებელია." : "შესწორების შემდეგ საკითხი ისევ დასაზუსტებელია."))} />
     </div>}
-    {(posts.items.length > 0 || posts.tasks.length > 0 || posts.notes.length > 0) && <details className="rs-check">
+    {structured && <CopyPresentation posts={posts} week={view.week} objective={view.plan?.objective ?? ""}/>}
+    {!structured && (posts.items.length > 0 || posts.tasks.length > 0 || posts.notes.length > 0) && <details className="rs-check">
       <summary>გამოქვეყნებამდე{posts.tasks.length ? " · შესამოწმებელია "+posts.tasks.length+" საკითხი" : ""}</summary>
       {posts.tasks.length ? <List rows={posts.tasks} /> : <p>შეადარე ტექსტი წყაროს. გადაამოწმე გამოსახულების სიზუსტე და გამოყენების უფლება.</p>}
       {posts.notes.length > 0 && <><strong>რედაქტორის შენიშვნები</strong><List rows={posts.notes} /></>}
     </details>}
-    {posts.items.map((item, index) => <article key={index} className="rs-draft">
+    {!structured && posts.items.map((item, index) => <article key={index} className="rs-draft">
       <small>{isSocialChannel(item.channel) ? SOCIAL_CHANNEL_NAMES[item.channel] : item.channel} · {item.date}</small>
       <h3>{item.title}</h3>
       {item.copy && <div className="rs-copy">{item.copy}</div>}
@@ -120,8 +126,9 @@ function Material({ view, step }: { view: StudioSnapshot; step: Step }) {
   if (step === "plan" && plan) return <>
     {plan.objective && <h3>{plan.objective}</h3>}
     <List rows={plan.directions} />
+    {!posts && <EditorHead/>}
   </>
-  return posts && (posts.presentation || posts.items.length || posts.tasks.length || posts.notes.length || posts.held) ? <Drafts posts={posts} /> : null
+  return posts && (posts.presentation || posts.items.length || posts.tasks.length || posts.notes.length || posts.held || view.editor) ? <Drafts posts={posts} view={view}/> : null
 }
 
 const stageLabels:Record<string,string>={
@@ -166,7 +173,10 @@ function StepResults({ view, tab, ctx, disabled }: { view: StudioSnapshot; tab: 
       </div>
     }
     const failed = item.status === "failed"
-    const status = step === "posts" && view.posts?.held
+    const status = step==="posts" && view.posts?.approved ? "დამტკიცებულია"
+      : step==="posts" && view.posts?.status==="ready" && view.editor && !view.posts.held
+        ? view.editor.requests.length ? "საჭიროა შენი პასუხი" : "ტექსტები განსახილველად"
+      : step === "posts" && view.posts?.held
       ? view.posts.items.length ? "ნაწილობრივ მზადაა" : "გადადებულია"
       : states[item.status] ?? "გადასახედი"
     const showCurrent=focus===step && !(step==="plan" && !!view.posts)
@@ -314,17 +324,17 @@ function Action({ cmd, view, disabled, send }: {
 function Session(ctx: Props) {
   const { brandId, tab, enabled, inline, brandName, video }=ctx
   const [view, setView] = useState<StudioSnapshot | null>(null)
-  const [pending, setPending] = useState<Command | "restore" | "undo" | null>("read")
-  const [error, setError] = useState<{message:string;talk:boolean}|null>(null)
+  const [pending, setPending] = useState<ActionName | null>("read")
+  const [error, setError] = useState<{message:string;talk:boolean;editor:boolean}|null>(null)
   const active = useRef<AbortController | null>(null)
   const stageAnchor = useRef<HTMLDivElement>(null)
   const follow = useRef<"posts"|"plan"|null>(null)
-  const request = useCallback(async (cmd: Command | "restore" | "undo", fields = new FormData()) => {
+  const request = useCallback(async (cmd: ActionName, fields = new FormData()) => {
     if (active.current || (cmd !== "read" && !enabled)) return
     const controller = new AbortController()
     active.current = controller
     setPending(cmd); setError(null)
-    const fail=(message:string)=>setError({message,talk:cmd==="talk"})
+    const fail=(message:string)=>setError({message,talk:cmd==="talk",editor:cmd.startsWith("editor") })
     fields.set("action", "studio." + cmd)
     fields.set("id", brandId)
     const timeout = setTimeout(() => controller.abort(), 45_000)
@@ -376,7 +386,8 @@ function Session(ctx: Props) {
     return () => window.removeEventListener("pageshow", back)
   }, [choosing, request, view?.study])
   const strategy=choosing ? null : view?.strategy
-  const talking=strategy?.conversation?.at(-1)?.status==="pending"
+  const editing=!choosing && view?.editor?.turns.at(-1)?.status==="pending"
+  const talking=strategy?.conversation?.at(-1)?.status==="pending" || editing
   const working = view && !choosing && (waiting(view.channelStudy?.status) ? "networks" : steps.find(step => waiting(view[step]?.status)))
   useEffect(() => {
     if ((!working && !talking) || pending || error) return
@@ -404,7 +415,7 @@ function Session(ctx: Props) {
   const cmd = view && !choosing && nextAction(view)
   const writable = !!strategy?.canTalk && enabled && !working
   const blocked = !!pending || !!error || talking
-  const dialogueError = error && (error.talk || talking)
+  const dialogueError = error && (error.talk || (talking && !editing))
   const refresh = <button className="cab-tool" type="button" disabled={!!pending} onClick={() => void request("read")}>
     {error ? "მდგომარეობის გადამოწმება" : "შედეგის განახლება"}
   </button>
@@ -439,10 +450,20 @@ function Session(ctx: Props) {
       }}/>}
     {working==="study"&&view?.study&&!error&&<ProgressView study={view.study} brandName={brandName||"ბრენდი"} previous={view.previousResearch}/>}
     {!choosing && view?.study?.progress&&view.study.status==="failed"&&<ResearchProgress study={view.study}/>}
-    {!choosing && view && <StepResults view={view} tab={tab} ctx={ctx} disabled={blocked} />}
+    {!choosing && view && <EditorContext.Provider key={view.plan?.id} value={view.editor ? {
+      desk:view.editor,brand:brandId,disabled:blocked || !!working || !enabled,approved:!!view.posts?.approved,
+      problem:error && (error.editor || editing) ? error.message : undefined,
+      refresh:()=>void request("read"),
+      send:(action,fields)=>{
+        fields.set("expected",view.token)
+        void request(action,fields)
+      },
+    } : null}>
+      <StepResults view={view} tab={tab} ctx={ctx} disabled={blocked}/>
+    </EditorContext.Provider>}
     {!enabled && <p>ხელოვნური ინტელექტის სერვისი დროებით მიუწვდომელია. შენახული მასალების ნახვა შეგიძლია.</p>}
     {view && strategy && (writable || !!strategy.conversation?.length) &&
-      (tab==="strategy" || strategy.status!=="approved" || talking) &&
+      (tab==="strategy" || strategy.status!=="approved" || (talking&&!editing)) &&
       <DirectorDialogue key={strategy.id} strategy={strategy} writable={writable} disabled={blocked}
         send={fields=>{
           fields.set("expected",view.token)
@@ -469,7 +490,7 @@ function Session(ctx: Props) {
       </details>)}
       {view.study?.status==="ready"&&<p>წინა კვლევის აღსადგენად ჯერ გააუქმე მიმდინარე ვერსია. ორივე შენახული დარჩება.</p>}
     </details>}
-    {!choosing && view?.undo && enabled && !working && !talking && <details className="rs-check" key={view.token+"undo"}>
+    {!choosing && view?.undo && enabled && !working && !talking && !view.editor?.turns.some(t=>t.action==="apply") && <details className="rs-check" key={view.token+"undo"}>
       <summary>ერთი ნაბიჯით უკან</summary>
       <p>{{study:"გაუქმდება დაუდასტურებელი კვლევა. ბრენდის მონაცემები შენარჩუნდება.",strategy:view.strategy?.clarification?"ამ დაზუსტებას გავაუქმებთ და წინა შეთავაზებას დაგიბრუნებთ განსახილველად.":"გაუქმდება სტრატეგიის წინადადება. დადასტურებული კვლევა შენარჩუნდება.",plan:"გაუქმდება ამ კვირის სამუშაო გეგმა. დამტკიცებული სტრატეგია შენარჩუნდება.",outline:"გაუქმდება არხების მონახაზები. კვირის მიზანი და გეგმა შენარჩუნდება.",copy:"გაუქმდება ტექსტების ეს ვერსია. არხების შეთანხმებულ განრიგს დავუბრუნდებით."}[view.undo]}</p>
       <p>გაუქმებულ პასუხს გუნდი შემდეგ ცდაში ვერ ნახავს. უკვე გაწეული ხარჯი აღრიცხვაში დარჩება. ხელახალი ცდა ცალკე იწყება.</p>

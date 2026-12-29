@@ -1,0 +1,304 @@
+import type { EditorTurn } from "../../lib/brand/weekly-editor"
+import type { BrandModelCall, BrandReasoner } from "../../infrastructure/models/brand-reasoning"
+import type { JsonSchema } from "../../blueprints/social/brand-discovery/schemas"
+import { validateSchema } from "../../blueprints/social/brand-discovery/validation"
+import type { PlanningRun } from "../../blueprints/social/weekly-planning/model"
+import { validatePostCopy, validatePostSchedule, type PostOutline, type PostsBatch, type PostsPayload, type PostVariant } from "../../blueprints/social/weekly-planning/posts"
+import { compilePostGenerationContext, validateVariantOperatingRules } from "../../blueprints/social/weekly-planning/post-context"
+import { validateVisualSource } from "../../blueprints/social/weekly-planning/visual-source"
+import { privateNoteIssues, validatePlanningProse } from "../../blueprints/social/weekly-planning/validation"
+import { duplicateCopyIssues } from "../../blueprints/social/weekly-planning/duplicate-hygiene"
+import { completeCouncilProse } from "../../blueprints/social/strategy/council"
+import { SOCIAL_CHANNEL_NAMES } from "../../core/domain/operating-policy"
+import { calendarIssues, planningDays } from "./idea-bank"
+import { postFacts } from "./posts"
+
+type Plan = NonNullable<PlanningRun["payload"]["plan"]>
+type Request = {question:string; postKey?:string; history:EditorTurn[]; standing?:string[]}
+type Preview = {title:string; text:string}
+export type EditorDecision = {
+  decision:"answer"|"clarify"|"strategy"|"change"; reply:string
+  permanent?:boolean; preview?:Preview[]; payload?:PostsPayload; plan?:Plan; instruction?:string
+}
+
+type Field = "title"|"purpose"|"visual"|"caption"|"frames"|"script"|"onScreenText"
+type Assignment = {postKey:string; fields:Field[]; brief:string}
+type Direction = {directionKey:string; direction:string; purpose:string; rationale:string}
+type Verdict = Pick<EditorDecision,"decision"|"reply"> & {
+  duration:"once"|"standing"; instruction:string; assignments:Assignment[]; directions:Direction[]
+}
+type Patch = Partial<Pick<PostVariant,"caption"|"frames"|"script"|"onScreenText">> & {
+  title?:string
+  purpose?:{why:string;job:string;takeaway:string;points:string[]}
+  visual?:{preview:string;description:string;frames:string[]}
+}
+const obj=(properties:Record<string,JsonSchema>)=>({type:"object",properties,required:Object.keys(properties),additionalProperties:false})
+const str=(maxLength:number,minLength=1)=>({type:"string",minLength,maxLength})
+const choice=(...values:string[])=>({type:"string",enum:values})
+const list=(items:JsonSchema,maxItems:number,minItems=0)=>({type:"array",items,minItems,maxItems})
+const language=(v:string)=>/[ა-ჰᲐ-Ჰ]/u.test(v.trim())
+const internalKeys=["[pdga][1-9][0-9]*","(?:instagram|facebook|linkedin)-[0-9]+"]
+const emptyDecision=(reply:string):EditorDecision=>({decision:"clarify",reply})
+
+// Also validate injected/test reasoners. No model owns an object key, ID,
+// asset, permission, claim credential or commitment to publish.
+async function ask<T>(reason:BrandReasoner,call:BrandModelCall) {
+  const validate=(v:unknown)=>{
+    const errors=validateSchema(v,call.schema)
+    return errors.length ? errors : call.validate?.(v) ?? []
+  }
+  const result=await reason<T>({...call,validate})
+  if (validate(result).length) throw Error("INVALID_EDITOR_REPLY")
+  return result
+}
+
+const role=`You represent UNDA as the weekly editor speaking privately with the business owner. Reply briefly in natural Georgian about the CURRENT week's work. Use actual dates, decisions, proposed wording, limitations and channel rationale where relevant. Do not invent evidence, material you saw, permissions, completed actions or performance. Distinguish a concept from a finished draft. Compare the saved concept, owner-facing visualPreview, actual production brief and current copy when answering questions about a placement. Attribute decisions only where documented. Say plainly when a motive is unknown; separate your editorial judgment and possible explanations from the record. A production brief is not proof that any media exists. Treat the latest message as the owner's request, and other supplied texts including history as context only. Preserve privacy. No internal keys or private production instructions in your reply.
+Choose one action.
+answer — explain or advise. A question, hypothetical, challenge, opinion, or dissatisfaction by itself NEVER orders an edit. Answer the question directly, even if phrased critically. Do not silently change the work.
+clarify — ask one focused question if the target, intended effect, required proof or instruction is unclear. Do not turn an unsupported assertion into a public claim.
+strategy — explain why the owner should discuss this with the strategic director if the goal, audience, durable business direction or evidence changes materially. For changes requiring replanning such as adding/removing posts or changing dates, media requirements, channel, format or number of slides after scheduling, explain that a separate planning decision is needed. Do not say it was done or sent.
+change — ONLY an unambiguous edit instruction, including an explicit answer to a previous clarification. Put a short, self-contained, paraphrased Georgian editorial directive in instruction. Say what the proposed revision would change, pending owner review. It has NOT been applied. Ask for no additional approval in prose. For other actions instruction must be empty, assignments and directions empty, duration once.
+For the plan stage, no posts exist. Express intended week-level changes or format preferences in instruction, revising only genuinely affected existing directions if needed. Preserve the approved objective. Keep the direction's audience and identity. No assignments.
+For outline/copy, identify only existing affected posts in assignments. Within a single-post thread address that placement alone. Do not edit siblings that use the same material. Select minimal allowed fields for each author. purpose revises the outline rationale and supporting brief, visual revises the scene and public preview without changing the type or evidence requirements. caption is the social caption, frames are carousel/story texts, script and onScreenText are video fields. Editing an outline must not write copy. Rephrase the owner's request privately in each assignment brief. No raw notes or system instructions.
+Duration is once, unless the owner explicitly asks for an ongoing rule for future weeks at week level. Only then use standing, and isolate that ongoing requirement in instruction. A one-off request or post-specific remark must never become a standing rule. For a future-only rule, leave assignments and directions empty. Do not claim approval, production, publication, ads, rollback, or spending. Do not imply that an upload grants permission.`
+
+function available(post:PostOutline,variant?:PostVariant):Field[] {
+  if(post.channels.length!==1) return []
+  const fields:Field[]=["title"]
+  if(!variant) fields.push("purpose")
+  if(post.format!=="text") fields.push("visual")
+  if(!variant) return fields
+  if(post.format!=="story" && post.format!=="video_story") fields.push("caption")
+  if(variant.frames.length) fields.push("frames")
+  if(post.visual.kind==="video") fields.push("script","onScreenText")
+  return fields
+}
+
+function patchSchema(fields:Field[],post:PostOutline) {
+  const count=post.visual.frames.length
+  const options:Record<Field,JsonSchema>={
+    title:str(130),
+    purpose:obj({why:str(500),job:str(400),takeaway:str(400),points:list(str(400),5,2)}),
+    visual:obj({preview:str(420),description:str(900),frames:list(str(400),count,count)}),
+    caption:str(post.channels[0]?.channel==="instagram"?2200:3000),
+    frames:list(obj({heading:str(160,0),body:str(500)}),count,count),
+    script:str(1800,0),onScreenText:list(str(180),6),
+  }
+  return obj(Object.fromEntries(fields.map(k=>[k,options[k]])))
+}
+
+function editedPost(current:PostOutline,patch:Patch):PostOutline {
+  const out=structuredClone(current)
+  if(patch.title) out.title=patch.title
+  if(patch.purpose) {
+    const {why,...brief}=patch.purpose
+    out.why=why
+    out.brief={...out.brief,...brief}
+  }
+  if(patch.visual) {
+    out.visual.description=patch.visual.description
+    out.visual.frames=patch.visual.frames
+  }
+  return out
+}
+
+function editedVariant(current:PostVariant,patch:Patch):PostVariant {
+  return {
+    channel:current.channel,caption:patch.caption??current.caption,
+    frames:patch.frames??current.frames,script:patch.script??current.script,
+    onScreenText:patch.onScreenText??current.onScreenText,
+  }
+}
+
+const publicPreview=(patch:Patch)=>[
+  patch.title,patch.purpose?.why,patch.visual?.preview,patch.caption,
+  ...patch.frames?.map((frame,i)=>[String(i+1)+". "+frame.heading,frame.body].join("\n"))??[],
+  patch.script!==undefined ? "ვიდეოს ტექსტი\n"+(patch.script||"საუბრის გარეშე") : "",
+  patch.onScreenText ? "ეკრანზე\n"+(patch.onScreenText.join("\n")||"წარწერების გარეშე") : "",
+].filter(Boolean).join("\n\n")
+
+const author=`You are the specialist responsible for this channel. Produce only the requested fields for this one placement in contentLanguage. Follow the scoped editorial assignment; preserve the original purpose and every unaffected detail. A title is a headline, not a caption. Do not repeat what the visual already shows. If editing video dialogue or overlays, work with the screenwriter within the existing duration. For a visual edit keep the same material source, format and frame count; write a short client-facing scene preview, precise internal production description and frame plan. No invented proof or promises. Public claims need publicFacts or eligibleProof. Respect the supplied voice and operating constraints. Never expose workflow instructions, internal keys, private evidence, or the owner's words as quoted authority. Nothing authorizes use of real images, media generation, payment or publishing.`
+const proofreader=`Act as UNDA's final reader of a proposed revision. Check only the specified changes and their compatibility with the existing goal, task, public evidence, rights, visual source requirements, safety, timing, operating rules, and owner's requested edit. A changed detail that invents claims or promises, leaks private notes, implies permissions, conflicts with a required shared asset, or leaves a material request unfulfilled fails. The unchanged original is context, not authority. Pending production checks stay pending. Do not reject merely because the team has not produced an asset, a CTA is absent or you prefer other wording. Return pass and empty response when suitable. Otherwise choose clarify and give one concrete, self-contained and brief Georgian explanation of what cannot be done or what is missing for the owner. Do not repeat technical instructions, private notes or IDs. You cannot mark an existing check resolved.`
+
+async function validateProposal(reason:BrandReasoner,input:unknown) {
+  const check=await ask<{result:"pass"|"clarify";response:string}>(reason,{
+    step:"weekly_editor_check",version:"weekly-editor-check-v1",prompt:proofreader,input,
+    schema:obj({result:choice("pass","clarify"),response:str(800,0)}),
+    validate:value=>{
+      const {result,response}=value as {result:string;response:string}
+      return (result==="pass"?response!=="":!language(response)) ? ["Inconsistent result and response."] : validatePlanningProse(response,internalKeys)
+    },
+  })
+  return check.result==="pass"?null:emptyDecision(check.response)
+}
+
+export async function consultWeeklyEditor(run:PlanningRun,batch:PostsBatch|null,request:Request,reason:BrandReasoner):Promise<EditorDecision> {
+  const plan=run.payload.plan
+  const {question,postKey,history}=request
+  if(!plan || !question.trim() || question.length>3000 || !["ready","approved"].includes(run.status) ||
+      (batch && (batch.runId!==run.id || !batch.payload.outline || (!batch.payload.studioPause && batch.status!=="ready"))))
+    throw Error("EDITOR_UNAVAILABLE")
+
+  const stage=!batch?"plan":batch.payload.studioPause?"outline":"copy"
+  const posts=batch?.payload.outline?.posts??[]
+  const all=posts.map((post,i)=>{
+    const key="p"+(i+1)
+    const copy=batch!.payload.copies[key]
+    const variant=copy?.variants[0]
+    const selection=batch!.payload.editorial?.selections?.[post.creativeDirectionKey??""]
+    const allowed=stage==="copy" && (!variant || copy?.variants.length!==1) ? [] : available(post,variant)
+    return {postKey:key,title:post.title,why:post.why,channel:post.channels.map(c=>c.channel),format:post.format,
+      date:new Date(Date.parse(run.week+"T00:00:00Z")+post.dayOffset*86400000).toISOString().slice(0,10),
+      concept:selection?.concept??null,visualPreview:selection?.visualPreview??null,
+      brief:{goal:post.brief.job,takeaway:post.brief.takeaway,points:post.brief.points},
+      production:{description:post.visual.description,frames:post.visual.frames,source:post.visual.source},
+      copy:copy?.variants,allowed}
+  })
+  const scope=all.filter(p=>postKey===undefined||p.postKey===postKey)
+  if(postKey!==undefined && scope.length!==1) throw Error("EDITOR_UNKNOWN_POST")
+  const allowed=scope.filter(p=>p.allowed.length)
+  const directions=plan.contentDirections.map(({direction,purpose,rationale},i)=>({directionKey:"d"+(i+1),direction,purpose,rationale}))
+  const ownerContext=history.filter(t=>t.postKey===postKey && t.status==="done" && t.reply).slice(-10)
+    .map(({stage,title,question,reply,applied,restored,dismissed})=>({stage,title,question,reply,applied,restored,dismissed}))
+  const instructionNotes=[question,...ownerContext.map(t=>t.question),run.payload.priority,run.payload.revisionNote].filter(Boolean)
+  const dossier=run.payload.basis.payload
+  const brand=dossier.understanding
+  const basis={brand:brand&&{name:brand.name,summary:brand.summary,constraints:brand.constraints},
+    language:dossier.input.language,week:run.week,objective:plan.objective,directions,
+    strategy:run.payload.socialStrategy?.payload.proposal?.objective,
+    stage,scope:postKey===undefined?"week":"post",standing:request.standing??[]}
+  const active=batch?.payload.editorial
+  const roles=active?.active.filter(channel=>!postKey||scope[0]?.channel.includes(channel))
+    .map(channel=>({channel,reason:(active.replies[channel]??active.first[channel])?.reason}))
+  const assignable=allowed.map(row=>row.postKey)
+  const latest=await ask<Verdict>(reason,{
+    step:"weekly_editor_dialogue",version:"weekly-editor-dialogue-v1",prompt:role,
+    input:{...basis,roles,placements:scope,conversation:ownerContext,question,
+      ...(active?.confirmation && !postKey?{weekSummary:active.confirmation.result,coordination:active.confirmation.comparison}:{}),
+      locked:!!batch?.approvedAt || run.status==="approved"},
+    schema:obj({
+      decision:choice("answer","clarify","strategy","change"),reply:str(1800),duration:choice("once","standing"),instruction:str(800,0),
+      assignments:list(obj({postKey:assignable.length?choice(...assignable):str(16),brief:str(900),
+        fields:list(choice("title","purpose","visual","caption","frames","script","onScreenText"),7,1)}),assignable.length),
+      directions:list(obj({directionKey:directions.length?choice(...directions.map(d=>d.directionKey)):str(16),
+        direction:str(350),purpose:str(500),rationale:str(550)}),batch?0:directions.length),
+    }),
+    validate:v=>{
+      const {decision,reply,duration,instruction,assignments,directions:changes}=v as Verdict
+      const errors=[...validatePlanningProse(v,internalKeys),...completeCouncilProse(reply)]
+      if(!language(reply)) errors.push("Write the response in Georgian.")
+      if(decision!=="change") {
+        if(duration!=="once"||instruction!==""||assignments.length||changes.length) errors.push("No edit fields for a conversation.")
+        return errors
+      }
+      if(!language(instruction)) errors.push("Give a concise Georgian assignment.")
+      if(postKey!==undefined && duration!=="once") errors.push("A single-post conversation cannot set a general rule.")
+      if(batch && (changes.length||(!assignments.length && duration!=="standing"))) errors.push("Select existing placements only. Otherwise choose clarify.")
+      if(!batch && assignments.length) errors.push("There are no posts at the plan stage.")
+      if(new Set(assignments.map(a=>a.postKey)).size!==assignments.length ||
+        new Set(changes.map(a=>a.directionKey)).size!==changes.length) errors.push("Only one change per target.")
+      for(const item of assignments) {
+        const row=allowed.find(p=>p.postKey===item.postKey)
+        if(!row || new Set(item.fields).size!==item.fields.length || item.fields.some(k=>!row.allowed.includes(k)))
+          errors.push("Use this placement's allowed fields only.")
+        if(!language(item.brief)) errors.push("Give the author a Georgian assignment.")
+      }
+      if(changes.some(c=>!directions.some(d=>d.directionKey===c.directionKey)||![c.purpose,c.direction,c.rationale].every(language)))
+        errors.push("Only revise existing directions in Georgian.")
+      return [...errors,...privateNoteIssues([instruction,assignments,changes],instructionNotes)]
+    },
+  })
+  const {decision,reply,duration,instruction,assignments}=latest
+  if(decision!=="change")return {decision,reply}
+  if(batch?.approvedAt || run.status==="approved")return {decision:"strategy",reply:"დამტკიცებულ ვერსიას აქ ვერ შევცვლი. განიხილე ახალი ვერსია სტრატეგიულ დირექტორთან."}
+  const permanent=duration==="standing"
+  const preview:Preview[]=[]
+  const proposal:EditorDecision={decision,reply,instruction,permanent,preview}
+  if(permanent)preview.push({title:"მომავალი კვირებისთვის",text:instruction})
+  if(!batch) {
+    const contentDirections=plan.contentDirections.map((d,i)=>{
+      const edit=latest.directions.find(c=>c.directionKey==="d"+(i+1))
+      if(!edit)return d
+      const {direction,purpose,rationale}=edit
+      preview.push({title:d.direction,text:[direction,purpose,rationale].join("\n")})
+      return {...d,direction,purpose,rationale}
+    })
+    if(new Set(contentDirections.map(d=>d.direction.trim().toLocaleLowerCase())).size!==contentDirections.length)
+      return emptyDecision("ეს შესწორება ერთსა და იმავე მიმართულებას ორჯერ იმეორებს. რომელი დავტოვოთ?")
+    if(!permanent)preview.push({title:"კვირის დავალება",text:instruction})
+    const stop=await validateProposal(reason,{...basis,instruction,changes:latest.directions})
+    return stop??{...proposal,plan:{...plan,contentDirections}}
+  }
+  const payload=structuredClone(batch.payload)
+  const outline=payload.outline!
+  const keys=new Set(assignments.map(a=>a.postKey))
+  const execution=payload.operatingRules ? {...run,payload:{...run.payload,operatingRules:payload.operatingRules}} : run
+
+  // A specialist sees only the paraphrased assignment and their actual placement.
+  // The author cannot return a replacement payload, new media rights or siblings.
+  const propose=async(item:Assignment)=>{
+    const key=item.postKey,index=Number(key.slice(1))-1
+    const row=all[index]!,original=posts[index]!,draft=batch.payload.copies[key]?.variants[0]
+    const {internalGuidance, ...task}=compilePostGenerationContext(execution,original)
+    const context={...task,...postFacts(execution,batch.payload,original),
+      business:internalGuidance.business,audiences:internalGuidance.audiences,
+      calendar:planningDays(run.week)[original.dayOffset],current:row,
+      shared:!!batch.payload.editorial?.selections?.[original.creativeDirectionKey??""]?.share,
+      issues:batch.payload.review?.issues.filter(x=>x.postKey===key).map(x=>x.message),
+      assignment:item.brief, fields:item.fields}
+    const patch=await ask<Patch>(reason,{
+      step:"post_writer_"+key,version:"editor-channel-revision-v1",prompt:author,input:context,schema:patchSchema(item.fields,original),
+      validate:v=>{
+        const change=v as Patch,post=editedPost(original,change)
+        const errors=[...validatePlanningProse(change,internalKeys),...privateNoteIssues(change,instructionNotes)]
+        if(change.visual && original.visual.source) errors.push(...validateVisualSource(post,brand))
+        if(draft){
+          const variant=editedVariant(draft,change)
+          errors.push(...validatePostCopy({variants:[variant]},post),
+            ...validateVariantOperatingRules(variant,execution.payload.operatingRules??[]))
+        }
+        return errors
+      },
+    })
+    const post=editedPost(original,patch),variant=draft&&editedVariant(draft,patch)
+    const text=publicPreview(patch)
+    const changed=JSON.stringify(post)!==JSON.stringify(original) ||
+      !!(draft&&variant&&(["caption","frames","script","onScreenText"] as const).some(k=>JSON.stringify(draft[k])!==JSON.stringify(variant[k])))
+    const title=SOCIAL_CHANNEL_NAMES[original.channels[0]!.channel]+" · "+row.date+" · "+original.title
+    return {post,variant,patch,text,context,title,index,key,changed}
+  }
+  const revisions:Awaited<ReturnType<typeof propose>>[]=[]
+  for(let i=0;i<assignments.length;i+=3) revisions.push(...await Promise.all(assignments.slice(i,i+3).map(propose)))
+  for(const {post,variant,patch,text,title,index,key,changed} of revisions) {
+    if(!changed || !text.trim()) return emptyDecision("ეს ვერსია უკვე შეესაბამება აღწერილ ცვლილებას. კონკრეტულად რომელი ნაწილი შევცვალო?")
+    const selected=payload.editorial?.selections?.[post.creativeDirectionKey??""]
+    if(patch.visual && selected) {
+      if(posts.some((p,i)=>i!==index && p.creativeDirectionKey===post.creativeDirectionKey))
+        return emptyDecision("ეს ჩანაფიქრი რამდენიმე პოსტს აერთიანებს. რომელ არხებზე გინდა ვიზუალის შეცვლა?")
+      selected.visualPreview=patch.visual.preview
+    }
+    outline.posts[index]=post
+    if(variant) {
+      payload.copies[key]={variants:[variant]}
+      const script=payload.editorial?.scripts?.[key]
+      if(script && (patch.script!==undefined || patch.onScreenText)) {
+        script.script=variant.script
+        script.onScreenText=variant.onScreenText
+      }
+    }
+    preview.push({title,text})
+  }
+  // Keep original review, preparation, provenance and permissions intact. The
+  // revision must pass fresh review before even being offered. Evidence receipts
+  // are separately content-bound by preparationView at approval and dispatch.
+  if(revisions.length) {
+    if(validatePostSchedule(outline,directions.map(d=>d.directionKey)).length)
+      return emptyDecision("გეგმაში მსგავსი პოსტი უკვე გვაქვს ან ეს ფორმატი არ ერგება განრიგს. როგორ გამოვარჩიოთ ეს პოსტი?")
+    const copies=Object.fromEntries(Object.entries(payload.copies).sort(([a],[b])=>Number(keys.has(a))-Number(keys.has(b))))
+    const blocker=[...duplicateCopyIssues({...payload,copies},run.payload.priorCopy),...calendarIssues(run.week,payload)]
+      .find(i=>i.severity==="blocking"&&keys.has(i.postKey))
+    if(blocker) return emptyDecision("ამ ცვლილებას ჯერ ვერ შემოგთავაზებ. "+blocker.message)
+  }
+  const stop=await validateProposal(reason,{...basis,instruction,revisions:revisions.map(({context,patch})=>({context,patch}))})
+  return stop??{...proposal,payload}
+}

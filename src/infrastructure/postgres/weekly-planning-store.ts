@@ -1,3 +1,5 @@
+import { editorPreparation } from "../../lib/brand/editor-preparation"
+import { editorRules, assertEditorSettled } from "./editor-threads"
 import { requireChannelStudy, validWeeklyChannels, validChannelLease } from "./channel-study"
 import { presentOutline, type OutlineView } from "../../lib/brand/outline-document"
 import { editorialSummary } from "../../blueprints/social/weekly-planning/editorial"
@@ -73,7 +75,7 @@ export async function readPlanningRun(pool: Pool, ownerId: string, id: string): 
   const r = await pool.query<Row>(`SELECT ${fields} FROM weekly_planning_runs r WHERE ${owned} AND r.id=$2`, [ownerId, id])
   return r.rows[0] ? fromRow(r.rows[0]) : null
 }
-export async function readPlanningView(pool: Pool, ownerId: string, brandId: string, week: string): Promise<PlanningView & {studio?:OutlineView}> {
+export async function readPlanningView(pool: Pool, ownerId: string, brandId: string, week: string): Promise<PlanningView & {studio?:OutlineView;desk?:ReturnType<typeof editorPreparation>;visuals?:Record<string,string>}> {
   const [r, approved, history, foundation, strategy] = await Promise.all([
     pool.query<Row>(`SELECT ${fields} FROM weekly_planning_runs r WHERE ${owned} AND r.brand_id=$2 AND r.week_start=$3::date AND r.status NOT IN ('superseded','changesRequested') ORDER BY r.version DESC LIMIT 1`, [ownerId, brandId, week]),
     pool.query<Row>(`SELECT ${fields} FROM weekly_planning_runs r WHERE ${owned} AND r.brand_id=$2 AND r.week_start=$3::date AND r.status='approved' LIMIT 1`, [ownerId, brandId, week]),
@@ -87,7 +89,16 @@ export async function readPlanningView(pool: Pool, ownerId: string, brandId: str
   const [approvedPosts, approvedAssets] = previousId && previousId !== run?.id ? await Promise.all([readWeeklyPosts(pool, ownerId, previousId), listPostAssets(pool, ownerId, previousId)]) : [null, []]
   const preparation = run && posts ? preparationView(run, posts.payload, assets) : []
   // Project the editor's signed-off schedule before private drafts are stripped.
-  const studio=run && posts && studioBrand()===brandId && !freeGrant() ? presentOutline(run,posts,preparation) : null
+  const studio=run && posts && studioBrand()===brandId && !freeGrant() ? presentOutline(run,posts,[]) : null
+  const desk=run && studioBrand()===brandId && !freeGrant() ? editorPreparation(preparation,posts,run) : null
+  const visuals:Record<string,string>={}
+  if(studio && posts?.payload.editorial){
+    const selected=posts.payload.editorial.selections
+    posts.payload.outline?.posts.forEach((p,i)=>{
+      const text=selected?.[p.creativeDirectionKey??""]?.visualPreview
+      if(text)visuals["p"+(i+1)]=text
+    })
+  }
   // A partly planned or reviewed week is not a client-facing result.
   for (const batch of [posts, approvedPosts]) {
     if (!batch) continue
@@ -98,7 +109,7 @@ export async function readPlanningView(pool: Pool, ownerId: string, brandId: str
     delete batch.payload.reviewProgress
   }
   const motion = run && await videoOverview(pool,ownerId,brandId,week)
-  return { ...(studio ? {studio} : {}), ...(motion ? {motion} : {}), run, posts, assets, preparation, approvedPosts, approvedAssets, approved: approved.rows[0] ? fromRow(approved.rows[0]) : null, history: history.rows.map((r) => ({ id: r.id, version: r.version, status: r.status, updatedAt: r.updated_at.toISOString(), objective: r.objective })), basis: foundation, stale: !!run && (run.payload.socialStrategy?.id !== strategy.active?.id || !run.payload.socialStrategy || run.payload.basis.sessionId !== foundation?.sessionId || run.payload.basis.revision !== foundation.revision) }
+  return { ...(desk?{desk,visuals}:{}), ...(studio ? {studio} : {}), ...(motion ? {motion} : {}), run, posts, assets, preparation, approvedPosts, approvedAssets, approved: approved.rows[0] ? fromRow(approved.rows[0]) : null, history: history.rows.map((r) => ({ id: r.id, version: r.version, status: r.status, updatedAt: r.updated_at.toISOString(), objective: r.objective })), basis: foundation, stale: !!run && (run.payload.socialStrategy?.id !== strategy.active?.id || !run.payload.socialStrategy || run.payload.basis.sessionId !== foundation?.sessionId || run.payload.basis.revision !== foundation.revision) }
 }
 
 export type BeginPlanningInput = { id: string; brandId: string; week: string; priority: string; parentId?: string; parentVersion?: number; revisionNote?: string }
@@ -148,6 +159,10 @@ export async function beginWeeklyPlanning(pool: Pool, ownerId: string, input: Be
     if (!evidence.length) evidence.push({ week: input.week, reviewedAt: now, availability: "unavailable", observations: [], execution: [], unknowns: ["ეს საწყისი გეგმაა; წინა შედეგები არ გვაქვს."], businessContext: "" })
     payload.founderPosts = true
     if (studioBrand()) payload.manualPostDrafts = true
+    if (!grant && studioBrand()===input.brandId) {
+      const preferences=await editorRules(c,ownerId,input.brandId)
+      if(preferences.length)payload.editorInstructions=preferences
+    }
     if (!fresh && previous?.payload.cadence) payload.cadence = previous.payload.cadence
     const allowed = operatingChannels(strategy.payload.proposal).filter(channel =>
       (grant || strategy.payload.channelStudy?.active.includes(channel)) &&
@@ -331,6 +346,7 @@ export async function approvePlanningRun(pool: Pool, ownerId: string, id: string
     const found = await c.query<Row>(`SELECT ${fields} FROM weekly_planning_runs r WHERE ${owned} AND r.id=$2 FOR UPDATE`, [ownerId, id])
     const run = found.rows[0] ? fromRow(found.rows[0]) : null
     if (!run || run.version !== version) throw new PlanningConflict("გეგმის ვერსია შეიცვალა. განაახლეთ გვერდი.")
+    await assertEditorSettled(c,id)
     if ((await readStrategyView(c, ownerId, run.brandId)).active?.id !== run.payload.socialStrategy?.id || !run.payload.socialStrategy) throw new PlanningConflict("ჯერ კვირის გეგმა მოქმედ სოციალურ სტრატეგიას მოარგეთ.")
     const posts = await c.query<{ status: string; payload: PostsPayload; approved_at: Date | null }>("SELECT status,payload,approved_at FROM weekly_post_batches WHERE run_id=$1 FOR UPDATE", [id])
     if (run.status === "approved" && (!posts.rowCount || posts.rows[0]?.approved_at)) return

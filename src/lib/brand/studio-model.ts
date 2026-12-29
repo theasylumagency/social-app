@@ -29,6 +29,7 @@ export type StrategyExcerpt = {
 }
 
 export type StudioSnapshot = {
+  editor?:import("./weekly-editor").EditorDesk
   week: string
   token: string
   intake?: { active: Network[]; previous: boolean; changed: boolean; names?: Partial<Record<Network,string>> }
@@ -49,5 +50,5 @@ export type StudioSnapshot = {
     clarification?: { statement:string; receivedAt:string; previous:StrategyExcerpt & {revision:number} }
   }
   plan: null | { id: string; version: number; status: string; objective: string; directions: string[]; error: string | null }
-  posts: null | { presentation?:import("./outline-document").OutlineDocument; progress?:import("./outline-document").WorkProgress; approved?:boolean;decisions?:string[];held?: HeldDrafts; status: string; error: string | null; items: {title:string; channel:string; date:string; copy:string; visual:string}[]; tasks:string[]; notes:string[] }
+  posts: null | { presentation?:import("./outline-document").OutlineDocument; progress?:import("./outline-document").WorkProgress; approved?:boolean;decisions?:string[];held?: HeldDrafts; status: string; error: string | null; items: {title:string; channel:string; date:string; copy:string; visual:string; postKey?:string; format?:string; caption?:string;frames?:{heading:string;body:string}[];script?:string;onScreenText?:string[];visualPreview?:string}[]; tasks:string[]; notes:string[] }
 }

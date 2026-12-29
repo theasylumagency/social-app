@@ -58,3 +58,32 @@
   .op-studio .op-detail > summary { display: none }
   .op-studio .ps-rows { display: block }
 }
+
+/* Texts stay in the same day and channel layout. Longer creative assets
+   have their own reading order, separate from the channel caption. */
+.op-studio .op-written .op-caption { display:grid; gap:3px; min-width:0 }
+.op-studio .op-caption span,.op-studio .op-copy-detail li > span {
+  color:var(--muted); font-size:13px; font-weight:500;
+}
+.op-studio .op-written :is(.op-caption,.op-copy-detail) p {
+  font-size:15px; line-height:1.75; max-width:70ch; white-space:pre-wrap;
+}
+.op-studio .op-copy-detail { border-top:1px solid var(--line) }
+.op-studio .op-copy-detail + .op-copy-detail { margin-top:-7px }
+.op-studio .op-copy-detail summary { font-size:14px; min-height:42px }
+.op-studio .op-copy-detail[open] { padding-bottom:12px }
+.op-studio .op-copy-detail ol { display:grid; gap:8px; list-style:none; margin-top:5px }
+.op-studio .op-copy-detail li {
+  display:grid; gap:3px; padding:12px 15px; border-radius:10px;
+  background:var(--tint); min-width:0; white-space:pre-wrap;
+}
+.op-studio .op-copy-detail li + li { margin-top:0 }
+.op-studio .op-copy-detail div + div { margin-top:12px }
+.op-studio .op-copy-detail strong { color:var(--ink) }
+@media print {
+  .op-studio .op-copy-detail > summary { display:none }
+  .op-studio .op-copy-detail > :not(summary) { display:block }
+  .op-studio .op-copy-detail::details-content { content-visibility:visible; display:block }
+  .op-studio.op-texts .op-post { break-inside:auto }
+  .op-studio .op-copy-detail li { break-inside:avoid }
+}
