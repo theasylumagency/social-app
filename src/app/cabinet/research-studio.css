@@ -346,3 +346,11 @@
 .cab-rs .op-written:focus { outline:2px solid var(--green); outline-offset:6px }
 .cab-rs :is(.op-written,.op-written .op-need) { scroll-margin-block-start:100px }
 @media print { .cab-rs .we-recheck { display:none } }
+
+.cab-rs .we-changes { border-top:1px solid var(--line); font-size:14px }
+.cab-rs .we-changes summary { color:var(--green); min-height:42px }
+.cab-rs .we-changes > p,.cab-rs .we-changes dt { color:var(--muted) }
+.cab-rs .we-changes dl { margin-top:10px; padding:12px 15px; background:var(--tint); border-radius:10px }
+.cab-rs .we-changes dl div + div { margin-top:12px }
+.cab-rs .we-changes dd { margin:4px 0 0; white-space:pre-wrap; overflow-wrap:anywhere }
+@media print { .cab-rs .we-changes { display:none } }

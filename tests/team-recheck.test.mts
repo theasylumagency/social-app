@@ -57,7 +57,7 @@ function mock(calls: BrandModelCall[], mode = "pass"): BrandReasoner {
     calls.push(call)
     const data = call.input as { drafts: Record<string, unknown>; previousDraft: { variants: object[] } }
     if (call.step === "video_script_p4") return revised as T
-    if (call.step === "weekly_editor_followup") return { question: "რომელი სამუშაო შედის მომსახურებაში?" } as T
+    if (call.step === "weekly_editor_followup") return { reason: "სახელოსნოს მომსახურების ზუსტი ჩამონათვალი ვერ დავადასტურეთ.", question: "რომელი სამუშაო შედის მომსახურებაში?" } as T
     if (call.step === "post_writer_p4" || call.step === "post_writer_p8") {
       const reel = call.step === "post_writer_p4"
       if (!reel && mode === "same") return data.previousDraft as T
@@ -117,4 +117,116 @@ test("reject unblocked, unknown, repeated and non-writing issues before model wo
   payload.editorial!.confirmation = { result: "", comparison: "", unresolved: payload.review!.issues[0]!.message }
   await assert.rejects(recheckTeamPosts(run, payload, target, mock(calls)))
   assert.equal(calls.length, 0)
+})
+
+test("fresh findings return to their own screenwriter and author exactly once, followed by a fresh independent review", async () => {
+  const { run, payload } = await week()
+  const calls: BrandModelCall[] = []
+  const fallback = mock([])
+  const reason: BrandReasoner = async <T,>(call: BrandModelCall) => {
+    calls.push(call)
+    const data = call.input as { heldDraft?: unknown; drafts?: Record<string, unknown> }
+    if (call.step === "post_review" && data.drafts?.p4 && !data.heldDraft) return {
+      summary: "შესასწორებელია.", posts: [{ postKey: "p4", issues: [{ ...defect("დეტალი"),
+        kind: "language", repairInstruction: "სიტყვა კადრს შეუსაბამე." }] }],
+    } as T
+    if (call.step === "video_script_p4" && data.heldDraft) return { ...revised, script: "რა დაგამახსოვრდა?" } as T
+    if (call.step === "post_writer_p4" && data.heldDraft) return {
+      variants: [{ channel: "instagram", caption: "მოუსმინე.", frames: [], script: "რა დაგამახსოვრდა?", onScreenText: revised.onScreenText }],
+    } as T
+    return fallback<T>(call)
+  }
+  const result = await recheckTeamPosts(run, payload, target, reason)
+  assert.deepEqual(result.resolved, target)
+  assert.equal(result.feedback, undefined)
+  assert.equal(calls.filter(c => c.step === "post_review").length, 3)
+  assert.equal(calls.filter(c => c.step === "post_writer_p8").length, 1)
+  for (const role of ["video_script_p4", "post_writer_p4"]) {
+    const steps = calls.filter(c => c.step === role)
+    assert.equal(steps.length, 2)
+    const returned = steps[1]!.input as { previousDraft: unknown; heldDraft: unknown; priorConcerns: unknown }
+    assert.deepEqual(returned.heldDraft, payload.copies.p4)
+    assert.match(JSON.stringify(returned.previousDraft), /რომელი დეტალი/)
+    assert.match(JSON.stringify(returned.priorConcerns), /კადრს შეუსაბამე/)
+    assert.doesNotMatch(JSON.stringify(returned), /ძველი ტექსტი 7/)
+  }
+  assert.equal(result.payload.editorial?.scripts?.p4?.script, "რა დაგამახსოვრდა?")
+})
+
+test("a persistent hold saves only its rejected draft and its own review, then reuses both on a later handoff", async () => {
+  const { run, payload } = await week()
+  const calls: BrandModelCall[] = []
+  const result = await recheckTeamPosts(run, payload, target, mock(calls, "blocked"))
+  assert.deepEqual(result.resolved, ["p4"])
+  assert.equal(calls.filter(c => c.step === "post_writer_p8").length, 2)
+  assert.equal(calls.filter(c => c.step === "post_review").length, 3)
+  assert.equal(calls.filter(c => c.step === "weekly_editor_followup").length, 1)
+  assert.deepEqual(Object.keys(result.feedback!), ["p8"])
+  const held = result.feedback!.p8!
+  assert.deepEqual(held.review.issues.map(i => i.postKey), ["p8"])
+  assert.deepEqual(held.review.editorial?.posts.map(row => row.postKey), ["p8"])
+  assert.notDeepEqual(held.copy, result.payload.copies.p8)
+  assert.doesNotMatch(JSON.stringify(result.unresolved), /private|repairInstruction|გადაამოწმე მტკიცება/)
+  const again: BrandModelCall[] = []
+  const fallback = mock(again)
+  const retry: BrandReasoner = async <T,>(call: BrandModelCall) => {
+    if (call.step === "post_writer_p8") {
+      again.push(call)
+      return { variants: [{ ...held.copy.variants[0], caption: "რა დარჩა კადრს მიღმა?" }] } as T
+    }
+    return fallback<T>(call)
+  }
+  const recovered = await recheckTeamPosts(run, result.payload, ["p8"], retry, result.feedback)
+  assert.deepEqual(recovered.resolved, ["p8"])
+  assert.equal(recovered.feedback, undefined)
+  const author = again[0]!.input as { previousDraft: unknown; reviewFeedback: unknown }
+  assert.deepEqual(author.previousDraft, held.copy)
+  assert.deepEqual(author.reviewFeedback, held.review.issues)
+  assert.deepEqual(recovered.payload.copies.p4, result.payload.copies.p4)
+  const previousUnchanged = await recheckTeamPosts(run, result.payload, ["p8"], mock([]), result.feedback)
+  assert.deepEqual(previousUnchanged.resolved, [])
+  assert.deepEqual(previousUnchanged.payload, result.payload)
+  assert.deepEqual(previousUnchanged.feedback, result.feedback)
+  const contaminated = structuredClone(result.feedback!)
+  contaminated.p8!.review.issues.push({ postKey: "p4", severity: "blocking", message: "wrong key" })
+  const noCalls: BrandModelCall[] = []
+  const failed = await recheckTeamPosts(run, result.payload, ["p8"], mock(noCalls), contaminated)
+  assert.deepEqual(failed.failed, ["p8"])
+  assert.equal(noCalls.length, 0)
+  assert.equal(failed.feedback, undefined)
+})
+
+test("when the second read fails, the preceding finding stays private and the original is held", async () => {
+  const { run, payload } = await week()
+  const fallback = mock([], "blocked")
+  const reason: BrandReasoner = async <T,>(call: BrandModelCall) => {
+    if (call.step === "post_review" && (call.input as {heldDraft?: unknown}).heldDraft) throw Error("private failure")
+    return fallback<T>(call)
+  }
+  const result = await recheckTeamPosts(run, payload, ["p8"], reason)
+  assert.deepEqual(result.failed, ["p8"])
+  assert.deepEqual(result.payload, payload)
+  assert.deepEqual(Object.keys(result.feedback!), ["p8"])
+  assert.match(result.feedback!.p8!.copy.variants[0]!.caption, /ნაკერზე/)
+})
+
+for (const unsafe of [false, true]) test("explain a non-factual hold without exposing internal notes · unsafe=" + unsafe, async () => {
+  const { run, payload } = await week()
+  const fallback = mock([])
+  let decisions = 0
+  const reason: BrandReasoner = async <T,>(call: BrandModelCall) => {
+    if (call.step === "post_review") return {
+      summary: "შესასწორებელია.", posts: [{ postKey: "p8", issues: [{ ...defect("კითხვა"), kind: "language" }] }],
+    } as T
+    if (call.step === "weekly_editor_followup") {
+      decisions++
+      return { reason: unsafe ? "გადაამოწმე მტკიცება. private finding." : "შეკითხვაში გაუგებარია, ნაკერს ვგულისხმობთ თუ ქსოვილს.", question: null } as T
+    }
+    return fallback<T>(call)
+  }
+  const result = await recheckTeamPosts(run, payload, ["p8"], reason)
+  assert.equal(decisions, 1)
+  assert.equal(result.unresolved[0]!.question, undefined)
+  assert.doesNotMatch(result.unresolved[0]!.reason, /private|გადაამოწმე მტკიცება/)
+  if (!unsafe) assert.match(result.unresolved[0]!.reason, /ქსოვილს/)
 })

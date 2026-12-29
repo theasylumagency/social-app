@@ -151,6 +151,38 @@ function TeamReview({items}:{items:WrittenItem[]}) {
   </section>
 }
 
+function CopyChanges({item}:{item:WrittenItem}) {
+  const desk=useContext(EditorContext)?.desk
+  const key=item.postKey
+  if(!key || desk?.recheck?.state!=="done" || !desk.recheck.resolved.includes(key))return null
+  const turn=desk.turns.findLast(t=>t.teamCheck && t.team && !t.restored)
+  if(turn?.status!=="done" || !turn.teamCheck?.resolved.includes(key))return null
+  const before=turn.teamBefore?.[key]?.variants.find(v=>v.channel===item.channel)
+  if(!before)return null
+  const changes:{label:string;previous:string}[]=[]
+  const compare=(label:string,previous="",current="")=>{
+    if(previous!==current)changes.push({label:current?label:label+" · ამოღებულია",previous:previous || "არ იყო"})
+  }
+  compare("პოსტის ტექსტი",before.caption,item.caption ?? item.copy)
+  const frames=item.frames ?? []
+  for(let i=0;i<Math.max(before.frames.length,frames.length);i++){
+    compare("ბარათი "+(i+1)+" · სათაური",before.frames[i]?.heading,frames[i]?.heading)
+    compare("ბარათი "+(i+1)+" · ტექსტი",before.frames[i]?.body,frames[i]?.body)
+  }
+  compare("სცენარი",before.script,item.script)
+  const lines=item.onScreenText ?? []
+  for(let i=0;i<Math.max(before.onScreenText.length,lines.length);i++)
+    compare("წარწერა "+(i+1),before.onScreenText[i],lines[i])
+  if(!changes.length)return null
+  return <details className="we-changes">
+    <summary>რა შეიცვალა?</summary>
+    <p>ზემოთ განახლებული ვერსიაა. აქ მხოლოდ შეცვლილი ნაწილების წინა ტექსტს ხედავ.</p>
+    <dl>{changes.map(change=><div key={change.label}>
+      <dt>{change.label}</dt><dd>{change.previous}</dd>
+    </div>)}</dl>
+  </details>
+}
+
 function WrittenPost({item}:{item:WrittenItem}) {
   const controls=useContext(EditorContext)
   const texts=controls?.desk.texts
@@ -204,6 +236,7 @@ function WrittenPost({item}:{item:WrittenItem}) {
     {item.visualPreview && <details className="op-copy-detail">
       <summary>ვიზუალური ჩანაფიქრი</summary><p>{item.visualPreview}</p>
     </details>}
+    <CopyChanges item={item}/>
     {item.postKey && <RequestMarker postKey={item.postKey}/>}
     {issue && <div className="op-need">
       <p>{issue.reason}</p>

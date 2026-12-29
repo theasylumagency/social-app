@@ -291,6 +291,13 @@ test("weekly dialogue follows the shown post after sorting, separates copy from 
     reply:"პირველი პოსტი გადავამოწმეთ."})
   editor.recheck={state:"done",keys:["p1","p2"],resolved:["p2"],failed:[],canStart:false,
     unresolved:[{key:"p1",reason:"თარიღის დამადასტურებელი წყარო ვერ ვიპოვეთ.",question:"რომელ დღეს იწყება გამოფენა?"}]}
+  const retry=editor.turns.at(-1)!
+  const previous={channel:"facebook",caption:"ცალკე",script:"ძველი სცენა",onScreenText:["წარწერა","წაიშალა"],frames:[]}
+  retry.teamCheck=editor.recheck
+  retry.teamBefore={
+    p1:{variants:[{...previous,channel:"instagram",caption:"INTERNAL unresolved"}]},
+    p2:{variants:[{...previous,channel:"instagram",caption:"INTERNAL wrong channel"},previous]},
+  }
   editor.texts.holds={p1:"review"}
   editor.texts.available=8
   editor.texts.availableKeys=[...ready,"p2"]
@@ -299,6 +306,10 @@ test("weekly dialogue follows the shown post after sorting, separates copy from 
   assert.equal(doc.querySelectorAll(".we-eligible li").length,8)
   assert.equal(doc.querySelector(start),null)
   assert.match(doc.querySelector(".op-written")!.textContent,/გადამოწმებულია · ტექსტი მზადაა/)
+  assert.equal(doc.querySelectorAll(".we-changes").length,1)
+  assert.equal(doc.querySelector(".we-changes summary")?.textContent,"რა შეიცვალა?")
+  assert.deepEqual([...doc.querySelectorAll(".we-changes dd")].map(node=>node.textContent),["ძველი სცენა","წაიშალა"])
+  assert.match(doc.querySelector(".we-changes")!.textContent,/წარწერა 2 · ამოღებულია/)
   assert.match(doc.querySelector(".we-recheck")!.textContent,/რომელ დღეს იწყება გამოფენა/)
   assert.match(doc.querySelector(".we-next")!.textContent,/რედაქტორს შენთან შეკითხვა აქვს/)
   assert.doesNotMatch(doc.body.textContent,/INTERNAL|შენგან პასუხს არ ველოდებით/)
@@ -310,10 +321,16 @@ test("weekly dialogue follows the shown post after sorting, separates copy from 
   assert.equal(doc.activeElement?.getAttribute("aria-expanded"),"true")
   assert.equal((await send(questionPost+" .we-post","ხუთშაბათს.")).get("postKey"),"p1")
   editor.recheck={...editor.recheck,resolved:["p1","p2"],unresolved:[]}
+  retry.teamCheck=editor.recheck
+  retry.teamBefore.p1={variants:[{channel:"instagram",caption:"ძველი აღწერა",frames:[{heading:"პირველი",body:"ძველი ბარათი"}],script:"",onScreenText:[]}]}
   editor.texts.holds={};editor.texts.available=9;editor.texts.availableKeys=[...ready,"p1","p2"]
   await refresh()
   assert.match(doc.querySelector(".we-recheck")!.textContent,/გუნდმა გადაამოწმა და განაახლა 2 პოსტის ტექსტი.*წინა ვერსიის აღდგენა/)
   assert.equal(doc.querySelectorAll('.op-signoff[data-phase="ready"]').length,9)
   assert.equal(doc.querySelectorAll('.op-signoff[data-phase="approved"]').length,0)
+  assert.deepEqual([...doc.querySelectorAll(questionPost+" .we-changes dd")].map(node=>node.textContent),["ძველი აღწერა","ძველი ბარათი"])
+  retry.restored=true
+  await refresh()
+  assert.equal(doc.querySelector(".we-changes"),null)
   assert.ok(!calls.some(c=>["studio.approve","studio.write","studio.posts"].includes(String(c.get("action")))))
 })

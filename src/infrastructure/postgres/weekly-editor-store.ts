@@ -1,4 +1,4 @@
-import { recheckTeamPosts, type TeamRecheck } from "../../application/weekly-planning/team-recheck"
+import { recheckTeamPosts, type TeamRecheck, type TeamFeedback } from "../../application/weekly-planning/team-recheck"
 import { checkedScope, editingAllowed, recheckKeys } from "./editor-recheck"
 import type { TeamCheck } from "../../lib/brand/weekly-editor"
 import { preparationView } from "../../application/weekly-planning/preparation"
@@ -92,6 +92,16 @@ async function assignTeam(ctx:Locked,automatic:boolean) {
     question:"კვირის რედაქტორმა გადასამოწმებელი ტექსტები ავტორებს დაუბრუნა.",
     status:"pending",teamCheck:{keys,resolved:[],unresolved:[],failed:[]}}
   const record:EditorRecord={turn,planAt:run.updatedAt,batchAt:posts.updatedAt}
+  // Only a team turn on this exact revision retains teamCheck. Carry just
+  // the affected authors' last rejected candidates, never a sibling or a
+  // conversation as authority to make a claim.
+  const prior=history.findLast(t=>t.teamCheck && !t.restored)
+  if(prior){
+    const source=(await editorRecord(c,run.id,prior.id))?.payload
+    if(source?.rejected && source.planAt===run.updatedAt && source.batchAt===posts.updatedAt){
+      record.rejected=Object.fromEntries(Object.entries(source.rejected).filter(([key])=>keys.includes(key)))
+    }
+  }
   await c.query("INSERT INTO weekly_planning_events(run_id,kind,payload) VALUES($1,'weekly-editor',$2::jsonb)",[run.id,JSON.stringify(record)])
   return true
 }
@@ -108,11 +118,11 @@ export async function queueTeamRecheck(pool:Pool,owner:string,id:string) {
 }
 
 async function finishTeamCheck(pool:Pool,shown:Draft,last:EditorTurn,lease:string,
-  injected:BrandReasoner|undefined,recheck:typeof recheckTeamPosts) {
+  injected:BrandReasoner|undefined,recheck:typeof recheckTeamPosts,previous:TeamFeedback) {
   const {run,posts}=shown
   const keys=last.teamCheck?.keys
   requireState(posts && keys?.length)
-  const deadline=Date.now()+5*60_000
+  const deadline=Date.now()+4*60_000+45_000
   // Use the existing role models and usage ledger, without a new execution or
   // publication grant. Do not start a request too late for the current lease.
   const reason:BrandReasoner=injected??(async call=>{
@@ -125,7 +135,7 @@ async function finishTeamCheck(pool:Pool,shown:Draft,last:EditorTurn,lease:strin
   let answer:TeamRecheck|undefined
   let outcome:TeamCheck={keys,resolved:[],unresolved:[],failed:keys}
   try {
-    const result=await recheck(run,structuredClone(posts.payload),[...keys],reason)
+    const result=await recheck(run,structuredClone(posts.payload),[...keys],reason,previous)
     outcome=checkedScope(posts.payload,keys,result)
     answer=result
   } catch { /* Keep the exact held draft and make an explicit retry available. */ }
@@ -138,6 +148,13 @@ async function finishTeamCheck(pool:Pool,shown:Draft,last:EditorTurn,lease:strin
     delete data.expires
     if(!answer || !isDeepStrictEqual(keys,await scope(ctx))){
       outcome={keys,resolved:[],unresolved:[],failed:keys}
+    }else{
+      // Technical failures retain the last known substantive review. Never
+      // promote a rejected candidate to the public draft or an evidence receipt.
+      const open=new Set([...outcome.unresolved.map(row=>row.key),...outcome.failed])
+      const feedback=Object.entries({...data.rejected,...answer.feedback}).filter(([key])=>open.has(key))
+      if(feedback.length)data.rejected=Object.fromEntries(feedback)
+      else delete data.rejected
     }
     const success=outcome.resolved.length
     const failed=outcome.failed.length===keys.length
@@ -153,6 +170,13 @@ async function finishTeamCheck(pool:Pool,shown:Draft,last:EditorTurn,lease:strin
         AND lease_token IS NULL RETURNING updated_at`,[run.id,JSON.stringify(answer.payload)])
       requireState(changed.rowCount)
       data.previous={posts:posts.payload}
+      // Compare against the exact text the client already saw. Project an
+      // allowlist rather than exposing arbitrary fields of an internal copy.
+      data.turn.teamBefore=Object.fromEntries(outcome.resolved.map(key=>[key,{
+        variants:posts.payload.copies[key]!.variants.map(({channel,caption,frames,script,onScreenText})=>({
+          channel,caption,frames:frames.map(({heading,body})=>({heading,body})),script,onScreenText
+        }))
+      }]))
       data.batchAt=changed.rows[0].updated_at.toISOString()
       data.turn.applied=true
     }
@@ -303,11 +327,11 @@ export async function runWeeklyEditor(pool:Pool,owner:string,id:string,injected?
     }
     const lease=randomUUID()
     await save(c,row.id,{...row.payload,lease,expires:Date.now()+8*60_000})
-    return {last,history:history.slice(0,-1),editable,lease,website,standing:await editorRules(c,owner,run.brandId)}
+    return {last,history:history.slice(0,-1),editable,lease,website,rejected:row.payload.rejected,standing:await editorRules(c,owner,run.brandId)}
   })
   if(!job)return
   const {last,history,lease,standing}=job
-  if(last.team)return finishTeamCheck(pool,{run,posts},last,lease,injected,recheck)
+  if(last.team)return finishTeamCheck(pool,{run,posts},last,lease,injected,recheck,job.rejected??{})
   let result:EditorDecision|undefined,patch:DraftVersion|undefined
   let material:Awaited<ReturnType<typeof materialContext>>|undefined
   try{

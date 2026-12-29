@@ -592,18 +592,27 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run �
     assert.equal((await request("undo",{expected:pending.token,undo:"copy"})).status,409)
     assert.deepEqual(await raw(),before)
     const calls:string[][]=[]
+    const prior:unknown[]=[]
+    const candidate=structuredClone(before.copies.p8!)
+    candidate.variants[0]!.caption="მხოლოდ ავტორს გადაცემული მონახაზი"
+    const feedback={p8:{copy:candidate,review:directedPostReview({summary:"დახურული შეფასება",posts:[{
+      postKey:"p8",issues:[{kind:"fact",observedText:candidate.variants[0]!.caption,
+        basis:"დახურული დასაბუთება",repairInstruction:"დახურული შენიშვნა ავტორს"}]
+    }]})}}
+    const privateText=/მხოლოდ ავტორს|დახურული (?:შეფასება|დასაბუთება|შენიშვნა)/
     const complete=(mode:"pass"|"partial"|"outside"="pass")=>withinStudio("u","a",()=>runWeeklyEditor(pool,"u",runId,undefined,undefined,
-      async(_run,original,requested)=>{
+      async(_run,original,requested,_reason,previous={})=>{
         calls.push([...requested])
+        prior.push(structuredClone(previous))
         const payload=structuredClone(original)
         const partial=mode==="partial"
-        const resolved=partial?["p4"]:requested
+        const resolved=partial?requested.filter(key=>key!=="p8"):requested
         for(const key of resolved)payload.copies[key]!.variants[0]!.caption+=" გადასინჯულია."
         if(mode==="outside")payload.copies.p2!.variants[0]!.caption="არასანქცირებული ცვლილება"
         payload.review!.issues=payload.review!.issues.filter(i=>!resolved.includes(i.postKey))
         for(const post of payload.review!.editorial!.posts)if(resolved.includes(post.postKey))post.issues=[]
         const unresolved=partial?[{key:"p8",reason:"ფაქტი წყაროებით ვერ დავადასტურეთ.",question:"რომელი მოდელია ფოტოზე?"}]:[]
-        return {payload,resolved,unresolved,failed:[]}
+        return {payload,resolved,unresolved,failed:[],...(partial?{feedback:structuredClone(feedback)}:{})}
       }))
     await Promise.all([complete(),complete()])
     assert.deepEqual(calls,[expected])
@@ -613,6 +622,7 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run �
     assert.equal(turn.action,"restore")
     assert.equal(checked.editor?.recheck?.state,"done")
     assert.deepEqual(checked.editor?.recheck?.resolved,expected)
+    assert.deepEqual(turn.teamBefore,{p4:before.copies.p4,p8:before.copies.p8})
     assert.doesNotMatch(JSON.stringify(checked),/შიდა მითითება|შიდა საფუძველი/)
     assert.equal(checked.editor?.texts?.available,9)
     assert.equal(checked.editor?.texts?.approved,0)
@@ -628,6 +638,7 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run �
     const restored=await advance("editor-restore",checked,{turnId:turn.id})
     assert.deepEqual(await raw(),before)
     assert.equal(restored.editor?.texts?.available,7)
+    assert.equal(restored.editor?.turns.at(-1)?.teamBefore,undefined)
     assert.equal((await request("editor-restore",{expected:checked.token,turnId:turn.id})).status,409)
     // The next writing cycle gets a new assignment. A repeated worker or
     // refresh must never issue the same paid assignment a second time.
@@ -639,17 +650,35 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run �
     const partial=await read()
     assert.deepEqual(calls,[expected,expected])
     assert.deepEqual(partial.editor?.recheck?.resolved,["p4"])
+    assert.deepEqual(partial.editor?.turns.at(-1)?.teamBefore,{p4:before.copies.p4})
     assert.equal(partial.editor?.recheck?.unresolved[0]?.question,"რომელი მოდელია ფოტოზე?")
     assert.equal(partial.editor?.texts?.available,8)
     assert.equal(partial.editor?.texts?.approved,0)
     assert.equal(partial.posts?.approved,false)
-    assert.deepEqual((await raw()).copies.p8,before.copies.p8)
+    const held=await raw()
+    assert.deepEqual(held.copies.p8,before.copies.p8)
+    assert.doesNotMatch(JSON.stringify([partial,held]),privateText)
     assert.equal(await enqueue(),false)
-    await advance("undo",partial,{undo:"copy"})
+    // A rejected variation is private context for the affected author, never
+    // client copy. A retry that resolves nothing must preserve the whole week.
+    const retry=await advance("editor-recheck",partial)
+    assert.deepEqual(retry.editor?.recheck?.keys,["p8"])
+    assert.doesNotMatch(JSON.stringify(retry),privateText)
+    await complete("partial")
+    assert.deepEqual(calls,[expected,expected,["p8"]])
+    assert.deepEqual(prior,[{},{},feedback])
+    assert.deepEqual(await raw(),held)
+    const stillHeld=await read()
+    assert.deepEqual(stillHeld.editor?.recheck?.resolved,[])
+    assert.equal(stillHeld.editor?.texts?.available,8)
+    assert.doesNotMatch(JSON.stringify(stillHeld),privateText)
+    await advance("undo",stillHeld,{undo:"copy"})
     await prepare()
     const safe=await raw()
     assert.equal(await enqueue(),true)
     await complete("outside")
+    assert.deepEqual(calls.at(-1),expected)
+    assert.deepEqual(prior.at(-1),{})
     assert.equal((await read()).editor?.turns.at(-1)?.status,"failed")
     assert.deepEqual(await raw(),safe)
     assert.equal(await enqueue(),false)

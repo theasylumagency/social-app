@@ -66,6 +66,14 @@ function outside(payload:PostsPayload,resolved:Set<string>){
 
 export function checkedScope(original:PostsPayload,keys:string[],result:TeamRecheck):TeamCheck{
   const {payload,resolved,unresolved,failed}=result
+  for (const [key,entry] of Object.entries(result.feedback??{})){
+    if(!unresolved.some(row=>row.key===key) && !failed.includes(key) ||
+       !entry.copy?.variants?.length || !entry.review ||
+       entry.review.issues.some(issue=>issue.postKey!==key) ||
+       entry.review.editorial?.posts.some(row=>row.postKey!==key) ||
+       entry.review.creative?.posts.some(row=>row.postKey!==key))
+      throw Error("Invalid private team feedback")
+  }
   const actual=[...resolved,...unresolved.map(row=>row.key),...failed]
   if(!keys.length || !isDeepStrictEqual([...keys].sort(),actual.sort()) || !payload.review ||
      resolved.some(key=>!payload.copies[key] || isDeepStrictEqual(original.copies[key],payload.copies[key]) ||

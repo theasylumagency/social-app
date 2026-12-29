@@ -20,6 +20,8 @@ export type EditorTurn={
    * version can supply live status or an outstanding owner question. */
   team?:boolean
   teamCheck?:TeamCheck
+  /** Previously displayed words only. No review, internal notes or rejected drafts. */
+  teamBefore?:Record<string,{variants:{channel:string;caption:string;frames:{heading:string;body:string}[];script:string;onScreenText:string[]}[]}>
   material?:EditorMaterial
   id:string
   stage:EditorStage
