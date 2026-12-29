@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto"
 import type { Pool, PoolClient } from "pg"
-import { NETWORKS, studyNetwork, type ChannelStudy } from "../../blueprints/social/strategy/channel-study"
+import { NETWORKS, studyNetwork, type ChannelStudy, type Network } from "../../blueprints/social/strategy/channel-study"
+import type { DiscoverySession } from "../../blueprints/social/brand-discovery/model"
 import type { SocialStrategy } from "../../blueprints/social/strategy/model"
 import { createBrandReasoner, type BrandReasoner } from "../models/brand-reasoning"
 import { DEFAULT_ROLE_MODEL, OPERATOR_LEASE_MS } from "../models/runtime-policy"
@@ -12,6 +13,60 @@ export type { ChannelStudy }
 type Db = Pool | PoolClient
 const kind = "channel-study-v1"
 type Stored = ChannelStudy & { token?: string }
+type Accounts = Awaited<ReturnType<typeof channelAccounts>>
+type Scope = { key: string; active: Network[] }
+
+// Bind a research request to destinations and grants, never to metrics.
+// An unlinked and reconnected Page is a new grant even with the same Page ID.
+function accountScope(owner:string, brand:string, accounts:Accounts):Scope {
+  const grants = accounts.map(a => JSON.stringify([
+    a.channel,a.provider,a.id,a.account,a.profile,a.allowed,a.since,
+  ])).sort()
+  const key = createHash("sha256").update(JSON.stringify(["paid-research-v1",owner,brand,grants])).digest("hex")
+  return {key,active:NETWORKS.filter(channel=>accounts.some(a=>a.channel===channel))}
+}
+
+export async function researchScope(db:Db, owner:string, brand:string):Promise<Scope> {
+  return accountScope(owner,brand,await channelAccounts(db,owner,brand))
+}
+
+function matches(scope:Scope, selected:Scope) {
+  return scope.key===selected.key && scope.active.length===selected.active.length &&
+    scope.active.every((channel,i)=>channel===selected.active[i])
+}
+
+async function assess(pool:Pool, owner:string, brand:string, accounts:Accounts,
+  basis:Parameters<typeof studyNetwork>[1], reason:BrandReasoner, channel:Network) {
+  const own=accounts.filter(a=>a.channel===channel)
+  const evidence=await Promise.all(own.map(a=>accountEvidence(pool,owner,brand,a)))
+  return studyNetwork(reason,basis,channel,evidence)
+}
+
+// The pre-confirmation read uses an explicitly chosen set of accounts. Do not
+// return a partial report or mix an old account's measurements into a new one.
+export async function researchChannels(pool:Pool, owner:string, brand:string, session:DiscoverySession, reason:BrandReasoner):Promise<ChannelStudy> {
+  const selected=session.payload.paidResearch
+  if (session.ownerId!==owner || session.brandId!==brand || !session.payload.understanding ||
+    selected?.status!=="queued" || freeGrant() || (studioBrand() && studioBrand()!==brand) ||
+    !await hasDraftSubscription(pool,owner,brand)) throw Error("კვლევისთვის გადაამოწმეთ ანგარიში და ბრენდი.")
+  const accounts=await channelAccounts(pool,owner,brand)
+  const scope=accountScope(owner,brand,accounts)
+  if (!matches(scope,selected)) throw Error("სოციალური გვერდები შეიცვალა. გადაამოწმეთ არხები.")
+  const results=await Promise.allSettled(NETWORKS.map(channel=>assess(pool,owner,brand,accounts,session,reason,channel)))
+  if (!await hasDraftSubscription(pool,owner,brand) || !matches(await researchScope(pool,owner,brand),selected))
+    throw Error("სოციალური გვერდები შეიცვალა. გადაამოწმეთ არხები.")
+  const reports=results.map(result=>{
+    if (result.status==="rejected") throw result.reason
+    return result.value
+  })
+  return {...scope,status:"ready",reports}
+}
+
+function reusableReports(previous:ChannelStudy|undefined, scope:Scope) {
+  if (previous?.status!=="ready" || !matches(scope,previous) || previous.reports.length!==NETWORKS.length) return null
+  return NETWORKS.every((channel,i)=>previous.reports[i]?.channel===channel &&
+    previous.reports[i]?.connected===scope.active.includes(channel)) ? previous.reports : null
+}
 
 export function channelKey(basis: NonNullable<Awaited<ReturnType<typeof readBrandDossier>>>, accounts: readonly unknown[]) {
   return createHash("sha256").update(JSON.stringify([
@@ -30,7 +85,12 @@ async function snapshot(db: Db, owner: string, brand: string) {
     SELECT payload, created_at + ($4*interval '1 millisecond') <= now() AS expired
     FROM brand_discovery_events WHERE session_id=$1 AND revision=$2 AND kind=$3 ORDER BY id DESC LIMIT 1`,
     [basis.sessionId,basis.revision,kind,OPERATOR_LEASE_MS])).rows[0]
-  const valid = last?.payload.key === key ? last.payload : null
+  // A confirmed, unchanged brief inherits the three reviewed reports. Use
+  // the confirmed dossier key downstream, not the earlier grant fingerprint.
+  const inherited=!basis.payload.ownerResponses?.length && basis.payload.paidResearch
+    ? reusableReports(basis.payload.paidResearch,accountScope(owner,brand,accounts)) : null
+  const valid: Stored | null = last?.payload.key === key ? last.payload :
+    inherited ? {key,status:"ready",active,reports:inherited} : null
   const status = valid?.status === "running" && last?.expired ? "queued" : valid?.status ?? "queued"
   const report: ChannelStudy = { key, status, active, reports:valid?.reports ?? [] }
   return { basis, accounts, report, token:valid?.token }
@@ -88,9 +148,7 @@ export async function runChannelStudy(pool: Pool, owner: string, brand: string, 
     })
     const missing = NETWORKS.filter(channel => !claim.report.reports.some(r => r.channel === channel))
     await Promise.allSettled(missing.map(async channel => {
-      const accounts = claim.accounts.filter(a => a.channel === channel)
-      const evidence = await Promise.all(accounts.map(a => accountEvidence(pool,owner,brand,a)))
-      const result = await studyNetwork(reason,claim.basis,channel,evidence)
+      const result = await assess(pool,owner,brand,claim.accounts,claim.basis,reason,channel)
       await transition(pool,owner,brand,state => {
         if (!live(state)) return null
         const reports = [...state.report.reports, result].sort((a,b) => NETWORKS.indexOf(a.channel)-NETWORKS.indexOf(b.channel))

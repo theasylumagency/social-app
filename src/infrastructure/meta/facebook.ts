@@ -310,6 +310,33 @@ export function createFacebook(config: MetaConfig, transport: typeof fetch = fet
     const who = await read("me", token, { fields: "id,name" }, signal)
     if (who.id !== page.id || who.name !== page.name) return fail("mismatch")
   }
+  // One bounded sample for a connected Page. Request only counters and dates.
+  // User content, authored text, identifiers and paging links never leave here.
+  async function pageResearch(token: string, page: FacebookPage) {
+    if (!validPage(page) || page.businessId !== businessId) return fail("input")
+    const signal = AbortSignal.timeout(8_000)
+    const who = await read("me", token, { fields: "id,name,followers_count" }, signal)
+    if (who.id !== page.id || who.name !== page.name) return fail("mismatch")
+    const currentFollowers = count(who.followers_count)
+    const observed = new Date().toISOString()
+    const publishedSample: { publishedAt: string; reactions: number | null; comments: number | null }[] = []
+    try {
+      const posts = await read(page.id + "/published_posts", token, {
+        limit: "12", fields: "id,created_time,reactions.limit(0).summary(true),comments.limit(0).summary(true)",
+      }, signal)
+      const seen = new Set<string>()
+      for (const post of parseList(posts.data).slice(0,12)) {
+        if (!belongs(post.id,page) || seen.has(post.id) || typeof post.created_time!=="string") continue
+        seen.add(post.id)
+        const time = Date.parse(post.created_time)
+        const reactions = summary(post.reactions), comments = summary(post.comments)
+        if (Number.isFinite(time) && time <= Date.now() && (reactions!==null || comments!==null))
+          publishedSample.push({ publishedAt:new Date(time).toISOString(), reactions, comments })
+      }
+    } catch { /* Optional counters may be denied independently of Page access. */ }
+    return currentFollowers===null && !publishedSample.length ? null :
+      { source:"Facebook Page", observed, currentFollowers, publishedSample }
+  }
   async function verifyLinks(token: string, page: FacebookPage, links: string[]): Promise<boolean> {
     if (!record(page) || !Array.isArray(links) || links.length < 2 || links.length > 5) return fail("input")
     const unique = new Set(links)
@@ -469,5 +496,5 @@ export function createFacebook(config: MetaConfig, transport: typeof fetch = fet
     return { permalink: permalink(post.permalink_url, postId), reactions, comments, shares, views, reach }
   }
 
-  return { loginUrl, exchange, discover, discoverWithPermissions, connect, identity, verifyLinks, publish, scheduledStatus, results }
+  return { loginUrl, exchange, discover, discoverWithPermissions, connect, identity, pageResearch, verifyLinks, publish, scheduledStatus, results }
 }

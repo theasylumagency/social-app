@@ -4,6 +4,10 @@ import type { Network } from "../../blueprints/social/strategy/channel-study"
 import { createZernioClient } from "../zernio/client"
 import { readZernioEnvironment } from "../zernio/environment"
 import { brandReport } from "../zernio/brand-overview"
+import { createConnectionContextCipher } from "../zernio/connection-context"
+import { createFacebook, type FacebookPage } from "../meta/facebook"
+import { memberPilot } from "../meta/channel-config"
+import { readPageGrant } from "./facebook-store"
 import type { AccountScope } from "./overview-store"
 
 type Connection = AccountScope & { channel: Network; provider: string; url: string | null; since: string | null }
@@ -60,13 +64,38 @@ async function observedPosts(pool: Pool, owner: string, brand: string, a: Connec
     const counts = Object.fromEntries(Object.entries(metrics ?? {}).filter(([key,count]) =>
       ["likes","comments","shares","reach","views","saved","saves","reactions","impressions","clicks"].includes(key)
       && Number.isSafeInteger(count) && Number(count) >= 0))
-    return Object.keys(counts).length ? [{ measuredAt: measured_at, counts }] : []
+    return Object.keys(counts).length ? [{ source:"UNDA", measuredAt: measured_at.toISOString(), counts }] : []
   })
+}
+
+// A newly linked Page may have no posts measured by UNDA yet. Resolve only
+// the existing, current paid member grant. Never hold a lock across Graph I/O.
+async function pageSnapshot(pool:Pool, owner:string, brand:string, account:Connection) {
+  const pilot=await memberPilot(pool,owner,brand)
+  if (!pilot?.connectedPage || pilot.pageId!==account.account || pilot.connectedPage.id!==account.account) return null
+  const client=await pool.connect()
+  let grant
+  try {
+    await client.query("BEGIN")
+    const row=await client.query<{space:Buffer;page:FacebookPage}>(`
+      SELECT space,page FROM facebook_spaces
+      WHERE owner_id=$1 AND brand_id=$2 AND expires_at IS NULL AND page->>'id'=$3
+        AND page->>'businessId'=$4 AND xmin::text=$5 FOR SHARE`,
+      [owner,brand,account.account,pilot.graph.businessId,account.since])
+    const entry=row.rowCount===1 && row.rows[0]
+    if (entry) grant=await readPageGrant(client,entry.space,entry.page,createConnectionContextCipher(pilot.key))
+    await client.query("COMMIT")
+  } catch (e) { await client.query("ROLLBACK"); throw e } finally { client.release() }
+  return grant ? createFacebook(pilot.graph).pageResearch(grant.token,grant.page) : null
 }
 
 export async function accountEvidence(pool: Pool, owner: string, brand: string, a: Connection) {
   if (!a.allowed) return { metrics: null, measuredPosts: [] }
   const measuredPosts = await observedPosts(pool,owner,brand,a)
+  if (a.provider==="meta-direct" && a.channel==="facebook") {
+    const metrics=await pageSnapshot(pool,owner,brand,a).catch(()=>null)
+    return { metrics,measuredPosts }
+  }
   const apiKey = process.env.ZERNIO_ANALYTICS_KEY?.trim()
   if (a.provider === "zernio" && apiKey) {
     try {
@@ -76,7 +105,7 @@ export async function accountEvidence(pool: Pool, owner: string, brand: string, 
       const series = data.status === "ready" && data.series[0]
       if (!series) return { metrics:null, measuredPosts }
       const { posts, views, engagement } = windowData([series],from,to).total
-      return { metrics: { from,to,posts,views,engagement,currentFollowers:series.currentFollowers ?? null,observed }, measuredPosts }
+      return { metrics: { source:"Zernio",from,to,posts,views,engagement,currentFollowers:series.currentFollowers ?? null,observed }, measuredPosts }
     } catch { /* Missing access, partial data or an upstream outage cannot establish zero. */ }
   }
   return { metrics:null, measuredPosts }

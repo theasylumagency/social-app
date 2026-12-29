@@ -21,6 +21,7 @@ import types
 
 HERE = Path(__file__).resolve().parent
 BASE = "81ca23bbbf6c03f0bc685dc32da466522924b76b"
+U35 = "4c636b965fdc4c886ca85e3302c62597f062c5a5"
 MEMBER_TOOL = "801675fcd54015149b60872e2560a54fcb9d0538460d95ada686734692c45b4e"
 MODES = {"on": (100, True), "standard": (1, True), "off": (1, False)}
 MIGRATION = "db/migrations/0061_bog_plans.sql"
@@ -52,18 +53,21 @@ def runtime(m, r):
     r.validate(root)
     head = r.git("rev-parse", "--verify", "HEAD").decode().strip()
     require(re.fullmatch("[0-9a-f]{40}", head) and root == r.ROOT / head[:12], "WRONG_RELEASE")
-    save = r.BACKUPS / ("unda-u35-" + root.name)
+    # Only the exact original u35 build or its sealed u36 successor may
+    # administer this assignment. The enrollment proof remains pinned to u34.
+    release, parent = ("u35", BASE) if head == U35 else ("u36", U35)
+    save = r.BACKUPS / ("unda-" + release + "-" + root.name)
     m.protected(save)
     require(m.trusted(save / "commit") == head.encode(), "CHECKPOINT")
-    proof = json.loads(m.trusted(save / "u35-ready.json"))
-    require(proof["head"] == head and proof["app"] == BASE, "WRONG_BUILD")
+    proof = json.loads(m.trusted(save / (release + "-ready.json")))
+    require(proof["head"] == head and proof["app"] == parent, "WRONG_BUILD")
     for rel in (MIGRATION, ".next/BUILD_ID", ".next/server/app/cabinet/page.js",
                 ".next/server/app/sandbox/pay/route.js", ".next/server/app/payment/bog/[id]/route.js",
                 ".next/server/app/api/billing/bog/callback/route.js"):
         path = root / rel
         m.protected(path, False)
         require(path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == proof[rel], "BUILD_DRIFT")
-    for rel in ("e35", "e35.py", "u35-files", MIGRATION):
+    for rel in ("e35", "e35.py", release + "-files", MIGRATION):
         path = HERE / rel
         require(path.resolve() == path and path.read_bytes() == r.blob(head, rel), "CHECKOUT_DRIFT")
     require(r.credentials(True), "GATEWAY_DISABLED")

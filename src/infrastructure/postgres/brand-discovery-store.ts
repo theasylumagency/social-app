@@ -1,3 +1,5 @@
+import { researchScope } from "./channel-study"
+import { studioProfile } from "./studio-access"
 import { studioBrand } from "./studio-access"
 import { OPERATOR_LEASE_MS } from "../models/runtime-policy"
 import { createHash, randomUUID } from "node:crypto"
@@ -89,6 +91,62 @@ async function lockedSession(client: PoolClient, ownerId: string, id: string, re
 
 async function event(client: PoolClient, session: DiscoverySession, kind: string) {
   await client.query("INSERT INTO brand_discovery_events(session_id,revision,kind,payload) VALUES($1,$2,$3,$4::jsonb)", [session.id, session.revision, kind, JSON.stringify(session.payload)])
+}
+
+
+// Starting paid work is one deliberate decision, including when the free
+// diagnosis left an existing session paused before its audience stage.
+export async function startPaidDiscovery(pool:Pool,owner:string,brand:string,expected:{
+  id:string;revision:number;updatedAt?:string|undefined;status:string
+}|null, scopeKey:string, input:DiscoveryInput) {
+  return transaction(pool,async c=>{
+    await reserveAnalysisRequest(c,owner)
+    const current=await studioProfile(c,owner,brand)
+    if (!current || current.website!==input.website ||
+      [current.name,current.notes].filter(Boolean).join("\n").trim()!==input.notes) return false
+    const active=await c.query<Row>(`SELECT * FROM brand_discovery_sessions s
+      WHERE s.owner_user_id=$1 AND s.brand_id=$2 AND s.status<>'confirmed' ORDER BY updated_at DESC LIMIT 1 FOR UPDATE`,[owner,brand])
+    const old=active.rows[0] && sessionFromRow(active.rows[0])
+    if (old?.id!==expected?.id || old?.status!==expected?.status || old?.revision!==expected?.revision ||
+      old?.updatedAt!==expected?.updatedAt || (old?.status==="running" && old.leaseUntil && +new Date(old.leaseUntil)>Date.now())) return false
+    await c.query("SELECT pg_advisory_xact_lock(hashtext($1))",["brand-confirm:"+brand])
+    const scope=await researchScope(c,owner,brand)
+    if (!scope.active.length || scope.key!==scopeKey || old?.payload.paidResearch?.key===scope.key ||
+      (await c.query("SELECT 1 FROM brand_dossiers WHERE brand_id=$1 AND session_id=$2",[brand,old?.id??null])).rowCount) return false
+    const session=old??await saveDiscoveryDraft(pool,owner,randomUUID(),input,brand,c)
+    const prior=session.payload
+    const free=await c.query<{status:string}>(`SELECT status FROM free_studies WHERE owner_id=$1 AND brand_id=$2
+      AND input#>>'{flow,id}'=$3 FOR SHARE`,[owner,brand,session.id])
+    if (free.rows.length && free.rows[0]?.status!=="ready") throw new DiscoveryConflict("პირველადი კვლევა ჯერ არ დასრულებულა.")
+    // Preserve the complete previous revision, including its individual
+    // reports. Only the underlying public brand facts may seed the next run.
+    const archive=session.status!=="draft" && (session.status!=="queued" ||
+      !!prior.paidResearch || !!prior.presentation || session.step!=="audiences")
+    if (archive) await event(c,session,"studio-reverted")
+    const revision=session.revision+(archive?1:0)
+    const same=prior.input.website===input.website && prior.input.language===input.language &&
+      (prior.input.notes===input.notes || (free.rows.length>0 && prior.input.notes.startsWith("ბრენდის სახელი: "+current.name)
+        && (!current.notes || prior.input.notes.includes(current.notes))))
+    const reuse=same && !!prior.understanding && prior.sources.length>0
+    const next=emptyDiscovery(reuse?prior.input:input)
+    next.feedback.founderAudiences=prior.feedback.founderAudiences
+    if (reuse) {
+      next.understanding=prior.understanding
+      next.sources=prior.sources
+      next.sourceWarnings=prior.sourceWarnings
+      next.evidence=prior.evidence
+      if (prior.prices) next.prices=prior.prices
+      if (prior.assortment) next.assortment=prior.assortment
+    }
+    next.paidResearch={...scope,status:"queued",reports:[]}
+    await event(c,{...session,payload:next,revision},"started")
+    const changed=await c.query(`UPDATE brand_discovery_sessions SET revision=$2,payload=$3::jsonb,
+      status='queued',step=$4,error=NULL,lease_token=NULL,lease_until=NULL,updated_at=now()
+      WHERE id=$1 AND owner_user_id=$5 AND brand_id=$6 AND status<>'confirmed'`,
+      [session.id,revision,JSON.stringify(next),reuse?"audiences":"sources",owner,brand])
+    if (changed.rowCount!==1) throw new DiscoveryConflict("ბრენდის მონაცემები შეიცვალა.")
+    return true
+  })
 }
 
 export async function startDiscovery(pool: Pool, ownerId: string, id: string, revision: number, input: unknown): Promise<boolean> {
@@ -204,6 +262,11 @@ export async function confirmDiscovery(pool: Pool, ownerId: string, id: string, 
     if (!Array.isArray(selectedGoals) || new Set(selectedGoals).size !== selectedGoals.length || selectedGoals.some((goal) => typeof goal !== "string" || !p.goals.some((g) => g.id === goal))) throw new Error("მიზნების ძველი ჩანაწერი არასწორია.")
     if (language !== "ka" && language !== "en") throw new Error("აირჩიეთ კონტენტის ენა.")
     await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`brand-confirm:${session.brandId ?? session.id}`])
+    if (session.brandId && (studioBrand() || p.paidResearch)) {
+      const grant=await researchScope(client,ownerId,session.brandId)
+      if (!grant.active.length || grant.key!==p.paidResearch?.key || p.paidResearch.status!=="ready" ||
+        p.paidResearch.reports.length!==3) throw new DiscoveryConflict("კვლევის არხები შეიცვალა.")
+    }
     const workspace = await client.query<{ id: string }>("SELECT id FROM workspaces WHERE owner_user_id=$1", [ownerId])
     if (!workspace.rows[0]) throw new Error("სამუშაო სივრცე ვერ მოიძებნა.")
     const access = { workspaceId: workspace.rows[0].id, userId: ownerId }

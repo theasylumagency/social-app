@@ -97,13 +97,6 @@ export async function POST(request:Request){
   const id=await editWorkspace(getDatabasePool(),auth.session.user.id,data)
   if(!id&&action==="save"&&!data.get("id"))return back("/cabinet?tab=brand&add=1&issue=create")
   if(id&&action!=="archive")await rememberBrand(id)
-  if(id&&creating&&testingPayments()){
-    const start=new FormData()
-    start.set("action","studio.start")
-    start.set("id",id)
-    start.set("language","ka")
-    const result=await cabinetStudio(getDatabasePool(),auth.session.user.id,start,after).catch(()=>null)
-    return back("/cabinet?tab=brand"+(result?.ok||result?.status===409?"&saved=1":"&issue=research"))
-  }
+  // Saving a new brand only prepares the network selection.
   return back("/cabinet?tab="+tab+(id?action==="select"?"":"&saved=1":"&issue=brand"))
 }

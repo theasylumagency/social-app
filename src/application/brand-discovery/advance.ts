@@ -37,6 +37,7 @@ export function compileBusinessContext(payload: DiscoveryPayload) {
     positioning: { corePosition: u.positioning, valuePropositions: [u.valueProposition], differentiators: u.distinctiveSignals.map((signal) => signal.statement) },
     voice: compileBrandVoice(u.voice, payload.sources),
     evidenceSummary: payload.evidence.map(({ key, statement }) => ({ evidenceKey: key, statement, strength: "medium" })),
+    ...(payload.paidResearch?.status==="ready" ? {channelAssessments:payload.paidResearch.reports} : {}),
     existingAudienceSignals: u.audienceSignals.map((signal) => ({ statement: signal.statement, evidenceKey: payload.evidence.find((e) => e.statement === signal.statement)?.key })),
     constraints: u.constraints,
   }
@@ -121,7 +122,7 @@ export async function advanceDiscovery(session: DiscoverySession, deps: Discover
       return {payload:p,step:"audiences"}
     }
     const context = {...compileBusinessContext(p),...(p.marketReview ? {marketReview:p.marketReview}:{})}
-    const proposal = await deps.reason<AudienceHypothesisModelOutput>({ step: "audiences", version: "audience-hypothesis-v2", prompt: AUDIENCE_HYPOTHESIS_SYSTEM_PROMPT, input: context, schema: AUDIENCE_HYPOTHESIS_OUTPUT_SCHEMA,
+    const proposal = await deps.reason<AudienceHypothesisModelOutput>({ step: "audiences", version: "audience-hypothesis-v2", prompt: AUDIENCE_HYPOTHESIS_SYSTEM_PROMPT+(p.paidResearch?" Use channelAssessments to scrutinize audience hypotheses. Treat conclusions as interpretations. Only connected accounts with explicit evidence support observations about actual social audiences. Unconnected networks are counterfactual assessments. Never equate product inventory with followers.":""), input: context, schema: AUDIENCE_HYPOTHESIS_OUTPUT_SCHEMA,
       validate: (value) => {
         const output = value as AudienceHypothesisModelOutput
         const errors = output.segments.length < 1 || output.segments.length > 5 ? ["Return 1–5 materially distinct segments"] : []
@@ -144,7 +145,7 @@ export async function advanceDiscovery(session: DiscoverySession, deps: Discover
     // A separate durable checkpoint within the existing profiles lease. A retry of
     // communication profiles must not repeat a successful buyer analysis.
     if (deps.researchDecisions && !p.buyerResearch) {
-      const input = {...makeBuyerInput(p, context.audiences),...(p.marketReview ? {marketReview:p.marketReview}:{})}
+      const input = {...makeBuyerInput(p, context.audiences),...(p.paidResearch?.status==="ready"?{channelAssessments:p.paidResearch.reports}:{}),...(p.marketReview ? {marketReview:p.marketReview}:{})}
       p.buyerResearch = await deps.reason<BuyerResearch>({
         step: "buyer_decision", version: "buyer-decision-v1", prompt: BUYER_PROMPT, input, schema: BUYER_SCHEMA,
         validate: value => validateBuyerResearch(value as BuyerResearch, input),

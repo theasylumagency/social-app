@@ -52,8 +52,10 @@ test("the same discovery session continues into paid planning without inflating 
     process.env[key] = value
   }
   const requests: Parameters<typeof provider>[0] = []
+  const assess = () => ({summary:"დასკვნა",evidence:"წყაროები",advice:"რჩევა",unknown:"მონაცემები არ არის"})
   const mock = (step: string) => (r: { input: string }) => fixtureOutput({ step, input: JSON.parse(r.input) } as BrandModelCall)
   t.mock.method(globalThis, "fetch", provider(requests, {
+    channel_research_facebook: assess, channel_research_instagram: assess, channel_research_linkedin: assess,
     market_review: () => ({local:[],international:[]}),
     audiences: mock("audiences"), profiles: mock("profiles"), envelope: mock("envelope"),
     buyer_decision: () => ({ decisions: [{
@@ -79,6 +81,7 @@ test("the same discovery session continues into paid planning without inflating 
     form.set("id", job!.brand)
     form.set("action", "studio." + action)
     form.set("expected", token)
+    form.set("language","ka")
     const result = await cabinetStudio(pool, "owner", form, work => queue.push(work))
     assert.equal(result.status, status)
     return await result.json() as StudioSnapshot
@@ -87,21 +90,49 @@ test("the same discovery session continues into paid planning without inflating 
   assert.equal(queue.length, 0)
   assert.equal(await startPilot(pool, "owner", "studio", "month"), true)
   let view = await studio("read")
+  assert.deepEqual(view.intake?.active, [])
+  await studio("start",view.token,409)
+  await withinStudio("owner",job.brand,() => connectedFixture(pool,"owner",job.brand))
+  await pool.query("UPDATE social_provider_account_bindings SET connection_status='disconnected' WHERE channel='instagram'")
+  await studio("start",view.token,409)
+  view = await studio("read")
+  assert.deepEqual(view.intake?.active, ["facebook"])
+  assert.equal(queue.length,0)
+  assert.equal(requests.length,original.length)
+  view = await studio("start",view.token)
   assert.equal(view.study?.id, job.id)
   assert.equal(view.study?.status, "queued")
   assert.equal(queue.length, 1)
   await queue.shift()!()
   view = await studio("read")
   assert.equal(view.study?.status, "ready")
+  assert.deepEqual(view.channelStudy?.reports.map(r=>[r.channel,r.connected]),[
+    ["facebook",true],["instagram",false],["linkedin",false]])
+  const firstScope=view.token
+  const prior=view.study?.presentation
+  assert.ok(prior)
+  assert.ok(requests.some(r=>r.text.format.name==="brand_audiences" && JSON.parse(r.input).channelAssessments?.length===3))
+  assert.ok(requests.some(r=>r.text.format.name==="brand_presentation" && JSON.parse(r.input).channelAssessments?.length===3))
+  await pool.query("UPDATE social_provider_account_bindings SET connection_status='connected' WHERE channel='instagram'")
+  await studio("confirm",firstScope,409)
+  view=await studio("read")
+  assert.deepEqual(view.intake,{previous:true,changed:true,active:["facebook","instagram"]})
+  assert.equal(queue.length,0)
+  view=await studio("start",view.token)
+  assert.equal(view.study?.status,"queued")
+  assert.equal(view.study?.revision,2)
+  assert.equal(queue.length,1)
+  await queue.shift()!()
+  view=await studio("read")
+  assert.equal(view.study?.status,"ready")
+  assert.deepEqual(view.archive?.[0]?.document,prior)
+  assert.deepEqual(view.channelStudy?.reports.map(r=>r.connected),[true,true,false])
   view = await studio("confirm", view.token)
-  assert.equal(view.study?.status, "confirmed")
+  assert.equal(view.study?.status,"confirmed")
   assert.equal(view.strategy,null)
-  assert.equal(view.channelStudy?.status,"queued")
+  assert.equal(view.channelStudy?.status,"ready")
+  assert.equal(queue.length,0)
   await studio("accept",view.token,409)
-  // Stand in for the two independently scheduled jobs.
-  queue.shift()
-  await withinStudio("owner",job.brand,() => connectedFixture(pool,"owner",job.brand))
-  view = await studio("read")
   view = await studio("strategy",view.token)
   assert.equal(view.strategy?.status,"queued")
   queue.shift()

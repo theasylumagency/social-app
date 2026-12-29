@@ -1,6 +1,6 @@
 import { sourcePresentation } from "../src/blueprints/social/brand-discovery/presentation"
 import { channelReasoner, connectedFixture } from "./channel-study-fixture"
-import { runChannelStudy } from "../src/infrastructure/postgres/channel-study"
+import { researchChannels, runChannelStudy } from "../src/infrastructure/postgres/channel-study"
 import type { BrandModelCall } from "../src/infrastructure/models/brand-reasoning"
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
@@ -91,22 +91,37 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run Â
   await pool.query("UPDATE brand_profiles SET archived=false WHERE brand_id='b'")
   assert.equal(dispatches, 0)
 
-  const race = await Promise.all([request("start", start), request("start", start)])
+  assert.deepEqual(initial.intake?.active, [])
+  assert.equal((await request("start", { ...start, expected:initial.token })).status, 409)
+  await withinStudio("u","a",()=>connectedFixture(pool,"u","a"))
+  await pool.query("UPDATE social_provider_account_bindings SET connection_status='disconnected' WHERE brand_id='a' AND channel='instagram'")
+  const selected = await read()
+  assert.deepEqual(selected.intake?.active, ["facebook"])
+  assert.equal((await request("start", { ...start, expected:initial.token })).status, 409)
+  assert.equal((await request("start", start)).status, 409)
+  assert.equal(dispatches, 0)
+  const selection = { ...start, expected:selected.token }
+  const race = await Promise.all([request("start", selection), request("start", selection)])
   assert.deepEqual(race.map(r => r.status).sort(), [200, 409])
   const queued = await snapshot(race.find(r => r.ok)!)
   assert.equal(queued.study?.status, "queued")
   assert.equal((await pool.query("SELECT * FROM brand_discovery_sessions")).rowCount, 1)
   assert.equal(dispatches, 1)
-  const discovery = await claimDiscovery(pool, "u", queued.study.id)
+  const discovery = await withinStudio("u","a",()=>claimDiscovery(pool, "u", queued.study!.id))
   assert.ok(discovery)
   assert.equal(discovery.session.brandId, "a")
   assert.equal(discovery.session.payload.input.language, "ka")
   assert.equal(discovery.session.payload.input.website, "https://example.com/")
   assert.ok(discovery.session.payload.input.notes.includes(note))
   const research = await completeFixture(discovery.session)
+  assert.equal(research.payload.paidResearch?.status, "queued")
+  research.payload.paidResearch = await withinStudio("u","a",()=>researchChannels(pool,"u","a",research,channelReasoner()))
   research.payload.presentation=sourcePresentation(research.payload,discovery.session.revision,new Date().toISOString())
   assert.equal(await finishDiscoveryStep(pool, discovery.session, discovery.token, research.payload, "ready"), true)
   let ready = await read()
+  assert.equal(ready.channelStudy?.status, "ready")
+  assert.deepEqual(ready.channelStudy.active, ["facebook"])
+  assert.deepEqual(ready.channelStudy.reports.map(report => report.connected), [true,false,false])
   assert.equal(ready.study?.summary, understanding.summary)
   assert.deepEqual(ready.study.goals.map(g => g.id), research.payload.goals.map(g => g.id))
   if(rewind){
@@ -126,12 +141,14 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run Â
     const empty=await advance("undo",restored,{undo:"study"})
     const started=await advance("start",empty,start)
     assert.ok(started.study)
-    const again=await claimDiscovery(pool,"u",started.study.id)
+    const again=await withinStudio("u","a",()=>claimDiscovery(pool,"u",started.study!.id))
     assert.ok(again)
     const replay=await completeFixture(again.session)
+    replay.payload.paidResearch = await withinStudio("u","a",()=>researchChannels(pool,"u","a",replay,channelReasoner()))
     assert.equal(await finishDiscoveryStep(pool,again.session,again.token,replay.payload,"ready"),true)
     ready=await read()
     assert.ok(ready.study)
+    assert.equal(ready.channelStudy?.status, "ready")
     assert.equal(dispatches,2)
     dispatches--
   }
@@ -149,6 +166,7 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run Â
   assert.equal(confirmed.strategy, null)
   assert.equal(confirmed.channelStudy?.status, "queued")
   assert.equal(dispatches, 2)
+  await pool.query("UPDATE social_provider_account_bindings SET connection_status='disconnected' WHERE brand_id='a'")
   assert.equal((await request("strategy",{expected:confirmed.token})).status,409)
   const calls:BrandModelCall[]=[]
   const assess = () => withinStudio("u","a",()=>runChannelStudy(pool,"u","a",channelReasoner(calls)))
@@ -161,7 +179,8 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run Â
   assert.equal((await request("strategy",{expected:assessed.token})).status,409)
   await assess()
   assert.equal(calls.length,3)
-  await withinStudio("u","a",()=>connectedFixture(pool,"u","a"))
+  await pool.query("UPDATE social_provider_account_bindings SET connection_status='connected',connected_at=clock_timestamp() WHERE brand_id='a'")
+  await assess()
   const connected = await read()
   assert.notEqual(connected.channelStudy?.key,assessed.channelStudy.key)
   assert.deepEqual(connected.channelStudy?.active,["facebook","instagram"])

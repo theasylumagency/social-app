@@ -94,6 +94,7 @@ function presentationInput(p: DiscoveryPayload, sources: PresentationSource[]) {
       ? { ...s, statement: p.evidence.find(e => e.key === s.key)?.statement }
       : s),
     marketReview: p.marketReview,
+    ...(p.paidResearch?.status==="ready"?{channelAssessments:p.paidResearch.reports}:{}),
     audiences: p.hypotheses.map(({ id, brandId, createdAt, updatedAt, evidenceIds, ...segment }) => {
       void id; void brandId; void createdAt; void updatedAt
       return { ...segment, refs: evidenceIds.map(id => evidence.get(id)).filter(ref => ref && keys.has(ref)) }
@@ -156,7 +157,8 @@ export async function directPresentation(p: DiscoveryPayload, revision: number, 
   const validate = (value: unknown) => validatePresentation(value, sources)
   const draft = await reason<PresentationDraft>({
     step: "presentation", version: "director-presentation-v1", input: { ...presentationInput(p, sources), ...(buyerStudy && { buyerStudy, offerKeys: p.understanding?.offers.map((o,i) => ({ key: "o" + (i+1), name: o.name })) }) },
-    schema: PRESENTATION_SCHEMA, prompt: PRESENTATION_PROMPT, validate,
+    schema: PRESENTATION_SCHEMA, prompt: PRESENTATION_PROMPT + (p.paidResearch?.status==="ready" ?
+      " Read the three independent channelAssessments. Explain in Georgian how they affect your conclusions about this business and the limits of the evidence. The app attaches all three unabridged assessments; do not copy them, invent citations or claim measured results for unconnected accounts. Separate buyer hypotheses from observed account data." : ""), validate,
   })
   if (validate(draft).length) throw Error("MODEL_CONTRACT: Invalid presentation")
   return documentFor(p, revision, at, "director", draft, sources)

@@ -225,7 +225,7 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
         <BrandForm creating={!editing} linked={!!ga.link} initialState={editing?.site_state??"unknown"} key={(editing?.id??"new")+(selected?.id??"")} website={selected?.snapshot.url??editing?.website??draft?.website??""}
           actions={<>
           <label>რას აკეთებს ბრენდი და ვისთვის? · სურვილისამებრ<textarea name="notes" rows={4} maxLength={1400} defaultValue={selected?[selected.snapshot.name,selected.snapshot.description,...selected.snapshot.topics].join("\n").slice(0,1400):editing?.notes??draft?.notes??""}/></label>
-          <div className="cab-actions"><button className="cab-button" name="next" value="brand">{editing?"შენახვა":"ბრენდის დამატება და კვლევის დაწყება →"}</button>
+          <div className="cab-actions"><button className="cab-button" name="next" value="brand">{editing?"შენახვა":"ბრენდის დამატება →"}</button>
           </div>
           </>}>
           {!editing&&<input name="creation" type="hidden" value={randomUUID()}/>}
@@ -234,16 +234,18 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
         </BrandForm>
         {!!state?.list.length&&<Link href={brandLink+"&library=1"+(!editing?"&add=1":"")+"#research"}>შენახული კვლევიდან შევსება →</Link>}
       </section></details>}
-      {m&&<BrandSlots membership={m} count={list.length} tab="brand" bank={!!live&&m.merchant_id==="bog"} adding={adding} pending={!!pending}/>}
+      {m&&mode==="full"&&<BrandSlots membership={m} count={list.length} tab="brand" bank={!!live&&m.merchant_id==="bog"} adding={adding} pending={!!pending}/>}
       {m&&mode!=="full"&&state&&(state.list.length>0||guest)&&<ResearchArchive list={state.list} guest={guest??undefined} open={query.library==="1"} add={!editing} error={query.issue==="claim"}/>}
       {!m&&!sectionView&&subscribe}
       {!!all.length&&(m||former)&&<details id="my-brands" className="portrait-fold" open={!m||query.saved==="1"||query.brands==="1"}><summary>ჩემი ბრენდები · {list.length}{m?" / "+limit:""}</summary><section className="cab-panel">
+        {m&&mode!=="full"&&<BrandSlots membership={m} count={list.length} tab="brand" bank={!!live&&m.merchant_id==="bog"} adding={adding} pending={!!pending}/>}
         {manager&&<p>არქივში გადატანა ადგილს ათავისუფლებს და ისტორია შენარჩუნდება. საფასურის შესამცირებლად <Link href={manage+"#manager-seats"}>მართე დამატებითი ადგილები</Link>.</p>}
         {list.map(b=><div className="cab-row" key={b.id}><strong>{b.name}</strong><details><summary>არქივში გადატანა</summary><p>მონაცემები შენარჩუნდება. აღდგენას თავისუფალი ადგილის შემთხვევაში შეძლებ.</p><Command id={b.id} action="archive" label="დადასტურება"/></details></div>)}
         {archived.map(b=><div className="cab-row" key={b.id}><span>{b.name} · არქივი</span>{list.length<limit&&<Command id={b.id} action="restore" label="აღდგენა"/>}</div>)}
         <Link href={manage}>ტარიფის მართვა →</Link></section></details>}
     </>:tab==="connections"&&brand&&(m||connected.length>0||ga.link)?<>
       <ConnectionsClient directFacebook={facebook} directInstagram={instagram} key={brand.id+query.intent+query.connection} brandId={brand.id} brandName={brand.name} home={connectLink} accounts={connected} available={ready} canStart={!!m} intentId={m&&typeof query.intent==="string"?query.intent:""} outcome={typeof query.connection==="string"?query.connection:""}/>
+      {!choosingPage&&m&&<div className="cab-actions"><Link className="cab-button" prefetch={false} href="/cabinet?tab=brand">ბრენდის კვლევა →</Link></div>}
       {!choosingPage&&(m||ga.link)&&<Website pool={pool} owner={user.id} brand={brand} m={m} access={ga}
         result={typeof query.ga==="string"?query.ga:""} siteError={query.issue==="site"} last={lastDay}/>}
       {!m&&subscribe}

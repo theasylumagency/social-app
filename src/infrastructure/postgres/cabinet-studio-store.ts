@@ -1,4 +1,4 @@
-import { readChannelStudy, runChannelStudy, retryChannelStudy } from "./channel-study"
+import { researchScope, readChannelStudy, runChannelStudy, retryChannelStudy } from "./channel-study"
 import { undoKind, reviewStudioStep, savedPresentations, restorePresentation } from "./studio-review"
 import { createHash, randomUUID } from "node:crypto"
 import type { Pool } from "pg"
@@ -10,7 +10,7 @@ import { runBrandDiscovery } from "../../worker/brand-discovery"
 import { runSocialStrategy } from "../../worker/social-strategy"
 import { runWeeklyPlanning } from "../../worker/weekly-planning"
 import { runWeeklyPosts } from "../../worker/weekly-posts"
-import { readBrandDossier, readDiscovery, saveDiscoveryDraft, startDiscovery, confirmDiscovery, retryDiscovery } from "./brand-discovery-store"
+import { readBrandDossier, readDiscovery, startPaidDiscovery, confirmDiscovery, retryDiscovery } from "./brand-discovery-store"
 import { readStrategyView, proposeStrategy, approveStrategy, retryStrategy } from "./social-strategy-store"
 import { approvePlanningRun, readPlanningView, beginWeeklyPlanning, retryPlanningRun } from "./weekly-planning-store"
 import { beginWeeklyPosts } from "./weekly-posts-store"
@@ -29,11 +29,17 @@ async function load(pool: Pool, owner: string, brand: string, week: string) {
   ])
   const dossier = !open && planning.basis ? await readBrandDossier(pool,owner,brand) : null
   const study = open ?? (dossier && { id:dossier.sessionId, revision:dossier.revision, status:"confirmed" as const, payload:dossier.payload })
-  const channelStudy=study?.status==="confirmed" ? await readChannelStudy(pool,owner,brand) : null
+  const scope=study?.status==="confirmed" ? null : await researchScope(pool,owner,brand)
+  const choice=open?.payload.paidResearch
+  const intake=scope && (!choice || choice.key!==scope.key || !scope.active.length) ?
+    {active:scope.active,previous:!!open?.payload.presentation,changed:!!choice} : null
+  const channelStudy=study?.status==="confirmed" ? await readChannelStudy(pool,owner,brand) :
+    !intake && open?.status==="ready" && choice?.status==="ready" ? choice : null
   const stage=open?.step==="profiles"&&!open.payload.buyerResearch?"buyer_decision":
     open?.step==="audiences"&&open.payload.marketReview===undefined?"market_review":
+    open?.step==="audiences"&&choice?.status==="queued"?"specialists":
     open?.step==="goals"?"presentation":open?.step
-  const tracking=open&&stage&&(busy(open.status)||open.status==="failed")?(await pool.query<{attempts:number;elapsed:number}>(`
+  const tracking=!intake&&open&&stage&&(busy(open.status)||open.status==="failed")?(await pool.query<{attempts:number;elapsed:number}>(`
     SELECT (count(*) FILTER (WHERE r.step=$3))::int attempts,
       greatest(0,floor(extract(epoch FROM now()-d.updated_at)))::int elapsed
     FROM brand_discovery_sessions d LEFT JOIN brand_discovery_model_runs r ON r.session_id=d.id AND r.revision=d.revision
@@ -50,12 +56,12 @@ async function load(pool: Pool, owner: string, brand: string, week: string) {
   const run = !strategy || provisional || planning.stale || strategy.status!=="approved" || (planning.run && planning.run.id===study?.id && (preview||strategy?.id!==study.id)) ? null : planning.run
   const posts = !run || provisional || planning.posts?.payload.outlineOnly ? null : planning.posts ?? null
   const token = createHash("sha256").update(JSON.stringify([brand, week, study?.id, study?.revision, study?.status,
-    open?.updatedAt, channelStudy?.key,channelStudy?.status,channelStudy?.reports.length, strategy?.id, strategy?.revision, strategy?.status, strategy?.updatedAt,
+    scope?.key, open?.updatedAt, channelStudy?.key,channelStudy?.status,channelStudy?.reports.length, strategy?.id, strategy?.revision, strategy?.status, strategy?.updatedAt,
     run?.id, run?.version, run?.status, run?.updatedAt, posts?.status, posts?.updatedAt])).digest("hex")
   const held = heldDrafts(posts, studioEnabled() && creativeExplorationEnabled() && !planning.stale &&
     study?.status === "confirmed" && strategy?.status === "approved" && !!run && run.id === posts?.runId &&
     ["ready","approved"].includes(run.status) && !run.payload.review?.concerns.some(c => c.severity === "blocking"))
-  return { week, token, study, stage, tracking, archive, channelStudy, actionable, strategy, run, posts, planning, held, preview }
+  return { week, token, scope, intake, study, stage, tracking, archive, channelStudy, actionable, strategy, run, posts, planning, held, preview }
 }
 type State = Awaited<ReturnType<typeof load>>
 
@@ -83,6 +89,11 @@ function present(state: State): StudioSnapshot {
     }))
   }) ?? []
   if (outline) notes.push(...(posts?.payload.review?.issues.map(i => i.message) ?? []))
+  if(state.intake) return {
+    week,token,intake:state.intake,channelStudy:null,study:study?.status==="draft"?{
+      id:study.id,revision:study.revision,status:"draft",summary:"",questions:[],prices:0,goals:[],error:null
+    }:null, ...(state.archive.length?{archive:state.archive}:{}),strategy:null,plan:null,posts:null
+  }
   return { week, token, channelStudy:state.channelStudy, ...(state.archive.length?{archive:state.archive}:{}), ...(canUndo?{undo:canUndo}:{}),
     study: study && { id:study.id, revision:study.revision, status:study.status,
       ...(state.stage ? {stage:state.stage}:{}),
@@ -127,7 +138,7 @@ async function finishResearch(pool:Pool, owner:string, id:string) {
 const active = new Set<string>()
 function continueDraft(pool: Pool, owner: string, brand: string, state: State, dispatch: (work:()=>Promise<void>)=>void) {
   const { study, strategy, run, posts, planning } = state
-  if(posts?.payload.studioPause)return
+  if(state.intake||posts?.payload.studioPause)return
   const job = study && busy(study.status) ? {id:study.id, work:finishResearch} :
     busy(state.channelStudy?.status) ? {id:brand,work:runChannelStudy} :
     strategy && busy(strategy.status) ? {id:strategy.id, work:runSocialStrategy} :
@@ -160,8 +171,9 @@ export async function cabinetStudio(pool: Pool, owner: string, form: FormData, d
     const { study, strategy, run, posts, planning } = state
     if (action !== "studio.read") {
       if (!studioEnabled()) return error(503, "კვლევის მომზადება დროებით მიუწვდომელია.")
-      if (action !== "studio.start" && form.get("expected") !== state.token) return stale()
-      if ([study,state.channelStudy,strategy,run,...(posts?.payload.studioPause?[]:[posts])].some(row => busy(row?.status))) return stale()
+      if (form.get("expected") !== state.token) return stale()
+      if (state.intake && action!=="studio.start" && action!=="studio.restore") return stale()
+      if (!state.intake && [study,state.channelStudy,strategy,run,...(posts?.payload.studioPause?[]:[posts])].some(row => busy(row?.status))) return stale()
       try {
         if(action==="studio.restore" && study?.status==="draft" && !strategy && !run) {
           const revision=Number(form.get("revision"))
@@ -173,17 +185,15 @@ export async function cabinetStudio(pool: Pool, owner: string, form: FormData, d
           await reviewStudioStep(pool,owner,brand,state,action==="studio.write")
         } else if(action==="studio.approve" && run && !planning.stale && posts?.status==="ready" && !posts.approvedAt && form.get("approved")==="yes"){
           await approvePlanningRun(pool,owner,run.id,run.version)
-        } else if (action === "studio.start" && (!study || study.status==="draft") && !strategy && !run) {
+        } else if (action === "studio.start" && state.intake && state.scope?.active.length && !strategy && !run) {
           const language = form.get("language")
           if (language !== "ka" && language !== "en") return error(400,"აირჩიეთ ენა.")
           const notes=[profile.name,profile.notes].filter(Boolean).join("\n")
           if ((!profile.website && notes.trim().length<40) || profile.website.length>500)
             return error(422,"ბრენდის გვერდზე დაამატეთ ვებსაიტი ან აღწერეთ ბიზნესი სულ მცირე 40 სიმბოლოთი.")
           const input = parseDiscoveryInput({website:profile.website,notes,language})
-          const draft = await saveDiscoveryDraft(pool,owner,study?.id ?? randomUUID(),input,brand)
-          if (draft.status !== "draft") return stale()
-          if (!await startDiscovery(pool,owner,draft.id,draft.revision,input)) return stale()
-        } else if (action === "studio.confirm" && study?.status==="ready") {
+          if (!await startPaidDiscovery(pool,owner,brand,study,state.scope.key,input)) return stale()
+        } else if (action === "studio.confirm" && study?.status==="ready" && state.actionable) {
           await confirmDiscovery(pool,owner,study.id,study.revision,form.getAll("goal"),study.payload.input.language,form.getAll("answer"),form.get("correction")??"")
         } else if (action === "studio.strategy" && study?.status==="confirmed" && state.actionable && !strategy) {
           await proposeStrategy(pool,owner,{id:randomUUID(),brandId:brand})

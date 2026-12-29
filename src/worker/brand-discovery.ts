@@ -1,4 +1,5 @@
 import { directPresentation, sourcePresentation } from "../blueprints/social/brand-discovery/presentation"
+import { researchChannels, researchScope } from '../infrastructure/postgres/channel-study'
 import { compareMarkets } from "../blueprints/social/brand-discovery/markets"
 import type { StudyCompetitor } from "../blueprints/social/study/model"
 import { studioBrand, freeGrant } from "../infrastructure/postgres/studio-access"
@@ -28,7 +29,18 @@ export async function runBrandDiscovery(pool: Pool, ownerId: string, id: string,
   const deadline = Date.now() + budgetMs
   while (Date.now() < deadline - MODEL_STAGE_RESERVE_MS) {
     if (!await hasSubscription(pool, ownerId)) return
-    if (until && (await readDiscovery(pool, ownerId, id))?.step === until) return
+    const before = await readDiscovery(pool,ownerId,id)
+    if (!before || before.step===until) return
+    // An open cabinet and the background sweeper can both see a paused free session.
+    // Only an explicit start for the current account set may advance that session.
+    if (!freeGrant() && before.brandId) {
+      if (studioBrand()) {
+        const intent=before.payload.paidResearch
+        if (!intent?.active.length || intent.key!==(await researchScope(pool,ownerId,before.brandId)).key) return
+      } else if (before.payload.paidResearch || (await pool.query(
+        "SELECT 1 FROM free_studies WHERE owner_id=$1 AND brand_id=$2 AND input#>>'{flow,id}'=$3",
+        [ownerId,before.brandId,id])).rowCount) return
+    }
     const claim = await claimDiscovery(pool, ownerId, id)
     if (!claim) return
     const { session, token } = claim
@@ -36,6 +48,18 @@ export async function runBrandDiscovery(pool: Pool, ownerId: string, id: string,
       const paid = !!session.brandId && studioBrand()===session.brandId && !freeGrant()
       const options = paid ? {extendedStudy:true,model: process.env.OPENAI_BRAND_MODEL?.trim() || DEFAULT_ROLE_MODEL, ...models} : models
       const reason = createBrandReasoner((run) => recordDiscoveryModelRun(pool, session, run), options)
+      if (paid && session.brandId) {
+        const research=session.payload.paidResearch
+        if (!research?.active.length || research.key!==(await researchScope(pool,ownerId,session.brandId)).key)
+          throw Error("Research selection changed")
+        if (session.step==="audiences" && session.payload.marketReview!==undefined && research.status!=="ready") {
+          // Persist the independent findings before audience profiling. A later
+          // presentation failure cannot resubmit completed specialist work.
+          const reports=await researchChannels(pool,ownerId,session.brandId,session,reason)
+          if (!await finishDiscoveryStep(pool,session,token,{...session.payload,paidResearch:reports},"audiences")) return
+          continue
+        }
+      }
       const next = await advanceDiscovery(session, {
         capture: captureBrandWebsite,
         ...(session.brandId && session.step === "sources" ? {

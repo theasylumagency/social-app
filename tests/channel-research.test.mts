@@ -1,0 +1,132 @@
+import assert from "node:assert/strict"
+import test from "node:test"
+import type { Pool } from "pg"
+import { emptyDiscovery, type DiscoverySession } from "../src/blueprints/social/brand-discovery/model"
+import type { BrandModelCall, BrandReasoner } from "../src/infrastructure/models/brand-reasoning"
+import { createFacebook } from "../src/infrastructure/meta/facebook"
+import { readChannelStudy, researchChannels, researchScope } from "../src/infrastructure/postgres/channel-study"
+import { withinStudio, withinFreeStudy } from "../src/infrastructure/postgres/studio-access"
+
+const page = {id:"23456",businessId:"3456",name:"Private Page",businessName:"Private Business"}
+const graph = {businessId:page.businessId,version:"v27.0",configId:"222",appId:"555",
+  appSecret:"test-only",redirectUri:"https://app.unda.pro/api/meta/callback"}
+
+test("Page research requests bounded public counters, checks the current Page and drops raw Graph data",async()=>{
+  const requests: URL[]=[]
+  const graphClient=createFacebook(graph,async(input,init)=>{
+    const url=new URL(String(input))
+    requests.push(url)
+    assert.equal(url.origin,"https://graph.facebook.com")
+    assert.equal(init?.method,"GET")
+    assert.equal(init?.redirect,"error")
+    assert.equal(url.searchParams.has("access_token"),false)
+    if(url.pathname==="/v27.0/me")return Response.json({id:page.id,name:page.name,followers_count:54})
+    const post={id:"23456_321",created_time:"2021-01-02T03:04:05+0000",reactions:{summary:{total_count:0}},
+      comments:{summary:{total_count:7},data:[{message:"sensitive"}]}}
+    return Response.json({data:[post,post,{...post,id:"876_123"},{...post,id:"23456_876",comments:null}],
+      paging:{next:"https://example.test/ignore"}})
+  })
+  const result=await graphClient.pageResearch("fixture",page)
+  assert.deepEqual(requests.map(r=>r.pathname),["/v27.0/me","/v27.0/23456/published_posts"])
+  assert.equal(requests[0]?.searchParams.get("fields"),"id,name,followers_count")
+  assert.equal(requests[1]?.searchParams.get("limit"),"12")
+  assert.equal(requests[1]?.searchParams.get("fields"),
+    "id,created_time,reactions.limit(0).summary(true),comments.limit(0).summary(true)")
+  assert.equal(result?.currentFollowers,54)
+  assert.deepEqual(result.publishedSample,[
+    {publishedAt:"2021-01-02T03:04:05.000Z",reactions:0,comments:7},
+    {publishedAt:"2021-01-02T03:04:05.000Z",reactions:0,comments:null},
+  ])
+  assert.doesNotMatch(JSON.stringify(result),/fixture|sensitive|Private|ignore|23456_/)
+})
+
+test("no fallbacks to another Page, an unavailable sample is not zero followers",async()=>{
+  let n=0
+  const client=createFacebook(graph,async()=>{
+    if(++n===1)return Response.json({id:"123",name:page.name})
+    if(n===2)return Response.json({id:page.id,name:page.name})
+    return Response.json({error:{code:200}},{status:403})
+  })
+  await assert.rejects(client.pageResearch("fixture",{...page,businessId:"777"}))
+  assert.equal(n,0)
+  await assert.rejects(client.pageResearch("fixture",page))
+  assert.equal(n,1)
+  assert.equal(await client.pageResearch("fixture",page),null)
+  assert.equal(n,3)
+})
+
+// No provider or database calls. Simulate the same guarded snapshots the
+// studio reads on start, owner confirmation, and a later change of channels.
+test("Facebook-only research includes independent Instagram and LinkedIn advice before confirmation",async t=>{
+  const previous={...process.env}
+  process.env.BILLING_MODE="flitt-sandbox"
+  process.env.UNDA_ACCESS_MODE="test"
+  t.after(()=>{process.env=previous})
+  const network=t.mock.method(globalThis,"fetch",async()=>{throw Error("unexpected provider")})
+  const session:DiscoverySession={ownerId:"owner",brandId:"brand",id:"job",revision:1,status:"running",step:"audiences",
+    payload:emptyDiscovery({website:"",language:"ka",notes:""}),error:null,updatedAt:"",leaseUntil:null}
+  session.payload.understanding={name:"Shop"} as NonNullable<typeof session.payload.understanding>
+  const pageAccount={provider:"meta-direct",channel:"facebook",account:page.id,id:"page",since:"111",profile:"",allowed:true,url:"private-url"}
+  const accounts=[pageAccount]
+  const pool={query:async(sql:string)=>{
+    if(sql.includes("JOIN billing_access"))return {rows:[{name:"Shop"}]}
+    if(sql.includes("WITH owned AS"))return {rows:accounts}
+    if(sql.includes("FROM facebook_posts"))return {rows:[{measured_at:new Date(0),metrics:{comments:0,reach:37,author:"private"}}]}
+    if(sql.includes("FROM brand_dossiers"))return {rows:[{session_id:"job",revision:1,payload:session.payload,confirmed_at:new Date(0)}]}
+    if(sql.includes("FROM brand_discovery_events"))return {rows:[]}
+    throw Error("unexpected database operation")
+  }} as unknown as Pool
+  const scope=()=>researchScope(pool,"owner","brand")
+  const original=await scope()
+  session.payload.paidResearch={...original,status:"queued",reports:[]}
+  const calls:BrandModelCall[]=[]
+  const reason:BrandReasoner=async <T,>(call:BrandModelCall)=>{
+    calls.push(call)
+    return {summary:"შეფასება",advice:"რეკომენდაცია",unknown:"დასაზუსტებელი",evidence:"საფუძველი"} as T
+  }
+  const run=()=>researchChannels(pool,"owner","brand",session,reason)
+  await withinFreeStudy("owner","brand",{id:"job",token:"test"},()=>assert.rejects(run))
+  await withinStudio("owner","other",()=>assert.rejects(run))
+  assert.equal(calls.length,0)
+  await withinStudio("owner","brand",async()=>{
+    const ready=await run()
+    assert.deepEqual(ready.active,["facebook"])
+    assert.deepEqual(ready.reports.map(r=>[r.channel,r.connected]),[["facebook",true],["instagram",false],["linkedin",false]])
+    assert.equal(calls.length,3)
+    for(const call of calls){
+      const input=JSON.stringify(call.input)
+      assert.doesNotMatch(input,/private|23456|შეფასება/)
+      if(call.step==="channel_research_facebook"){
+        assert.match(input,/"reach":37/)
+        assert.match(input,/1970-01-01/)
+        assert.match(input,/"comments":0/)
+      }else{
+        assert.doesNotMatch(input,/"reach"/)
+        assert.match(call.prompt,/how critical/)
+        assert.match(call.prompt,/Do not infer that the brand lacks an account/)
+      }
+    }
+    session.payload.paidResearch=ready
+    session.payload.envelope={} as NonNullable<typeof session.payload.envelope>
+    const after=()=>readChannelStudy(pool,"owner","brand")
+    assert.equal((await after())?.status,"ready")
+    assert.notEqual((await after())?.key,ready.key)
+    assert.deepEqual((await after())?.reports,ready.reports)
+    session.payload.ownerResponses=[{question:"clarify",answer:"update"}]
+    assert.equal((await after())?.status,"queued")
+    delete session.payload.ownerResponses
+    accounts.push({...pageAccount,id:"ig",channel:"instagram",account:"987"})
+    assert.equal((await after())?.status,"queued")
+    session.payload.paidResearch={...original,status:"queued",reports:[]}
+    await assert.rejects(run)
+    assert.equal(calls.length,3)
+    accounts.pop()
+    const changed:BrandReasoner=async <T,>(call:BrandModelCall)=>{
+      pageAccount.since="112"
+      return reason<T>(call)
+    }
+    await assert.rejects(researchChannels(pool,"owner","brand",session,changed))
+    assert.notEqual((await scope()).key,original.key)
+  })
+  assert.equal(network.mock.callCount(),0)
+})

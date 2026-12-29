@@ -3,7 +3,7 @@
 import { OriginalVideos } from "./original-videos"
 import { Presentation } from "./presentation"
 import { BrandMaterials } from "./brand-materials"
-import { SOCIAL_CHANNEL_NAMES, isSocialChannel } from "../../core/domain/operating-policy"
+import { SOCIAL_CHANNEL_NAMES, SOCIAL_CHANNELS, isSocialChannel } from "../../core/domain/operating-policy"
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react"
 import { isWeek, weekLabel } from "../../application/dashboard/model"
 import type { StudioSnapshot } from "../../lib/brand/studio-model"
@@ -19,7 +19,7 @@ const titles = {
 }
 const buttons: Record<Change, string> = {
   write:"ტექსტების მომზადება", approve:"გეგმისა და ტექსტების დამტკიცება",
-  start: "ბრენდის კვლევის დაწყება", confirm: "კვლევას ვადასტურებ · შეაფასეთ არხები", strategy: "სტრატეგიის მომზადება",
+  start: "ბრენდის კვლევის დაწყება", confirm: "კვლევას ვადასტურებ", strategy: "სტრატეგიის მომზადება",
   accept: "ვეთანხმები სტრატეგიას", week: "კვირის დაგეგმვა", posts: "პოსტების მონახაზების მომზადება",
   retry: "ხელახლა ცდა", "retry-held": "მხოლოდ გადადებული ჩანაფიქრების ხელახლა მომზადება",
 }
@@ -104,6 +104,7 @@ function Material({ view, step }: { view: StudioSnapshot; step: Step }) {
 
 const stageLabels:Record<string,string>={
   sources:"ვკითხულობთ წყაროებს",understanding:"ვსწავლობთ ბრენდს და მის შეთავაზებას",
+  specialists:"Facebook-ის, Instagram-ისა და LinkedIn-ის სპეციალისტები აფასებენ თითოეულ არხს",
   market_review:"ვადარებთ ადგილობრივ და საერთაშორისო შეთავაზებებს",audiences:"ვიკვლევთ აუდიტორიას",
   buyer_decision:"ვიკვლევთ, როგორ იღებენ მყიდველები გადაწყვეტილებას",profiles:"ვარჩევთ, როგორ მივმართოთ თითოეულ აუდიტორიას",
   envelope:"ვაჯამებთ კვლევას",presentation:"სტრატეგიული დირექტორი ამზადებს პრეზენტაციას",
@@ -122,15 +123,58 @@ function ResearchProgress({study}:{study:NonNullable<StudioSnapshot["study"]>}) 
     {!failed&&<small>გვერდი ავტომატურად ახლდება. შეგიძლია დახურო და მოგვიანებით დაბრუნდე.</small>}
   </div>
 }
+function ChannelIntake({intake, enabled, disabled, start}: {
+  intake: NonNullable<StudioSnapshot["intake"]>
+  enabled: boolean
+  disabled: boolean
+  start: () => void
+}) {
+  const {active, changed, previous} = intake
+  const connected = active.length > 0
+  return <section className="rs-intake">
+    <h2>{connected ? "რომელ გვერდებს შევისწავლით?" : "რომელ გვერდებზე ვიმუშაოთ?"}</h2>
+    <p>{connected
+      ? "შევისწავლით დაკავშირებული გვერდების ისტორიასა და ხელმისაწვდომ შედეგებს."
+      : "დააკავშირე ერთი ან რამდენიმე გვერდი, რომ გავეცნოთ შენს აუდიტორიასა და აქამდე გამოქვეყნებულ მასალებს."}
+      {active.length < SOCIAL_CHANNELS.length && " დანარჩენი არხების სპეციალისტები გეტყვიან, რამდენად სჭირდება შენს ბრენდს თითოეული მათგანი და რატომ."}</p>
+    <ul aria-label="სოციალური გვერდების მდგომარეობა">
+      {SOCIAL_CHANNELS.map(channel => <li key={channel} className={active.includes(channel) ? "rs-connected" : undefined}>
+        <strong>{SOCIAL_CHANNEL_NAMES[channel]}</strong>
+        <span>{active.includes(channel) ? "დაკავშირებულია" : "დაუკავშირებელია"}</span>
+      </li>)}
+    </ul>
+    {(changed || previous) && <p className="rs-saved">
+      {changed && "კავშირები შეიცვალა. ახალი კვლევისას აქ მითითებულ გვერდებს გავითვალისწინებთ. "}
+      {previous && "წინა კვლევა შენახულია."}
+    </p>}
+    <p>{connected
+      ? "როცა ყველა სასურველ გვერდს დააკავშირებ, დაიწყე კვლევა."
+      : "გვერდების დაკავშირების შემდეგ კვლევას თავად დაიწყებ."}</p>
+    <div className="rs-intake-actions">
+      {connected && enabled && <button className="cab-button" type="button" disabled={disabled} onClick={start}>კვლევის დაწყება</button>}
+      <a href="/cabinet?tab=connections" className={connected ? "rs-manage" : "cab-button"}>
+        {connected ? "კავშირების მართვა" : "გვერდების დაკავშირება"}
+      </a>
+    </div>
+  </section>
+}
 function NetworkReview({study}:{study:NonNullable<StudioSnapshot["channelStudy"]>}) {
   return <section className="rs-networks">
     <h2>სოციალური არხების შეფასება</h2>
     {study.status==="failed"&&<p role="alert">არხების კვლევა შეჩერდა. დასრულებული შეფასებები შენახულია.</p>}
     {study.reports.map(row=><article key={row.channel}>
-      <h3>{SOCIAL_CHANNEL_NAMES[row.channel]} <small>· {row.connected?"დაკავშირებულია":"დაუკავშირებელია"}</small></h3>
-      <strong>{row.summary}</strong><p>{row.advice}</p>
-      <details><summary>რას ვეყრდნობით და რა რჩება გასარკვევი</summary>
-        <p>{row.evidence}</p><p>{row.unknown}</p></details>
+      <div className="rs-channel-title">
+        <h3>{SOCIAL_CHANNEL_NAMES[row.channel]}</h3>
+        <small className={row.connected ? "rs-connected" : undefined}>{row.connected ? "დაკავშირებულია" : "დაუკავშირებელია"}</small>
+      </div>
+      <div className="rs-channel-findings">
+        <strong>{row.summary}</strong>
+        <dl>
+          <dt>რას ვეყრდნობით</dt><dd>{row.evidence}</dd>
+          <dt>რა რჩება გასარკვევი</dt><dd>{row.unknown}</dd>
+          <dt>რეკომენდაცია</dt><dd>{row.advice}</dd>
+        </dl>
+      </div>
     </article>)}
     {study.status==="ready"&&<>
       {study.active.length?<p>სტრატეგიას ამ არხებისთვის მოვამზადებთ — {study.active.map(k=>SOCIAL_CHANNEL_NAMES[k]).join(", ")}.</p>:
@@ -201,7 +245,7 @@ function Action({ cmd, view, disabled, send }: {
             <input type="checkbox" name="goal" value={g.id} />{g.title}
           </label>)}
         </fieldset>}
-        <p>დადასტურების შემდეგ Facebook-ის, Instagram-ისა და LinkedIn-ის სპეციალისტები კვლევასა და შენს პასუხებს გაეცნობიან. თითოეული გირჩევს, რა როლი შეიძლება ჰქონდეს მის არხს. გვერდის დაკავშირება და გამოქვეყნება ცალკე გადაწყვეტილებებია.</p>
+        <p>შენს პასუხებს სტრატეგიის მომზადებისას გავითვალისწინებთ. კვლევის დადასტურება გამოქვეყნების უფლებას არ გვაძლევს.</p>
       </>}
       {cmd === "strategy" && <p>კვლევის მიხედვით შევარჩევთ აუდიტორიას, მიზანსა და არხებს. რეკომენდაციას შენ განიხილავ.</p>}
       {cmd === "accept" && <p>დადასტურების შემდეგ ამ მიზანს კვირის დაგეგმვისას გამოვიყენებთ.</p>}
@@ -263,16 +307,26 @@ function Session({ brandId, tab, enabled, inline, brandName, video }: Props) {
       active.current = null
     }
   }, [request])
-  const working = view && (waiting(view.channelStudy?.status) ? "networks" : steps.find(step => waiting(view[step]?.status)))
+  const choosing = !!view?.intake
+  useEffect(() => {
+    if (!choosing) return
+    // A browser history return after linking can restore a stale intake snapshot.
+    function back(event: PageTransitionEvent) {
+      if (event.persisted) void request("read")
+    }
+    window.addEventListener("pageshow", back)
+    return () => window.removeEventListener("pageshow", back)
+  }, [choosing, request])
+  const working = view && !choosing && (waiting(view.channelStudy?.status) ? "networks" : steps.find(step => waiting(view[step]?.status)))
   useEffect(() => {
     if (!working || pending || error) return
     const timer = setTimeout(() => void request("read"), 16_000)
     return () => clearTimeout(timer)
   }, [working, pending, error, view, request])
-  const cmd = view && nextAction(view)
+  const cmd = view && !choosing && nextAction(view)
   return <div className="rs-session" aria-busy={!!pending}>
     <div className="rs-toolbar">
-      {view?.plan ? <strong>{weekLabel(view.week)} · მიმდინარე კვირა</strong> :
+      {!choosing && view?.plan ? <strong>{weekLabel(view.week)} · მიმდინარე კვირა</strong> :
         <strong>{brandName}{brandName&&" · "}{titles[tab]}</strong>}
       <button className="cab-tool" type="button" disabled={!!pending} onClick={() => void request("read")}>
         {error ? "მდგომარეობის გადამოწმება" : "განახლება"}
@@ -286,16 +340,23 @@ function Session({ brandId, tab, enabled, inline, brandName, video }: Props) {
           labels[working]+" მზადდება")+(view?.study?.progress?".":". შეგიძლია მოგვიანებით დაბრუნდე.")
         : pending ? "იტვირთება…" : ""}
     </div>
-    {view?.study?.progress&&<ResearchProgress study={view.study}/>}
-    {view && <StepResults view={view} tab={tab} />}
+    {view?.intake && <ChannelIntake intake={view.intake} enabled={enabled} disabled={!!pending || !!error}
+      start={() => {
+        const fields = new FormData()
+        fields.set("expected", view.token)
+        fields.set("language", "ka")
+        void request("start", fields)
+      }}/>}
+    {!choosing && view?.study?.progress&&<ResearchProgress study={view.study}/>}
+    {!choosing && view && <StepResults view={view} tab={tab} />}
     {!enabled && <p>ხელოვნური ინტელექტის სერვისი დროებით მიუწვდომელია. შენახული მასალების ნახვა შეგიძლია.</p>}
     {enabled && cmd && view && <Action key={cmd + view.token} view={view} cmd={cmd} disabled={!!pending || !!error}
       send={(action, fields) => {
         if (action !== "start") fields.set("expected", view.token)
         void request(action, fields)
       }} />}
-    {inline&&tab==="brand"&&view?.study&&["ready","confirmed"].includes(view.study.status)&&<><BrandMaterials brand={brandId}/>{video&&<OriginalVideos brand={brandId} mode="brand"/>}</>}
-    {!!view?.archive?.length&&<details className="rs-check">
+    {!choosing&&inline&&tab==="brand"&&view?.study&&["ready","confirmed"].includes(view.study.status)&&<><BrandMaterials brand={brandId}/>{video&&<OriginalVideos brand={brandId} mode="brand"/>}</>}
+    {!choosing&&!!view?.archive?.length&&<details className="rs-check">
       <summary>კვლევის წინა ვერსიები</summary>
       {view.archive.map(item=><details key={item.revision}>
         <summary>{item.document.title} · ვერსია {item.revision}</summary>
@@ -309,7 +370,7 @@ function Session({ brandId, tab, enabled, inline, brandName, video }: Props) {
       </details>)}
       {view.study?.status==="ready"&&<p>წინა კვლევის აღსადგენად ჯერ გააუქმე მიმდინარე ვერსია. ორივე შენახული დარჩება.</p>}
     </details>}
-    {view?.undo && enabled && !working && <details className="rs-check" key={view.token+"undo"}>
+    {!choosing && view?.undo && enabled && !working && <details className="rs-check" key={view.token+"undo"}>
       <summary>ერთი ნაბიჯით უკან</summary>
       <p>{{study:"გაუქმდება დაუდასტურებელი კვლევა. ბრენდის მონაცემები შენარჩუნდება.",strategy:"გაუქმდება სტრატეგიის წინადადება. დადასტურებული კვლევა შენარჩუნდება.",plan:"გაუქმდება ამ კვირის სამუშაო გეგმა. დამტკიცებული სტრატეგია შენარჩუნდება.",outline:"გაუქმდება არხების მონახაზები. კვირის მიზანი და გეგმა შენარჩუნდება.",copy:"გაუქმდება ტექსტების ეს ვერსია. არხების შეთანხმებულ განრიგს დავუბრუნდებით."}[view.undo]}</p>
       <p>გაუქმებულ პასუხს გუნდი შემდეგ ცდაში ვერ ნახავს. უკვე გაწეული ხარჯი აღრიცხვაში დარჩება. ხელახალი ცდა ცალკე იწყება.</p>

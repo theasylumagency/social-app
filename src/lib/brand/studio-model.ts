@@ -1,4 +1,5 @@
 import type { PostsBatch } from "../../blueprints/social/weekly-planning/posts"
+import type { Network } from "../../blueprints/social/strategy/channel-study"
 
 type HeldDrafts = { items: {channel:string; reason:"neither" | "correction"}[]; canRetry:boolean }
 
@@ -17,6 +18,7 @@ export function heldDrafts(batch: PostsBatch | null | undefined, eligible: boole
 export type StudioSnapshot = {
   week: string
   token: string
+  intake?: { active: Network[]; previous: boolean; changed: boolean }
   undo?: "study"|"strategy"|"plan"|"outline"|"copy"
   archive?: {revision:number;document:import("../../blueprints/social/brand-discovery/presentation").PresentationDocument}[]
   channelStudy?: import("../../blueprints/social/strategy/channel-study").ChannelStudy | null

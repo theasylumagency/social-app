@@ -135,3 +135,81 @@ test("cabinet research is opt-in, versioned, separated by brand, and ends at rev
   assert.equal(calls.at(-1)!.get("id"), "b2")
   assert.equal(doc.querySelector("button[type=submit]"), null)
 })
+
+test("paid research waits for a deliberate start, then shows all three specialists before confirmation", async t => {
+  const { window: w } = new JSDOM("<div id='root'></div>", { url: "https://app.unda.pro/cabinet?tab=brand" })
+  const doc = w.document
+  const calls: FormData[] = []
+  const view: StudioSnapshot = {
+    token: "no-links", week: "2026-12-21", strategy: null, plan: null, posts: null,
+    intake: { active: [], previous: true, changed: false },
+    study: { id: "s", revision: 1, status: "ready", summary: "old draft", questions: [], goals: [], prices: 0, error: null },
+    undo: "study",
+  }
+  const previous = new Map<string, PropertyDescriptor | undefined>()
+  for (const [key,value] of Object.entries({
+    window: w, document: doc, navigator: w.navigator, self: w, FormData: w.FormData, IS_REACT_ACT_ENVIRONMENT: true,
+    fetch: async (url: string, {body}: {body: FormData}) => {
+      assert.equal(url, "/cabinet/brand")
+      calls.push(body)
+      return Response.json(view)
+    },
+  })) {
+    previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key))
+    Object.defineProperty(globalThis, key, { configurable: true, value })
+  }
+  const root = createRoot(doc.getElementById("root")!)
+  t.after(async () => {
+    await act(async () => root.unmount())
+    w.close()
+    for (const [key,d] of previous) if (d) Object.defineProperty(globalThis, key, d); else Reflect.deleteProperty(globalThis, key)
+  })
+  await act(async () => root.render(createElement(ResearchStudio,
+    { brandId: "rodo", brandName: "RODO", enabled: true, inline: true, tab: "brand" })))
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 15)) })
+  const connections = ".rs-intake a[href='/cabinet?tab=connections']"
+  assert.equal(doc.querySelector(connections)?.textContent, "გვერდების დაკავშირება")
+  assert.equal(doc.querySelectorAll(".rs-intake li").length, 3)
+  assert.equal(doc.querySelector(".rs-intake button, .rs-check, form, .rs-progress"), null)
+  assert.match(doc.body.textContent, /წინა კვლევა შენახულია/)
+  assert.doesNotMatch(doc.body.textContent, /old draft/)
+  view.intake = { active: ["facebook"], changed: true, previous: true }
+  view.token = "fb-only"
+  await act(async () => { w.dispatchEvent(new w.PageTransitionEvent("pageshow", {persisted: true})) })
+  assert.equal(doc.querySelector(connections)?.textContent, "კავშირების მართვა")
+  assert.equal(doc.querySelectorAll(".rs-intake li.rs-connected").length, 1)
+  assert.equal(doc.querySelector(".rs-connected strong")?.textContent, "Facebook")
+  assert.match(doc.body.textContent, /კავშირები შეიცვალა/)
+  assert.deepEqual(calls.map(body => body.get("action")), ["studio.read", "studio.read"])
+  const start = doc.querySelector<HTMLButtonElement>(".rs-intake button")!
+  assert.equal(start.textContent, "კვლევის დაწყება")
+  delete view.intake
+  delete view.undo
+  view.token = "running"
+  view.study = { ...view.study!, revision: 2, status: "running", stage: "specialists", summary: "" }
+  await act(async () => start.click())
+  assert.deepEqual(Object.fromEntries(calls.at(-1)!), { id: "rodo", action: "studio.start", expected: "fb-only", language: "ka" })
+  assert.match(doc.body.textContent, /სპეციალისტები აფასებენ/)
+  assert.equal(doc.querySelector("form"), null)
+  view.token = "review"
+  view.study = { ...view.study, status: "ready", summary: "წარდგენა" }
+  view.channelStudy = {
+    active: ["facebook"], key: "abc", status: "ready",
+    reports: (["facebook","instagram","linkedin"] as const).map(channel => ({
+      channel, connected: channel === "facebook", summary: channel + " შეფასება", advice: channel + " რჩევა",
+      evidence: channel + " წყარო", unknown: channel + " კითხვა",
+    })),
+  }
+  await act(async () => doc.querySelector<HTMLButtonElement>(".rs-toolbar button")!.click())
+  const reports = Array.from(doc.querySelectorAll(".rs-networks article"))
+  assert.equal(reports.length, 3)
+  assert.equal(doc.querySelectorAll(".rs-networks .rs-connected").length, 1)
+  const confirm = doc.querySelector<HTMLButtonElement>("button[type=submit]")!
+  assert.equal(confirm.textContent, "კვლევას ვადასტურებ")
+  for (const [index, el] of reports.entries()) {
+    assert(el.compareDocumentPosition(confirm) & w.Node.DOCUMENT_POSITION_FOLLOWING)
+    const row = view.channelStudy.reports[index]!
+    for(const value of [row.summary, row.advice, row.evidence, row.unknown]) assert(el.textContent?.includes(value))
+  }
+  assert.equal(calls.filter(body=>body.get("action")!=="studio.read").length, 1)
+})

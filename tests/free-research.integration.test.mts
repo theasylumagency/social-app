@@ -1,4 +1,5 @@
-import { connectedFixture } from "./channel-study-fixture"
+import { channelReasoner, connectedFixture } from "./channel-study-fixture"
+import { researchChannels } from "../src/infrastructure/postgres/channel-study"
 import {reviewFirstPartyPrices} from "../src/worker/first-party-price-review"
 import type {BrandReasoner} from "../src/infrastructure/models/brand-reasoning"
 import assert from "node:assert/strict"
@@ -333,6 +334,7 @@ test("free research runs once, without granting paid access or producing posts",
       form.set("id", brand)
       form.set("action", "studio." + action)
       if (state) form.set("expected", state.token)
+      if (action === "start") form.set("language", "ka")
       if (action === "confirm") for (const goal of state?.study?.goals ?? []) form.append("goal", goal.id)
       return cabinetStudio(pool, owner, form, () => { dispatches++ })
     }
@@ -349,24 +351,42 @@ test("free research runs once, without granting paid access or producing posts",
     // Enable the cabinet UI, recording dispatches without executing any callback.
     process.env.OPENAI_API_KEY = "test-only-no-provider"
     const initial = await advance("read")
-    assert.equal(initial.study?.status, "ready")
+    assert.equal(initial.study, null)
+    assert.deepEqual(initial.intake?.active, [])
     assert.equal(initial.strategy, null)
     assert.equal(initial.plan, null)
     assert.equal(initial.posts, null)
-    const id = initial.study.id
+    const preview = await readDiscovery(pool, owner, undefined, brand)
+    assert.equal(preview?.status, "ready")
+    const id = preview.id
     const before = await readWeeklyPosts(pool, owner, id)
     assert.ok(before?.payload.outlineOnly && before.payload.outline)
     assert.equal((await request("accept", initial)).status, 409)
     assert.equal((await request("posts", initial)).status, 409)
-    const confirmed = await advance("confirm", initial)
+    assert.equal((await request("confirm", initial)).status, 409)
+    assert.equal(dispatches, 0)
+    await withinStudio(owner,brand,()=>connectedFixture(pool,owner,brand))
+    const selected = await advance("read")
+    assert.deepEqual(selected.intake?.active, ["facebook","instagram"])
+    assert.equal(dispatches, 0)
+    const started = await advance("start", selected)
+    assert.equal(started.study?.status, "queued")
+    const discovery = await withinStudio(owner,brand,()=>claimDiscovery(pool,owner,started.study!.id))
+    assert.ok(discovery)
+    const completed = await completeFixture(discovery.session)
+    completed.payload.paidResearch = await withinStudio(owner,brand,()=>researchChannels(pool,owner,brand,completed,channelReasoner()))
+    assert.ok(await finishDiscoveryStep(pool,discovery.session,discovery.token,completed.payload,"ready"))
+    const ready = await advance("read")
+    assert.equal(ready.channelStudy?.status, "ready")
+    assert.deepEqual(ready.channelStudy.reports.map(r => r.connected), [true,true,false])
+    const confirmed = await advance("confirm", ready)
     assert.equal(confirmed.study?.status, "confirmed")
     assert.equal(confirmed.plan, null)
     assert.equal((await request("posts", confirmed)).status, 409)
-    assert.equal(confirmed.channelStudy?.status,"queued")
+    assert.equal(confirmed.channelStudy?.status,"ready")
+    assert.deepEqual(confirmed.channelStudy.reports, ready.channelStudy.reports)
     assert.equal((await request("accept", confirmed)).status,409)
-    await withinStudio(owner,brand,()=>connectedFixture(pool,owner,brand))
-    const connected=await advance("read")
-    const fresh=await advance("strategy",connected)
+    const fresh=await advance("strategy",confirmed)
     assert.equal(fresh.strategy?.status,"queued")
     assert.notEqual(fresh.strategy.id,id)
     const claim=await withinStudio(owner,brand,()=>claimStrategy(pool,owner,fresh.strategy!.id))
