@@ -13,13 +13,13 @@ type Status = "open"|"claimed"|"approved"|"processing"|"active"|"rejected"|"revo
 type Terms = {plan:string; amount:number; unit:"days"|"months"; duration:number}
 export type OfferView = Terms & {
   id:string; code:string; status:Status; expiresAt:Date; startsAt:Date|null; endsAt:Date|null
-  paymentId:string|null; ready:boolean
+  paymentId:string|null; ready:boolean; catalog?:boolean; extra?:number
 }
 export type AdminOffer = Omit<OfferView,"paymentId"|"ready"> & {
   canRetryRefund?:boolean; createdAt:Date; email:string|null; note:string|null; customerEmail:string|null; customerName:string|null
 }
 type Row = AdminOffer & {
-  workspace:string|null; owner:string|null; verified:boolean; claimedEmail:string|null
+  catalogAmount:number|null; parentId:string|null; workspace:string|null; owner:string|null; verified:boolean; claimedEmail:string|null
   paymentId:string|null; orderId:string|null; url:string|null; checkedAt:Date|null; sentAt:Date|null
 }
 type Action = "approve"|"reject"|"revoke"|"refund"|"refresh"|"retryRefund"
@@ -30,11 +30,11 @@ function requireState(ok:unknown):asserts ok { if(!ok)throw new Error("Offer una
 const name = (plan:string)=>SUBSCRIPTION_PLANS[plan as keyof typeof SUBSCRIPTION_PLANS].name
 const currentStatus = `CASE WHEN o.status IN ('open','claimed','approved') AND o.expires_at<=clock_timestamp() THEN 'expired'
   WHEN o.status='active' AND o.ends_at<=clock_timestamp() THEN 'ended' ELSE o.status END`
-const columns = `o.id,o.code,o.plan,o.amount,o.unit,o.duration,o.expires_at AS "expiresAt",o.starts_at AS "startsAt",
+const columns = `o.id,o.code,o.plan,o.catalog_amount IS NOT NULL AS catalog,o.manager_extra AS extra,o.amount,o.unit,o.duration,o.expires_at AS "expiresAt",o.starts_at AS "startsAt",
   o.ends_at AS "endsAt",o.email,o.note,o.created_at AS "createdAt",o.claimed_email AS "customerEmail",
   u.name AS "customerName",${currentStatus} AS status`
 const from = `FROM personal_offers o LEFT JOIN workspaces w ON w.id=o.workspace_id LEFT JOIN auth_user u ON u.id=w.owner_user_id`
-const detail = `SELECT ${columns},o.workspace_id AS workspace,w.owner_user_id AS owner,
+const detail = `SELECT ${columns},o.catalog_amount AS "catalogAmount",o.parent_plan_id AS "parentId",o.workspace_id AS workspace,w.owner_user_id AS owner,
   u."emailVerified" AND lower(u.email)=o.claimed_email AS verified,p.id AS "paymentId",p.order_id AS "orderId",
   p.checkout_url AS url,p.checked_at AS "checkedAt",p.refund_sent_at AS "sentAt"
   ${from} LEFT JOIN LATERAL (SELECT * FROM offer_payments WHERE offer_id=o.id ORDER BY created_at DESC LIMIT 1) p ON true`
@@ -93,6 +93,7 @@ export async function createOffer(pool:Pool,adminId:string,input:Input) {
 function view(r:Row):OfferView {
   const {id,code,plan,amount,unit,duration,expiresAt,status,startsAt,endsAt,paymentId}=r
   return {id,code,plan,amount,unit,duration,expiresAt,status,startsAt,endsAt,
+    ...(r.catalog?{catalog:true,extra:r.extra??0}:{}),
     paymentId:status==="processing"||status==="refund_pending"?paymentId:null,
     ready:!amount||bog.configured()&&(status!=="processing"||expiresAt.getTime()>Date.now()&&(!r.orderId||!!r.url))}
 }
@@ -126,6 +127,23 @@ async function available(db:PoolClient,r:Row) {
   requireState(!other.rowCount && await brandCount(db,r.workspace)<=capacity(r.plan))
 }
 async function activate(db:PoolClient,r:Row) {
+  if(r.catalog){
+    // Keep the original billing window and monthly allowance anchor on upgrade.
+    const paid=await db.query(`UPDATE personal_offers o SET status='active',
+      starts_at=coalesce((SELECT p.starts_at FROM personal_offers p WHERE p.id=o.parent_plan_id),now()),
+      ends_at=coalesce((SELECT p.ends_at FROM personal_offers p WHERE p.id=o.parent_plan_id),
+        ((now() AT TIME ZONE 'Asia/Tbilisi')+o.duration*interval '1 month') AT TIME ZONE 'Asia/Tbilisi')
+      WHERE o.id=$1 AND o.status='processing' AND o.starts_at IS NULL
+        AND EXISTS (SELECT 1 FROM offer_payments a WHERE a.offer_id=o.id AND a.state='approved')
+        AND (o.parent_plan_id IS NULL OR EXISTS (SELECT 1 FROM personal_offers p
+          WHERE p.id=o.parent_plan_id AND p.workspace_id=o.workspace_id AND p.status='active'
+          AND p.ends_at>now() AND p.catalog_amount IS NOT NULL))`,[r.id])
+    if(!paid.rowCount){
+      await db.query("UPDATE personal_offers SET status='review' WHERE id=$1",[r.id])
+      await event(db,r.id,null,"plan_review")
+    }else await event(db,r.id,null,"paid")
+    return
+  }
   // Use calendar months in Georgia, including the final day of short months.
   const result=await db.query(`UPDATE personal_offers SET status='active',starts_at=now(),
     ends_at=((now() AT TIME ZONE 'Asia/Tbilisi')+duration*CASE unit WHEN 'days' THEN interval '1 day' ELSE interval '1 month' END)
@@ -183,7 +201,7 @@ async function sync(pool:Pool,r:Row) {
     if(state==="approved"){
       await activate(db,row)
     }else{
-      const status=state==="declined"?"approved":state==="partial"?"review":"refunded"
+      const status=state==="declined"?(row.catalog?"revoked":"approved"):state==="partial"?"review":"refunded"
       await db.query(`UPDATE personal_offers SET status=$2,
         refunded_at=CASE WHEN $2='refunded' THEN now() END WHERE id=$1`,[row.id,status])
       await event(db,row.id,null,state)
@@ -191,9 +209,13 @@ async function sync(pool:Pool,r:Row) {
   })
 }
 
-export async function payOffer(pool:Pool,code:string,userId:string) {
+export async function payOffer(pool:Pool,code:string,userId:string,reservation?:string) {
   const found=await read(pool,"code",code)
   requireState(found && found.owner===userId&&found.verified)
+  if(found.catalog){
+    requireState(reservation && found.paymentId===reservation)
+    if(found.status!=="processing")return "/payment/bog/"+reservation
+  }else requireState(!reservation)
   if(found.status==="active")return "/offer/"+code
   requireState(bog.configured())
   if(found.status==="processing" && found.orderId) {
@@ -207,7 +229,7 @@ export async function payOffer(pool:Pool,code:string,userId:string) {
   const id=await locked(pool,found,async(db,row)=>{
     requireState(row.owner===userId && row.verified && row.amount>0 && row.expiresAt.getTime()>Date.now())
     if(row.status==="processing" && row.paymentId)return row.paymentId
-    requireState(row.status==="approved")
+    requireState(!row.catalog && row.status==="approved")
     await available(db,row)
     const recent=await db.query(`SELECT 1 FROM offer_payments WHERE offer_id=$1 AND created_at>now()-interval '1 hour' LIMIT 8`,[row.id])
     requireState(recent.rowCount!==8)
@@ -220,7 +242,15 @@ export async function payOffer(pool:Pool,code:string,userId:string) {
   return locked(pool,found,async(db,row)=>{
     if(row.status!=="processing"||row.paymentId!==id||row.orderId)return "/payment/bog/"+id
     requireState(row.verified&&row.owner===userId&&row.expiresAt.getTime()>Date.now())
-    const checkout=await bog.checkout({id,amount:row.amount,description:"UNDA Social · "+name(row.plan)+" · "+row.duration+(row.unit==="months"?" თვე":" დღე")})
+    if(row.catalog){
+      const scope=await db.query(`SELECT 1 FROM bog_plan_access
+        WHERE workspace_id=$1 AND owner_id=$2 AND enabled AND round($3::numeric/divisor)=$4 FOR SHARE`,
+        [row.workspace,userId,row.catalogAmount,row.amount])
+      requireState(scope.rowCount===1)
+    }
+    const checkout=await bog.checkout({id,amount:row.amount,description:row.catalog?
+      "UNDA Social · "+name(row.plan)+" · "+capacity(row.plan,row.extra)+" ადგილი · "+(row.parentId?"დამატება":row.duration+" თვე"):
+      "UNDA Social · "+name(row.plan)+" · "+row.duration+(row.unit==="months"?" თვე":" დღე")})
     await db.query("UPDATE offer_payments SET order_id=$2,checkout_url=$3 WHERE id=$1",[id,checkout.orderId,checkout.url])
     await event(db,row.id,userId,"checkout")
     return checkout.url
@@ -298,6 +328,8 @@ export async function actOnOffer(pool:Pool,adminId:string,id:string,action:Actio
       if(!row.amount)await activate(db,row)
     }else if(action==="refund"){
       requireState(row.amount>0 && row.orderId && ["active","ended"].includes(row.status) && bog.configured())
+      if(row.catalog)requireState(!(await db.query(`SELECT 1 FROM personal_offers
+        WHERE parent_plan_id=$1 AND status IN ('active','processing','review','refund_pending')`,[row.id])).rowCount)
       await db.query("UPDATE personal_offers SET status='refund_pending',refund_requested_at=now() WHERE id=$1",[id])
       await event(db,id,adminId,"refund_requested")
     }else{
@@ -317,6 +349,6 @@ export async function actOnOffer(pool:Pool,adminId:string,id:string,action:Actio
 export async function myOffer(pool:Pool,userId:string){
   const r=(await pool.query<Row>(detail+` WHERE w.owner_user_id=$1 AND u."emailVerified" AND lower(u.email)=o.claimed_email
     AND (o.status IN ('processing','refund_pending','review') OR (o.status IN ('approved','claimed') AND o.expires_at>now()) OR
-      (o.status='active' AND o.ends_at>now())) ORDER BY o.starts_at DESC NULLS LAST,(o.status='processing') DESC,o.created_at DESC LIMIT 1`,[userId])).rows[0]
+      (o.status='active' AND o.ends_at>now())) ORDER BY (o.status='processing') DESC,o.starts_at DESC NULLS LAST,o.created_at DESC LIMIT 1`,[userId])).rows[0]
   return r?view(r):null
 }

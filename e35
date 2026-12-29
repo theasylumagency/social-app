@@ -1,0 +1,5 @@
+#!/bin/bash
+# Scope the payment price separately from releases and user permissions.
+set -euo pipefail
+cd -- "$(dirname -- "$0")"
+exec sudo python3 -I -B e35.py "$@"

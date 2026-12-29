@@ -10,8 +10,8 @@ export function brandEditorMode(add:boolean,count:number,limit:number) {
   return count<limit?"create":"full"
 }
 
-export function BrandSlots({membership:m,count,pending=false,adding=false,tab}:{
-  membership:Membership; count:number; pending?:boolean; adding?:boolean
+export function BrandSlots({membership:m,count,bank=false,pending=false,adding=false,tab}:{
+  membership:Membership; count:number; bank?:boolean; pending?:boolean; adding?:boolean
   tab:"overview"|"brand"|"subscription"
 }){
   const limit=brandLimit(m)
@@ -25,7 +25,7 @@ export function BrandSlots({membership:m,count,pending=false,adding=false,tab}:{
     </div>
   }
   if(tab!=="brand"||(!adding&&m.access_plan==="solo"))return null
-  const manager=m.access_plan==="studio"&&!personal(m)&&!m.refund_requested_at
+  const manager=m.access_plan==="studio"&&(bank||!personal(m))&&!m.refund_requested_at
   const seats="/cabinet?tab=subscription"+(!m.next_plan&&!pending?"&slots="+(limit+1):"")+"#manager-seats"
   return <div className="cab-actions" id={adding?"profile":undefined}>
     <span role="status">{count} / {limit} ბრენდი · {m.next_plan?"ლიმიტი შევსებულია დაგეგმილი ცვლილების გათვალისწინებით":"ყველა ადგილი დაკავებულია"}</span>

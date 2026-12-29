@@ -20,6 +20,11 @@ export async function GET(_request: Request, { params }: Context) {
   if (!session?.user.emailVerified) return go(entry("/payment/bog/" + id))
   try {
     const offer = await getPayment(getDatabasePool(), id, session.user.id)
+    if (offer?.catalog) {
+      const issue=offer.status==="active"?"paid":offer.status==="processing"?"pending":"failed"
+      return go("/cabinet?tab=subscription&plan="+offer.plan+"&extra="+(offer.extra??0)+
+        "&period="+(offer.duration===12?"year":"month")+"&issue="+issue+"#plans")
+    }
     if (offer && validId(offer.code)) {
       return go("/offer/" + offer.code + (offer.status === "approved" ? "?issue=retry" : ""))
     }

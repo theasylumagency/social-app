@@ -26,7 +26,7 @@ export function go(destination: string) {
 
 // End the form submission here. Only the resulting document navigates to the
 // bank, so the application's form-action policy can remain same-origin.
-export function checkoutResponse(destination: string) {
+export function checkoutResponse(destination: string, plan = false) {
   const local = /^\/(?:offer|payment\/bog)\/([^/]+)$/.exec(destination)
   if (local && validId(local[1]!)) return go(destination)
 
@@ -45,13 +45,13 @@ export function checkoutResponse(destination: string) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <meta name="referrer" content="no-referrer">
-<title>გადახდა საქართველოს ბანკში · UNDA</title>
+<title>${plan ? "გადახდა" : "გადახდა საქართველოს ბანკში"} · UNDA</title>
 <meta http-equiv="refresh" content="0;url=${href}">
 </head>
 <body><main>
-<h1>გადადი საქართველოს ბანკში</h1>
+<h1>${plan ? "გადახდის გვერდი იხსნება…" : "გადადი საქართველოს ბანკში"}</h1>
 <p>თუ გადახდის გვერდი ავტომატურად არ გაიხსნა, გამოიყენე ბმული.</p>
-<a href="${href}" rel="noreferrer" referrerpolicy="no-referrer">გადადი საქართველოს ბანკში</a>
+<a href="${href}" rel="noreferrer" referrerpolicy="no-referrer">${plan ? "გადახდა" : "გადადი საქართველოს ბანკში"}</a>
 </main></body></html>`, {
     status: 200,
     headers: {

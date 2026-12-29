@@ -1,3 +1,6 @@
+import { getDatabasePool } from "../../_server/database"
+import { liveAccount,beginBankPlan } from "../../../lib/billing/plan-checkout"
+import { checkoutResponse } from "../../offer/[code]/paths"
 import { authenticateAccountRequest } from "../../_server/auth"
 import { orders,back,testingPayments } from "../../_server/sandbox"
 import { checkoutFields } from "../../../lib/auth/entry"
@@ -7,7 +10,22 @@ export async function POST(request: Request) {
   if(!testingPayments()) return new Response(null,{status:404})
   const auth=await authenticateAccountRequest(request)
   if(auth.error) return auth.error
-  const data=await request.formData()
+  const data=await request.formData().catch(()=>null)
+  const plans="/cabinet?tab=subscription"
+  if(!data)return back(plans+"&issue=changed")
+  const pool=getDatabasePool(),owner=auth.session.user.id
+  if(data.has("kind")){
+    const q=selection(data.get("plan"),data.get("period"),data.get("extra"))
+    const path=plans+(q?"&plan="+q.plan+"&period="+q.period+"&extra="+q.extra:"")
+    try{
+      const target=await beginBankPlan(pool,owner,data)
+      return target?checkoutResponse(target,true):back(path+"&issue=changed#plans")
+    }catch{
+      return back(path+"&issue=bank#plans")
+    }
+  }
+  // Stale Flitt forms cannot launch an order once a workspace uses BOG.
+  if(await liveAccount(pool,owner))return back(plans+"&issue=changed#plans")
   const intent=checkoutFields(data)
   const amount=data.get("amount"),current=data.get("current")??""
   if(!intent || typeof current!=="string" || typeof amount!=="string" || !/^[1-9]\d{0,8}$/.test(amount) ||

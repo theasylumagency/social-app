@@ -30,9 +30,8 @@ export async function visualCreditPeriod(db: Db, access: WorkspaceAccess): Promi
   const sandbox = process.env.BILLING_MODE === "flitt-sandbox"
   const { rows: [r] } = await db.query<{ plan: string; start: Date; finish: Date; today: Date; sandbox_order:boolean; old_start?:Date|null; manager_extra?:number }>(
     sandbox ? `SELECT c.access_plan AS plan,c.cycle_start AS start,c.cycle_end AS finish,now() AS today,c.merchant_id<>'bog' AS sandbox_order,a.old_start,
-        coalesce(s.manager_extra,0)::int AS manager_extra
+        coalesce(c.manager_extra,0)::int AS manager_extra
       FROM workspaces w JOIN billing_access c ON c.workspace_id=w.id
-      LEFT JOIN sandbox_checkouts s ON s.id=c.id AND s.workspace_id=w.id AND s.merchant_id=c.merchant_id
       LEFT JOIN sandbox_pilot_annual a ON c.merchant_id='pilot' AND a.checkout_id=c.id AND a.starts_at=c.cycle_start
       WHERE w.id=$1 AND w.owner_user_id=$2 AND c.state='approved' AND c.demo_expired_at IS NULL
       AND c.demo_refund_at IS NULL AND c.cycle_start<=now() AND c.cycle_end>now()

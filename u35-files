@@ -1,0 +1,15 @@
+db/migrations/0061_bog_plans.sql
+src/app/cabinet/bog-plans.css
+src/app/cabinet/bog-plans.tsx
+src/app/cabinet/brand-slots.tsx
+src/app/cabinet/page.tsx
+src/app/offer/[code]/paths.ts
+src/app/payment/bog/[id]/route.ts
+src/app/sandbox/page.tsx
+src/app/sandbox/pay/route.ts
+src/infrastructure/postgres/visual-credit-store.ts
+src/lib/billing/offers.ts
+src/lib/billing/plan-checkout.ts
+src/lib/billing/plan-prices.ts
+tests/bog-plans-ui.test.mts
+tests/bog-plans.integration.test.mts
