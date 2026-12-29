@@ -167,7 +167,8 @@
 .cab-rs .sp-offer{display:grid;gap:8px 18px;align-items:baseline;grid-template-columns:1fr 2fr 1fr;line-height:1.65;padding:14px 0;border-top:1px solid var(--line)}
 .cab-rs .sp-offer p,.cab-rs .sp-changed p{margin:0}
 .cab-rs .sp-offer small{display:block;font-size:13px}
-.cab-rs .sp-offer strong{color:var(--green);font-weight:550;font-variant-numeric:tabular-nums}
+.cab-rs .sp-facts>p{margin:0 0 16px;line-height:1.7;max-width:76ch}
+.cab-rs .sp-offer .sp-price{color:var(--muted);font-size:14px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .cab-rs .sp-changed,.cab-rs .sp-question,.cab-rs .sp-prior{padding:15px 19px;background:var(--tint);border-radius:13px;line-height:1.7}
 .cab-rs .sp-changed b{display:block;margin-bottom:5px}
 .cab-rs .sp-detail{margin-top:8px}

@@ -31,6 +31,25 @@ test("progress renders only supplied facts, lengths and optional evidence, no in
  assert.match(text,/example.org/)
  assert.doesNotMatch(text,/<script>/)
 })
+test("progress explains differing offers before prices, with Tbilisi dates and isolated GEL amounts",()=>{
+ const offers=["2200 GEL","1250000.50 GEL","2200 GEL + delivery","from 2200 GEL","27 EUR",null].map((price,i)=>({
+    name:"store "+i,source:"example.org",offer:i?"7 hp":"9 hp",price,capturedAt:i?"invalid":"2026-12-28T20:15:00Z"}))
+ const progress={attempts:1,elapsed:190,sources:4,audiences:3,comparisons:5,preview:{offers}}
+ const show=(stage:string)=>renderToStaticMarkup(h(ProgressView,{brandName:"Sample",previous:undefined,study:{...study,stage,progress}}))
+ const page=new JSDOM(show("buyer_decision"))
+ const doc=page.window.document
+ const intro=doc.querySelector(".sp-facts>p")!
+ assert.match(intro.textContent!,/კომპლექტაცია.*მხოლოდ ფასი.*პირობებით/)
+ assert.ok(intro.nextElementSibling?.classList.contains("sp-offer"))
+ assert.deepEqual([...doc.querySelectorAll(".sp-price")].map(el=>el.textContent),
+   ["2\u00a0200\u00a0₾","1\u00a0250\u00a0000,50\u00a0₾","2200 GEL + delivery","from 2200 GEL","27 EUR"])
+ assert.equal(doc.querySelector(".sp-offer small")?.textContent,"example.org · 29.12.2026")
+ assert.equal(doc.querySelectorAll(".sp-offer strong").length,0)
+ assert.doesNotMatch(doc.body.textContent!,/Invalid Date|190/)
+ assert.match(doc.body.textContent!,/უკვე შევისწავლეთ.*გვერდი დახურო.*კვლევა გაგრძელდება/)
+ assert.doesNotMatch(show("specialists"),/უკვე შევისწავლეთ/)
+ page.window.close()
+})
 test("specialist summaries appear before the report and show prior evidence only for a matching channel",()=>{
  const view={token:"new",week:"2026-12-21",strategy:null,plan:null,posts:null,previousResearch:previous,study:{...study,status:"ready"},
    channelStudy:{key:"second",active:["facebook" as const,"instagram" as const],status:"ready" as const,reports:reports.map(r=>({...r,summary:"now "+r.channel,connected:r.channel!=="linkedin"}))}}

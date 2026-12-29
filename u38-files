@@ -1,0 +1,6 @@
+src/app/cabinet/research-studio.css
+src/app/cabinet/studio-path.tsx
+src/application/brand-discovery/advance.ts
+src/application/brand-discovery/buyer-coverage.ts
+tests/buyer-coverage.test.mts
+tests/studio-path.test.mts

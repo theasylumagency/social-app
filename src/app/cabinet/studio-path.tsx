@@ -172,13 +172,26 @@ export function IntakeView({intake,ctx,previous,enabled,disabled,start}:{
 const stageCopy:Record<string,[string,string]>={
  sources:["რას იგებს მყიდველი შენს ბრენდზე?","ვეცნობით შენს მიერ მითითებულ წყაროებს და ვამოწმებთ, რისი დადასტურება შეგვიძლია."],
  understanding:["როგორ უხსნი მყიდველს შენს შეთავაზებას?","ვარკვევთ, რისი არჩევა შეუძლია მომხმარებელს და რა ინფორმაციის დაზუსტება დასჭირდება."],
- market_review:["კიდევ რას განიხილავს მყიდველი?","ვადარებთ ადგილობრივ და საერთაშორისო შეთავაზებებს. ვამოწმებთ, რა შედის ფასში და რა პირობებს სთავაზობენ მყიდველს."],
+ market_review:["კიდევ რას განიხილავს მყიდველი?","ვსწავლობთ ადგილობრივ და საერთაშორისო შეთავაზებებს და მათ პირობებს."],
  specialists:["რას გვეუბნება შენი სოციალური გვერდები?","სამივე ქსელის სპეციალისტები აფასებენ ხელმისაწვდომ მონაცემებს. დანარჩენი არხებისთვის არკვევენ, რამდენად მნიშვნელოვანია ისინი შენი ბრენდისთვის."],
  audiences:["ვის სჭირდება შენი შეთავაზება?","ვარკვევთ, რა განსხვავებულ სიტუაციებში შეიძლება სჭირდებოდეს მყიდველს შენი დახმარება."],
- buyer_decision:["რა ეხმარება მყიდველს არჩევანში?","ვიკვლევთ, რომელ ვარიანტებს ადარებს მყიდველი და რა შეიძლება აფერხებდეს გადაწყვეტილების მიღებას."],
+ buyer_decision:["რა ეხმარება მყიდველს არჩევანში?","ვარკვევთ, რას ადარებს მყიდველი და რა უშლის ხელს გადაწყვეტილების მიღებაში."],
  profiles:["ვის რა უნდა ავუხსნათ?","თითოეული სავარაუდო აუდიტორიისთვის ვარჩევთ, რომელი ინფორმაციის მიწოდება იქნება ყველაზე სასარგებლო."],
  envelope:["რა დადასტურდა და რა დარჩა გასარკვევი?","ვაჯამებთ მიგნებებს და გამოვყოფთ კითხვებს, რომლებზეც პასუხი შენს გამოცდილებას მოითხოვს."],
  presentation:["რა გავიგეთ შენს ბრენდზე?","სტრატეგიული დირექტორი ამზადებს პრეზენტაციას. მასში სამივე არხის სპეციალისტის დასკვნებსაც ნახავ."],
+}
+const tbilisiDate=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Tbilisi",day:"2-digit",month:"2-digit",year:"numeric"})
+function captureDate(value?:string){
+ if(!value||!Number.isFinite(Date.parse(value)))return ""
+ const parts=tbilisiDate.formatToParts(new Date(value))
+ return " · "+["day","month","year"].map(field=>parts.find(part=>part.type===field)?.value).join(".")
+}
+function displayPrice(value:string){
+ // Localize only an isolated amount. A seller's wording may qualify a price.
+ const match=/^(\d{1,12})(?:\.(\d{1,4}))?\s+GEL$/.exec(value.trim())
+ if(!match)return value
+ const whole=match[1]!.replace(/\B(?=(\d{3})+(?!\d))/g,"\u00a0")
+ return whole+(match[2]?","+match[2]:"")+"\u00a0₾"
 }
 export function ProgressView({study,brandName,previous}:{study:Study;brandName:string;previous:History}){
  const p=study.progress
@@ -186,23 +199,27 @@ export function ProgressView({study,brandName,previous}:{study:Study;brandName:s
    ["კვლევის დავალება მიღებულია","გუნდი სამუშაოდ ემზადება. კვლევის ხელახლა დაწყება საჭირო არ არის."]:
    stageCopy[study.stage??""]??["კვლევა მიმდინარეობს","გუნდი შენს ბრენდს სწავლობს."]
  const preview=p?.preview
+ // Paid Studio persists channel assessments before it builds audience hypotheses.
+ const assessed=study.stage==="buyer_decision"&&p&&p.audiences>0
  return <div className="sp-progress">
-   <div aria-live="polite" aria-atomic="true"><Cover tag={brandName+" · კვლევა მიმდინარეობს"} title={title}><p>{sub}</p></Cover></div>
+   <div aria-live="polite" aria-atomic="true"><Cover tag={brandName+" · კვლევა მიმდინარეობს"} title={title}>
+     <p>{assessed&&"დაკავშირებული გვერდების ხელმისაწვდომი მონაცემები უკვე შევისწავლეთ. "}{sub}</p>
+   </Cover></div>
+   <p className="sp-muted">შეგიძლია გვერდი დახურო და მოგვიანებით დაბრუნდე. კვლევა გაგრძელდება.</p>
    {p&&!!(p.sources||p.comparisons||p.audiences)&&<div className="sp-numbers">
      {p.sources>0&&<div><b>{p.sources}</b>შენახული წყარო</div>}
-     {p.comparisons>0&&<div><b>{p.comparisons}</b>შესადარებელი შეთავაზება</div>}
+     {p.comparisons>0&&<div><b>{p.comparisons}</b>შეთავაზება</div>}
      {p.audiences>0&&<div><b>{p.audiences}</b>სავარაუდო აუდიტორია</div>}
    </div>}
    {preview&&!!preview.offers.length&&<section className="sp-facts">
-    <h3>რას ვადარებთ</h3>
+    <h3>რა შედის ფასში?</h3>
+    <p>მოდელები და კომპლექტაცია შეიძლება განსხვავდებოდეს. ამიტომ მხოლოდ ფასი საკმარისი არ არის. ვადარებთ, რას იღებს მყიდველი და რა პირობებით.</p>
     {preview.offers.map((row,i)=><div key={i} className="sp-offer">
-      <div><b>{row.name}</b><small>{row.source}{row.capturedAt&&" · "+new Date(row.capturedAt).toLocaleDateString("ka-GE",{timeZone:"Asia/Tbilisi"})}</small></div>
-      <p>{row.offer}</p>{row.price&&<strong>{row.price}</strong>}
+      <div><b>{row.name}</b><small>{row.source}{captureDate(row.capturedAt)}</small></div>
+      <p>{row.offer}</p>{row.price&&<span className="sp-price">{displayPrice(row.price)}</span>}
     </div>)}
-    <small>ფასები აღებულია კვლევის დროს ნანახი შეთავაზებებიდან. პირობები შეიძლება განსხვავდებოდეს.</small>
    </section>}
    {preview?.question&&<section className="sp-question"><small>კითხვა, რომელსაც ვიკვლევთ</small><h3>{preview.question}</h3></section>}
-   <p className="sp-muted">გვერდი ავტომატურად განახლდება. შეგიძლია დახურო და მოგვიანებით დაბრუნდე.</p>
    <Previous previous={previous}/>
  </div>
 }
