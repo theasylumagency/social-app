@@ -1,0 +1,8 @@
+#!/bin/bash
+# Closed beta email release. Run from a reviewed Git checkout.
+set -euo pipefail
+cd -- "$(dirname -- "$0")"
+if [[ "${1:-check}" == manifest ]]; then
+  exec python3 -I -B u34.py "$@"
+fi
+exec sudo python3 -I -B u34.py "$@"

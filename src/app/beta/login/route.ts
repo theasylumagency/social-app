@@ -1,8 +1,17 @@
+import { betaEmailRequest } from "../../../lib/auth/beta-email"
+import { getDatabasePool } from "../../_server/database"
+import { authOrigin } from "../../../lib/auth/environment"
+import { createEmailSender } from "../../../lib/auth/email"
 import { betaResponse, reviewSessions } from "../../_server/beta"
 import { metaOrigin } from "../../../infrastructure/meta/pilot"
 
 export const runtime="nodejs"
 export const dynamic="force-dynamic"
+// The two login purposes never share cookies, credentials or identity.
+function enrollment(request: Request) {
+  return betaEmailRequest(request,getDatabasePool(),authOrigin(),message=>createEmailSender()(message))
+}
+
 function login(error=false){
   return betaResponse(`<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -32,10 +41,12 @@ ${error?'<p role="alert">Sign-in failed. Check your review credentials and try a
 </main></body></html>`,error?401:200)
 }
 export async function GET(request:Request){
+  if(new URL(request.url).searchParams.has("enroll"))return enrollment(request)
   if(!reviewSessions.enabled())return betaResponse(null,404)
   return reviewSessions.authorized(request)?betaResponse(null,303,"/api/meta/review"):login()
 }
 export async function POST(request:Request){
+  if(new URL(request.url).searchParams.has("enroll"))return enrollment(request)
   if(!reviewSessions.enabled())return betaResponse(null,404)
   if(request.headers.get("origin")!==metaOrigin)return betaResponse(null,403)
   if(request.headers.get("content-type")?.split(";")[0]!=="application/x-www-form-urlencoded")return betaResponse(null,415)

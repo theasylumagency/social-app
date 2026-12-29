@@ -13,6 +13,7 @@ type Mode = "login" | "register" | "forgot" | "reset"
 type Props = {
   mode: Mode
   closedBeta?: boolean
+  emailInvite?: boolean
   inviteUntil?: number | null
   next?: string
   newUserNext?: string
@@ -36,7 +37,7 @@ function formError(code: string | undefined, closedBeta: boolean) {
   return authErrorMessage(code)
 }
 
-export function AuthForm({ mode, closedBeta = false, inviteUntil = null, next = "/", newUserNext = next, google = false, github = false, token, initialError }: Props) {
+export function AuthForm({ mode, emailInvite = false, closedBeta = false, inviteUntil = null, next = "/", newUserNext = next, google = false, github = false, token, initialError }: Props) {
   const destination = new URL(next, "https://app.unda.pro")
   const picked = ["/cabinet","/sandbox","/sandbox/start"].includes(destination.pathname) ? checkoutFields(destination.searchParams) : null
   const router = useRouter()
@@ -138,7 +139,7 @@ export function AuthForm({ mode, closedBeta = false, inviteUntil = null, next = 
       <span className="eyebrow">UNDA ანგარიში</span>
       <h2>{details.title}</h2>
       <p className="auth-intro">{closedBeta && mode === "login"
-        ? invited ? "თუ მოწვევა მიიღე, დარეგისტრირდი იმ Google ანგარიშით, რომელიც მოწვევაშია მითითებული." :
+        ? emailInvite ? "თუ მოწვევა მიიღე, რეგისტრაციისთვის გამოიყენე შენი ელფოსტა." : invited ? "თუ მოწვევა მიიღე, დარეგისტრირდი იმ Google ანგარიშით, რომელიც მოწვევაშია მითითებული." :
           "შესვლა მხოლოდ მოწვეულ მომხმარებლებს შეუძლიათ. რეგისტრაცია 15 იანვარს გაიხსნება."
         : research || (mode==="register"&&newUserNext==="/research")
         ? "შესვლის შემდეგ ბრენდის უფასო კვლევას გააგრძელებ. ნახავ, როგორ აფასებს გუნდი შენს შეთავაზებას და რა შეიძლება იყოს მნიშვნელოვანი მყიდველისთვის. ბარათი არ გჭირდება."
@@ -148,6 +149,9 @@ export function AuthForm({ mode, closedBeta = false, inviteUntil = null, next = 
       {error ? <p className="auth-message error" role="alert">{error}</p> : null}
       {success ? <p className="auth-message success" role="status">{success}</p> : null}
 
+      {closedBeta && emailInvite && mode==="login" && <p className="auth-switch">
+        <a href="/login?register=1">ელფოსტით რეგისტრაცია</a>
+      </p>}
       {isEntry && !success ? <>
         {invited && <div className="auth-providers">
           <button type="button" className="auth-provider" disabled={busy} onClick={() => social("google", true)}>
@@ -181,4 +185,79 @@ export function AuthForm({ mode, closedBeta = false, inviteUntil = null, next = 
         : mode === "login" ? <>ჯერ არ გაქვს ანგარიში? <Link href={`/register?next=${encodeURIComponent(next)}`}>რეგისტრაცია</Link></> : <>უკვე გაქვს ანგარიში? <Link href={`/login?next=${encodeURIComponent(mode === "register" && success ? newUserNext : next)}`}>შესვლა</Link></>}</p>
     </div>
   )
+}
+
+export function EmailRegistration({until, confirmed, invalid}: {
+  until:number|null; confirmed:boolean; invalid:boolean
+}) {
+  const [busy,setBusy]=useState(false)
+  const [error,setError]=useState(invalid ? "ბმული აღარ მოქმედებს. მოითხოვე ახალი წერილი." : "")
+  const [sent,setSent]=useState(false)
+  const [expired,setExpired]=useState(false)
+  const [done,setDone]=useState(false)
+  const [visible,setVisible]=useState(false)
+  const [address,setAddress]=useState("")
+  const started=useRef(false)
+  useEffect(()=>{
+    if(!until) return
+    const timer=setTimeout(()=>setExpired(true),Math.max(0,until*1000-Date.now()))
+    return ()=>clearTimeout(timer)
+  },[until])
+  if(done) return <>
+    <p className="auth-message success" role="status">ანგარიში შეიქმნა. შედი დადასტურებული ელფოსტითა და ახალი პაროლით.</p>
+    <AuthForm mode="login" closedBeta next="/research"/>
+  </>
+  if(!until||expired) return <div className="auth-card">
+    <h2>რეგისტრაცია დახურულია</h2>
+    <p className="auth-intro">თუ ანგარიში უკვე შექმენი, შეგიძლია შეხვიდე.</p>
+    <a className="auth-primary auth-button-link" href="/login">შესვლა</a>
+  </div>
+  const time = new Date(until*1000).toLocaleTimeString("en-GB",{timeZone:"Asia/Tbilisi",hour:"2-digit",minute:"2-digit"})
+  async function submit(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if(busy) return
+    const fields=new FormData(event.currentTarget)
+    const body=confirmed?{name:String(fields.get("name")||"").trim(),password:fields.get("password")}:{email:address.trim()}
+    if(confirmed && (body.name?.length??0)<2) {setError("მიუთითე შენი სახელი.");return}
+    if(!confirmed && !started.current) started.current=measure({name:"registration_start"})
+    setBusy(true)
+    setError("")
+    try {
+      const response=await fetch(confirmed?"/beta/login?enroll=finish":"/beta/login?enroll=start",{
+        method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body),redirect:"error",cache:"no-store"
+      })
+      if(response.ok && (await response.json()).ok===true) {
+        if(confirmed) setDone(true)
+        else setSent(true)
+      } else if(response.status===403) setError("მოწვევა ან ბმული აღარ მოქმედებს. გადაამოწმე ბოლო წერილი.")
+      else if(response.status===400) setError("გადაამოწმე შეყვანილი მონაცემები.")
+      else setError("მოთხოვნა ვერ შესრულდა. ცოტა ხანში სცადე ხელახლა.")
+    } catch {setError("სერვერს ვერ დავუკავშირდით. სცადე ხელახლა.")}
+    finally {setBusy(false)}
+  }
+  return <div className="auth-card" data-email-invite="active">
+    <span className="eyebrow">UNDA ანგარიში</span>
+    <h2>{confirmed?"დაასრულე რეგისტრაცია":sent?"შეამოწმე ელფოსტა":"რეგისტრაცია"}</h2>
+    <p className="auth-intro">{confirmed
+      ?"ელფოსტა დადასტურებულია. მიუთითე შენი სახელი და აირჩიე პაროლი."
+      :sent?"თუ ამ მისამართზე მოწვევა გაქვს, წერილში გახსენი ელფოსტის დადასტურების ბმული. შეამოწმე სპამის საქაღალდეც."
+      :"შეიყვანე მოწვევისთვის მითითებული ელფოსტა. დადასტურების შემდეგ აირჩევ პაროლს."}</p>
+    {error&&<p className="auth-message error" role="alert">{error}</p>}
+    {sent?<button className="auth-text-button" onClick={()=>setSent(false)}>მისამართის გადამოწმება ან ერთი წუთის შემდეგ ხელახლა გაგზავნა</button>:
+      <form className="auth-form" onSubmit={submit} aria-busy={busy}>
+        {confirmed?<>
+          <label htmlFor="name">შენი სახელი<input name="name" id="name" autoComplete="name" minLength={2} maxLength={80} required disabled={busy}/></label>
+          <label htmlFor="password">პაროლი<div className="auth-password">
+            <input type={visible?"text":"password"} name="password" id="password" autoComplete="new-password"
+              minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} required disabled={busy} aria-describedby="password-hint"/>
+            <button type="button" onClick={()=>setVisible(!visible)} aria-pressed={visible}>{visible?"დამალვა":"ჩვენება"}</button>
+          </div><small id="password-hint">სულ მცირე {PASSWORD_MIN_LENGTH} სიმბოლო.</small></label>
+        </>:<label htmlFor="email">ელფოსტა<input name="email" id="email" type="email" autoComplete="email" maxLength={254}
+          value={address} onChange={e=>setAddress(e.target.value)} required disabled={busy}/></label>}
+        <button className="auth-primary" type="submit" disabled={busy}>{busy?"მიმდინარეობს…":confirmed?"ანგარიშის შექმნა":"დადასტურების ბმულის მიღება"}</button>
+      </form>}
+    <p className="auth-intro"><small>რეგისტრაცია დაასრულე თბილისის დროით {time}-მდე.</small></p>
+    <Policies/>
+    <p className="auth-switch">უკვე გაქვს ანგარიში? <a href="/login">შესვლა</a></p>
+  </div>
 }

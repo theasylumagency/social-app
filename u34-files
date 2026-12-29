@@ -1,0 +1,6 @@
+src/app/(auth)/auth-form.tsx
+src/app/(auth)/login/page.tsx
+src/app/beta/login/route.ts
+src/lib/auth/beta-email.ts
+tests/beta-email.integration.test.mts
+tests/beta-email.test.mts
