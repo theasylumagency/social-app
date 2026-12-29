@@ -1,4 +1,5 @@
 import { requireChannelStudy, validWeeklyChannels, validChannelLease } from "./channel-study"
+import { presentOutline, type OutlineView } from "../../lib/brand/outline-document"
 import { editorialSummary } from "../../blueprints/social/weekly-planning/editorial"
 import { approveWeeklyVideos, videoOverview } from "./weekly-video-store"
 import { cadenceTotal } from "../../blueprints/social/weekly-planning/posts"
@@ -72,7 +73,7 @@ export async function readPlanningRun(pool: Pool, ownerId: string, id: string): 
   const r = await pool.query<Row>(`SELECT ${fields} FROM weekly_planning_runs r WHERE ${owned} AND r.id=$2`, [ownerId, id])
   return r.rows[0] ? fromRow(r.rows[0]) : null
 }
-export async function readPlanningView(pool: Pool, ownerId: string, brandId: string, week: string): Promise<PlanningView> {
+export async function readPlanningView(pool: Pool, ownerId: string, brandId: string, week: string): Promise<PlanningView & {studio?:OutlineView}> {
   const [r, approved, history, foundation, strategy] = await Promise.all([
     pool.query<Row>(`SELECT ${fields} FROM weekly_planning_runs r WHERE ${owned} AND r.brand_id=$2 AND r.week_start=$3::date AND r.status NOT IN ('superseded','changesRequested') ORDER BY r.version DESC LIMIT 1`, [ownerId, brandId, week]),
     pool.query<Row>(`SELECT ${fields} FROM weekly_planning_runs r WHERE ${owned} AND r.brand_id=$2 AND r.week_start=$3::date AND r.status='approved' LIMIT 1`, [ownerId, brandId, week]),
@@ -85,6 +86,8 @@ export async function readPlanningView(pool: Pool, ownerId: string, brandId: str
   const previousId = approved.rows[0]?.id
   const [approvedPosts, approvedAssets] = previousId && previousId !== run?.id ? await Promise.all([readWeeklyPosts(pool, ownerId, previousId), listPostAssets(pool, ownerId, previousId)]) : [null, []]
   const preparation = run && posts ? preparationView(run, posts.payload, assets) : []
+  // Project the editor's signed-off schedule before private drafts are stripped.
+  const studio=run && posts && studioBrand()===brandId && !freeGrant() ? presentOutline(run,posts,preparation) : null
   // A partly planned or reviewed week is not a client-facing result.
   for (const batch of [posts, approvedPosts]) {
     if (!batch) continue
@@ -95,7 +98,7 @@ export async function readPlanningView(pool: Pool, ownerId: string, brandId: str
     delete batch.payload.reviewProgress
   }
   const motion = run && await videoOverview(pool,ownerId,brandId,week)
-  return { ...(motion ? {motion} : {}), run, posts, assets, preparation, approvedPosts, approvedAssets, approved: approved.rows[0] ? fromRow(approved.rows[0]) : null, history: history.rows.map((r) => ({ id: r.id, version: r.version, status: r.status, updatedAt: r.updated_at.toISOString(), objective: r.objective })), basis: foundation, stale: !!run && (run.payload.socialStrategy?.id !== strategy.active?.id || !run.payload.socialStrategy || run.payload.basis.sessionId !== foundation?.sessionId || run.payload.basis.revision !== foundation.revision) }
+  return { ...(studio ? {studio} : {}), ...(motion ? {motion} : {}), run, posts, assets, preparation, approvedPosts, approvedAssets, approved: approved.rows[0] ? fromRow(approved.rows[0]) : null, history: history.rows.map((r) => ({ id: r.id, version: r.version, status: r.status, updatedAt: r.updated_at.toISOString(), objective: r.objective })), basis: foundation, stale: !!run && (run.payload.socialStrategy?.id !== strategy.active?.id || !run.payload.socialStrategy || run.payload.basis.sessionId !== foundation?.sessionId || run.payload.basis.revision !== foundation.revision) }
 }
 
 export type BeginPlanningInput = { id: string; brandId: string; week: string; priority: string; parentId?: string; parentVersion?: number; revisionNote?: string }

@@ -235,3 +235,14 @@
 .cab-rs .rs-thread .ud-notice{flex-basis:100%}
 .cab-rs .rs-thread .ud-notice [role=status]{font-size:13px;color:var(--muted);padding:0;background:none}
 .cab-rs .rs-thread .ud-inline button{min-height:44px;justify-content:center}
+
+/* Keep a deliberate step and its result in the same reading position. */
+.cab-rs .rs-follow:has(> [role=status]:only-child:empty) { display:none }
+.cab-rs :is(.rs-follow,[data-phase]) { scroll-margin-block-start:86px }
+.cab-rs .rs-outline-status { display:grid; gap:8px; padding:clamp(7px,2.2vw,20px); line-height:1.6 }
+.cab-rs .rs-outline-status span { color:var(--green); font-weight:580 }
+.cab-rs .rs-outline-status span::before { content:""; display:inline-block; margin-inline-end:.6em; width:.52em; height:.52em; border-radius:50%; background:currentColor }
+.cab-rs .rs-outline-status strong { font-size:clamp(18px,2.5vw,23px); line-height:1.45; text-wrap:balance }
+.cab-rs .rs-outline-status p, .cab-rs .rs-week-goal p { margin:0; max-width:70ch }
+.cab-rs .rs-week-goal { display:grid; gap:8px; padding:16px; background:var(--accent-soft); border-radius:12px }
+.cab-rs .rs-week-goal strong { color:var(--green) }

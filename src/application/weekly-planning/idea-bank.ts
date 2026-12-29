@@ -7,12 +7,14 @@ import { editorialWeek, reviewCalendarPost } from "../../blueprints/social/calen
 import { currentMourningDeclarations } from "../../blueprints/social/calendar/declarations.server"
 import type { PostsPayload, PostsReview } from "../../blueprints/social/weekly-planning/posts"
 
-export const CALENDAR_INSTRUCTIONS = `Default to silence about an occasion. Mention it only with a credible connection to BOTH the audience and the business. Congratulate only if the event permits a greeting and both connections are clear. Consider unrelated useful content or a pause. Assess simultaneous occasions separately. Never infer the audience’s religion or assume national relevance from an empty region list. Community commemorations are optional context only for a specifically relevant audience or region. The client decides whether to proceed. An international observance alone never restricts publication. Only public mourning imposes a date-wide review. On noDiscounts days, avoid any discount in captions, speech, media or overlays, including unrelated promotions. No acknowledgement overrides this prohibition. An indicative month is not an event date.`
+export const CALENDAR_INSTRUCTIONS = `Calendar entries are opportunities, not assignments. Independently consider what each occasion means to this audience and brand. A shared experience, timing or relationship can make a connection without a product pitch. Use a fitting idea, an ordinary post or a pause at your discretion. Mention an occasion only when it fits both the audience and the brand. A greeting is optional and allowed only when ifRelevant is congratulate. Assess simultaneous occasions separately. Never infer the audience’s religion or assume national relevance from an empty region list. Community commemorations are optional context only for a specifically relevant audience or region. The client decides whether to proceed. An international observance alone never restricts publication. Only public mourning imposes a date-wide review. On noDiscounts days, avoid any discount in captions, speech, media or overlays, including unrelated promotions. No acknowledgement overrides this prohibition. An indicative month is not an event date.`
 export function planningDays(week: string) {
   return editorialWeek(week, [], currentMourningDeclarations()).map(d => ({
     date: d.date, sensitive: d.sensitive, noDiscounts: d.noDiscounts,
-    events: d.events.map(e => ({ id: e.id, title: e.title, regions: e.regions, scope: e.scope, commercialFit: e.commercialFit,
-      default: e.mentionPolicy, ifRelevant: e.whenBrandAndAudienceFit, doNot: e.doNot })),
+    // Empty proposals carry a review fallback. It is not a recommendation for the authors.
+    events: d.events.map(e => ({ id: e.id, title: e.title, tone: e.tone, category: e.category,
+      regions: e.regions, scope: e.scope, commercialFit: e.commercialFit,
+      ifRelevant: e.whenBrandAndAudienceFit, doNot: e.doNot })),
   }))
 }
 export type { IdeaQueue } from "../../blueprints/social/ideas"

@@ -49,5 +49,5 @@ export type StudioSnapshot = {
     clarification?: { statement:string; receivedAt:string; previous:StrategyExcerpt & {revision:number} }
   }
   plan: null | { id: string; version: number; status: string; objective: string; directions: string[]; error: string | null }
-  posts: null | { approved?:boolean;decisions?:string[];held?: HeldDrafts; status: string; error: string | null; items: {title:string; channel:string; date:string; copy:string; visual:string}[]; tasks:string[]; notes:string[] }
+  posts: null | { presentation?:import("./outline-document").OutlineDocument; progress?:import("./outline-document").WorkProgress; approved?:boolean;decisions?:string[];held?: HeldDrafts; status: string; error: string | null; items: {title:string; channel:string; date:string; copy:string; visual:string}[]; tasks:string[]; notes:string[] }
 }

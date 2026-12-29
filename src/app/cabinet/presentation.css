@@ -1,3 +1,5 @@
+@import './outline-presentation.css';
+
 /* UNDA Presentation Studio. Respond to the report column, including a narrow
    split view inside a wide cabinet. All prose and citations can wrap. */
 .ps-studio {

@@ -164,7 +164,9 @@ function present(state: State): StudioSnapshot {
     ?undoKind(state):null
   const plan = run?.payload.plan
   const paused=!!posts?.payload.studioPause
-  const outline = posts && (posts.status === "ready" || paused) ? posts.payload.outline : null
+  // Keep evidence, the team's private production checklist and contingencies
+  // on the server. The outline is an owner review, not a publication request.
+  const outline = posts?.status === "ready" && !paused ? posts.payload.outline : null
   const notes: string[] = []
   const items = outline?.posts.flatMap((post, index) => {
     const advice = post.consideration
@@ -175,7 +177,6 @@ function present(state: State): StudioSnapshot {
         advice.series?.next, advice.series?.continueWhen, advice.series?.closeWhen].filter(Boolean).join(" · "))
     }
     const date = new Date(Date.parse(week + "T00:00:00Z") + post.dayOffset * 86400000).toISOString().slice(0,10)
-    if(paused)return post.channels.map(({channel})=>({channel,date,title:post.title,copy:post.why,visual:post.visual.description}))
     return (posts?.payload.copies["p"+(index+1)]?.variants ?? []).map(v => ({
       channel:v.channel, date, title:post.title, copy:[v.caption, ...v.frames.map(f => f.heading+"\n"+f.body),
         v.script, ...v.onScreenText].filter(Boolean).join("\n\n"), visual:post.visual.description,
@@ -222,9 +223,10 @@ function present(state: State): StudioSnapshot {
       directions:plan?.contentDirections.map(d=>d.direction) ?? [],
       error:planning.stale && study?.status==="confirmed" && strategy?.status==="approved" ? "ამ გეგმის საფუძველი შეიცვალა. შეამოწმეთ სტრატეგია." :
         run.status === "failed" ? unavailable : null },
-    posts:posts ? { status:paused?"review":posts.status, approved:!!posts.approvedAt,
-      decisions:posts.payload.editorialDecisions??[], ...(held ? {held} : {}), items, tasks:(planning.preparation ?? []).filter(t=>!t.answer)
-      .map(t=>[t.deadline,t.action,t.fallback].filter(Boolean).join(" · ")), notes,
+    posts:posts ? { ...planning.studio, status:paused?"review":posts.status, approved:!!posts.approvedAt,
+      decisions:outline ? posts.payload.editorialDecisions??[] : [], ...(held ? {held} : {}), items,
+      tasks:outline ? [...new Set((planning.preparation ?? []).filter(t=>!t.answer)
+        .map(t=>[t.deadline,t.action].filter(Boolean).join(" · ")))] : [], notes,
       error:posts.status === "failed" ? unavailable : null } : null,
   }
 }

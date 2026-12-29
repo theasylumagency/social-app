@@ -211,9 +211,10 @@ test("cabinet research is opt-in, versioned, separated by brand, and ends at rev
   conflict = false
   await click(".cab-tool")
   check("read")
-  view.posts = { status: "running", items: [], tasks: [], notes: [], error: null }
+  view.posts = { status: "running", progress:{phase:"outline", stage:"გუნდი ადგენს განრიგს",detail:"შერჩეულია იდეები."}, items: [], tasks: [], notes: [], error: null }
   await submit()
   check("posts", "s6")
+  assert.match(doc.querySelector("[role=status]")!.textContent,/გუნდი ადგენს განრიგს.*შერჩეულია იდეები/)
   assert.equal(timers.size, 1)
   await toggle()
   assert.equal(timers.size, 0)

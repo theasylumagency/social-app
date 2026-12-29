@@ -1,0 +1,60 @@
+/* The outline uses Presentation Studio's cover and evidence typography.
+   The schedule adapts to its reading column, including the split cabinet. */
+.ps-studio.op-studio { margin-block: 4px 9px }
+.ps-studio.op-studio .ps-cover { padding: clamp(18px,3cqi,32px) }
+.ps-studio.op-studio .ps-byline { margin-bottom: 15px }
+.ps-studio.op-studio .ps-cover h3 { margin-block: 6px 9px; font-size: clamp(21px,3.3cqi,32px) }
+.ps-studio.op-studio .ps-lead { color: var(--ink); font-size: clamp(15px,2cqi,17px); line-height: 1.65 }
+.op-studio .op-counts, .op-studio .op-meta, .op-studio .op-shared {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px;
+  color: var(--muted); font-size: 14px; line-height: 1.5;
+}
+.op-studio .op-counts { margin-top: 16px; gap: 7px 22px }
+.op-studio .op-counts span { display: flex; align-items: center; gap: 8px }
+.op-studio .op-counts strong { color: var(--ink); font-variant-numeric: tabular-nums }
+.op-studio .op-calendar { margin-block: 6px 0 }
+.op-studio .op-day {
+  display: grid; align-items: start; grid-template-columns: minmax(0,1fr);
+  gap: 8px 22px; padding-block: clamp(18px,3cqi,29px); border-bottom: 1px solid var(--line);
+}
+.op-studio .op-day time { color: var(--ink); font-size: 16px; font-weight: 610; font-variant-numeric: tabular-nums }
+.op-studio .op-slots { display: grid; align-items: start; grid-template-columns: minmax(0,1fr); gap: 22px 30px }
+.op-studio .op-post {
+  display: grid; grid-template-columns: minmax(0,1fr); gap: 8px;
+  padding: 0; min-width: 0; overflow-wrap: anywhere; font-size: 15px; line-height: 1.65;
+}
+.op-studio .op-post + .op-post { border-top: 0; margin-top: 0 }
+.op-studio .op-meta { gap: 5px 11px; font-size: 14px }
+.op-studio .op-meta strong { color: var(--green) }
+.op-studio .op-meta span { padding-inline-start: 11px; border-inline-start: 1px solid var(--line) }
+.op-studio .op-post h4 { color: var(--ink); font-size: clamp(17px,2.1cqi,20px); line-height: 1.5 }
+.op-studio .op-post > p { color: var(--muted) }
+.op-studio .op-shared { flex-wrap: nowrap; gap: 7px; color: var(--green) }
+.op-studio .op-shared svg { flex-shrink: 0 }
+.op-studio .op-need { padding: 10px 15px; border-inline-start: 2px solid var(--gold); background: var(--tint); font-size: 14px }
+.op-studio .op-need strong { color: var(--gold) }
+.op-studio > .op-need { margin-top: 16px }
+.op-studio .op-detail summary { font-size: 14px; min-height: 38px; width: fit-content }
+.op-studio .ps-rows { margin-top: 0; white-space: pre-line }
+.op-studio .ps-rows > div { min-width: 0; padding-top: 9px }
+.op-studio .ps-rows p + p, .op-studio .op-need p + p { margin-top: 7px }
+.op-studio .op-decisions { padding-block: 9px; border-bottom: 1px solid var(--line) }
+.op-studio .op-decisions .ps-rows { padding-bottom: 14px }
+.ps-studio.op-studio p.op-notice { font-size: 14px; line-height: 1.6; color: var(--muted); margin-top: 16px }
+@container presentation (min-width: 670px) {
+  .op-studio .op-slots { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .op-studio .op-post:only-child { grid-column: 1 / -1; max-width: 72ch }
+}
+@container presentation (min-width: 870px) {
+  .op-studio .op-day { grid-template-columns: 142px minmax(0,1fr) }
+  .op-studio .op-day time { line-height: 1.35 }
+}
+@media print {
+  .op-studio .op-day, .op-studio .op-slots, .op-studio .op-post { display: block }
+  .op-studio .op-day time { display: block; break-after: avoid }
+  .op-studio .op-post { margin-block: 12px; break-inside: avoid }
+  .op-studio .op-meta, .op-studio .op-need { break-inside: avoid }
+  .op-studio details > summary::after { display: none }
+  .op-studio .op-detail > summary { display: none }
+  .op-studio .ps-rows { display: block }
+}

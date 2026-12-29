@@ -74,15 +74,23 @@ function Block({ block, index, order }: { block: PresentationBlock; index: Sourc
   </section>
 }
 
-/** Pure rendering. Viewing the study, opening evidence and printing never start a model or a publication job. */
-export function Presentation({ document: doc }: { document: PresentationDocument }) {
-  const index = new Map(doc.sources.map(s => [s.key, s]))
-  return <div className="ps-studio" lang="ka">
+export function PresentationCover({byline, children}: {byline: string; children: React.ReactNode}) {
+  return (
     <div className="ps-cover">
       <svg className="ps-waves" aria-hidden="true" viewBox="0 0 350 200" fill="none" preserveAspectRatio="xMaxYMin meet">
         {Array.from({ length: 18 }, (_, i) => <path key={i} d={`M-4 ${30 + i * 6} C110 ${-32 + i * 7},135 ${216 - i * 5},221 ${99 - i * 4} S341 ${9 + i * 6},399 ${20 + i * 8}`} stroke="currentColor" strokeWidth="1.1"/>)}
       </svg>
-      <div className="ps-byline"><span>UNDA</span>{doc.origin === "director" ? "სტრატეგიული დირექტორი" : "კვლევის გუნდი"}</div>
+      <div className="ps-byline"><span>UNDA</span>{byline}</div>
+      {children}
+    </div>
+  )
+}
+
+/** Pure rendering. Viewing the study, opening evidence and printing never start a model or a publication job. */
+export function Presentation({ document: doc }: { document: PresentationDocument }) {
+  const index = new Map(doc.sources.map(s => [s.key, s]))
+  return <div className="ps-studio" lang="ka">
+    <PresentationCover byline={doc.origin === "director" ? "სტრატეგიული დირექტორი" : "კვლევის გუნდი"}>
       <div className="ps-meta">
         <span>{doc.brand}</span><DateStamp value={doc.createdAt}/><span>ვერსია {doc.revision}</span>
       </div>
@@ -90,7 +98,7 @@ export function Presentation({ document: doc }: { document: PresentationDocument
       <Basis value={doc.basis}/>
       <p className="ps-lead">{doc.lead}</p>
       <Evidence index={index} refs={doc.refs} />
-    </div>
+    </PresentationCover>
     {doc.origin === "research" && <p className="ps-notice">დირექტორის პრეზენტაციის მომზადება ვერ მოხერხდა. აქ შეგიძლიათ გაეცნოთ გუნდის კვლევის შედეგებს.</p>}
     {doc.blocks.map((b, i) => <Block block={b} index={index} order={i + 1} key={i}/>)}
   </div>

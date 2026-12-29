@@ -19,7 +19,7 @@ export const CHANNEL_PLAN_SCHEMA: JsonSchema = {
     channels: { type: "array", minItems: POST_CHANNELS.length, maxItems: POST_CHANNELS.length, items: {
       type: "object", additionalProperties: false, required: ["channel", "count", "role", "reason", "omissionReason"], properties: {
         channel: { type: "string", enum: POST_CHANNELS }, count: { type: "integer", minimum: 0 },
-        role: text, reason: text, omissionReason: { ...text, type: ["string", "null"] },
+        role: text, reason: { ...text, maxLength:2400 }, omissionReason: { ...text, maxLength:2400, type: ["string", "null"] },
       },
     } },
   },

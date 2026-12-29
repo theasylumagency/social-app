@@ -6,7 +6,7 @@ import { compileCreativeInput } from "../../blueprints/social/creative/context"
 import { PURPOSES, type Assignment, type TeamWork } from "../../blueprints/social/creative/team"
 import { POST_CHANNELS, validateChannelPlan } from "../../blueprints/social/weekly-planning/channel-plan"
 import { CHANNEL_DECISION, DIRECTOR_DISCUSSION, DIRECTOR_IDEAS, EDITOR_BRIEF, EDITOR_CONFIRM, EDITOR_COORDINATE,
-  type ChannelDecision, type EditorialWeek, type Placement } from "../../blueprints/social/weekly-planning/editorial"
+  type ChannelDecision, type EditorialWeek, type Placement, type SourceOffer, type ByChannel, VISUAL_OPTIONS } from "../../blueprints/social/weekly-planning/editorial"
 import type { PlanningRun } from "../../blueprints/social/weekly-planning/model"
 import { countPostChannels, type PostChannel, type PostFormat, type PostsPayload } from "../../blueprints/social/weekly-planning/posts"
 import { isVideoFormat } from "../../blueprints/social/weekly-planning/production"
@@ -46,19 +46,90 @@ function selectedAudience(run:PlanningRun, channel?:PostChannel) {
   return { assigned:brief?.byChannel.find(c=>c.channel===channel)?.audience ?? brief?.audience, picked }
 }
 
-function channelSchema(run:PlanningRun, work:EditorialWeek, channel:PostChannel) {
+// Source keys refer only to first proposals in this brand's frozen batch.
+// A suggestion is an invitation, independent of cross-posting or media rights.
+function sourceCandidates(work:EditorialWeek) {
+  return work.active.flatMap(channel=>(work.first[channel]?.posts ?? []).flatMap((p,i)=>p.format==="text"?[]:[
+    {id:channel+"-"+(i+1),channel,format:p.format,concept:p.concept,ideaKey:p.ideaKey,producer:p.producer}
+  ]))
+}
+type Candidate=ReturnType<typeof sourceCandidates>[number]
+type Coordination=ByChannel<{mandatory:string|null;suggestion:null|{note:string|null;sources:{id:string;description:string}[]}}>
+function coordinate(work:EditorialWeek,decision:Coordination,sources:Candidate[]) {
+  const offers:SourceOffer[]=[]
+  const assignments:NonNullable<EditorialWeek["assignment"]>={}
+  const byId=new Map(sources.map(s=>[s.id,s]))
+  const sameIdea=(a:Candidate,b:Candidate)=>!!a.ideaKey && a.ideaKey===b.ideaKey && a.producer===b.producer
+  function invite(source:Candidate,channel:PostChannel,description:string) {
+    // Two reciprocal suggestions for the same material should not force
+    // specialists to guess which of two invitations the other will choose.
+    if (offers.some(o=>o.channels.includes(source.channel) && o.channels.includes(channel)
+        && byId.get(o.id)?.channel===channel && sameIdea(source,byId.get(o.id)!))) return
+    const motion=isVideoFormat(source.format)
+    const offer=offers.find(item=>item.id===source.id)
+    if (offer) {
+      if (!offer.channels.includes(channel)) offer.channels.push(channel)
+    } else offers.push({id:source.id,description,motion,channels:[source.channel,channel]})
+  }
+  for (const channel of work.active) {
+    const {mandatory,suggestion}=decision[channel]!
+    assignments[channel]={mandatory,suggestion:suggestion?.note ?? null}
+    for (const item of suggestion?.sources ?? []) invite(byId.get(item.id)!,channel,item.description)
+  }
+  // A common idea with matching production roles, or a Meta reel, merits
+  // the option of one source even when the editor left no free-form note.
+  for (const source of sources) {
+    for (const other of work.active) {
+      if (other===source.channel) continue
+      const reel=source.format==="reel" && source.channel!=="linkedin" && other!=="linkedin"
+      const same=(candidate:Candidate)=>sameIdea(source,candidate)
+      if (!reel && !sources.some(c=>c.channel===other && same(c))) continue
+      if (offers.some(o=>o.channels.includes(other) && o.channels.includes(source.channel) &&
+        (o.id===source.id || same(byId.get(o.id)!)))) continue
+      invite(source,other,source.concept)
+    }
+  }
+  work.assignment=assignments
+  work.sourceOffers=offers
+}
+
+function choices(work:EditorialWeek,channel:PostChannel) {
+  return (work.sourceOffers ?? []).filter(s=>s.channels.includes(channel))
+}
+
+// Freeze each channel's choice before reconciling. A one-sided opt-in
+// cannot reach a production brief or be counted as a shared source.
+function agreedSources(work:EditorialWeek) {
+  return (work.sourceOffers ?? []).flatMap(offer=>{
+    const channels=offer.channels.filter(c=>work.replies[c]?.posts.some(p=>p.share===offer.id &&
+      p.format!=="text" && isVideoFormat(p.format)===offer.motion))
+    return new Set(channels).size>1 ? [{...offer,channels}] : []
+  })
+}
+function completeReason(...values:(string|null)[]) {
+  return values.some(s=>s && s.trim().length>=500 && !/[.!?…]["“”»)]?$/u.test(s.trim()))
+    ? ["Finish the interrupted thought in complete sentences. Shorten the explanation while preserving the decision."] : []
+}
+function privateSourceKeys(value:unknown) {
+  return /\b(?:facebook|instagram|linkedin)-\d+\b/i.test(JSON.stringify(value)) ?
+    ["Use a plain-language description instead of internal source IDs in client-facing prose."] : []
+}
+const mediaPrompt=(paused:boolean)=>paused?"This week video is unavailable.":VISUAL_OPTIONS
+
+function channelSchema(run:PlanningRun, work:EditorialWeek, channel:PostChannel, studio:boolean) {
   const formats=editorialFormats(channel,work.videoPaused,!!run.payload.production?.instagramVideoStory)
   const ideas=keyed(work.ideas)
-  return obj({role:str(),reason:str(),posts:{type:"array",minItems:0,items:obj({
-    concept:str(1600,12),format:choice(formats),date:choice(days(run).map(d=>d.date)),
+  const offered=choices(work,channel)
+  return obj({role:str(),reason:str(2400),posts:{type:"array",minItems:0,items:obj({
+    ...(studio?{visualPreview:optional(420)}:{}),concept:str(1600,12),format:choice(formats),date:choice(days(run).map(d=>d.date)),
     directionKey:choice(run.payload.directions.map((_,i)=>"d"+(i+1))),purpose:choice(PURPOSES),
     reaction:str(280,4),signal:str(280,4),producer:choice(["none","photographer","illustrator","both","video"]),
-    ideaKey:{type:["string","null"],enum:[...ideas.map(i=>i.ideaKey),null]},share:optional(360),
+    ideaKey:{type:["string","null"],enum:[...ideas.map(i=>i.ideaKey),null]},share:offered.length?{type:["string","null"],enum:[...offered.map(o=>o.id),null]}:optional(120),
   })}})
 }
 
 export function validateChannelDecision(plan:ChannelDecision, count:number|null) {
-  const errors:string[]=[]
+  const errors=completeReason(plan.reason)
   if (count!==null && plan.posts.length!==count) errors.push("Respect explicit placement count.")
   for (const p of plan.posts) {
     if (isVideoFormat(p.format)!==(p.producer==="video") || (p.format==="text")!==(p.producer==="none"))
@@ -94,6 +165,7 @@ function commission(run:PlanningRun,payload:PostsPayload,work:EditorialWeek) {
   const assignments:Record<string,Assignment>={}
   const selected:Record<string,Placement>={}
   const used=new Set<string>()
+  const shared=agreedSources(work)
   for (const channel of work.active) {
     for (const placement of (work.replies[channel] ?? work.first[channel])!.posts) {
       const key="c"+(team.slots.length+1)
@@ -101,7 +173,8 @@ function commission(run:PlanningRun,payload:PostsPayload,work:EditorialWeek) {
       const {directionKey,purpose,reaction,signal,concept,ideaKey}=placement
       assignments[key]={subject:"brand",directionKey,purpose,reaction,signal}
       team.records["director:"+key]={concept,followUp:null}
-      selected[key]=placement
+      const source=shared.find(s=>s.id===placement.share && s.channels.includes(channel) && s.motion===isVideoFormat(placement.format) && placement.format!=="text")
+      selected[key]={...placement,share:source?.description ?? null,...(source?{sourceId:source.id}:{})}
       if (ideaKey) used.add(ideaKey)
     }
   }
@@ -128,13 +201,15 @@ export async function advanceEditorial(run:PlanningRun,payload:PostsPayload,mode
     evidence:p.basis.payload.evidence.map(e=>({source:e.sourceKey,statement:e.statement})),
     visualRoles:["photographer","illustrator","both","video team"]}
   const common={...background,audience:selectedAudience(run)}
+  const studio=!!payload.studioReview
+  const creativeContext="\n"+mediaPrompt(videoPaused)+"\n"+CALENDAR_INSTRUCTIONS
   const clientNotes=[p.priority,p.revisionNote].filter(Boolean)
   const requested=Object.fromEntries(active.map(c=>[c,p.cadence ? p.cadence[c] ?? 0 : null]))
   const editor={...common,active,requested,clientNotes,operatingRules:payload.operatingRules ?? p.operatingRules ?? []}
   const protect=(v:unknown)=>privateNoteIssues(v,clientNotes)
   if (!work) {
     const briefs=await checked<EditorialWeek["briefs"]>(model("editor"),{
-      step:"weekly_editor_brief",version:"editor-brief-v1",prompt:EDITOR_BRIEF,
+      step:"weekly_editor_brief",version:"editor-brief-v2",prompt:EDITOR_BRIEF+"\n"+CALENDAR_INSTRUCTIONS,
       input:{...editor,priorPlans:recentEditorialWork(p,run.week),results:p.evidence?.filter(e=>e.availability==="available") ?? []},
       schema:obj({creative:str(1200),channels:byChannel(active,str(1200))}),validate:protect})
     payload.editorial={active,videoPaused,briefs,first:{},replies:{}}
@@ -142,7 +217,7 @@ export async function advanceEditorial(run:PlanningRun,payload:PostsPayload,mode
   }
   if (!work.ideas) {
     const result=await checked<{ideas:NonNullable<EditorialWeek["ideas"]>}>(model("director"),{
-      step:"creative_director",version:"director-pool-v1",prompt:DIRECTOR_IDEAS+"\n"+CALENDAR_INSTRUCTIONS,
+      step:"creative_director",version:"director-pool-v2",prompt:DIRECTOR_IDEAS+creativeContext,
       input:{...common,active,brief:work.briefs.creative,unusedIdeas:await readBank()},
       schema:obj({ideas:{type:"array",minItems:1,items:obj({title:str(180),concept:str(1400),condition:optional()})}})})
     work.ideas=result.ideas
@@ -150,39 +225,71 @@ export async function advanceEditorial(run:PlanningRun,payload:PostsPayload,mode
   }
   const first=active.find(c=>!work.first[c])
   const reply=work.assignment && active.find(c=>!work.replies[c] &&
-    (work.opinion?.[c] || work.assignment?.[c]?.mandatory || work.assignment?.[c]?.suggestion))
+    (work.opinion?.[c] || work.assignment?.[c]?.mandatory || work.assignment?.[c]?.suggestion || choices(work,c).length))
   const channel=first ?? reply
   if (channel) {
     const ask=requested[channel] ?? null
+    const offered=reply ? choices(work,channel) : []
     const choice=await checked<ChannelDecision>(model("author"),{
-      step:"channel_"+channel+(first?"_first":"_reply"),version:"channel-author-v1",prompt:CHANNEL_DECISION+"\n"+CALENDAR_INSTRUCTIONS,
+      step:"channel_"+channel+(first?"_first":"_reply"),version:"channel-author-v2",prompt:CHANNEL_DECISION+creativeContext+
+        (studio?"\nIn visualPreview give the client one short complete Georgian sentence describing exactly what the audience will see. Omit production instructions, names of production roles and approval procedures. Use null only for a text-only post.":""),
       input:{...background,channel,audience:selectedAudience(run,channel),brief:work.briefs.channels[channel],
         formats:editorialFormats(channel,videoPaused,!!p.production?.instagramVideoStory),requestedCount:ask,
-        ideas:keyed(work.ideas),...(reply?{original:work.first[channel],peer:work.opinion?.[channel],editor:work.assignment?.[channel]}:{})},
-      schema:channelSchema(run,work,channel),validate:v=>validateChannelDecision(v as ChannelDecision,ask)})
+        ideas:keyed(work.ideas),...(reply?{offeredSources:offered,original:work.first[channel],peer:work.opinion?.[channel],editor:work.assignment?.[channel]}:{})},
+      schema:channelSchema(run,work,channel,studio),validate:v=>{
+        const plan=v as ChannelDecision
+        const issues=[...validateChannelDecision(plan,ask),...protect(plan),...privateSourceKeys([plan.reason,...plan.posts.map(p=>p.visualPreview)])]
+        for (const post of plan.posts) {
+          if (post.share!==null && (post.format==="text" || !offered.some(s=>s.id===post.share && s.motion===isVideoFormat(post.format))))
+            issues.push("Use null for independent production or the exact id of a compatible offeredSource. Only a video may use motion sources.")
+          if (studio && ((post.format==="text")!==!post.visualPreview ||
+              post.visualPreview && post.visualPreview.length>=400 && !/[.!?…]["“”»)]?$/u.test(post.visualPreview.trim())))
+            issues.push("For visual posts, give one complete Georgian sentence in visualPreview. For text posts use null.")
+        }
+        return issues
+      }})
     if (first) work.first[channel]=choice
     else work.replies[channel]=choice
     return
   }
   if (!work.opinion) {
     work.opinion=await checked(model("director"),{
-      step:"director_discussion",version:"peer-v1",prompt:DIRECTOR_DISCUSSION,
+      step:"director_discussion",version:"peer-v2",prompt:DIRECTOR_DISCUSSION+creativeContext,
       input:{...common,brief:work.briefs.creative,ideas:keyed(work.ideas),firstPlans:work.first},
       schema:byChannel(active,optional(850))})
     return
   }
   if (!work.assignment) {
-    work.assignment=await checked(model("editor"),{
-      step:"weekly_editor_coordinate",version:"coordination-v1",prompt:EDITOR_COORDINATE,
-      input:{...editor,briefs:work.briefs,firstPlans:work.first,priorPlans:recentEditorialWork(p,run.week)},
-      schema:byChannel(active,obj({mandatory:optional(900),suggestion:optional(900)})),validate:protect})
+    const availableSources=sourceCandidates(work)
+    const sourceIds=availableSources.map(s=>s.id)
+    const suggestion={...obj({note:optional(900),sources:{type:"array",minItems:0,items:obj({
+      id:sourceIds.length ? choice(sourceIds) : str(80),description:str(520),
+    })}}),type:["object","null"]}
+    const decision=await checked<Coordination>(model("editor"),{
+      step:"weekly_editor_coordinate",version:"coordination-v2",prompt:EDITOR_COORDINATE+"\n"+CALENDAR_INSTRUCTIONS,
+      input:{...editor,briefs:work.briefs,firstPlans:work.first,availableSources,priorPlans:recentEditorialWork(p,run.week)},
+      schema:byChannel(active,obj({mandatory:optional(900),suggestion})),validate:v=>{
+        const issues=protect(v)
+        for (const channel of active) for (const source of (v as Coordination)[channel]?.suggestion?.sources ?? []) {
+          if (!availableSources.some(c=>c.id===source.id && c.channel!==channel))
+            issues.push("Offer an available source to a DIFFERENT channel by its exact id. Use an empty sources list for a note only.")
+        }
+        return issues
+      }})
+    coordinate(work,decision,availableSources)
     return
   }
   if (work.confirmation) throw Error("Editorial decisions already confirmed")
+  const shared=agreedSources(work)
   work.confirmation=await checked(model("editor"),{
-    step:"weekly_editor_confirm",version:"editor-confirm-v1",prompt:EDITOR_CONFIRM,
-    input:{...editor,firstPlans:work.first,assignments:work.assignment,finalPlans:current(work)},
-    schema:obj({result:str(650),comparison:str(650),unresolved:optional()}),validate:protect})
+    step:"weekly_editor_confirm",version:"editor-confirm-v2",prompt:EDITOR_CONFIRM+"\n"+CALENDAR_INSTRUCTIONS,
+    input:{...editor,firstPlans:work.first,assignments:work.assignment,finalPlans:current(work),
+      productionCoordination:{proposed:work.sourceOffers?.length ?? 0,agreed:shared.length,shared}},
+    schema:obj({...(studio?{lead:str(700)}:{}),result:str(1900),comparison:str(1900),unresolved:optional(1600)}),
+    validate:v=>{
+      const {lead,result,comparison,unresolved}=v as NonNullable<EditorialWeek["confirmation"]>
+      return [...protect(v),...privateSourceKeys(v),...completeReason(lead ?? null,result,comparison,unresolved)]
+    }})
   commission(run,payload,work)
 }
 
@@ -196,9 +303,9 @@ export async function advanceScreenplay(run:PlanningRun,payload:PostsPayload,rea
   const post=payload.outline.posts[index]!, key="p"+(index+1)
   const task=desk.selections?.[post.creativeDirectionKey ?? ""]
   const commissioned=await checked<NonNullable<EditorialWeek["scripts"]>[string]>(reason,{
-    step:"video_script_"+key,version:"video-team-v1",
-    prompt:`You are the screenwriter and director collaborating with this channel author. Choose a technique for the scene: approved footage, new shooting, generated video, motion graphics, editing or a combination. Preserve what the viewer should discover. Give a concrete shoot or production treatment, no invented files, promises or proof. Request genuine evidence for a real demonstration. A fictional scene may be generated when appropriate. Each Omni generation requires one to three approved reference images, does not require a predetermined visual style and is one 10-second portrait clip. If material is missing, name the prerequisite. Write only actual spoken words in script and exact overlays in onScreenText. Both may be empty. No caption. Honor the specified content language. Do not authorize production or publication.`,
-    input:{contentLanguage:run.payload.basis.payload.input.language,channel:post.channels[0]?.channel,goal:run.payload.objective?.objective,
+    step:"video_script_"+key,version:"video-team-v2",
+    prompt:`You are the screenwriter and director collaborating with this channel author. Treat the channel brief as the intended idea, not as a constraint on your technique. Choose a technique for the scene: approved footage, new shooting, generated video, motion graphics, editing or a combination. Preserve what the viewer should discover. Give a concrete shoot or production treatment, no invented files, promises or proof. Request genuine evidence for a real demonstration. A fictional scene may be generated when appropriate. Each Omni generation requires one to three approved reference images, does not require a predetermined visual style and is one 10-second portrait clip. If material is missing, name the prerequisite. Write only actual spoken words in script and exact overlays in onScreenText. Both may be empty. No caption. Honor the specified content language. Do not authorize production or publication.`,
+    input:{aiVideoAvailable:run.payload.production?.aiVideo===true,contentLanguage:run.payload.basis.payload.input.language,channel:post.channels[0]?.channel,goal:run.payload.objective?.objective,
       brief:post.brief,format:post.format,commissionedVisual:post.visual,sharedSource:task?.share ?? null},
     schema:obj({script:str(1800,0),onScreenText:{type:"array",items:str(180),minItems:0,maxItems:6},treatment:str(800)})})
   desk.scripts ??= {}
