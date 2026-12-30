@@ -33,3 +33,17 @@ test("private replay never accepts a different viewer, expired link, revoked pro
   assert.match(response.headers.get("content-security-policy")!,/default-src 'none'/)
   assert.match(response.headers.get("cache-control")!,/no-store/)
 })
+
+test("the cabinet report alias uses the same authenticated, fixed-file GET and fails closed if unavailable",async()=>{
+  const {readFile}=await import("node:fs/promises")
+  const route=await readFile(new URL("../src/app/cabinet/brand/route.ts",import.meta.url),"utf8")
+  assert.match(route,/import \{GET as weeklyExperiment\} from "\.\.\/experiment\/route"/)
+  assert.match(route,/if\(params\.get\("weeklyExperiment"\)==="1" && params\.size===1\)return weeklyExperiment\(\)/)
+  const db=()=>{throw Error("No database lookup before a valid result")}
+  for(const read of [async()=>"{}",async()=>"{",async()=>{throw Error("No report")}]){
+    const result=await replayResponse("viewer",db,read)
+    assert.equal(result.status,404)
+    assert.equal(await result.text(),"")
+    assert.match(result.headers.get("cache-control")!,/no-store/)
+  }
+})
