@@ -2,6 +2,18 @@ import { AsyncLocalStorage } from "node:async_hooks"
 import type { Pool, PoolClient } from "pg"
 import { hasSubscription } from "./subscription-store"
 import { currentWeeklyOperation } from "./weekly-operation-access"
+import { currentWeek } from "../../application/dashboard/model"
+
+/** Availability only. The studio still checks the paid owner, selected brand,
+ * active strategy and completed order before creating a new draft. */
+export function replanPilot(website:string,week:string) {
+  if (process.env.UNDA_ACCESS_MODE!=="closed-beta" || week!==currentWeek()) return false
+  try {
+    const url=new URL(website)
+    return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password &&
+      ["rodo.ge","www.rodo.ge"].includes(url.hostname)
+  } catch { return false }
+}
 
 // Set only by the authenticated cabinet endpoint and its own draft-only callback.
 // The general workspace, publishing, media and automation paths retain their own gates.

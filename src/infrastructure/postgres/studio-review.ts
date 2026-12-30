@@ -68,13 +68,25 @@ async function apply(c:PoolClient,owner:string,brand:string,s:Inputs,forward:boo
   if(kind==="plan"){
     const record=await c.query(`SELECT payload FROM weekly_planning_events WHERE run_id=$1 AND kind='studio-start' ORDER BY id DESC LIMIT 1`,[run.id])
     requireRow(record.rowCount)
-    const {previous,priority}=record.rows[0].payload
+    const {previous,priority,replanFrom}=record.rows[0].payload
     const existing=await c.query("SELECT objective FROM weekly_briefs WHERE brand_id=$1 AND week_start=$2 FOR UPDATE",[brand,week])
     if((existing.rows[0]?.objective??"")!==priority)throw Error("edited brief")
     const reset=await c.query(`UPDATE weekly_planning_runs SET status='superseded',updated_at=clock_timestamp()
       WHERE id=$1 AND NOT EXISTS(SELECT 1 FROM weekly_post_batches b WHERE b.run_id=$1)`,[run.id])
     requireRow(reset.rowCount)
-    if(previous)await c.query(`INSERT INTO weekly_briefs(brand_id,week_start,objective,updated_by,updated_at) VALUES($1,$2,$3,$4,$5)
+    if(replanFrom){
+      // A new edition never touched the brief, production receipts or assets.
+      // Restore only its own parent, inside the same brand/week transaction.
+      const restored=await c.query(`UPDATE weekly_planning_runs p SET status='ready'
+        FROM weekly_planning_runs n
+        WHERE n.id=$1 AND p.id=$2 AND p.version=$3 AND p.version<n.version AND p.status='superseded'
+          AND p.owner_user_id=n.owner_user_id AND p.brand_id=n.brand_id AND p.week_start=n.week_start
+          AND p.payload#>>'{socialStrategy,id}'=n.payload#>>'{socialStrategy,id}'
+          AND p.lease_token IS NULL AND p.step='ready'
+          AND EXISTS(SELECT 1 FROM weekly_planning_events e WHERE e.run_id=p.id
+            AND e.kind='studio-order' AND e.payload->>'state'='done')`,[run.id,replanFrom.id,replanFrom.version])
+      requireRow(restored.rowCount)
+    } else if(previous)await c.query(`INSERT INTO weekly_briefs(brand_id,week_start,objective,updated_by,updated_at) VALUES($1,$2,$3,$4,$5)
       ON CONFLICT(brand_id,week_start) DO UPDATE SET objective=excluded.objective,updated_by=excluded.updated_by,updated_at=excluded.updated_at`,
       [brand,week,previous.objective,previous.updated_by,previous.updated_at])
     else await c.query("DELETE FROM weekly_briefs WHERE brand_id=$1 AND week_start=$2",[brand,week])

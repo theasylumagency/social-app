@@ -1,4 +1,4 @@
-import { receiveBrief } from "./weekly-handoff"
+import { receiveBrief, type DirectorClarifications } from "./weekly-handoff"
 import { productionBrief, PRODUCTION_GUIDANCE } from "./production"
 import { SOCIAL_CHANNEL_NAMES } from "../../core/domain/operating-policy"
 import { ACCOUNT_RULES, modelWeeks, planningModes } from "../../blueprints/social/strategy/small-account"
@@ -86,7 +86,7 @@ export function assemblePlanningRun(run: PlanningRun, now: IsoDateTime): WeeklyP
   }), now)
 }
 
-export async function advanceWeeklyPlanning(run: PlanningRun, reason: BrandReasoner, now = new Date().toISOString()): Promise<{ payload: PlanningPayload; step: PlanningRun["step"] }> {
+export async function advanceWeeklyPlanning(run: PlanningRun & { directorClarifications?: DirectorClarifications }, reason: BrandReasoner, now = new Date().toISOString()): Promise<{ payload: PlanningPayload; step: PlanningRun["step"] }> {
   const p = structuredClone(run.payload)
   const context = compilePlanningContext({ ...run, payload: p })
   const audienceKeys = context.audiences.map((a) => a.audienceKey)
@@ -94,7 +94,7 @@ export async function advanceWeeklyPlanning(run: PlanningRun, reason: BrandReaso
   const runModel: BrandReasoner = (call) => reason({ ...call, validate: (value) => [...(call.validate?.(value) ?? []), ...validatePlanningProse(value, proseKeys), ...privateNoteIssues(value,[p.priority,p.revisionNote])] })
   if (run.step === "ready") return { payload: p, step: "ready" }
   if (context.weeklyBrief) {
-    await receiveBrief(p, context, runModel)
+    await receiveBrief(p, context, runModel, run.directorClarifications)
   } else {
     // Resume pre-handoff snapshots and first studies without changing saved references.
     const s = await runModel<CompactStrategy>({ step: "weekly_strategy", version: "legacy-director-v11",

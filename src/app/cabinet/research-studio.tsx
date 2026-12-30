@@ -2,6 +2,7 @@
 
 import { IntakeView, NetworkReview, Outcome, ProgressView, StudioResult, type StudioContext } from "./studio-path"
 import { orderStep } from "./weekly-order"
+import { WeeklyPrevious } from "./weekly-previous"
 import { OriginalVideos } from "./original-videos"
 import { OutlinePresentation, CopyPresentation } from "./outline-presentation"
 import { EditorContext, EditorHead, type EditorCommand } from "./weekly-dialogue"
@@ -16,7 +17,7 @@ import type { StrategyExcerpt, StudioSnapshot } from "../../lib/brand/studio-mod
 type Props = StudioContext & { video?:boolean; inline?: boolean; tab: "brand" | "strategy" | "week" | "content"; enabled: boolean }
 type Command = "editor-texts" | "write" | "approve" | "read" | "start" | "confirm" | "strategy" | "accept" | "talk" | "week" | "posts" | "retry" | "retry-held"
 type Change = Exclude<Command, "read" | "talk">
-type ActionName = Command | "restore" | "undo" | EditorCommand
+type ActionName = Command | "restore" | "undo" | "replan" | EditorCommand
 const titles = {
   brand: "ბრენდის სიღრმისეული კვლევა",
   strategy: "კვლევაზე დაფუძნებული სტრატეგია",
@@ -120,7 +121,8 @@ function Material({ view, step }: { view: StudioSnapshot; step: Step }) {
   if (step === "strategy" && strategy) {
     const note=strategy.clarification
     return <>
-      <Recommendation strategy={strategy}/>
+      <Recommendation strategy={view.previousOrder && strategy.brief && view.plan?.objective
+        ? {...strategy,brief:{...strategy.brief,goal:view.plan.objective}} : strategy}/>
       {note && <>
         <div className="rs-answer"><strong>შენი დაზუსტება</strong><p>{note.statement}</p></div>
         <details>
@@ -131,6 +133,7 @@ function Material({ view, step }: { view: StudioSnapshot; step: Step }) {
     </>
   }
   if (step === "plan" && plan) return <>
+    {view.previousOrder && plan.objective && <small>სტრატეგიული დირექტორი · კვირის მიზანი · ვერსია {plan.version}</small>}
     {plan.objective && <h3>{plan.objective}</h3>}
     <List rows={plan.directions} />
     {!posts && <EditorHead/>}
@@ -385,7 +388,7 @@ function Session(ctx: Props) {
         window.location.assign("/cabinet?tab=week")
       }
       if(cmd==="posts" || cmd==="write" || cmd==="retry-held" || cmd==="retry"&&data.posts) follow.current="posts"
-      if(cmd==="week" || cmd==="retry"&&data.plan&&!data.posts) follow.current="plan"
+      if(cmd==="week" || cmd==="replan" || cmd==="retry"&&data.plan&&!data.posts) follow.current="plan"
       if(cmd==="undo" && fields.get("undo")==="outline") follow.current="plan"
     } catch {
       if (active.current === controller) fail(cmd === "read" ? "შედეგი ვერ ჩაიტვირთა." : "შედეგი ვერ მივიღეთ. განმეორებამდე შეამოწმე მიმდინარე მდგომარეობა.")
@@ -475,6 +478,7 @@ function Session(ctx: Props) {
             <small>გვერდი ავტომატურად ახლდება. {progress.phase==="outline"?"ტექსტების დაწერამდე განრიგს შენ განიხილავ.":"გამოქვეყნება ცალკე დასტურდება."}</small>
           </div> : (working==="networks" ? "სამივე არხს ვაფასებთ" :
           working==="strategy" && view?.strategy?.clarification ? "შენი დაზუსტება მივიღეთ. გუნდი სტრატეგიას ხელახლა განიხილავს" :
+          working==="plan" && view?.previousOrder ? "სტრატეგიული დირექტორი ამ კვირის მიზანს ხელახლა განსაზღვრავს" :
           labels[working]+" მზადდება")+". შეგიძლია მოგვიანებით დაბრუნდე."
         : pending&&!view ? "კვლევის მონაცემები იტვირთება…" : ""}
     </div>
@@ -505,6 +509,18 @@ function Session(ctx: Props) {
     } : null}>
       <StepResults view={view} tab={tab} ctx={ctx} disabled={blocked}/>
     </EditorContext.Provider>}
+    {tab==="week" && enabled && view?.canReplan && view.editor?.order?.state==="done" &&
+      <details className="rs-check" key={view.token+"replan"} data-replan="">
+        <summary>ამავე კვირის ახალი გეგმა</summary>
+        <p>სტრატეგიული დირექტორი დადასტურებულ კვლევას, სტრატეგიასა და შენს დაზუსტებებს დაეყრდნობა და კვირის მიზანს ხელახლა განსაზღვრავს.</p>
+        <p>{view.editor.order.count} პოსტი და მათი მასალები წინა ვერსიაში დარჩება. უკვე დახარჯულია {view.editor.order.spent} კრედიტი.
+          ახალი გეგმის მომზადება დამატებით კრედიტებს არ ჩამოგაჭრის. პოსტების შექმნას ცალკე დაადასტურებ.</p>
+        <button className="cab-button" type="button" disabled={blocked || !!working} onClick={()=>{
+          const fields=new FormData()
+          fields.set("expected",view.token)
+          void request("replan",fields)
+        }}>კვირის ხელახლა დაგეგმვა</button>
+      </details>}
     {!enabled && <p>ხელოვნური ინტელექტის სერვისი დროებით მიუწვდომელია. შენახული მასალების ნახვა შეგიძლია.</p>}
     {view && strategy && (writable || !!strategy.conversation?.length) &&
       (tab==="strategy" || strategy.status!=="approved" || (talking&&!editing)) &&
@@ -519,6 +535,7 @@ function Session(ctx: Props) {
         if (action !== "start") fields.set("expected", view.token)
         void request(action, fields)
       }} />}
+    {!choosing && (tab==="week" || tab==="content") && <WeeklyPrevious order={view?.previousOrder}/>}
     {!choosing&&inline&&tab==="brand"&&view?.study&&["ready","confirmed"].includes(view.study.status)&&<><BrandMaterials brand={brandId}/>{video&&<OriginalVideos brand={brandId} mode="brand"/>}</>}
     {!choosing&&!!view?.archive?.length&&<details className="rs-check">
       <summary>კვლევის წინა ვერსიები</summary>
@@ -537,7 +554,9 @@ function Session(ctx: Props) {
     {!choosing && view?.undo && (!view.editor?.order || view.editor.order.state==="quote" && !view.editor.texts?.approved) && enabled && !working && !talking && !view.editor?.turns.some(t=>t.action==="apply") && <details className="rs-check" key={view.token+"undo"}>
       <summary>ერთი ნაბიჯით უკან</summary>
       <p>{{study:"გაუქმდება დაუდასტურებელი კვლევა. ბრენდის მონაცემები შენარჩუნდება.",strategy:view.strategy?.clarification?"ამ დაზუსტებას გავაუქმებთ და წინა შეთავაზებას დაგიბრუნებთ განსახილველად.":"გაუქმდება სტრატეგიის წინადადება. დადასტურებული კვლევა შენარჩუნდება.",plan:"გაუქმდება ამ კვირის სამუშაო გეგმა. დამტკიცებული სტრატეგია შენარჩუნდება.",outline:"გაუქმდება პოსტების ჩანაფიქრები. კვირის მიზანი და გეგმა შენარჩუნდება.",copy:"გაუქმდება მონახაზების ეს ვერსია. არხების შეთანხმებულ განრიგს დავუბრუნდებით."}[view.undo]}</p>
-      <p>გაუქმებულ პასუხს გუნდი შემდეგ ცდაში ვერ ნახავს. უკვე გაწეული ხარჯი აღრიცხვაში დარჩება. ხელახალი ცდა ცალკე იწყება.</p>
+      {view.undo==="plan" && view.previousOrder ?
+        <p>დაბრუნდება წინა ვერსია და მისი {view.previousOrder.posts.length} პოსტი. უკვე დახარჯული კრედიტები უცვლელი დარჩება.</p> :
+        <p>გაუქმებულ პასუხს გუნდი შემდეგ ცდაში ვერ ნახავს. უკვე გაწეული ხარჯი აღრიცხვაში დარჩება. ხელახალი ცდა ცალკე იწყება.</p>}
       <button type="button" className="cab-tool" disabled={blocked} onClick={()=>{
         const fields=new FormData()
         fields.set("undo",view.undo!)

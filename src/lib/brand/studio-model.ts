@@ -30,6 +30,8 @@ export type StrategyExcerpt = {
 
 export type StudioSnapshot = {
   editor?:import("./weekly-editor").EditorDesk
+  canReplan?:true
+  previousOrder?:import("./studio-previous").PreviousOrder
   week: string
   token: string
   intake?: { active: Network[]; previous: boolean; changed: boolean; names?: Partial<Record<Network,string>> }

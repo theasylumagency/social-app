@@ -153,4 +153,37 @@ test("the weekly quote replaces both approval paths, keeps the editor and never 
   assert.equal(calls.at(-1)?.get("action"),"studio.editor")
   assert.equal(calls.at(-1)?.get("comment"),"რომელი კადრი აირჩიეთ?")
   assert.ok(!calls.some(c=>["studio.approve","studio.editor-texts","studio.undo"].includes(String(c.get("action")))))
+  assert.equal(doc.querySelector("[data-replan]"),null)
+  view.canReplan=true
+  view.token="completed"
+  await refresh()
+  const beforeReplan=calls.length
+  await click("[data-replan] summary")
+  assert.equal(calls.length,beforeReplan)
+  assert.match(doc.querySelector("[data-replan]")!.textContent,/2 პოსტი.*23 კრედიტი.*დამატებით კრედიტებს არ ჩამოგაჭრის/)
+  view.token="second"
+  delete view.canReplan
+  delete view.editor
+  view.plan={...view.plan!,id:"new",version:2,objective:"მყიდველმა იცოდეს, როგორ დასვას მისთვის მნიშვნელოვანი კითხვა."}
+  view.posts=null
+  view.undo="plan"
+  view.previousOrder={version:1,state:"done",spent:23,total:23,lines:order.lines,posts:[
+    {date:"2026-12-31",title:"ძველი ამბავი",media:order.media.filter(m=>m.postKey==="p1"),
+      variants:[{channel:"instagram",caption:"დამტკიცებული ტექსტი",frames:[],script:"",onScreenText:[]}]},
+    {date:"2027-01-02",title:"მეორე ამბავი",media:order.media.filter(m=>m.postKey==="p2"),
+      variants:[{channel:"facebook",caption:"მეორე ტექსტი",frames:[],script:"",onScreenText:[]}]},
+  ]}
+  await click("[data-replan] button",2)
+  assert.equal(calls.length,beforeReplan+1)
+  assert.deepEqual([...calls.at(-1)!.entries()].sort(),[["action","studio.replan"],["expected","completed"],["id","brand"]])
+  assert.equal(doc.querySelector("[data-replan]"),null)
+  assert.match(doc.querySelector('[data-phase="plan"]')!.textContent,/ვერსია 2.*მყიდველმა/)
+  assert.equal(doc.querySelector('.rs-session > form button[type="submit"]')?.textContent,"პოსტების ჩანაფიქრების მომზადება")
+  await click("[data-previous-order] > summary")
+  const archive=doc.querySelector("[data-previous-order]")!
+  assert.match(archive.textContent!,/ვერსია 1.*2 პოსტი.*23 კრედიტი.*დამტკიცებული ტექსტი.*მეორე ტექსტი/)
+  assert.equal(archive.querySelectorAll("img").length,2)
+  assert.equal(archive.querySelectorAll("video[controls]").length,1)
+  assert.equal(archive.querySelector("button,form,video[autoplay]"),null)
+  assert.equal(calls.length,beforeReplan+1)
 })

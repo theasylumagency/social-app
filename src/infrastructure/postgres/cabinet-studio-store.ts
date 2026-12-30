@@ -1,4 +1,5 @@
 import { orderView } from "./studio-order"
+import { previousOrder } from "./studio-previous"
 import { completeDesk } from "./editor-signoff"
 import { PhotoInputError } from "./editor-photos"
 import type { EditorDesk } from "../../lib/brand/weekly-editor"
@@ -23,7 +24,7 @@ import { readBrandDossier, readDiscovery, startPaidDiscovery, confirmDiscovery, 
 import { readStrategyView, proposeStrategy, approveStrategy, retryStrategy } from "./social-strategy-store"
 import { approvePlanningRun, readPlanningView, beginWeeklyPlanning, retryPlanningRun } from "./weekly-planning-store"
 import { beginWeeklyPosts } from "./weekly-posts-store"
-import { studioEnabled, studioProfile, withinStudio } from "./studio-access"
+import { replanPilot, studioEnabled, studioProfile, withinStudio } from "./studio-access"
 
 const headers = { "Cache-Control": "private, no-store" }
 const error = (status: number, message: string) => Response.json({ message }, { status, headers })
@@ -110,7 +111,7 @@ async function archivedReports(pool:Pool,owner:string,brand:string,id:string,rev
   return previous && previous.key!==current.key ? previousReports(revision-1,previous) : undefined
 }
 
-async function load(pool: Pool, owner: string, brand: string, week: string) {
+async function load(pool: Pool, owner: string, brand: string, week: string, pilot:boolean) {
   const [open, view, planning] = await Promise.all([
     readDiscovery(pool, owner, undefined, brand), readStrategyView(pool, owner, brand),
     readPlanningView(pool, owner, brand, week),
@@ -171,13 +172,19 @@ async function load(pool: Pool, owner: string, brand: string, week: string) {
       }
     }
   }
-  const token = createHash("sha256").update(JSON.stringify([brand, week, study?.id, study?.revision, study?.status,
+  const previous=await previousOrder(pool,run)
+  const canReplan=pilot && !previous && writable && !intake && study?.status==="confirmed" &&
+    strategy?.status==="approved" && !!strategy.payload.proposal?.weeklyBrief && run?.status==="ready" &&
+    posts?.status==="ready" && editor?.order?.state==="done" && !editor.turns.some(t=>t.status==="pending")
+  // An undo can reactivate the same paid plan. A tab from before the fork
+  // must not be able to issue its original command a second time.
+  const token = createHash("sha256").update(JSON.stringify([brand, week, planning.history[0]?.version, study?.id, study?.revision, study?.status,
     scope?.key, open?.updatedAt, channelStudy?.key,channelStudy?.status,channelStudy?.reports.length, strategy?.id, strategy?.revision, strategy?.status, strategy?.updatedAt, strategy?.payload.conversation?.at(-1)?.id, strategy?.payload.conversation?.at(-1)?.status,
     run?.id, run?.version, run?.status, run?.updatedAt, posts?.status, posts?.updatedAt,editor?.turns,editor?.requests,editor?.texts,editor?.recheck,editor?.order])).digest("hex")
   const held = heldDrafts(posts, studioEnabled() && creativeExplorationEnabled() && !planning.stale &&
     study?.status === "confirmed" && strategy?.status === "approved" && !!run && run.id === posts?.runId &&
     ["ready","approved"].includes(run.status) && !run.payload.review?.concerns.some(c => c.severity === "blocking"))
-  return { week, token, scope, intake, study, stage, tracking, archive, previousResearch, channelStudy, actionable, strategy, run, posts, planning, held, preview, editor }
+  return { week, token, scope, intake, study, stage, tracking, archive, previousResearch, channelStudy, actionable, strategy, run, posts, planning, held, preview, editor, previous, canReplan }
 }
 type State = Awaited<ReturnType<typeof load>>
 
@@ -223,6 +230,7 @@ function present(state: State): StudioSnapshot {
   const note=review?.notes.at(-1)
   const earlier=strategy?.payload.previousProposal
   return { week, token, ...previous, ...(state.editor?{editor:state.editor}:{}),channelStudy:state.channelStudy, ...(state.archive.length?{archive:state.archive}:{}), ...(canUndo?{undo:canUndo}:{}),
+    ...(state.previous?{previousOrder:state.previous}:{}),...(state.canReplan?{canReplan:true as const}:{}),
     study: study && { id:study.id, revision:study.revision, status:study.status,
       ...(state.stage ? {stage:state.stage}:{}),
       ...(state.tracking ? {progress:{...state.tracking,...(preview?{preview}:{}),
@@ -308,13 +316,15 @@ export async function cabinetStudio(pool: Pool, owner: string, form: FormData, d
   if (!profile) return error(403, "გადაამოწმეთ ბრენდი და გამოწერა.")
   return withinStudio(owner,brand,async()=>{
     const week=currentWeek()
-    let state = await load(pool,owner,brand,week)
+    const pilot=replanPilot(profile.website,week)
+    let state = await load(pool,owner,brand,week,pilot)
     const { study, strategy, run, posts, planning } = state
     if (action !== "studio.read") {
       if (!studioEnabled()) return error(503, "კვლევის მომზადება დროებით მიუწვდომელია.")
       if (form.get("expected") !== state.token || strategy?.payload.conversation?.at(-1)?.status==="pending") return stale()
       if(state.editor?.turns.some(t=>t.status==="pending"))return stale()
-      if(state.editor?.order && state.editor.order.state!=="quote" && action!=="studio.editor")return stale()
+      const replan=action==="studio.replan" && state.canReplan
+      if(state.editor?.order && state.editor.order.state!=="quote" && action!=="studio.editor" && !replan)return stale()
       if(state.editor?.order && action==="studio.approve")return stale()
       const editorAction=["studio.produce","studio.reopen","studio.editor-recheck","studio.editor-material","studio.editor-texts","studio.editor","studio.editor-apply","studio.editor-dismiss","studio.editor-restore"].includes(action)
       if(!editorAction && state.editor?.turns.some(t=>t.action==="apply"))return stale()
@@ -354,6 +364,11 @@ export async function cabinetStudio(pool: Pool, owner: string, form: FormData, d
         } else if (action === "studio.accept" && strategy?.status==="proposed" && study?.status==="confirmed") {
           if (form.has("comment")) return error(400,"დაზუსტებისთვის გაესაუბრე სტრატეგიულ დირექტორს.")
           await approveStrategy(pool,owner,brand,strategy.id,strategy.revision)
+        } else if (replan && run && !planning.stale) {
+          if([...form.keys()].some(k=>!["id","expected","action"].includes(k)) ||
+            ["id","expected","action"].some(k=>form.getAll(k).length!==1))return stale()
+          await beginWeeklyPlanning(pool,owner,{id:randomUUID(),brandId:brand,week,replan:true,
+            parentId:run.id,parentVersion:run.version})
         } else if (action === "studio.week" && strategy?.status==="approved" && !run && study?.status==="confirmed") {
           const priority = form.get("priority") ?? ""
           if (typeof priority !== "string" || priority.length>1200) return error(400,"პრიორიტეტი შეამოკლეთ.")
@@ -376,7 +391,7 @@ export async function cabinetStudio(pool: Pool, owner: string, form: FormData, d
         if(e instanceof PhotoInputError)return error(422,e.message)
         return error(409,"ეტაპი ვერ შესრულდა. გადაამოწმეთ მონაცემები და სცადეთ მოგვიანებით.")
       }
-      state = await load(pool,owner,brand,week)
+      state = await load(pool,owner,brand,week,pilot)
     }
     continueDraft(pool,owner,brand,state,dispatch)
     return Response.json(present(state),{headers})

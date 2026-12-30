@@ -13,6 +13,7 @@ import { readdir, readFile } from "node:fs/promises"
 import test from "node:test"
 import { Pool } from "pg"
 import { currentWeek } from "../src/application/dashboard/model"
+import { advanceWeeklyPlanning } from "../src/application/weekly-planning/advance"
 import type { StudioSnapshot } from "../src/lib/brand/studio-model"
 import { cabinetStudio } from "../src/infrastructure/postgres/cabinet-studio-store"
 import { withinStudio } from "../src/infrastructure/postgres/studio-access"
@@ -30,11 +31,14 @@ import { strategyProposal } from "./social-strategy-fixture"
 import { completePlanningFixture } from "./weekly-planning-fixture"
 import { copyFixture, scheduleFixture } from "./weekly-posts-fixture"
 
-for(const rewind of [false,true])test((rewind?"independent rollback and re-run · ":"") + "paid cabinet studio requires explicit decisions from research to drafts, with checkout isolation and no publishing",
+for(const scenario of ["standard","rollback","replan"])test(
+  scenario==="replan" ? "the closed beta can replan a completed order once without changing paid work" :
+  (scenario==="rollback"?"independent rollback and re-run · ":"") + "paid cabinet studio requires explicit decisions from research to drafts, with checkout isolation and no publishing",
   { skip: !process.env.DATABASE_URL }, async t => {
+  const rewind=scenario==="rollback", replan=scenario==="replan"
   const original = { OPENAI_API_KEY: process.env.OPENAI_API_KEY, BILLING_MODE: process.env.BILLING_MODE,
     SOCIAL_STUDIO_ENABLED: process.env.SOCIAL_STUDIO_ENABLED, UNDA_REEL_OWNER_ID:process.env.UNDA_REEL_OWNER_ID,
-    GEMINI_API_KEY:process.env.GEMINI_API_KEY }
+    GEMINI_API_KEY:process.env.GEMINI_API_KEY, UNDA_ACCESS_MODE:process.env.UNDA_ACCESS_MODE }
   t.after(() => {
     for (const [key, value] of Object.entries(original)) {
       if (value === undefined) delete process.env[key]
@@ -43,6 +47,7 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run �
   })
   process.env.BILLING_MODE = "flitt-sandbox"
   process.env.SOCIAL_STUDIO_ENABLED = "true"
+  if(replan)process.env.UNDA_ACCESS_MODE="closed-beta"
   delete process.env.OPENAI_API_KEY
   const admin = new Pool({ connectionString: process.env.DATABASE_URL })
   const schema = "test_studio_" + randomUUID().replaceAll("-", "")
@@ -61,8 +66,9 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run �
       VALUES ('c','w','studio','month',100,'approved',now(),now()+interval '1 month','studio','month'),
              ('d','other','studio','month',100,'approved',now(),now()+interval '1 month','studio','month');
   `)
+  const website=replan?"https://rodo.ge/":"https://example.com/"
   await pool.query(`INSERT INTO brand_profiles(brand_id,name,website,notes,site_state)
-    SELECT id,'Original '||id,'https://example.com/',$1,'existing' FROM brands`, [note])
+    SELECT id,'Original '||id,CASE WHEN id='a' THEN $2 ELSE 'https://example.com/' END,$1,'existing' FROM brands`, [note,website])
   const profiles = async () => (await pool.query("SELECT * FROM brand_profiles ORDER BY brand_id")).rows
   const before = await profiles()
   // Record dispatches without executing any provider call. Worker fixtures
@@ -88,6 +94,10 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run �
   const read = async () => snapshot(await request("read"))
   const advance = async (action: string, view: StudioSnapshot, fields: Record<string, string | string[]> = {}) =>
     snapshot(await request(action, { expected: view.token, ...fields }))
+  const cannotReplan = async (view: StudioSnapshot) => {
+    assert.equal(view.canReplan,undefined)
+    assert.equal((await request("replan",{expected:view.token})).status,409)
+  }
   const start = { language: "ka" }
 
   const initial = await read()
@@ -123,7 +133,7 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run �
   assert.ok(discovery)
   assert.equal(discovery.session.brandId, "a")
   assert.equal(discovery.session.payload.input.language, "ka")
-  assert.equal(discovery.session.payload.input.website, "https://example.com/")
+  assert.equal(discovery.session.payload.input.website, website)
   assert.ok(discovery.session.payload.input.notes.includes(note))
   const research = await completeFixture(discovery.session)
   assert.equal(research.payload.paidResearch?.status, "queued")
@@ -284,6 +294,10 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run �
   assert.equal(revised.strategy.payload.comment,comment)
   assert.equal(revised.strategy.payload.council?.clarification?.directorBrief,change.brief)
   assert.deepEqual(revised.strategy.payload.council?.clarification?.notes.map(n=>n.statement),["გახსნამდე თუ მოვასწრებთ?",comment])
+  const brief={week:currentWeek(),goal:"მფლობელმა გადაწყვიტოს, ღირს თუ არა ოჯახში შემორჩენილი ნივთის აღდგენის განხილვა.",
+    audience:"ნივთების მფლობელები",byChannel:[{channel:"facebook",audience:"კერძო კოლექციონერები"},
+      {channel:"instagram",audience:"ძველი ნივთების მოყვარულები"}]}
+  if(replan)proposal.weeklyBrief=brief
   await pool.query("UPDATE social_strategies SET status='proposed',payload=$2,lease_token=NULL,lease_until=NULL,updated_at=now() WHERE id=$1",
     [revision.strategy.id,{...revised.strategy.payload,sources:[],proposal:{...proposal,objective:"Updated goal"}}])
   const review=await read()
@@ -349,11 +363,16 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run �
   assert.ok(run)
   assert.equal(run.run.payload.priority, priority)
   assert.doesNotMatch(JSON.stringify(run.run.payload),/როგორ გავზომავთ შედეგს|გახსნამდე თუ მოვასწრებთ/)
-  const plan = await completePlanningFixture(run.run)
+  const focus={primaryAudienceKey:"a1",secondaryAudienceKeys:[],rationale:"შეესაბამება მფლობელის მდგომარეობას."}
+  const plan = replan ? await advanceWeeklyPlanning(run.run,async<T,>()=>({focus} as T)) : await completePlanningFixture(run.run)
   assert.equal(await finishPlanningStep(pool, run.run, run.token, plan.payload, "ready"), true)
   let planned = await read()
   assert.equal(planned.plan?.status, "ready")
-  assert.ok(planned.plan.directions.length)
+  if(replan){
+    assert.equal(planned.plan.objective,brief.goal)
+    await cannotReplan(planned)
+  }
+  else assert.ok(planned.plan.directions.length)
   assert.equal(planned.posts, null)
   assert.equal(dispatches, 3)
 
@@ -416,6 +435,7 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run �
   }
   const payload = { ...batch.batch.payload, outline: scheduleFixture(),
     copies: { p1: copyFixture(), p2: copyFixture(), p3: copyFixture() }, review: { summary: "შემოწმდა", issues: [] } }
+  if(replan)for(const post of payload.outline.posts)post.directionKey="d1"
   if(rewind){
     payload.outline.posts[1]!.visual.source="client_original"
     payload.copies.p2.variants=payload.copies.p2.variants.slice(0,1)
@@ -558,7 +578,138 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run �
     assert.equal((await pool.query("SELECT count(*)::int n FROM weekly_planning_events WHERE run_id=$1 AND kind='studio-posts-reverted'",[runId])).rows[0].n,2)
   }
   assert.equal(dispatches, rewind ? 9 : 5)
-  if(!rewind)await t.test("two blocked copies return to the team exactly once, independently of the other seven",async sub=>{
+  if(replan){
+    process.env.OPENAI_API_KEY="test-only-studio-no-provider"
+    process.env.UNDA_REEL_OWNER_ID="v"
+    process.env.GEMINI_API_KEY="local-fixture"
+    const shown=await read()
+    assert.equal(shown.editor?.order?.state,"quote")
+    assert.deepEqual(shown.editor.order.blocked,[])
+    await cannotReplan(shown)
+    const working=await advance("produce",shown,{approved:"yes",quoted:shown.editor.order.quoted})
+    assert.equal(working.editor?.order?.state,"working")
+    await cannotReplan(working)
+    const content=await sharp({create:{width:1024,height:1280,channels:3,background:"#f7aa30"}}).webp().toBuffer()
+    const image=async()=>({content,width:1024,height:1280,metadata:{},providerRequestId:null,providerAssetId:null,providerCostUsd:null})
+    for(let i=0;i<4;i++)await runReelTick(pool,"v",{image})
+    const done=await read()
+    assert.equal(done.editor?.order?.state,"done")
+    assert.equal(done.editor.order.spent,3)
+    assert.equal(done.editor.texts?.approved,3)
+    assert.ok(done.posts)
+    assert.equal(done.posts.approved,false)
+    const orderedItems=done.posts.items
+    assert.equal(done.canReplan,true)
+    assert.ok(done.plan)
+    const input={expected:done.token}
+    assert.equal((await request("replan",input,"a","v")).status,403)
+    assert.equal((await request("replan",input,"b")).status,409)
+    assert.equal((await request("replan",{expected:working.token})).status,409)
+    assert.equal((await request("replan",{expected:[done.token,done.token]})).status,409)
+    assert.equal((await request("replan",{...input,priority:"replace the brief"})).status,409)
+    assert.equal((await request("undo",{...input,undo:"copy"})).status,409)
+    assert.equal((await request("reopen",input)).status,409)
+    await pool.query("UPDATE sandbox_checkouts SET demo_refund_at=now() WHERE id='c'")
+    assert.equal((await request("replan",input)).status,403)
+    await pool.query("UPDATE sandbox_checkouts SET demo_refund_at=NULL WHERE id='c'")
+    delete process.env.UNDA_ACCESS_MODE
+    await cannotReplan(await read())
+    process.env.UNDA_ACCESS_MODE="closed-beta"
+    await pool.query("UPDATE brand_profiles SET website='https://rodo.ge.example.org/' WHERE brand_id='a'")
+    await cannotReplan(await read())
+    await pool.query("UPDATE brand_profiles SET website=$1 WHERE brand_id='a'",[website])
+
+    // Only the active/superseded status of the old run may change. Compare
+    // complete rows, including the original receipts, assets and ledger.
+    const paidWork=async()=>({
+      run:(await pool.query("SELECT to_jsonb(r)-'status' AS record FROM weekly_planning_runs r WHERE id=$1",[runId])).rows,
+      strategy:(await pool.query("SELECT * FROM social_strategies ORDER BY id")).rows,
+      brief:(await pool.query("SELECT * FROM weekly_briefs")).rows,
+      posts:(await pool.query("SELECT * FROM weekly_post_batches ORDER BY run_id")).rows,
+      orders:(await pool.query("SELECT * FROM weekly_planning_events WHERE kind IN ('studio-order','editor-texts') ORDER BY id")).rows,
+      images:(await pool.query("SELECT * FROM visual_generations ORDER BY id")).rows,
+      assets:(await pool.query("SELECT * FROM visual_assets ORDER BY generation_id")).rows,
+      credits:(await pool.query("SELECT * FROM visual_credit_ledger ORDER BY id")).rows,
+      balance:await getVisualCreditBalance(pool,{userId:"u",workspaceId:"w"})
+    })
+    const paid=await paidWork()
+    // A private production change can invalidate the signed revision even
+    // when the browser's public copy and approval receipts still match.
+    await pool.query(`UPDATE weekly_post_batches
+      SET payload=jsonb_set(payload,'{outline,posts,0,visual,description}','"changed"') WHERE run_id=$1`,[runId])
+    assert.equal((await request("replan",{expected:(await read()).token})).status,409)
+    await pool.query("UPDATE weekly_post_batches SET payload=$2 WHERE run_id=$1",[runId,paid.posts[0].payload])
+    const count=dispatches
+    const race=await Promise.all([request("replan",input),request("replan",input)])
+    assert.deepEqual(race.map(r=>r.status).sort(),[200,409])
+    const fresh=await snapshot(race.find(r=>r.ok)!)
+    assert.equal((await request("replan",input)).status,409)
+    assert.equal(dispatches,count+1)
+    assert.equal(fresh.plan?.status,"queued")
+    assert.notEqual(fresh.plan.id,runId)
+    assert.equal(fresh.plan.version,done.plan.version+1)
+    assert.equal(fresh.plan.objective,"")
+    assert.deepEqual(fresh.study,done.study)
+    assert.deepEqual(fresh.strategy,done.strategy)
+    assert.equal(fresh.posts,null)
+    assert.equal(fresh.previousOrder?.version,done.plan.version)
+    assert.equal(fresh.previousOrder?.spent,done.editor.order.spent)
+    assert.equal(fresh.previousOrder.posts.length,3)
+    for(const post of fresh.previousOrder.posts){
+      const items=orderedItems.filter(item=>item.title===post.title)
+      assert.equal(post.date,items[0]?.date)
+      assert.deepEqual(post.variants,items.map(({channel,caption,script,onScreenText,frames})=>({channel,caption,script,onScreenText,frames})))
+      assert.deepEqual(post.media,done.editor.order.media.filter(item=>item.postKey===items[0]?.postKey))
+    }
+    await cannotReplan(fresh)
+    assert.deepEqual((await pool.query("SELECT id,status FROM weekly_planning_runs ORDER BY version")).rows,
+      [{id:runId,status:"superseded"},{id:fresh.plan.id,status:"queued"}])
+    assert.deepEqual(await paidWork(),paid)
+    const next=await withinStudio("u","a",()=>claimPlanningRun(pool,"u",fresh.plan!.id))
+    assert.ok(next)
+    const {payload}=next.run
+    assert.equal(next.run.step,"objective")
+    assert.equal(payload.socialStrategy?.id,activeId)
+    assert.deepEqual(payload.socialStrategy?.payload.proposal?.weeklyBrief,{...brief,goal:""})
+    assert.equal(payload.priority,priority)
+    assert.equal(payload.previousVersion,null)
+    assert.equal(payload.plan,null)
+    assert.equal(payload.cadence,undefined)
+    assert.ok(!JSON.stringify(payload).includes(comment))
+    const weeklyGoal="მფლობელს გაუჩნდეს კონკრეტული წარმოდგენა თავისი ნივთის აღდგენის შესაძლებლობაზე."
+    const result=await advanceWeeklyPlanning(next.run,async<T,>(call:BrandModelCall)=>{
+      assert.equal(call.version,"director-week-replan-v1")
+      const input=JSON.stringify(call.input)
+      assert.deepEqual(JSON.parse(input).ownerClarifications,
+        revised.strategy.payload.council?.clarification?.notes.map(({receivedAt,statement})=>({receivedAt,statement})))
+      for(const privateText of [brief.goal,"როგორ გავზომავთ შედეგს?",change.brief,copyFixture().variants[0]!.caption])
+        assert.ok(!input.includes(JSON.stringify(privateText)))
+      assert.deepEqual(call.validate?.({weeklyGoal}),[])
+      return {weeklyGoal} as T
+    })
+    assert.equal(result.step,"ready")
+    assert.deepEqual(result.payload.focus,focus)
+    assert.deepEqual(result.payload.socialStrategy?.payload.proposal?.weeklyBrief,{...brief,goal:weeklyGoal})
+    assert.ok(!JSON.stringify(result.payload).includes(comment))
+    assert.ok(await finishPlanningStep(pool,next.run,next.token,result.payload,result.step))
+    const ready=await read()
+    assert.equal(ready.plan?.objective,weeklyGoal)
+    assert.equal(ready.posts,null)
+    assert.equal(ready.editor?.order,undefined)
+    assert.deepEqual(ready.previousOrder,fresh.previousOrder)
+    await cannotReplan(ready)
+    assert.deepEqual(await paidWork(),paid)
+    for(const table of ["reel_jobs","weekly_video_production","weekly_post_assets"])
+      assert.equal((await pool.query("SELECT 1 FROM "+table)).rowCount,0,table)
+    const restored=await advance("undo",ready,{undo:"plan"})
+    assert.deepEqual(restored.plan,done.plan)
+    assert.deepEqual(restored.posts,done.posts)
+    assert.deepEqual(restored.editor?.order,done.editor.order)
+    assert.equal(restored.previousOrder,undefined)
+    assert.equal((await request("replan",input)).status,409)
+    assert.deepEqual(await paidWork(),paid)
+  }
+  if(scenario==="standard")await t.test("two blocked copies return to the team exactly once, independently of the other seven",async sub=>{
     process.env.OPENAI_API_KEY="test-only-studio-no-provider"
     const view=await read()
     assert.equal((await request("editor-recheck",{expected:view.token})).status,409)
@@ -767,6 +918,7 @@ for(const rewind of [false,true])test((rewind?"independent rollback and re-run �
       assert.equal(outcome.editor?.order?.spent,7)
       assert.equal(outcome.editor?.order?.media.length,7)
       assert.equal(outcome.editor?.order?.state,"partial")
+      await cannotReplan(outcome)
       assert.deepEqual(await getVisualCreditBalance(pool,access),{remainingCredits:593,reservedCredits:0,availableCredits:593})
       assert.equal((await pool.query("SELECT 1 FROM reel_jobs")).rowCount,0)
     })
