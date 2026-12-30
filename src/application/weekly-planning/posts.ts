@@ -12,7 +12,7 @@ import { duplicateCopyIssues } from "../../blueprints/social/weekly-planning/dup
 import type { PlanningRun } from "../../blueprints/social/weekly-planning/model"
 import { compilePlanningContext } from "./advance"
 import type { BrandReasoner } from "../../infrastructure/models/brand-reasoning"
-import { cadenceTotal, countPostChannels, emptyPosts, postCopySchema, POSTS_REVIEW_SCHEMA, independentPostScheduleSchema, minimumPurchaseSteps, validatePostConsiderations, validatePostSchedule, validatePostCopy, type PostSchedule, type PostCopy, type PostsPayload, type PostsReview } from "../../blueprints/social/weekly-planning/posts"
+import { cadenceTotal, countPostChannels, emptyPosts, postCopySchema, POSTS_REVIEW_SCHEMA, independentPostScheduleSchema, minimumPurchaseSteps, normalizeStorySlides, validatePostConsiderations, validatePostSchedule, validatePostCopy, type PostSchedule, type PostCopy, type PostsPayload, type PostsReview } from "../../blueprints/social/weekly-planning/posts"
 import { DIRECTED_REVIEW_LIMITS, DIRECTED_SCHEDULE_PROMPT, DIRECTED_WRITER_PROMPT, F1_SCHEDULE_PROMPT, POST_SCHEDULE_PROMPT, POST_WRITER_PROMPT, POSTS_REVIEW_PROMPT } from "../../blueprints/social/weekly-planning/prompts/posts"
 import { validatePlanningProse } from "../../blueprints/social/weekly-planning/validation"
 import { spreadPostDays } from "../../blueprints/social/weekly-planning/cadence"
@@ -182,7 +182,7 @@ export async function advancePostSchedule(run: PlanningRun, reason: BrandReasone
     weeklyBrief:undefined, previousVersion:undefined,
   } : raw
   const result = await reason<PostSchedule>({
-    step: "post_schedule", version: directed ? "directed-schedule-v4" : f1 ? "founder-post-schedule-f1-v2" : "founder-post-schedule-v15",
+    step: "post_schedule", version: directed ? "directed-schedule-v5" : f1 ? "founder-post-schedule-f1-v3" : "founder-post-schedule-v16",
     prompt: (author ? "You are the " + author.channel + " specialist completing your own accepted channel plan after editorial coordination. Preserve decisions by key, especially the exact date offset, format, and chosen production role. Give the photographer, illustrator or both a direct brief. For a video supply the idea to the director and screenwriter without dictating a technique. Where share is set, carry that mutually agreed source into the brief and describe your channel's use of it. Otherwise choose independently. Sharing a plan grants no usage rights or approval to cross-post. " : "") +
       (directed ? DIRECTED_SCHEDULE_PROMPT : POST_SCHEDULE_PROMPT) + (run.payload.production || author ? PRODUCTION_GUIDANCE : "") + "\n" + ACCOUNT_RULES + "\n" + SCHEDULE_CONTRAST_RULE + "\n" + CALENDAR_INSTRUCTIONS + (!directed && candidates.length ? PROVISIONAL_SCHEDULE : "") + (f1 ? "\n" + F1_SCHEDULE_PROMPT : ""),
     input: { ...scoped, channelPlan, requestedCadence: cadence, retainedPosts,
@@ -191,6 +191,7 @@ export async function advancePostSchedule(run: PlanningRun, reason: BrandReasone
       ...(available ? { creativeDirections: available.directions.map(d => withBuyer(d, available.input)), strategicReasons } : {}) },
     schema: independentPostScheduleSchema(available, hasConditions, !!f1, batchSize, run.payload.production ??
       (author ? {aiVideo:false,instagramVideoStory:false,availableCredits:null,renewalAt:null,renewalConfirmed:false} : undefined)),
+    ground: value => normalizeStorySlides(value as PostSchedule),
     validate: (v) => {
       const next = v as PostSchedule
       const value = combine(next)

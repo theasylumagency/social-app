@@ -243,6 +243,18 @@ export function independentPostScheduleSchema(creative?: CreativeExploration | n
 }
 export const POSTS_REVIEW_SCHEMA = obj({ summary: str(600), issues: list(obj({ postKey: str(17), severity: enumeration("blocking", "advisory"), message: str(650) }), 0, 10) })
 
+/** Normalize the transport label of a new, schema-checked still Story.
+ * The selected artist, source, frame content and any saved posts stay intact.
+ * A wrong crop, missing frame or motion brief still requires a real repair. */
+export function normalizeStorySlides(schedule: PostSchedule): PostSchedule {
+  return { ...schedule, posts: schedule.posts.map(post => {
+    const { visual } = post
+    if (post.format !== "story" || visual.aspectRatio !== "9:16" || visual.frames.length !== 1 ||
+        (visual.kind !== "graphic" && visual.kind !== "photo")) return post
+    return { ...post, visual: { ...visual, kind: "slides" } }
+  }) }
+}
+
 export function validatePostSchedule(value: PostSchedule, directions: string[]): string[] {
   const errors: string[] = []
   value.posts.forEach((p, i) => {
@@ -253,7 +265,11 @@ export function validatePostSchedule(value: PostSchedule, directions: string[]):
     if (p.channels.some(c => c.channel === "linkedin") && (p.format === "story" || p.format === "reel")) errors.push("LinkedIn does not support stories or reels")
     if (p.format === "image" && (!["graphic", "photo"].includes(p.visual.kind) || p.visual.frames.length !== 1 || p.visual.aspectRatio === "none")) errors.push("Image post requires one graphic/photo brief and an aspect ratio")
     if (p.format === "carousel" && (p.visual.kind !== "slides" || p.visual.frames.length < 2 || p.visual.aspectRatio === "none")) errors.push("Carousel requires 2–6 visual frame briefs")
-    if (p.format === "story" && (p.visual.kind !== "slides" || p.visual.frames.length !== 1 || p.visual.aspectRatio !== "9:16")) errors.push("A story requires one vertical frame per publication")
+    if (p.format === "story") {
+      if (p.visual.kind !== "slides") errors.push(`posts[${i}]: story requires visual.kind slides even for a single photo or illustration`)
+      if (p.visual.frames.length !== 1) errors.push(`posts[${i}]: story requires exactly one entry in visual.frames`)
+      if (p.visual.aspectRatio !== "9:16") errors.push(`posts[${i}]: story requires visual.aspectRatio 9:16`)
+    }
     if (p.visual.aspectRatio === "16:9" && p.format !== "video") errors.push("Use 16:9 only for a regular video post")
     if (p.format === "video_story" && p.channels.some(c => c.channel !== "instagram")) errors.push("Video stories require Instagram")
     if (isVideoFormat(p.format)) {
