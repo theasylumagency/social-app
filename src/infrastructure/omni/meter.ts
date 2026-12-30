@@ -1,3 +1,4 @@
+import { isClipSeconds, legacyClipSeconds } from "../../blueprints/social/reels/duration"
 // Gemini Interactions reports separate totals for answer and thinking tokens.
 // Retain only metering data. Never persist echoed media, prompts or provider messages.
 export type OmniMeter = { usage: Record<string, unknown>; costUsd: number | null }
@@ -19,8 +20,8 @@ function modalities(value: unknown): Counts | null {
 }
 
 // https://aistudio.google.com/docs/pricing#gemini-omni-1.2-flash
-// Standard 10s/720p only. Unknown or conflicting usage stays unpriced.
-export function omniMeter(raw: unknown, mode: "render" | "observe" = "render"): OmniMeter {
+// Standard 720p only. Unknown or conflicting usage stays unpriced.
+export function omniMeter(raw: unknown, mode: "render" | "observe" = "render", seconds = legacyClipSeconds): OmniMeter {
   const u = raw && typeof raw === "object" ? raw as Record<string, unknown> : {}
   const usage: Record<string, unknown> = {}
   for (const key of ["total_input_tokens", "total_output_tokens", "total_thought_tokens",
@@ -56,7 +57,7 @@ export function omniMeter(raw: unknown, mode: "render" | "observe" = "render"): 
     return { usage, costUsd: ((input - cached) * 30 + cached * 3 + (output + thought) * 250) / 100_000_000 }
   }
   if (cached || (inputs.text ?? 0) + (inputs.image ?? 0) !== sum(inputs)) return unknown
-  if (!Object.keys(outputs).length && output === 5792 * 10) {
+  if (!Object.keys(outputs).length && isClipSeconds(seconds) && output === 5792 * seconds) {
     outputs.video = output
     usage.video_tokens_inferred = true
   }

@@ -4,7 +4,6 @@ import { channelPlanningContext } from "../src/application/weekly-planning/chann
 import { createPostSchedule, writePost } from "../src/application/weekly-planning/posts"
 import { advanceTeam, startTeam } from "../src/application/weekly-planning/team"
 import { planningProduction } from "../src/application/weekly-planning/production"
-import { VIDEO_10S_CREDITS } from "../src/application/subscriptions/catalog.mjs"
 import { validateSchema } from "../src/blueprints/social/brand-discovery/validation"
 import { compileCreativeInput } from "../src/blueprints/social/creative/context"
 import { canGenerateVideo, type ProductionCapabilities } from "../src/blueprints/social/weekly-planning/production"
@@ -43,7 +42,7 @@ test("strategy and authors receive capabilities without wallet amounts or privat
   const ctx = channelPlanningContext(run)
   assert.deepEqual((calls[0]!.input as typeof ctx).production, ctx.production)
   assert.doesNotMatch(JSON.stringify(ctx.production), /Credits|renewalAt|deferred|balance|private prior/i)
-  assert.deepEqual(ctx.production,{aiVideo:true,instagramVideoStory:true,clipSeconds:10,aspectRatio:"9:16"})
+  assert.deepEqual(ctx.production,{aiVideo:true,instagramVideoStory:true,aspectRatio:"9:16"})
   const pending = emptyPosts()
   run.payload.cadence = { facebook: 10, instagram: 0 }
   let produced = 0
@@ -70,7 +69,7 @@ test("strategy and authors receive capabilities without wallet amounts or privat
   const silent = copyFixture().variants[0]!
   const written = await writePost(run, pending, "p1", checked(call => {
     const input = call.input as ReturnType<typeof compilePostGenerationContext>
-    assert.equal(input.task.video?.seconds, 10)
+    assert.equal("seconds" in (input.task.video ?? {}), false)
     assert.equal(input.task.video?.mode, "illustrative")
     assert.doesNotMatch(JSON.stringify(call.input), /availableCredits|private prior|renewalAt/)
     assert.ok(!JSON.stringify(call.input).includes(p.videoFallback!))
@@ -120,9 +119,9 @@ test("creative roles see the available medium without financial data or private 
   const steps: string[] = []
   for (let i = 0; i < 3; i++) await advanceTeam(work, ctx, stage => checked(call => {
     steps.push(stage)
-    const projection = call.input as { motion: { aiVideo: boolean; clipSeconds: number } }
+    const projection = call.input as { motion: { aiVideo: boolean } }
     assert.equal(projection.motion.aiVideo, true)
-    assert.equal(projection.motion.clipSeconds, 10)
+    assert.equal("clipSeconds" in projection.motion, false)
     assert.doesNotMatch(JSON.stringify(call.input), /availableCredits|private prior|renewalAt/)
     if (stage === "brief") return { c1: { subject: "s1", directionKey: "d1", purpose: "interest",
       reaction: "მკითხველმა დააკვირდეს სკამს", signal: "კომენტარების შინაარსი" } }

@@ -1,3 +1,5 @@
+import { videoTeam, editInstructions, editTimeline, timelineIssues } from "../../blueprints/social/weekly-planning/video-team"
+import type { Screenplay } from "../../blueprints/social/weekly-planning/movie-timing"
 import type { EditorTurn } from "../../lib/brand/weekly-editor"
 import type { BrandModelCall, BrandReasoner } from "../../infrastructure/models/brand-reasoning"
 import type { JsonSchema } from "../../blueprints/social/brand-discovery/schemas"
@@ -32,6 +34,7 @@ type Verdict = Pick<EditorDecision,"decision"|"reply"> & {
   duration:"once"|"standing"; mediaPlan?:"none"|"original"|"illustration"; instruction:string; assignments:Assignment[]; directions:Direction[]
 }
 type Patch = Partial<Pick<PostVariant,"caption"|"frames"|"script"|"onScreenText">> & {
+  edit?:Required<Pick<Screenplay,"segments"|"titleTimes"|"treatment">>
   title?:string
   purpose?:{why:string;job:string;takeaway:string;points:string[]}
   visual?:{preview:string;description:string;frames:string[]}
@@ -102,7 +105,7 @@ function available(post:PostOutline,variant?:PostVariant):Field[] {
   return fields
 }
 
-function patchSchema(fields:Field[],post:PostOutline) {
+function patchSchema(fields:Field[],post:PostOutline,retime:boolean) {
   const count=post.visual.frames.length
   const options:Record<Field,JsonSchema>={
     title:str(130),
@@ -112,7 +115,8 @@ function patchSchema(fields:Field[],post:PostOutline) {
     frames:list(obj({heading:str(160,0),body:str(500)}),count,count),
     script:str(1800,0),onScreenText:list(str(180),6),
   }
-  return obj(Object.fromEntries(fields.map(k=>[k,options[k]])))
+  return obj({...Object.fromEntries(fields.map(k=>[k,options[k]])),
+    ...(retime?{edit:obj({treatment:str(800),...editTimeline})}:{})})
 }
 
 function editedPost(current:PostOutline,patch:Patch,diagram=false):PostOutline {
@@ -144,13 +148,14 @@ function editedVariant(current:PostVariant,patch:Patch):PostVariant {
 }
 
 const publicPreview=(patch:Patch)=>[
+  patch.edit ? "ვიდეო · "+patch.edit.segments.reduce((n,s)=>n+s.seconds,0)+" წმ" : "",
   patch.title,patch.purpose?.why,patch.visual?.preview,patch.caption,
   ...patch.frames?.map((frame,i)=>[String(i+1)+". "+frame.heading,frame.body].join("\n"))??[],
   patch.script!==undefined ? "ვიდეოს ტექსტი\n"+(patch.script||"საუბრის გარეშე") : "",
   patch.onScreenText ? "ეკრანზე\n"+(patch.onScreenText.join("\n")||"წარწერების გარეშე") : "",
 ].filter(Boolean).join("\n\n")
 
-const author=`You are the specialist responsible for this channel. Produce only the requested fields for this one placement in contentLanguage. Follow the scoped editorial assignment; preserve the original purpose and every unaffected detail. A title is a headline, not a caption. Do not repeat what the visual already shows. If editing video dialogue or overlays, work with the screenwriter within the existing duration. For a visual edit keep the same format and frame count. Preserve the original source method unless requestedAlternative explicitly authorizes proposing a different educational illustration; write a short client-facing scene preview, precise internal production description and frame plan. No invented proof or promises. Public claims need publicFacts or eligibleProof. Respect the supplied voice and operating constraints. Never expose workflow instructions, internal keys, private evidence, or the owner's words as quoted authority. Nothing authorizes use of real images, media generation, payment or publishing.`
+const author=`You are the specialist responsible for this channel. Produce only the requested fields for this one placement in contentLanguage. Follow the scoped editorial assignment; preserve the original purpose and every unaffected detail. A title is a headline, not a caption. Do not repeat what the visual already shows. If editing video dialogue or overlays, work with the video team. Preserve unaffected dialogue and title text exactly. For a visual edit keep the same format and frame count. Preserve the original source method unless requestedAlternative explicitly authorizes proposing a different educational illustration; write a short client-facing scene preview, precise internal production description and frame plan. No invented proof or promises. Public claims need publicFacts or eligibleProof. Respect the supplied voice and operating constraints. Never expose workflow instructions, internal keys, private evidence, or the owner's words as quoted authority. Nothing authorizes use of real images, media generation, payment or publishing.`
 const proofreader=`Act as UNDA's final reader of a proposed revision. Check only the specified changes and their compatibility with the existing goal, task, public evidence, rights, visual source requirements, safety, timing, operating rules, and owner's requested edit. A changed detail that invents claims or promises, leaks private notes, implies permissions, conflicts with a required shared asset, or leaves a material request unfulfilled fails. The unchanged original is context, not authority. Pending production checks stay pending. Do not reject merely because the team has not produced an asset, a CTA is absent or you prefer other wording. Return pass and empty response when suitable. Otherwise choose clarify and give one concrete, self-contained and brief Georgian explanation of what cannot be done or what is missing for the owner. Do not repeat technical instructions, private notes or IDs. You cannot mark an existing check resolved.`
 
 type MediaFinding={postKey:string;scene:"educational"|"depiction";source:"independent"|"original";claims:"none"|"requiresProof"}
@@ -314,7 +319,9 @@ export async function consultWeeklyEditor(run:PlanningRun,batch:PostsBatch|null,
     const key=item.postKey,index=Number(key.slice(1))-1
     const row=all[index]!,original=posts[index]!,draft=batch.payload.copies[key]?.variants[0]
     const {internalGuidance, ...task}=compilePostGenerationContext(execution,original)
-    const context={...task,...postFacts(execution,batch.payload,original),
+    const existingCut=batch.payload.editorial?.scripts?.[key]
+    const retime=!!(draft && existingCut?.segments && item.fields.some(f=>f==="visual" || f==="script" || f==="onScreenText"))
+    const context={...task,...(retime?{existingCut}:{}),...postFacts(execution,batch.payload,original),
       ...(diagram?{requestedAlternative:"educational illustration",sharedInstruction:instruction}:{}),
       business:internalGuidance.business,audiences:internalGuidance.audiences,
       calendar:planningDays(run.week)[original.dayOffset],current:row,
@@ -322,7 +329,10 @@ export async function consultWeeklyEditor(run:PlanningRun,batch:PostsBatch|null,
       issues:batch.payload.review?.issues.filter(x=>x.postKey===key).map(x=>x.message),
       assignment:item.brief, fields:item.fields}
     const patch=await ask<Patch>(reason,{
-      step:"post_writer_"+key,version:diagram?"editor-channel-illustration-v1":"editor-channel-revision-v1",prompt:author+(diagram?educationalAuthor:""),input:context,schema:patchSchema(item.fields,original),
+      step:"post_writer_"+key,version:retime?"editor-channel-cut-v1":diagram?"editor-channel-illustration-v1":"editor-channel-revision-v1",
+      prompt:author+(diagram?educationalAuthor:"")+(retime?"\n"+videoTeam+"\n"+editInstructions+
+        "\nReturn the complete revised timeline in edit, matching the final dialogue and titles including all unchanged lines. Retain unaffected timing.":""),
+      input:context,schema:patchSchema(item.fields,original,retime),
       validate:v=>{
         const change=v as Patch,post=editedPost(original,change,diagram)
         const errors=[...validatePlanningProse(change,internalKeys),...privateNoteIssues(change,instructionNotes)]
@@ -332,6 +342,7 @@ export async function consultWeeklyEditor(run:PlanningRun,batch:PostsBatch|null,
 
         if(draft){
           const variant=editedVariant(draft,change)
+          if(change.edit)errors.push(...timelineIssues({...variant,...change.edit}))
           errors.push(...validatePostCopy({variants:[variant]},post),
             ...validateVariantOperatingRules(variant,execution.payload.operatingRules??[]))
         }
@@ -378,7 +389,8 @@ export async function consultWeeklyEditor(run:PlanningRun,batch:PostsBatch|null,
     if(variant) {
       payload.copies[key]={variants:[variant]}
       const script=payload.editorial?.scripts?.[key]
-      if(script && (patch.script!==undefined || patch.onScreenText)) {
+      if(script && (patch.edit || patch.script!==undefined || patch.onScreenText)) {
+        if(patch.edit)Object.assign(script,patch.edit)
         script.script=variant.script
         script.onScreenText=variant.onScreenText
       }

@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto"
 import type { Pool, PoolClient } from "pg"
 import { shift } from "../../application/analytics/brand-overview"
+import { movieCredits } from "../../application/weekly-planning/movie-credits"
 import { VIDEO_10S_CREDITS } from "../../application/subscriptions/catalog.mjs"
 import { cabinetVideo, type VideoTask, type VideoOverview } from "../../application/weekly-video"
 import type { PlanningRun } from "../../blueprints/social/weekly-planning/model"
@@ -30,7 +31,7 @@ export async function productionForWeek(db: Db, owner: string, brand: string, we
   return {
     aiVideo: true, instagramVideoStory: !!pilot?.instagram?.businessVerified,
     illustrationReserve:budget.reserve.total, forecastFromPlan:budget.reserve.usingCurrent,
-    videoPaused:budget.availableCredits<budget.reserve.total+VIDEO_10S_CREDITS,
+    videoPaused:budget.availableCredits<budget.reserve.total+movieCredits(3),
     availableCredits: budget.availableCredits, videoCredits: VIDEO_10S_CREDITS,
     renewalAt: budget.periodEnd, renewalConfirmed: budget.continues,
     ...(history.rowCount ? {deferred:history.rows.map(r=>({...r,renewalAt:r.renewalAt?.toISOString()??null}))} : {}),
@@ -89,7 +90,9 @@ export async function approveWeeklyVideos(db:PoolClient,run:PlanningRun,p:PostsP
   const briefs = (p.outline?.posts??[]).flatMap((post,i)=>{
     const key = "p"+(i+1)
     const copy = p.copies[key]?.variants[0]
-    if (!copy || !canGenerateVideo(post,cap,run.payload.basis.payload.understanding)) return []
+    // Timed cuts require a quoted studio order. The old single-clip pilot
+    // cannot reinterpret that approval or commission a second movie.
+    if (p.editorial?.scripts?.[key]?.segments || !copy || !canGenerateVideo(post,cap,run.payload.basis.payload.understanding)) return []
     return [{key, title:post.title, format:post.format, date:shift(run.week,post.dayOffset), goal:post.why,
       fallback:post.videoFallback || defaultFallback,
       concept:[post.title,post.visual.description,...post.visual.frames,...[p.editorial?.scripts?.[key]?.treatment].filter(Boolean),copy.script||"სიტყვების გარეშე",...copy.onScreenText].join("\n")}]

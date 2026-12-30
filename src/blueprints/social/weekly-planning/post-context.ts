@@ -57,7 +57,7 @@ export function compilePostGenerationContext(run: PlanningRun, post: PostOutline
       framePlan: post.visual.frames,
       visualBrief: post.visual.description,
       ...(isVideoFormat(post.format) ? { video: canGenerateVideo(post, p.production, u)
-        ? { mode: "illustrative", seconds: 10, aspectRatio: "9:16", spokenLanguage: "ka" }
+        ? { mode: "illustrative", aspectRatio: "9:16", spokenLanguage: "ka" }
         : { mode: "supplied", aspectRatio: post.visual.aspectRatio } } : {}),
       visualSource: post.format === "text" ? "none" : needsClientOriginal(post, u) ? "client_original" : "illustrative" },
     internalGuidance: {

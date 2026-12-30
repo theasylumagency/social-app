@@ -1,5 +1,6 @@
 import Image from "next/image"
 import { useContext, type FormEvent } from "react"
+import { VIDEO_10S_CREDITS } from "../../application/subscriptions/catalog.mjs"
 import { displayDate } from "../../application/dashboard/model"
 import type { OrderView } from "../../lib/brand/production-order"
 import { EditorContext, visit } from "./weekly-dialogue"
@@ -46,7 +47,7 @@ function PlanCost({order}:{order:OrderView}) {
       <tfoot><tr><th scope="row" colSpan={2}>სულ</th><td>{total}</td></tr></tfoot>
     </table>
     {lines.some(line=>line.label==="ვიდეოს საწყისი კადრი" && line.credits>0) &&
-      <small>ვიდეოს საწყისი კადრი ცალკე ფასდება. თუ კადრი შეიქმნა, მისი საფასური მაშინაც ჩამოგეჭრება, როცა ვიდეოს შექმნა ვერ ხერხდება.</small>}
+      <small>ვიდეოს ყოველი გენერირებული წამი {VIDEO_10S_CREDITS/10} კრედიტი ღირს. საწყისი კადრი ცალკე ფასდება. თუ კადრი შეიქმნა, მისი საფასური მაშინაც ჩამოგეჭრება, როცა ვიდეოს შექმნა ვერ ხერხდება.</small>}
     {reused>0 && <small>მასალას {reused} შემთხვევაში ხელახლა გამოვიყენებთ, დამატებითი ხარჯის გარეშე.</small>}
     <dl className="wo-balance">
       <div><dt>ხელმისაწვდომია</dt><dd>{balance} კრედიტი</dd></div>

@@ -13,7 +13,7 @@ import { readMovie,reelAccess,reelPhoto,reelTransaction,type Profile } from "../
 
 type Deps={reason?:BrandReasoner;render?:typeof renderOmni;observe?:typeof observeOmni;image?:Parameters<typeof runVisualGeneration>[2]}
 type Job={
-  id:string;owner_id:string;brand_id:string;concept:string;goal:string;profile:Profile & { weeklySource?:boolean };photo_id:string|null;photo_id_2:string|null;photo_id_3:string|null;reference_jpeg:Buffer|null
+  id:string;owner_id:string;brand_id:string;concept:string;goal:string;profile:Profile & { weeklySource?:boolean;studioDirections?:ReelDirection[] };photo_id:string|null;photo_id_2:string|null;photo_id_3:string|null;reference_jpeg:Buffer|null
   state:"directing"|"rendering"|"ready";direction:ReelDirection;omni_prompt:string
 }
 // A claim is durable before any network request. A crashed worker must never
@@ -91,7 +91,7 @@ async function render(pool:Pool,j:Job,deps:Deps) {
 async function inspect(pool:Pool,j:Job,deps:Deps) {
   const clip=await readMovie(pool,j.owner_id,j.brand_id,j.id)
   if(!clip)throw Error("no film")
-  const result=await (deps.observe??observeOmni)(clip,j.direction)
+  const result=await (deps.observe??observeOmni)(clip,j.direction,j.profile.studioDirections)
   await reelTransaction(pool,async db=>{
     await googleMeter(db,j,result,"ok")
     await db.query(`UPDATE reel_jobs SET inspection='done',inspection_note=$2,updated_at=now()

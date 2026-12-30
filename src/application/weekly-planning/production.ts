@@ -9,7 +9,7 @@ export function planningProduction(snapshot?: ProductionCapabilities, retained: 
   const videoCredits = snapshot.videoCredits ?? VIDEO_10S_CREDITS
   return { production: {
     aiVideo, instagramVideoStory, availableCredits, renewalAt, renewalConfirmed: !!renewalAt && renewalConfirmed,
-    illustrationCredits: IMAGE_CREDITS, videoCredits, clipSeconds: 10, aspectRatio: "9:16",
+    illustrationCredits: IMAGE_CREDITS, videoCredits, estimateBasisSeconds: 10, aspectRatio: "9:16",
     plannedVideoCredits: retained.filter(post => canGenerateVideo(post, snapshot)).length * videoCredits,
     deferred: deferred ?? [],
   } }
@@ -19,8 +19,8 @@ export function planningProduction(snapshot?: ProductionCapabilities, retained: 
 export function productionBrief(snapshot?: ProductionCapabilities) {
   if (!snapshot) return {}
   if (snapshot.videoPaused) return { production:{aiVideo:false,instagramVideoStory:false,notice:"ამ კვირაში ვიდეოს არ ვაკეთებთ."} }
-  return { production:{aiVideo:snapshot.aiVideo,instagramVideoStory:snapshot.instagramVideoStory,clipSeconds:10,aspectRatio:"9:16"} }
+  return { production:{aiVideo:snapshot.aiVideo,instagramVideoStory:snapshot.instagramVideoStory,aspectRatio:"9:16"} }
 }
 
 export const PRODUCTION_GUIDANCE = `
-Choose the work the objective needs. There is no video quota or ceiling. When production.notice pauses video this week choose a non-video format. A missing file may be commissioned. The author chooses photography, illustration, both or the video team. Video posts and reels are distinct choices. An idea is enough to plan a clip. The director chooses footage, shooting, generation, animation, motion graphics, editing or a combination. The video team selects or prepares one to three approved reference images before each Omni generation. Do not require them during planning. Real demonstrations and customer evidence require genuine material. No planning decision grants permission to render or publish.`
+Choose the work the objective needs. There is no video quota or ceiling. When production.notice pauses video this week choose a non-video format. A missing file may be commissioned. The author chooses photography, illustration, both or the video team. Video posts and reels are distinct choices. An idea is enough to plan a clip. The film editor coauthors the plan and chooses runtime and cuts. A film can combine several clips. The director chooses footage, shooting, generation, animation, motion graphics, editing or a combination. The video team selects or prepares one to three approved reference images before each Omni generation. Do not require them during planning. Real demonstrations and customer evidence require genuine material. No planning decision grants permission to render or publish.`

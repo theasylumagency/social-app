@@ -106,8 +106,14 @@ test("weekly editor alone sees the note. Specialists work independently, reply o
   state.outline=await advancePostSchedule(run,render,state)
   assert.deepEqual(state.outline!.posts.map(p=>p.dayOffset),[1,3,5])
   assert.deepEqual(state.outline!.posts.map(p=>p.visual.producer),["illustrator","video","photographer"])
-  const screenplay={script:"სიტყვა",onScreenText:[],treatment:"რეალური კადრი"}
-  assert.ok(await advanceScreenplay(run,state,reason(call=>{assert.equal(call.step,"video_script_p2");return screenplay})))
+  const screenplay={script:"სიტყვა",onScreenText:[],treatment:"რეალური კადრი",segments:[{action:"ერთი მოძრაობა",seconds:7,speech:"სიტყვა"}],titleTimes:[]}
+  assert.ok(await advanceScreenplay(run,state,reason(call=>{assert.equal(call.step,"video_script_p2")
+    assert.match(call.prompt,/three equal coauthors/)
+    assert.match(call.prompt,/film editor joins at conception/)
+    assert.doesNotMatch(JSON.stringify(call.input),/availableCredits|videoCredits|clientNotes|clipSeconds/)
+    assert.ok(call.validate?.({...screenplay,segments:[]}).length)
+    assert.ok(call.validate?.({...screenplay,segments:[{...screenplay.segments[0],seconds:16}]}).length)
+    return screenplay})))
   assert.equal(await advanceScreenplay(run,state,reason(()=>{throw Error()})),false)
   await writePost(run,state,"p2",reason(call=>{
     const copy=copyFixture();copy.variants.length=1

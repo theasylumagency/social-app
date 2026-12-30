@@ -1,3 +1,4 @@
+import { legacyClipSeconds } from "../../blueprints/social/reels/duration"
 import https from "node:https"
 import { omniMeter, type OmniMeter } from "./meter"
 
@@ -17,7 +18,7 @@ export class OmniError extends Error implements OmniMeter {
 const MiB = 1024 * 1024
 // One request only. Keep IPv4 local to this host, preserve TLS verification,
 // never follow redirects, log headers, or retry an uncertain paid POST.
-export async function call(body?: Buffer, mode: "render" | "observe" = "render"): Promise<Record<string, unknown>> {
+export async function call(body?: Buffer, mode: "render" | "observe" = "render", seconds = legacyClipSeconds): Promise<Record<string, unknown>> {
   const key = process.env.GEMINI_API_KEY
   if (!key || !/^(?:AQ\.|AIza)[A-Za-z0-9_.-]{20,512}={0,2}$/.test(key)) throw new OmniError("configuration")
   const limit = body && mode === "render" ? 64 * MiB : MiB
@@ -45,7 +46,7 @@ export async function call(body?: Buffer, mode: "render" | "observe" = "render")
     try { doc = JSON.parse(Buffer.concat(chunks,bytes).toString("utf8")) }
     catch { throw new OmniError(status === 200 ? "invalid_output" : "provider", status) }
     if (status !== 200 || doc?.error || doc?.errors?.length || (doc?.status && doc.status !== "completed")) {
-      throw new OmniError("provider", status, omniMeter(doc?.usage, mode))
+      throw new OmniError("provider", status, omniMeter(doc?.usage, mode, seconds))
     }
     if (!doc || typeof doc !== "object" || Array.isArray(doc)) throw new OmniError("invalid_output", status)
     return doc

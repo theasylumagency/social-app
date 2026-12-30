@@ -67,7 +67,7 @@ test("the weekly quote replaces both approval paths, keeps the editor and never 
   await act(async()=>{await new Promise(r=>native(r,50))})
   assert.match(doc.querySelector(".wo-order")!.textContent,/29 დეკემბერი.*02 იანვარი.*თარიღი გასულია/)
   assert.match(doc.querySelector(".wo-balance")!.textContent,/800 კრედიტი.*777 კრედიტი/)
-  assert.match(doc.querySelector(".wo-order")!.textContent,/საწყისი კადრი ცალკე ფასდება/)
+  assert.match(doc.querySelector(".wo-order")!.textContent,/გენერირებული წამი 2 კრედიტი ღირს.*საწყისი კადრი ცალკე ფასდება/)
   assert.equal(doc.querySelector(reopen)?.textContent,"მონახაზებთან დაბრუნება")
   assert.equal(doc.querySelector(".rs-session > form,.we-signoff"),null)
   assert.doesNotMatch(doc.body.textContent!,/ერთი ნაბიჯით უკან/)

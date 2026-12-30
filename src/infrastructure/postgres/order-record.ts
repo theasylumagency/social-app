@@ -2,7 +2,10 @@ import { createHash } from "node:crypto"
 import type { PoolClient } from "pg"
 import type { OrderView } from "../../lib/brand/production-order"
 import type { OrderPlan } from "../../application/weekly-planning/order-types"
-import { IMAGE_CREDITS, VIDEO_10S_CREDITS } from "../../application/subscriptions/catalog.mjs"
+import { IMAGE_CREDITS } from "../../application/subscriptions/catalog.mjs"
+import { movieCredits } from "../../application/weekly-planning/movie-credits"
+import { movieTiming } from "../../blueprints/social/weekly-planning/movie-timing"
+import type { PostAsset, PostsPayload } from "../../blueprints/social/weekly-planning/posts"
 
 export type Hold = {fund:string; start:string|null; credits:number}
 type Item = OrderPlan["work"][number] & {
@@ -16,11 +19,43 @@ export type ProductionOrder = {
   estimate:OrderView; items:Item[];attached:OrderPlan["attached"]
 }
 
-export const cost = (item:OrderPlan["work"][number]) => item.type==="image" ? IMAGE_CREDITS : VIDEO_10S_CREDITS
+// Recalculate from the approved, persisted timeline. Never accept a price
+// from the client, count channel targets, or round the final MP4 duration.
+export function studioMovieCredits(concept:string):number|null {
+  let data
+  try { data=JSON.parse(concept) } catch { return null }
+  if(typeof data?.script!=="string")return null
+  const timing=movieTiming(data.segments,data.script)
+  return timing ? movieCredits(timing.seconds) : null
+}
+
+function amountFor(item:OrderPlan["work"][number]) {
+  return item.type==="image" ? IMAGE_CREDITS : studioMovieCredits(item.concept)
+}
+
+export function cost(item:OrderPlan["work"][number]) {
+  const amount=amountFor(item)
+  if(amount===null)throw Error("Invalid approved movie timeline")
+  return amount
+}
+
+export function holdsMatch(item:Item) {
+  return item.holds.every(h=>Number.isSafeInteger(h.credits) && h.credits>0) &&
+    item.holds.reduce((n,h)=>n+h.credits,0)===amountFor(item)
+}
+
 export function fingerprint(data:unknown) {
   return createHash("sha256").update(JSON.stringify(data,(_,v)=>
     v && typeof v==="object" && !Array.isArray(v)
       ? Object.fromEntries(Object.entries(v).sort(([a],[b])=>a<b?-1:a>b?1:0)) : v)).digest("hex")
+}
+
+// An edit can change the film without changing a word in the public copy.
+// Continue to recognize the original fingerprints of untimed orders.
+export function orderRevision(payload:PostsPayload,assets:PostAsset[]) {
+  const scripts=payload.editorial?.scripts
+  const timed=scripts && Object.values(scripts).some(s=>s?.segments!==undefined)
+  return fingerprint([payload.outline,payload.copies,assets,...(timed?[scripts]:[])])
 }
 
 export function allocate(work:OrderPlan["work"],funds:readonly {fund:string;available:number;allowance_start:Date|null}[]) {

@@ -10,8 +10,9 @@ export type PlannedAsset = {
 export type Schedule = {
   brand:string; week:string; items:PlannedAsset[]; covered:string[]; made:string[]
 }
-export function videoAllowed(available:number,reserve:number) {
-  return Number.isSafeInteger(available) && Number.isSafeInteger(reserve) && reserve>=0 && available>=reserve+VIDEO_10S_CREDITS
+export function videoAllowed(available:number,reserve:number,credits:number=VIDEO_10S_CREDITS) {
+  return Number.isSafeInteger(available) && Number.isSafeInteger(reserve) && reserve>=0 &&
+    Number.isSafeInteger(credits) && credits>0 && available-credits>=reserve
 }
 const Monday=(date:string)=>shift(date,-((new Date(date).getUTCDay()+6)%7))
 /** 'end' is exclusive. A forecast never posts a debit or reduces image access. */

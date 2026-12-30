@@ -1,3 +1,4 @@
+import { isClipSeconds, legacyClipSeconds } from "../../blueprints/social/reels/duration"
 // Bounded ISO BMFF container checks for a completed Omni response.
 // This checks metadata, not speech fidelity or whether a player can decode every frame.
 function requireBox(value: unknown): asserts value {
@@ -55,9 +56,10 @@ function inspectMovie(video: Buffer) {
   return { width, height, seconds, audio }
 }
 
-export function inspectOmniVideo(video: Buffer) {
+export function inspectOmniVideo(video: Buffer, expectedSeconds = legacyClipSeconds) {
+  requireBox(isClipSeconds(expectedSeconds))
   const info = inspectMovie(video)
-  requireBox(Math.abs(info.seconds - 10) <= 0.5)
+  requireBox(Math.abs(info.seconds - expectedSeconds) <= 0.5)
   return info
 }
 

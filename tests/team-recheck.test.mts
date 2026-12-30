@@ -10,7 +10,8 @@ import { completePlanningFixture, planningFixture } from "./weekly-planning-fixt
 import { scheduleFixture } from "./weekly-posts-fixture"
 import { creativeFixture } from "./creative-fixture"
 
-const revised = { script: "რომელი დეტალი დაგამახსოვრდა?", onScreenText: ["ნაკერი ახლოდან"], treatment: "ქსოვილის ახლო ხედი." }
+const revised = { script: "რომელი დეტალი დაგამახსოვრდა?", onScreenText: ["ნაკერი ახლოდან"], treatment: "ქსოვილის ახლო ხედი.",
+  segments: [{ seconds: 8, action: "ნაკერი ჩანს.", speech: "რომელი დეტალი დაგამახსოვრდა?" }], titleTimes: [{start: 2, end: 5}] }
 const target = ["p4", "p8"]
 const defect = (observedText: string) => ({ kind: "fact" as const, observedText, basis: "private finding", repairInstruction: "გადაამოწმე მტკიცება." })
 async function week() {
@@ -50,7 +51,7 @@ async function week() {
   review.issues.push({ postKey: "p2", severity: "advisory", message: "მასალა" })
   const payload: PostsPayload = { outline, copies, creative, ideaBank, studioReview: true, repairs: 1, review,
     editorial: { active: ["instagram", "facebook"], videoPaused: false, briefs: { channels: {}, creative: "ხედები" },
-      first: {}, replies: {}, scripts: { p4: { ...revised, script: "ხმა", onScreenText: [] } } } }
+      first: {}, replies: {}, scripts: { p4: { treatment: revised.treatment, script: "ხმა", onScreenText: [] } } } }
   return { run, payload }
 }
 function mock(calls: BrandModelCall[], mode = "pass"): BrandReasoner {
@@ -226,7 +227,7 @@ test("fresh findings return to their own screenwriter and author exactly once, f
       summary: "შესასწორებელია.", posts: [{ postKey: "p4", issues: [{ ...defect("დეტალი"),
         kind: "language", repairInstruction: "სიტყვა კადრს შეუსაბამე." }] }],
     } as T
-    if (call.step === "video_script_p4" && data.heldDraft) return { ...revised, script: "რა დაგამახსოვრდა?" } as T
+    if (call.step === "video_script_p4" && data.heldDraft) return { ...revised, script: "რა დაგამახსოვრდა?", segments: [{...revised.segments[0]!,speech:"რა დაგამახსოვრდა?"}] } as T
     if (call.step === "post_writer_p4" && data.heldDraft) return {
       variants: [{ channel: "instagram", caption: "მოუსმინე.", frames: [], script: "რა დაგამახსოვრდა?", onScreenText: revised.onScreenText }],
     } as T

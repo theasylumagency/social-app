@@ -1,3 +1,4 @@
+import { videoTeam, editInstructions, screenplaySchema, timelineIssues } from "../../blueprints/social/weekly-planning/video-team"
 import { planningSummary } from "./desk-context"
 import { randomUUID } from "node:crypto"
 import type { JsonSchema } from "../../blueprints/social/brand-discovery/schemas"
@@ -298,7 +299,7 @@ export async function advanceEditorial(run:PlanningRun,payload:PostsPayload,mode
   commission(run,payload,work)
 }
 
-/** The channel author commissions the motion. A screenwriter and director
+/** The channel author commissions the motion. The screenwriter, director and film editor
  * develop the scene before final caption writing. This makes no render call. */
 export async function advanceScreenplay(run:PlanningRun,payload:PostsPayload,reason:BrandReasoner) {
   const desk=payload.editorial
@@ -307,12 +308,23 @@ export async function advanceScreenplay(run:PlanningRun,payload:PostsPayload,rea
   if (index<0) return false
   const post=payload.outline.posts[index]!, key="p"+(index+1)
   const task=desk.selections?.[post.creativeDirectionKey ?? ""]
+  // Only mutually agreed material is shared. Parallel channel briefs stay private.
+  const related=task?.sourceId && task.share ? payload.outline.posts.flatMap((other,i)=>{
+    const choice=desk.selections?.[other.creativeDirectionKey ?? ""]
+    const cut=desk.scripts?.["p"+(i+1)]
+    return cut && choice && choice.sourceId===task.sourceId && choice.share===task.share ? [cut] : []
+  }) : []
+  const brand=run.payload.basis.payload.understanding
   const commissioned=await checked<NonNullable<EditorialWeek["scripts"]>[string]>(reason,{
-    step:"video_script_"+key,version:"video-team-v2",
-    prompt:`You are the screenwriter and director collaborating with this channel author. Treat the channel brief as the intended idea, not as a constraint on your technique. Choose a technique for the scene: approved footage, new shooting, generated video, motion graphics, editing or a combination. Preserve what the viewer should discover. Give a concrete shoot or production treatment, no invented files, promises or proof. Request genuine evidence for a real demonstration. A fictional scene may be generated when appropriate. Each Omni generation requires one to three approved reference images, does not require a predetermined visual style and is one 10-second portrait clip. If material is missing, name the prerequisite. Write only actual spoken words in script and exact overlays in onScreenText. Both may be empty. No caption. Honor the specified content language. Do not authorize production or publication.`,
-    input:{aiVideoAvailable:run.payload.production?.aiVideo===true,contentLanguage:run.payload.basis.payload.input.language,channel:post.channels[0]?.channel,goal:run.payload.objective?.objective,
-      brief:post.brief,format:post.format,commissionedVisual:post.visual,sharedSource:task?.share ?? null},
-    schema:obj({script:str(1800,0),onScreenText:{type:"array",items:str(180),minItems:0,maxItems:6},treatment:str(800)})})
+    step:"video_script_"+key,version:"video-team-v3",
+    prompt:[videoTeam,editInstructions,
+      "Return the finished script and exact overlays, both optional in content. No caption. In treatment give the concrete visual interpretation, including what makes the opening and ending work. Honor contentLanguage. If a shared cut already works, you may return that cut unchanged."].join("\n"),
+    input:{aiVideoAvailable:run.payload.production?.aiVideo===true,contentLanguage:run.payload.basis.payload.input.language,
+      brand:{name:brand?.name,positioning:brand?.positioning,voice:brand?.voice},channel:post.channels[0]?.channel,
+      goal:run.payload.objective?.objective,channelIntent:post.why,brief:post.brief,format:post.format,
+      commissionedVisual:post.visual,sharedSource:task?.share ?? null,...(related.length?{existingCuts:related}:{})},
+    schema:screenplaySchema,
+    validate:value=>timelineIssues(value as NonNullable<EditorialWeek["scripts"]>[string])})
   desk.scripts ??= {}
   desk.scripts[key]=commissioned
   return true

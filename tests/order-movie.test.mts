@@ -12,6 +12,14 @@ test("the order director rejects malformed references and impossible captions be
   for(const refs of [[],ids,["none"],[ref,ref.toUpperCase()]])assert.equal(await start(refs),false)
   for(const text of ["", "{}", JSON.stringify({script:"ა".repeat(241),onScreenText:[]}),
     JSON.stringify({script:"",onScreenText:[" "]})])assert.equal(await start([ref],text),false)
+  const segment={seconds:15,speech:"",action:"ფოთოლი ეცემა."}
+  const brief={script:"",onScreenText:["ბაღი"],segments:[segment,segment],titleTimes:[{start:22,end:30}]}
+  for (const invalid of [
+    {...brief,segments:[]}, {...brief,segments:[{...segment,seconds:16}]},
+    {...brief,segments:Array(5).fill(segment)}, {...brief,script:"შეცვლილი სიტყვები"},
+    {...brief,titleTimes:[]}, {...brief,titleTimes:[{start:22,end:31}]},
+    {...brief,onScreenText:["ა","ბ"],titleTimes:[{start:0,end:16},{start:15,end:29}]},
+  ]) assert.equal(await start([ref],JSON.stringify(invalid)),false)
 })
 
 test("an unavailable, already claimed or retired movie cannot invoke a model",async()=>{

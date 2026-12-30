@@ -357,7 +357,9 @@ export async function advancePostReview(run: PlanningRun, payload: PostsPayload,
     const commission = directed && selectedCreativeDirection(payload, post)?.commission
     if (directed && !commission) throw Error("Missing creative commission")
     const context = compilePostGenerationContext(executionRun, post, true)
-    const fields = { postKey: pending[i]!, ...context, ...postFacts(executionRun, payload, post) }
+    const cut = payload.editorial?.scripts?.[pending[i]!]
+    const fields = { postKey: pending[i]!, ...context, ...postFacts(executionRun, payload, post),
+      ...(cut?.segments ? { plannedEdit: {segments:cut.segments, titleTimes:cut.titleTimes, treatment:cut.treatment} } : {}) }
     if (!commission) return fields
     const { job, takeaway, mustNotSay } = post.brief
     // Evaluate the actual promise. A list of possible supporting examples is

@@ -164,3 +164,51 @@ test("approved Georgian lettering renders over light art with intact dimensions,
   await assert.rejects(applyCard(source,{heading:"",body:"ა".repeat(510)}),/INVALID_CARD_CONTENT/u)
   await assert.rejects(applyCard({...source,width:864},{heading:"",body:"სად?"}),/INVALID_CARD_DIMENSIONS/u)
 })
+
+test("timed cross-channel cuts retain exact dialogue and title time, cost one movie plus one opening frame",()=>{
+  const {payload,share}=setup("reel","reel")
+  share()
+  const script=payload.copies.p1!.variants[0]!.script
+  const cut={script,onScreenText:["გაზომე"],treatment:"კადრი იცვლება მოქმედების დროს.",
+    segments:[{seconds:15,action:"ჩნდება რიგები",speech:""},{seconds:8,action:"მოძრაობა წყდება",speech:script}],
+    titleTimes:[{start:19.5,end:23}]}
+  payload.editorial!.scripts={p1:cut,p2:structuredClone(cut)}
+  const plan=orderPlan(run,payload,[],week)
+  assert.deepEqual(plan.blocked,[])
+  assert.equal(plan.total,47)
+  assert.equal(plan.reused,1)
+  assert.deepEqual(plan.lines[0],{label:"რილსი · 23 წმ",credits:46,count:1})
+  assert.equal(plan.work.length,2)
+  const movie=plan.work[1]!
+  assert.ok(movie.type==="movie")
+  assert.deepEqual(JSON.parse(movie.concept).segments,cut.segments)
+  assert.deepEqual(JSON.parse(movie.concept).titleTimes,cut.titleTimes)
+  assert.equal(movie.targets.length,2)
+  assert.ok(plan.work[0]!.type==="image")
+  assert.doesNotMatch(plan.work[0]!.prompt,/10-second/)
+  payload.editorial!.scripts!.p2!.segments![0]!.seconds=14
+  payload.editorial!.scripts!.p2!.titleTimes![0]!.end=22
+  assert.equal(orderPlan(run,payload,[],week).total,92)
+})
+
+test("the quote validates each cut before ordering any frame and rejects mismatched copy or times",()=>{
+  const {payload}=setup("video")
+  const variant=payload.copies.p1!.variants[0]!
+  const cut={script:variant.script,onScreenText:variant.onScreenText,treatment:"კადრი.",
+    segments:[{seconds:3,action:"სათბური",speech:variant.script}],titleTimes:[{start:0,end:2}]}
+  payload.editorial!.scripts={p1:cut}
+  for(const seconds of [3,7,10,12,15]){
+    cut.segments[0]!.seconds=seconds
+    assert.equal(orderPlan(run,payload,[],week).total,seconds*2+1)
+  }
+  for(const seconds of [2,3.5,16,23]){
+    cut.segments[0]!.seconds=seconds
+    assert.equal(orderPlan(run,payload,[],week).work.length,0)
+  }
+  cut.segments[0]!.seconds=7
+  cut.titleTimes[0]!.end=8
+  assert.equal(orderPlan(run,payload,[],week).work.length,0)
+  cut.titleTimes[0]!.end=6
+  variant.script="შეცვლილი ტექსტი"
+  assert.equal(orderPlan(run,payload,[],week).work.length,0)
+})

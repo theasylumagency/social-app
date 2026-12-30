@@ -1,6 +1,6 @@
 import type { Pool, PoolClient } from "pg"
 import { validWeeklyChannels } from "./channel-study"
-import { type ProductionOrder, cost, fingerprint, saveOrder } from "./order-record"
+import { type ProductionOrder, holdsMatch, fingerprint, orderRevision, saveOrder } from "./order-record"
 import { listPostAssets, readWeeklyPosts } from "./weekly-posts-store"
 import { studioProfile, withinStudio } from "./studio-access"
 import { readVisualPolicy, VisualError } from "../../application/visuals/policy"
@@ -145,14 +145,14 @@ async function advance(pool:Pool,startMovie:MovieStart|undefined,allowImages:boo
     const eligible=q.rows[0]!.current && posts?.status==="ready" && !posts.approvedAt &&
       !!await studioProfile(c,owner,brand) &&
       (await visualCreditPeriod(c,{workspaceId:workspace,userId:owner}))?.end.toISOString()===order.period &&
-      fingerprint([posts.payload.outline,posts.payload.copies,await listPostAssets(c,owner,run)])===order.revision &&
+      orderRevision(posts.payload,await listPostAssets(c,owner,run))===order.revision &&
       await withinStudio(owner,brand,()=>validWeeklyChannels(c,owner,run,order.channels))
     let dispatch
     let images:string[]=[]
     if(!eligible){
       for(const j of order.items)if(j.status==="waiting")stop(j)
     }else{
-      for(const item of order.items)if(item.status==="waiting" && item.holds.reduce((n,h)=>n+h.credits,0)!==cost(item))
+      for(const item of order.items)if(item.status==="waiting" && !holdsMatch(item))
         stop(item)
       if(startMovie)dispatch=await movie(ctx,startMovie)
       if(!dispatch && !order.activeMovie && allowImages){

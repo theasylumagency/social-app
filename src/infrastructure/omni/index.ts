@@ -1,3 +1,4 @@
+import { isClipSeconds, legacyClipSeconds } from "../../blueprints/social/reels/duration"
 import { call, OmniError, omniModel } from "./transport"
 import sharp from "sharp"
 import { omniMeter, type OmniMeter } from "./meter"
@@ -5,7 +6,7 @@ import { inspectOmniVideo } from "./mp4"
 
 export type { OmniMeter }
 export type OmniPhoto = { data: Buffer; mimeType: string }
-export type OmniInput = { prompt: string; voice?: string } & (
+export type OmniInput = { prompt: string; voice?: string; seconds?: number } & (
   { photos: readonly OmniPhoto[]; photo?: never } | { photo: OmniPhoto; photos?: never }
 )
 export type OmniResult = OmniMeter & {
@@ -34,8 +35,9 @@ export async function validateOmniPhotos(photos: readonly OmniPhoto[]) {
 }
 
 export async function prepareOmniRequest(input: OmniInput) {
-  const { prompt, photo, voice } = input
-  if (voice !== undefined || typeof prompt !== "string" || !prompt.trim() || prompt.length > 16_000) {
+  const { prompt, photo, voice, seconds = legacyClipSeconds } = input
+  if (!isClipSeconds(seconds) ||
+      voice !== undefined || typeof prompt !== "string" || !prompt.trim() || prompt.length > 16_000) {
     throw new OmniError("invalid_input")
   }
   if (photo !== undefined && input.photos !== undefined) throw new OmniError("invalid_input")
@@ -47,7 +49,7 @@ export async function prepareOmniRequest(input: OmniInput) {
       ...photos.map(p => ({ type: "image", mime_type: p.mimeType, data: p.data.toString("base64") })),
       { type: "text", text: prompt },
     ],
-    response_format: { type: "video", aspect_ratio: "9:16", resolution: "720p", duration: "10s" },
+    response_format: { type: "video", aspect_ratio: "9:16", resolution: "720p", duration: seconds + "s" },
     background: false, stream: false, store: false,
   }))
 }
@@ -59,8 +61,9 @@ export async function testOmniAccess(): Promise<boolean> {
 }
 
 export async function renderOmni(input: OmniInput): Promise<OmniResult> {
-  const doc = await call(await prepareOmniRequest(input))
-  const meter = omniMeter(doc.usage)
+  const { seconds = legacyClipSeconds } = input
+  const doc = await call(await prepareOmniRequest(input), "render", seconds)
+  const meter = omniMeter(doc.usage, "render", seconds)
   try {
     // The REST API returns steps. Only inspect the model output, not echoed sources.
     let parts = Array.isArray(doc.steps) ? doc.steps.flatMap(step =>
@@ -77,6 +80,6 @@ export async function renderOmni(input: OmniInput): Promise<OmniResult> {
         typeof part.data !== "string" || !part.data.length) throw Error()
     const video = Buffer.from(part.data, "base64")
     if (video.toString("base64") !== part.data) throw Error()
-    return { video, ...inspectOmniVideo(video), ...meter }
+    return { video, ...inspectOmniVideo(video, seconds), ...meter }
   } catch { throw new OmniError("invalid_output", 200, meter) }
 }

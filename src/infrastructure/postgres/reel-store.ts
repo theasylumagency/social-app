@@ -98,6 +98,7 @@ async function choices(db:DB,owner:string,brand:string) {
 type Item = {
   id:string;createdAt:Date;state:string;concept:string;photoId:string|null;photoIds:string[];embeddedReference:boolean;direction:ReelDirection|null;
   flowPrompt:string;feedback:string;observation:string;audience:string;costUsd:number|null;failure:string|null;
+  studioDirections:ReelDirection[]|null;seconds:number|null
   audio:boolean|null;inspection:string|null;inspectionNote:string|null;chargedCredits:number
 }
 export async function reelView(pool:Pool,owner:string,brand:string) {
@@ -113,7 +114,9 @@ export async function reelView(pool:Pool,owner:string,brand:string) {
       JOIN brands b ON b.id=g.brand_id AND b.workspace_id=g.workspace_id JOIN workspaces w ON w.id=b.workspace_id
       WHERE w.owner_user_id=$1 AND b.id=$2 AND g.status='succeeded' AND octet_length(a.content) BETWEEN 1 AND 8388608
       ORDER BY g.created_at DESC,g.id DESC LIMIT 24`,[owner,brand]),
-    pool.query<Item>(`SELECT id,created_at AS "createdAt",state,concept,photo_id AS "photoId",
+    pool.query<Item>(`SELECT id,created_at AS "createdAt",state,
+    CASE WHEN profile->>'studioOrder'='true' THEN goal ELSE concept END AS concept,
+    profile->'studioDirections' AS "studioDirections",seconds::float8 AS seconds,photo_id AS "photoId",
     array_remove(ARRAY[photo_id,photo_id_2,photo_id_3],NULL) AS "photoIds",
     reference_jpeg IS NOT NULL AS "embeddedReference",direction,coalesce(flow_prompt,'') AS "flowPrompt",
     feedback,observation,audience,cost_usd::float8 AS "costUsd",failure,audio,inspection,inspection_note AS "inspectionNote",

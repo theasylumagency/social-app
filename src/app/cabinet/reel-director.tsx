@@ -12,7 +12,7 @@ type Memory={feedback:string; observation:string; audience:string}
 type Brief={concept:string; goal:string}
 export type ReelItem=Memory & {
   id:string; createdAt:string; state:"queued"|"directing"|"script"|"render"|"rendering"|"ready"|"failed"|"unknown"
-  concept:string; photoId:string|null; photoIds?:string[]; embeddedReference?:boolean; direction:Direction|null; flowPrompt:string
+  concept:string; photoId:string|null; photoIds?:string[]; embeddedReference?:boolean; direction:Direction|null; studioDirections?:Direction[]|null; seconds?:number|null; flowPrompt:string
   costUsd:number|null; failure:string|null; audio:boolean|null; chargedCredits:number
   inspection:"queued"|"running"|"done"|"failed"|"unknown"|null; inspectionNote:string|null
 }
@@ -257,7 +257,11 @@ function Result({row,brand,disabled,send,canPay,budget,images}:{images:string[];
       {needsImages&&<References images={images} ids={ids} pick={pick} disabled={disabled}/>}
       <Approve key={ids.join()} blocked={missing||!canPay||!budget||budget.availableCredits<(budget.reserve?.total??0)+VIDEO_10S_CREDITS} action="render"
         confirm={()=>send({action:"render",id:row.id,approve:true,credits:VIDEO_10S_CREDITS,...(needsImages?{photoIds:ids}:{})})}/>
-    </>:<details className="reel-fold"><summary>სცენარი და ხმა</summary><Script direction={row.direction}/></details>)}
+    </>:<details className="reel-fold"><summary>სცენარი და ხმა{row.seconds ? " · "+Number(row.seconds.toFixed(1))+" წმ" : ""}</summary>
+      {row.studioDirections?.length ? row.studioDirections.map((part,i)=>
+        <div key={i}>{row.studioDirections!.length>1&&<strong>მონაკვეთი {i+1}</strong>}<Script direction={part}/></div>
+      ) : <Script direction={row.direction}/>}
+    </details>)}
     {row.flowPrompt&&<Flow prompt={row.flowPrompt}/>}
   </div>
 }
@@ -344,7 +348,7 @@ function Workspace(props:Props){
   return <section id="reel-director" aria-labelledby={heading} className="cab-panel reel-panel">
     <div className="reel-row">
       <div><h2 id={heading}>ვიდეოებისა და რილსების რეჟისორი</h2>
-        <small>10 წამი · 9:16 · {VIDEO_10S_CREDITS} კრედიტი · ვიდეო ავტომატურად არ გამოქვეყნდება.</small>
+        <small>აქ ცალკე შეგიძლია 10-წამიანი კლიპის შეკვეთა · 9:16 · {VIDEO_10S_CREDITS} კრედიტი. კვირის პოსტებში ხანგრძლივობას ვიდეოგუნდი არჩევს. ვიდეო ავტომატურად არ გამოქვეყნდება.</small>
         {data&&!stale&&data.budget?.reserve&&data.budget.reserve.total>0&&<p role="status">
           პერიოდის ბოლომდე ილუსტრაციებისთვის {data.budget.reserve.total} კრედიტს ვინარჩუნებთ.
           {data.budget.reserve.usingCurrent&&" წინა კვირების ისტორია არ გვაქვს. დაუგეგმავი დღეები არსებული გეგმით შევაფასეთ."}

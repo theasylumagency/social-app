@@ -13,7 +13,7 @@ import { reviewTexts } from "./editor-signoff"
 import { listPostAssets,readWeeklyPosts } from "./weekly-posts-store"
 import { lockedVisualWallet } from "./visual-credit-store"
 import { workspaceReserve } from "./illustration-reserve-store"
-import { allocate, cost, fingerprint, projection, type ProductionOrder } from "./order-record"
+import { allocate, cost, fingerprint, orderRevision, projection, type ProductionOrder } from "./order-record"
 
 function check(value:unknown):asserts value {
   if(!value)throw Error("Changed weekly order")
@@ -75,7 +75,7 @@ async function build(c:PoolClient,run:PlanningRun,posts:PostsBatch,desk:EditorDe
     blocked.push("მონახაზებში დარჩენილ საკითხებს რედაქტორთან ერთად გადაამოწმე.")
   if(!await validWeeklyChannels(c,run.ownerId,run.id,channels))
     blocked.push("არხების კავშირი შეიცვალა. გადაამოწმე დაკავშირებული გვერდები.")
-  const revision=fingerprint([posts.payload.outline,posts.payload.copies,assets])
+  const revision=orderRevision(posts.payload,assets)
   const period=wallet.period?.end.toISOString()??""
   const quoted=fingerprint(["commission-v1",run.id,run.version,run.ownerId,run.brandId,run.week,
     run.updatedAt,posts.updatedAt,today,workspace,period,balance,summary,revision,plan,blocked])

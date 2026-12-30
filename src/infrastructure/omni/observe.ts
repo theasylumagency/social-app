@@ -1,6 +1,6 @@
-import { validateReelDirection, type ReelDirection } from "../../blueprints/social/reels"
+import { directionSeconds, validateReelDirection, type ReelDirection } from "../../blueprints/social/reels"
 import { omniMeter, type OmniMeter } from "./meter"
-import { inspectOmniVideo } from "./mp4"
+import { inspectNormalizedVideo, inspectOmniVideo } from "./mp4"
 import { call, OmniError } from "./transport"
 
 export const observerModel = "gemini-3.5-flash-lite"
@@ -10,13 +10,22 @@ const instruction = `დაუკვირდი რილსის დასრ
 
 // Called only for a separately requested inspection of an already stored film.
 // No links, uploads to Files, account identifiers or history are sent.
-export async function observeOmni(video: Buffer, direction: ReelDirection): Promise<OmniMeter & { observation: string }> {
+export async function observeOmni(video: Buffer, direction: ReelDirection,
+    directions: readonly ReelDirection[] = [direction]): Promise<OmniMeter & { observation: string }> {
   try {
-    if (!Buffer.isBuffer(video) || video.length > 48 * 1024 * 1024 || validateReelDirection(direction).length) throw Error()
-    inspectOmniVideo(video)
+    if (!Buffer.isBuffer(video) || video.length > 48 * 1024 * 1024 || !Array.isArray(directions) || !directions.length || directions.length > 20) throw Error()
+    let seconds = 0
+    for (const clip of directions) {
+      if (validateReelDirection(clip, "", false, null).length) throw Error()
+      seconds += directionSeconds(clip)
+    }
+    if (directions.length === 1) inspectOmniVideo(video, seconds)
+    else if (Math.abs(inspectNormalizedVideo(video).seconds - seconds) > 0.5) throw Error()
   } catch { throw new OmniError("invalid_input") }
-  const { anchor, shots, speech, delivery, voice, signature, review } = direction
-  const plan = { anchor, shots: shots.map(({seconds,action,visual,sound}) => ({seconds,action,visual,sound})), speech, delivery, voice, signature, review }
+  const clips = directions.map(({anchor, shots, speech, delivery, voice, signature, review}: ReelDirection) => ({
+    anchor, shots: shots.map(({seconds,action,visual,sound}) => ({seconds,action,visual,sound})), speech, delivery, voice, signature, review,
+  }))
+  const plan = clips.length === 1 ? clips[0] : { segments: clips }
   const doc = await call(Buffer.from(JSON.stringify({
     model: observerModel,
     system_instruction: instruction,

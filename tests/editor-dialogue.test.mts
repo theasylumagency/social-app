@@ -232,3 +232,27 @@ test("a failed shared specialist or readback returns a non-executing alternative
     assert.deepEqual(batch,untouched)
   }
 })
+
+test("a revised video line comes with a reviewed edit timeline while the approved version stays intact", async()=>{
+  const {run,batch}=await example()
+  const post=batch.payload.outline!.posts[1]!
+  post.format="reel"
+  post.visual={kind:"video",source:"illustrative",aspectRatio:"9:16",description:"კარი",frames:["შესასვლელი"]}
+  const selection=batch.payload.editorial!.selections!.c2!
+  selection.format="reel"
+  selection.producer="video"
+  const draft=batch.payload.copies.p2!.variants[0]!
+  draft.script="რომელი კარი?"
+  draft.onScreenText=[]
+  draft.frames=[]
+  const cut={script:draft.script,onScreenText:[],treatment:"ღია კარი",segments:[{seconds:9,action:"კარი იღება.",speech:draft.script}],titleTimes:[]}
+  batch.payload.editorial!.scripts={p2:cut}
+  const task={...edit,assignments:[{...target,fields:["script"]}]}
+  const line="საით წავიდეთ?"
+  const patch={script:line,edit:{segments:[{seconds:6,action:"კარი იღება.",speech:line}],titleTimes:[],treatment:cut.treatment}}
+  const proposed=await consultWeeklyEditor(run,batch,request,model([task,patch,pass]))
+  assert.equal(proposed.payload?.editorial?.scripts?.p2?.segments?.[0]?.speech,line)
+  assert.match(proposed.preview![0]!.text,/6 წმ/u)
+  assert.equal(batch.payload.editorial!.scripts!.p2!.segments![0]!.seconds,9)
+  await assert.rejects(consultWeeklyEditor(run,batch,request,model([task,{...patch,script:"სხვა სიტყვები."},pass])))
+})
