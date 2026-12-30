@@ -1,3 +1,11 @@
+import {recheckTeamPosts} from "../application/weekly-planning/team-recheck"
+import {preparationView} from "../application/weekly-planning/preparation"
+import {recheckKeys,checkedScope} from "../infrastructure/postgres/editor-recheck"
+import {textReview} from "../infrastructure/postgres/editor-signoff"
+import type {TeamCheck} from "../lib/brand/weekly-editor"
+import type {PostsBatch} from "../blueprints/social/weekly-planning/posts"
+import type {BrandReasoner} from "../infrastructure/models/brand-reasoning"
+import {recheckModel} from "../infrastructure/models/runtime-policy"
 import {createHash,randomUUID} from "node:crypto"
 import type {PoolClient} from "pg"
 import {isWeek} from "../application/dashboard/model"
@@ -26,7 +34,7 @@ import {proposeDirectorRecommendation} from "../worker/social-strategy"
 const stages={
   strategy:"სტრატეგიული დირექტორი",weekly:"კვირის გეგმა",editorial:"რედაქცია და არხები",
   team:"ჩანაფიქრების დამუშავება",outline:"განრიგი",writing:"სცენარები და ტექსტები",
-  review:"შემოწმება",quote:"კრედიტების შეფასება",done:"მონახაზები მზადაა",
+  review:"შემოწმება",followup:"ავტორებთან გადამოწმება",quote:"კრედიტების შეფასება",done:"მონახაზები მზადაა",
 }
 type Stage=keyof typeof stages
 type Source=Required<Pick<PlanningPayload,"basis"|"evidence"|"plannedOn"|"channelPolicies"|"operatingRules">> & {
@@ -40,6 +48,7 @@ export type ReplayState={
   key:string;ownerId:string;brandId:string;runId:string;replayId:string;name:string;site:string
   week:string;plannedOn:string;createdAt:string;stage:Stage;usage:Usage[]
   ownerNotes:number;active:string[];council:StrategyCouncil;proposal?:SocialStrategyProposal;weekly?:Weekly;posts:PostsPayload
+  followup?:TeamCheck; available?:number
   quote?:Omit<ReturnType<typeof orderPlan>,"work"|"attached">
 }
 export type ReplayOptions={site:string;week:string;resume?:ReplayState|undefined;save:(state:ReplayState)=>Promise<void>}
@@ -100,7 +109,14 @@ export async function replayWeek(client:PoolClient,{site,week,resume,save}:Repla
     key,ownerId,brandId,runId,plannedOn,week,site,name:row.name,replayId:randomUUID(),createdAt:new Date().toISOString(),
     ownerNotes:notes.length,active:report.active,usage:[],stage:"strategy",council:{},posts:{...emptyPosts(),studioReview:true},
   }
-  if(state.stage==="done")return state
+  // An earlier dry run can finish the initial repair without having dispatched
+  // its normal studio follow-up. Resume only this step, once per revision.
+  if(state.stage==="done"){
+    if(state.followup || !state.posts.review?.issues.some(i=>i.severity==="blocking"))return state
+    if(!state.proposal || !state.weekly || !state.posts.outline)throw Error("Incomplete prior review")
+    delete state.quote
+    state.stage="followup"
+  }
   let saves=Promise.resolve()
   function checkpoint(stage?:Stage){
     if(stage)state.stage=stage
@@ -153,7 +169,7 @@ export async function replayWeek(client:PoolClient,{site,week,resume,save}:Repla
   Object.assign(run.payload,state.weekly)
   run.status="ready"
   run.step="ready"
-  const posts=state.posts
+  let posts=state.posts
   if(!postChannels(run).length){
     posts.outline={summary:"ამ კვირაში აქტიური არხი არ არის.",cadenceReason:"",channelReason:"",posts:[]}
   }
@@ -180,7 +196,7 @@ export async function replayWeek(client:PoolClient,{site,week,resume,save}:Repla
   }
   if(!posts.outline.posts.length)posts.review={summary:posts.outline.summary,issues:[]}
   const writer=reasonFor("writing")
-  while(posts.outline.posts.length&&state.stage!=="quote"){
+  while(posts.outline.posts.length&&state.stage!=="quote"&&state.stage!=="followup"){
     while(await advanceScreenplay(run,posts,writer))await checkpoint("writing")
     for(const [i] of posts.outline.posts.entries()){
       const postKey="p"+(i+1)
@@ -198,6 +214,30 @@ export async function replayWeek(client:PoolClient,{site,week,resume,save}:Repla
     await checkpoint("quote")
     break
   }
+  // Same eligibility, authors and independent checks as the paid desk.
+  // There are no approval receipts or uploaded assets in the isolated run.
+  const inspect=()=>{
+    const batch:PostsBatch={runId:run.id,status:"ready",step:"ready",payload:posts,error:null,
+      leaseUntil:null,approvedAt:null,updatedAt:run.updatedAt}
+    const summary=textReview(run,batch,preparationView(run,posts,[]),new Set()).summary
+    return {summary,keys:recheckKeys(batch,summary)}
+  }
+  if(!state.followup && posts.review?.issues.some(i=>i.severity==="blocking")){
+    const {keys}=inspect()
+    if(keys.length){
+      await checkpoint("followup")
+      const deadline=Date.now()+285000
+      const reader:BrandReasoner=async call=>{
+        if(Date.now()>=deadline)throw Error("Recheck time limit")
+        return createBrandReasoner(log,{model:recheckModel(call.step),requestTimeoutMs:60000,reasoningEffort:"low"})(call)
+      }
+      const result=await recheckTeamPosts(run,structuredClone(posts),keys,reader)
+      state.followup=checkedScope(posts,keys,result)
+      state.posts=posts=result.payload
+      await checkpoint("quote")
+    }else state.followup={keys,resolved:[],unresolved:[],failed:[]}
+  }
+  state.available=inspect().summary.available
   const {count,total,lines,moves,blocked,reused}=orderPlan(run,posts,[],plannedOn)
   state.quote={count,total,lines,moves,blocked,reused}
   await checkpoint("done")
@@ -215,7 +255,9 @@ export function replayHtml(state:ReplayState):string {
   const {proposal,week,posts,quote,usage}=state
   const desk=posts.editorial,brief=proposal?.weeklyBrief,sharing=desk&&editorialSharing(desk)
   const render=(posts.outline?.posts??[]).map((post,index)=>{
-    const id="p"+(index+1),script=desk?.scripts?.[id],team=post.visual.producer
+    const id="p"+(index+1),draft=desk?.scripts?.[id],variant=posts.copies[id]?.variants[0],team=post.visual.producer
+    const mismatch=draft && variant && (variant.script!==draft.script || JSON.stringify(variant.onScreenText)!==JSON.stringify(draft.onScreenText))
+    const script=mismatch?undefined:draft
     let end=0
     const shots=script?.segments?.map(s=>{
       const start=end
@@ -232,7 +274,7 @@ export function replayHtml(state:ReplayState):string {
       (script?"":para(v.script)+list(v.onScreenText))+"</div>").join("")??""
     return {offset:post.dayOffset,html:"<article><small>"+day(week,post.dayOffset)+" · "+post.channels.map(c=>SOCIAL_CHANNEL_NAMES[c.channel]).join(" / ")+
       " · "+format[post.format]+(team&&visualTeamLabel[team]?" · "+visualTeamLabel[team]:"")+"</small><h2>"+escapeHtml(post.title)+"</h2>"+
-      variants+para(post.why)+(script?"<h3>ვიდეო · "+end+" წმ</h3>"+para(script.treatment)+list(shots)+
+      variants+para(post.why)+(mismatch?para("შესწორებული ტექსტი ჯერ არ ემთხვევა მონტაჟს."): "")+(script?"<h3>ვიდეო · "+end+" წმ</h3>"+para(script.treatment)+list(shots)+
       (captions.length?"<h3>ტექსტი ეკრანზე</h3>"+list(captions):""):"")+
       (post.visual.description?"<details><summary>ვიზუალური ჩანაფიქრი</summary>"+para(post.visual.description)+list(post.visual.frames)+"</details>":"")+
       "</article>"}
@@ -250,6 +292,11 @@ export function replayHtml(state:ReplayState):string {
     const result=final ? JSON.stringify(key(final))===JSON.stringify(key(original))?"თარიღები, ფორმატები და ჩანაფიქრები უცვლელია":"შეიცვალა თარიღი, ფორმატი ან ჩანაფიქრი" : "პირველი ვერსია"
     return [SOCIAL_CHANNEL_NAMES[channel]+" · "+decisions.join(" / ")+" · "+result]
   })??[]
+  const check=state.followup
+  const followup=check?.keys.length ? '<section><h2>რედაქტორის დავალება ავტორებს</h2>'+
+    para("გადამოწმდა "+check.keys.length+" მონახაზი. შესწორდა "+check.resolved.length+".")+
+    list(check.unresolved.map(u=>[posts.outline?.posts[Number(u.key.slice(1))-1]?.title,u.reason,u.question].filter(Boolean).join(" · ")))+
+    list(check.failed.map(k=>"გადამოწმება ვერ დასრულდა · "+posts.outline?.posts[Number(k.slice(1))-1]?.title))+'</section>' : ''
   const name=escapeHtml(state.name)
   return '<!doctype html><html lang="ka"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'+
     '<title>'+name+' · UNDA</title><style>'+
@@ -270,7 +317,8 @@ export function replayHtml(state:ReplayState):string {
     (posts.review?'<section><h2>შემოწმება</h2>'+para(posts.review.summary)+
       list(posts.review.issues.map(i=>(i.severity==="blocking"?"დასაზუსტებელია":"რეკომენდაცია")+' · '+
         (posts.outline?.posts[Number(i.postKey.slice(1))-1]?.title??i.postKey)+' — '+i.message))+'</section>':'')+
-    (quote?'<section><h2>წარმოების შეფასება · '+quote.total+' კრედიტი</h2>'+
+    followup+(quote && state.available!==undefined ? para("ტექსტის დასამტკიცებლად მზადაა "+state.available+" პოსტი "+quote.count+"-დან."):"")+
+    (quote?'<section><h2>'+(quote.blocked.length?"ნაწილობრივი შეფასება":"წარმოების შეფასება")+' · '+quote.total+' კრედიტი</h2>'+
       list(quote.lines.map(l=>l.label+' × '+l.count+' · '+l.credits+' კრედიტი'))+list(quote.blocked)+
       para('ეს წინასწარი შეფასებაა. მოქმედი ბალანსი და ხელმისაწვდომობა არ შემოწმებულა.')+'</section>':'')+
     (desk?.sourceOffers?.length?'<details><summary>საერთო მასალის ვარიანტები</summary>'+list(desk.sourceOffers.map(o=>

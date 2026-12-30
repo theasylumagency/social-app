@@ -72,6 +72,11 @@ test("connection and week fence protects a private checkpoint and its Georgian r
   checkpoint.posts.editorial={active:["facebook"],first:{},replies:{},videoPaused:false,briefs:{creative:"private-brief",channels:{}},
     scripts:{p1:{script:"ტესტი",onScreenText:["წარწერა"],titleTimes:[{start:2,end:7}],treatment:"კადრი",
       segments:[{action:"პირველი",seconds:15,speech:"ტესტი"},{action:"მეორე",seconds:8,speech:""}]}}}
+  assert.match(replayHtml(checkpoint),/არ ემთხვევა მონტაჟს/)
+  for(const v of checkpoint.posts.copies.p1.variants) {
+    v.script="ტესტი"
+    v.onScreenText=["წარწერა"]
+  }
   const html=replayHtml(checkpoint)
   assert.match(html,/15–23 წმ · მეორე/)
   assert.match(html,/2–7 წმ · წარწერა/)
@@ -144,4 +149,27 @@ test("offline strategy through one film quote resumes after interruption without
   assert.doesNotMatch(JSON.stringify(calls.slice(5)),/private-clarification/)
   assert.deepEqual(result.quote?.lines.map(item=>item.credits),[46,1])
   assert.equal(result.quote?.total,47) // 23 seconds plus one new opening reference still
+  // Simulate a draft that completed the first correction but missed its paid
+  // editor assignment. The strategy and accepted work must never be restarted.
+  const saved=structuredClone(result)
+  saved.posts.review!.issues=[{postKey:"p1",severity:"blocking",message:"გადასამოწმებელია ვიდეო."}]
+  const past=calls.length
+  let interrupted!:ReplayState
+  await assert.rejects(replayWeek(client,{...scope,resume:saved,save:async s=>{
+    interrupted=s
+    if(s.stage==="followup")throw Error("break before recheck")
+  }}),/break before recheck/)
+  assert.equal(interrupted.stage,"followup")
+  assert.equal(interrupted.quote,undefined)
+  assert.equal(calls.length,past)
+  assert.equal(interrupted.posts.copies.p1?.variants[0]?.script,"სიტყვა")
+  const after=await replayWeek(client,{...scope,resume:interrupted,save:async()=>{}})
+  assert.deepEqual(after.followup?.keys,["p1"])
+  assert.deepEqual(after.proposal,result.proposal)
+  assert.equal(after.stage,"done")
+  const done=calls.length
+  assert.ok(done>past)
+  const repeated=await replayWeek(client,{...scope,resume:after,save:async()=>assert.fail()})
+  assert.deepEqual(repeated,after)
+  assert.equal(calls.length,done)
 })
