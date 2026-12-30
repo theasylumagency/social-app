@@ -28,7 +28,7 @@ const reason=(fn:(call:BrandModelCall)=>unknown):BrandReasoner=>async <T,>(call:
   return result as T
 }
 
-test("weekly editor alone sees the note. Specialists work independently, reply only when addressed, own their dates and scripts go to video",async()=>{
+test("the editor alone sees client feedback. Only authors see director notes, reply when addressed, own their dates and send scripts to video",async()=>{
   const run=await completePlanningFixture(await planningFixture())
   const p=run.payload, proposal=p.socialStrategy!.payload.proposal!
   p.priority=privateNote
@@ -36,11 +36,23 @@ test("weekly editor alone sees the note. Specialists work independently, reply o
     deferred:[{title:"prior-private",goal:"private",renewalAt:null,fallback:"never"}]}
   proposal.channels.push({channel:"linkedin",action:"add",role:"პროფესიული რჩევა",reason:"მესაკუთრეები"})
   proposal.weeklyBrief={week:run.week,goal:p.objective!.objective,audience:"ბიზნესის მფლობელები",byChannel:[{channel:"instagram",audience:"ხელოსნები"}]}
+  const photo={title:"ფოტო",concept:"ერთი დეტალი",condition:null}
+  const unused={title:"მეორე",concept:"სხვადასხვა ხედი",condition:"საჭიროა ფოტოების გამოქვეყნების ნებართვა."}
+  const ideas=[
+    {...photo,directorNote:"იქნებ დეტალი თავიდან ჩრდილში დარჩეს და ბოლოს გამოჩნდეს?"},
+    {...unused,directorNote:"საინტერესო იქნებოდა ერთი ნივთის დანახვა ორი ადამიანის თვალით."},
+  ]
   let state=emptyPosts()
   const calls:string[]=[]
   const model=(role:DeskRole)=>reason(call=>{
     const text=JSON.stringify(call.input)
     assert.equal(text.includes(privateNote),role==="editor")
+    if(role==="author") {
+      assert.match(call.prompt,/directorNote/)
+      assert.deepEqual((call.input as {ideas:unknown}).ideas,ideas.map((idea,i)=>({ideaKey:"i"+(i+1),...idea})),call.step)
+    } else {
+      for(const idea of ideas) assert.equal(text.includes(idea.directorNote),false,call.step)
+    }
     calls.push(call.step)
     switch(call.step) {
       case "weekly_editor_brief":
@@ -48,7 +60,11 @@ test("weekly editor alone sees the note. Specialists work independently, reply o
         return {creative:"კადრის ფიქრი",channels:{facebook:"fb",instagram:"ig",linkedin:"li"}}
       case "creative_director":
         assert.match(text,/from-bank/)
-        return {ideas:[{title:"ფოტო",concept:"ერთი დეტალი",condition:null},{title:"მეორე",concept:"სხვადასხვა ხედი",condition:null}]}
+        assert.match(call.prompt,/directorNote/)
+        assert.ok(validateSchema({ideas:[photo]},call.schema).length)
+        assert.ok(validateSchema({ideas:[{...photo,directorNote:42}]},call.schema).length)
+        assert.ok(call.validate?.({ideas:[{...photo,directorNote:privateNote}]}).length)
+        return {ideas}
       case "channel_facebook_first":
         return answer([base],"first-facebook-plan")
       case "channel_instagram_first":
@@ -57,7 +73,9 @@ test("weekly editor alone sees the note. Specialists work independently, reply o
       case "channel_linkedin_first":
         assert.doesNotMatch(text,/first-facebook-plan|first-instagram-plan/)
         return answer([],"ამ კვირაში პროფესიული თემის საჭიროება არ გვაქვს.")
-      case "director_discussion":return {facebook:"სხვა მოქმედებაც შეიძლება გამოჩნდეს",instagram:null,linkedin:null}
+      case "director_discussion":
+        assert.deepEqual((call.input as {ideas:unknown}).ideas,[{ideaKey:"i1",...photo},{ideaKey:"i2",...unused}])
+        return {facebook:"სხვა მოქმედებაც შეიძლება გამოჩნდეს",instagram:null,linkedin:null}
       case "weekly_editor_coordinate":return {facebook:{mandatory:"მოამზადეთ დამატებით ერთი ვიდეო",suggestion:null},instagram:{mandatory:null,suggestion:null},linkedin:{mandatory:null,suggestion:null}}
       case "channel_facebook_reply":
         assert.doesNotMatch(text,/first-instagram-plan/)
@@ -73,9 +91,11 @@ test("weekly editor alone sees the note. Specialists work independently, reply o
   }
   assert.deepEqual(calls,["weekly_editor_brief","creative_director","channel_facebook_first","channel_instagram_first","channel_linkedin_first","director_discussion","weekly_editor_coordinate","channel_facebook_reply","weekly_editor_confirm"])
   assert.deepEqual(state.channelPlan!.channels.map(c=>c.count),[2,1,0])
-  assert.equal(state.editorial!.reserve?.[0]?.title,"მეორე")
+  assert.deepEqual(state.editorial!.reserve,[unused])
   assert.equal(state.editorial!.first.facebook!.posts.length,1)
   assert.equal(editorialSummary(state).join("").includes(privateNote),false)
+  const visible=JSON.stringify([editorialSummary(state),state.channelPlan,state.editorial!.selections,state.team])
+  for(const idea of ideas) assert.equal(visible.includes(idea.directorNote),false)
   const team=state.team!
   assert.deepEqual(pendingTeamTasks(team).map(t=>t.stage),["check","check","check"])
   const completed=await advanceTeam(team,{brandId:run.brandId,week:run.week,directions:p.directions,objective:p.objective,production:p.production},

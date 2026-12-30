@@ -1,0 +1,4 @@
+src/application/weekly-planning/editorial.ts
+src/blueprints/social/weekly-planning/editorial.ts
+tests/editorial-coordination.test.mts
+tests/weekly-editorial.test.mts

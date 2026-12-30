@@ -8,7 +8,7 @@ import { compileCreativeInput } from "../../blueprints/social/creative/context"
 import { PURPOSES, type Assignment, type TeamWork } from "../../blueprints/social/creative/team"
 import { POST_CHANNELS, validateChannelPlan } from "../../blueprints/social/weekly-planning/channel-plan"
 import { CHANNEL_DECISION, DIRECTOR_DISCUSSION, DIRECTOR_IDEAS, EDITOR_BRIEF, EDITOR_CONFIRM, EDITOR_COORDINATE,
-  type ChannelDecision, type EditorialWeek, type Placement, type SourceOffer, type ByChannel, VISUAL_OPTIONS } from "../../blueprints/social/weekly-planning/editorial"
+  type ChannelDecision, type EditorialIdea, type EditorialWeek, type Placement, type SourceOffer, type ByChannel, VISUAL_OPTIONS } from "../../blueprints/social/weekly-planning/editorial"
 import type { PlanningRun } from "../../blueprints/social/weekly-planning/model"
 import { countPostChannels, type PostChannel, type PostFormat, type PostsPayload } from "../../blueprints/social/weekly-planning/posts"
 import { isVideoFormat } from "../../blueprints/social/weekly-planning/production"
@@ -25,7 +25,13 @@ const str = (maxLength=650,minLength=1) => ({type:"string",maxLength,minLength})
 const optional = (maxLength=650) => ({type:["string","null"],maxLength,minLength:1})
 const choice = (values:readonly string[]) => ({type:"string",enum:values})
 const byChannel = (active:PostChannel[], schema:JsonSchema) => obj(Object.fromEntries(active.map(channel=>[channel,schema])))
-const keyed = (ideas:EditorialWeek["ideas"]) => (ideas ?? []).map((idea,i)=>({ideaKey:"i"+(i+1),...idea}))
+// Only the author gets the personal aside. The common idea also stands alone
+// when it is reviewed by a peer or reconsidered in a later week.
+const ideaCore = ({title,concept,condition}:EditorialIdea):EditorialIdea => ({title,concept,condition})
+const ideaKeyAt = (index:number) => "i"+(index+1)
+const keyed = (ideas:EditorialWeek["ideas"], audience:"author"|"peer") =>
+  (ideas ?? []).map((idea,i)=>({ideaKey:ideaKeyAt(i),...ideaCore(idea),
+    ...(audience==="author" && idea.directorNote ? {directorNote:idea.directorNote} : {})}))
 const current = (work:EditorialWeek) => Object.fromEntries(work.active.map(c=>[c,work.replies[c] ?? work.first[c]]))
 const days = (run:PlanningRun) => planningDays(run.week).filter(d=>d.date>=run.payload.plannedOn)
 
@@ -142,13 +148,13 @@ const mediaPrompt=(paused:boolean)=>paused?"This week video is unavailable.":VIS
 
 function channelSchema(run:PlanningRun, work:EditorialWeek, channel:PostChannel, studio:boolean) {
   const formats=editorialFormats(channel,work.videoPaused,!!run.payload.production?.instagramVideoStory)
-  const ideas=keyed(work.ideas)
+  const ideaKeys=(work.ideas ?? []).map((_,i)=>ideaKeyAt(i))
   const offered=choices(work,channel)
   return obj({role:str(),reason:str(2400),posts:{type:"array",minItems:0,items:obj({
     ...(studio?{visualPreview:optional(420)}:{}),concept:str(1600,12),format:choice(formats),date:choice(days(run).map(d=>d.date)),
     directionKey:choice(run.payload.directions.map((_,i)=>"d"+(i+1))),purpose:choice(PURPOSES),
     reaction:str(280,4),signal:str(280,4),producer:choice(["none","photographer","illustrator","both","video"]),
-    ideaKey:{type:["string","null"],enum:[...ideas.map(i=>i.ideaKey),null]},share:offered.length?{type:["string","null"],enum:[...offered.map(o=>o.id),null]}:optional(120),
+    ideaKey:{type:["string","null"],enum:[...ideaKeys,null]},share:offered.length?{type:["string","null"],enum:[...offered.map(o=>o.id),null]}:optional(120),
   })}})
 }
 
@@ -202,7 +208,7 @@ function commission(run:PlanningRun,payload:PostsPayload,work:EditorialWeek) {
       if (ideaKey) used.add(ideaKey)
     }
   }
-  work.reserve=(work.ideas ?? []).filter((_,i)=>!used.has("i"+(i+1)))
+  work.reserve=(work.ideas ?? []).filter((_,i)=>!used.has(ideaKeyAt(i))).map(ideaCore)
   work.selections=selected
   if (team.slots.length) {
     team.records["brief:c1"]=assignments
@@ -256,9 +262,11 @@ export async function advanceEditorial(run:PlanningRun,payload:PostsPayload,mode
   }
   if (!work.ideas) {
     const result=await checked<{ideas:NonNullable<EditorialWeek["ideas"]>}>(model("director"),{
-      step:"creative_director",version:"director-pool-v4",prompt:DIRECTOR_IDEAS+creativeContext,
+      step:"creative_director",version:"director-pool-v5",prompt:DIRECTOR_IDEAS+creativeContext,
       input:{...background,...audiences,active,brief:work.briefs.creative || undefined,unusedIdeas:await readBank()},
-      schema:obj({ideas:{type:"array",minItems:0,items:obj({title:str(180),concept:str(1400),condition:optional()})}}),validate:protect})
+      schema:obj({ideas:{type:"array",minItems:0,items:obj({
+        title:str(180),concept:str(1400),condition:optional(),directorNote:optional(420),
+      })}}),validate:protect})
     work.ideas=result.ideas
     return
   }
@@ -270,11 +278,11 @@ export async function advanceEditorial(run:PlanningRun,payload:PostsPayload,mode
     const ask=requested[channel] ?? null
     const offered=reply ? choices(work,channel) : []
     const choice=await checked<ChannelDecision>(model("author"),{
-      step:"channel_"+channel+(first?"_first":"_reply"),version:"channel-author-v4",prompt:CHANNEL_DECISION+creativeContext+
+      step:"channel_"+channel+(first?"_first":"_reply"),version:"channel-author-v5",prompt:CHANNEL_DECISION+creativeContext+
         (studio?"\nIn visualPreview give the client one short complete Georgian sentence describing exactly what the audience will see. Omit production instructions, names of production roles and approval procedures. Use null only for a text-only post.":""),
       input:{...(first ? background : summary),channel,audience:selectedAudience(run,channel),brief:work.briefs.channels[channel] || undefined,
         formats:editorialFormats(channel,videoPaused,!!p.production?.instagramVideoStory),requestedCount:ask,
-        ideas:keyed(work.ideas),...(reply?{offeredSources:offered,original:work.first[channel],peer:work.opinion?.[channel],editor:work.assignment?.[channel]}:{})},
+        ideas:keyed(work.ideas,"author"),...(reply?{offeredSources:offered,original:work.first[channel],peer:work.opinion?.[channel],editor:work.assignment?.[channel]}:{})},
       schema:channelSchema(run,work,channel,studio),validate:v=>{
         const plan=v as ChannelDecision
         const issues=[...validateChannelDecision(plan,ask),...protect(plan),...privateSourceKeys([plan.reason,...plan.posts.map(p=>p.visualPreview)])]
@@ -293,8 +301,8 @@ export async function advanceEditorial(run:PlanningRun,payload:PostsPayload,mode
   }
   if (!work.opinion) {
     work.opinion=await checked(model("director"),{
-      step:"director_discussion",version:"peer-v4",prompt:DIRECTOR_DISCUSSION+creativeContext,
-      input:{...common,brief:work.briefs.creative || undefined,ideas:keyed(work.ideas),firstPlans:work.first},
+      step:"director_discussion",version:"peer-v5",prompt:DIRECTOR_DISCUSSION+creativeContext,
+      input:{...common,brief:work.briefs.creative || undefined,ideas:keyed(work.ideas,"peer"),firstPlans:work.first},
       schema:byChannel(active,optional(850)),validate:protect})
     return
   }

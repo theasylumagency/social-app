@@ -34,16 +34,19 @@ for(const both of [true,false]) test("shared production requires two independent
   payload.studioReview=true
   const lead="ორი ხედის შედარებით მფლობელი მიხვდება, რომელი ფოტო გამოგვიგზავნოს."
   const description="ერთი ნაკერის ორივე მხარე ახლოდან."
+  const directorNote="იქნებ ნაკერის შიდა მხარე მხოლოდ ბოლოს გამოჩნდეს?"
   const calls:string[]=[]
   function result(call:BrandModelCall) {
     const raw=JSON.stringify(call.input)
     assert.doesNotMatch(raw,/availableCredits|renewalAt/)
+    assert.equal(raw.includes(directorNote),call.step.startsWith("channel_"),call.step)
     calls.push(call.step)
     switch(call.step) {
       case "weekly_editor_brief": return {creative:"ორი ხედი",channels:{facebook:"დაზიანება",instagram:"ფაქტურა"}}
       case "creative_director":
         assert.match(call.prompt,/Omni/)
-        return {ideas:[{title:"ნაკერი",concept:"გადაბრუნება",condition:null},{title:"რვეული",concept:"ორი გვერდი",condition:null}]}
+        return {ideas:[{title:"ნაკერი",concept:"გადაბრუნება",condition:null,directorNote},
+          {title:"რვეული",concept:"ორი გვერდი",condition:null,directorNote:null}]}
       case "channel_facebook_first":
         assert.ok(call.validate?.(decision([{...motion,share:"unknown"}])).length)
         assert.ok(call.validate?.(decision([{...motion,visualPreview:null}])).length)
@@ -90,6 +93,36 @@ for(const both of [true,false]) test("shared production requires two independent
   assert.equal(selected.c3?.date,"2026-09-11")
   assert.equal(selected.c3?.visualPreview,motion.visualPreview)
   assert.doesNotMatch(editorialSummary(payload).join(" "),/facebook-1|facebook-2/)
+})
+
+test("a saved idea without a director note resumes at the author without rebuilding the pool",async()=>{
+  const run=await completePlanningFixture(await planningFixture())
+  run.payload.cadence={facebook:1,instagram:0}
+  const payload=emptyPosts()
+  payload.studioReview=true
+  payload.editorial={active:["facebook"],videoPaused:false,briefs:{creative:"",channels:{}},first:{},replies:{},
+    ideas:[{title:"რვეული",concept:"ორი გვერდი",condition:null}]}
+  const calls:string[]=[]
+  function result(call:BrandModelCall) {
+    calls.push(call.step)
+    switch(call.step) {
+      case "channel_facebook_first": {
+        const [idea]=(call.input as {ideas:{ideaKey:string;directorNote?:string|null}[]}).ideas
+        assert.equal(idea?.ideaKey,"i1")
+        assert.equal(idea?.directorNote ?? null,null)
+        return decision([{...graphic,ideaKey:"i1"}])
+      }
+      case "director_discussion": return {facebook:null}
+      case "weekly_editor_coordinate": return {facebook:{mandatory:null,suggestion:null}}
+      case "weekly_editor_confirm":
+        return {lead:"ერთი ნივთის ორი მხარე.",result:"ერთი პოსტია დაგეგმილი.",comparison:"გეგმა უცვლელია.",unresolved:null}
+      default: throw Error("Unexpected model call "+call.step)
+    }
+  }
+  const reason:BrandReasoner=async <T,>(call:BrandModelCall)=>result(call) as T
+  for(let i=0;!payload.channelPlan&&i<5;i++) await advanceEditorial(run,payload,()=>reason,async()=>[])
+  assert.deepEqual(calls,["channel_facebook_first","director_discussion","weekly_editor_coordinate","weekly_editor_confirm"])
+  assert.equal(payload.editorial.selections?.c1?.ideaKey,"i1")
 })
 
 test("one goal reaches each peer directly, and same-page overlap is an invitation even without an editor note",async()=>{
