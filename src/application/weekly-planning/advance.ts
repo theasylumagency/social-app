@@ -1,3 +1,4 @@
+import { receiveBrief } from "./weekly-handoff"
 import { productionBrief, PRODUCTION_GUIDANCE } from "./production"
 import { SOCIAL_CHANNEL_NAMES } from "../../core/domain/operating-policy"
 import { ACCOUNT_RULES, modelWeeks, planningModes } from "../../blueprints/social/strategy/small-account"
@@ -27,7 +28,7 @@ export function compilePlanningContext(run: PlanningRun, retained?: readonly imp
   const handoff = strategy?.weeklyBrief
   if (strategy && handoff && handoff.week!==run.week) {
     // A fresh week inherits audience ownership but generates its own goal.
-    strategy.weeklyBrief = {...handoff,goal:""}
+    strategy.weeklyBrief = {...handoff,week:run.week,goal:""}
   }
   const evidence = modelWeeks(p.evidence ?? [])
   const landscape = compileLandscapeContext(basis)
@@ -92,9 +93,16 @@ export async function advanceWeeklyPlanning(run: PlanningRun, reason: BrandReaso
   const proseKeys = [...audienceKeys, ...context.selectedBrandGoals.map((g) => g.goalKey), ...context.contentDirections.map((d) => d.contentDirectionKey)]
   const runModel: BrandReasoner = (call) => reason({ ...call, validate: (value) => [...(call.validate?.(value) ?? []), ...validatePlanningProse(value, proseKeys), ...privateNoteIssues(value,[p.priority,p.revisionNote])] })
   if (run.step === "ready") return { payload: p, step: "ready" }
-  // Old in-flight stage names resume through one complete weekly proposal. No serial sub-planners.
-  const s = await runModel<CompactStrategy>({ step: "weekly_strategy", version: "current-week-v10", prompt: "As weekly editor derive this operational brief. Use weeklyBrief.goal when supplied for the current week and its selected audience. Keep recommendations optional and format decisions with each specialist. Only you receive priority and revision text. Reformulate it privately. Never quote the owner in the output. " + COMPACT_STRATEGY_PROMPT + (p.production ? PRODUCTION_GUIDANCE : "") + "\n" + ACCOUNT_RULES + "\n" + CONTRAST_RULE + "\n" + CALENDAR_INSTRUCTIONS, input: context, schema: COMPACT_STRATEGY_SCHEMA, validate: (v) => validateCompactStrategy(v as CompactStrategy, audienceKeys) })
-  p.objective = s.weeklyObjective; p.focus = s.focus; p.directions = s.directions; p.adaptation = s.audienceDirections; p.experiment = s.experimentDecision
+  if (context.weeklyBrief) {
+    await receiveBrief(p, context, runModel)
+  } else {
+    // Resume pre-handoff snapshots and first studies without changing saved references.
+    const s = await runModel<CompactStrategy>({ step: "weekly_strategy", version: "legacy-director-v11",
+      prompt: "As strategic director establish the weekly outcome for a legacy plan. Keep recommendations optional and execution decisions with each specialist. Never quote owner notes. " +
+        COMPACT_STRATEGY_PROMPT + (p.production ? PRODUCTION_GUIDANCE : "") + "\n" + ACCOUNT_RULES + "\n" + CONTRAST_RULE + "\n" + CALENDAR_INSTRUCTIONS,
+      input: context, schema: COMPACT_STRATEGY_SCHEMA, validate: (v) => validateCompactStrategy(v as CompactStrategy, audienceKeys) })
+    p.objective = s.weeklyObjective; p.focus = s.focus; p.directions = s.directions; p.adaptation = s.audienceDirections; p.experiment = s.experimentDecision
+  }
   // Structural checks ran on the proposal. Factual/voice/editorial review belongs to the actual copy.
   const progressSignals = context.socialStrategy?.measurement.map(m => m.signal) ?? []
   const caseChannels = context.accountModes.filter(({ channel, mode }) =>

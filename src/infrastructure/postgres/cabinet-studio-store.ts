@@ -248,7 +248,7 @@ function present(state: State): StudioSnapshot {
       objective:strategy.payload.proposal?.objective ?? "", rationale:strategy.payload.proposal?.rationale ?? "",
       error:strategy.status === "failed" ? unavailable : null },
     plan:run && { id:run.id, version:run.version, status:run.status, objective:plan?.objective.objective ?? "",
-      directions:plan?.contentDirections.map(d=>d.direction) ?? [],
+      directions:plan?.contentDirections.map(d=>d.direction).filter(d=>d!==plan.objective.objective) ?? [],
       error:planning.stale && study?.status==="confirmed" && strategy?.status==="approved" ? "ამ გეგმის საფუძველი შეიცვალა. შეამოწმეთ სტრატეგია." :
         run.status === "failed" ? unavailable : null },
     posts:posts ? { ...planning.studio, status:paused?"review":posts.status, approved:!!posts.approvedAt,

@@ -4,6 +4,7 @@ import { advanceEditorial, validateChannelDecision } from "../src/application/we
 import { CALENDAR_INSTRUCTIONS } from "../src/application/weekly-planning/idea-bank"
 import { editorialSharing, editorialSummary, type ChannelDecision, type Placement } from "../src/blueprints/social/weekly-planning/editorial"
 import { emptyPosts } from "../src/blueprints/social/weekly-planning/posts"
+import { operatingRuleScope, type OperatingRule } from "../src/core/domain/operating-policy"
 import type { BrandModelCall, BrandReasoner } from "../src/infrastructure/models/brand-reasoning"
 import { completePlanningFixture, planningFixture } from "./weekly-planning-fixture"
 
@@ -89,4 +90,98 @@ for(const both of [true,false]) test("shared production requires two independent
   assert.equal(selected.c3?.date,"2026-09-11")
   assert.equal(selected.c3?.visualPreview,motion.visualPreview)
   assert.doesNotMatch(editorialSummary(payload).join(" "),/facebook-1|facebook-2/)
+})
+
+test("one goal reaches each peer directly, and same-page overlap is an invitation even without an editor note",async()=>{
+  const run=await completePlanningFixture(await planningFixture())
+  const p=run.payload, goal=p.objective!.objective
+  p.directions=[{...p.directions[0]!,direction:"internal mapping only"}]
+  p.cadence={facebook:2,instagram:0}
+  p.socialStrategy!.payload.proposal!.weeklyBrief={week:run.week,goal,audience:"მფლობელები",
+    byChannel:[{channel:"facebook",audience:"ხელოსნები"},{channel:"instagram",audience:"მყიდველები"}]}
+  const payload=emptyPosts()
+  payload.studioReview=true
+  const original=decision([{...graphic,ideaKey:null},{...graphic,date:"2026-09-11",ideaKey:null,
+    concept:graphic.concept.replace(".", "!"),visualPreview:"სხვა ხედით ჩანს."}])
+  const calls:string[]=[]
+  const result=(call:BrandModelCall)=>{
+    calls.push(call.step)
+    const input=call.input as {goal:string;brief?:string;audience:{assigned:string};channelAudiences?:unknown;editor?:{mandatory:string|null;suggestion:string}}
+    assert.equal(input.goal,goal)
+    assert.equal(input.brief,undefined)
+    assert.doesNotMatch(JSON.stringify(input),/internal mapping only|მყიდველები/)
+    switch (call.step) {
+      case "creative_director":
+        assert.deepEqual(input.channelAudiences,{facebook:"ხელოსნები"})
+        return {ideas:[]}
+      case "channel_facebook_first":
+        assert.equal(input.audience.assigned,"ხელოსნები")
+        assert.equal(input.channelAudiences,undefined)
+        return original
+      case "director_discussion": return {facebook:null}
+      case "weekly_editor_coordinate":
+        assert.ok(call.validate?.({facebook:{mandatory:"შეცვალე სიუჟეტი",suggestion:null}}).length)
+        return {facebook:{mandatory:null,suggestion:null}}
+      case "channel_facebook_reply":
+        assert.equal(input.editor?.mandatory,null)
+        assert.match(input.editor!.suggestion,/2026-09-10, 2026-09-11/)
+        return original
+      case "weekly_editor_confirm":
+        return {lead:"ერთი ნივთი სხვადასხვა ხედით.",result:"სერია გრძელდება.",comparison:"ორივე თარიღი შენარჩუნდა.",unresolved:null}
+      default: throw Error("Unexpected model call "+call.step)
+    }
+  }
+  const reason:BrandReasoner=async <T,>(call:BrandModelCall)=>result(call) as T
+  for(let i=0;!payload.channelPlan&&i<8;i++) await advanceEditorial(run,payload,()=>reason,async()=>[])
+  assert.deepEqual(calls,["creative_director","channel_facebook_first","director_discussion","weekly_editor_coordinate",
+    "channel_facebook_reply","weekly_editor_confirm"])
+  assert.equal(payload.channelPlan?.channels[0]?.count,2)
+  assert.equal(payload.editorial?.confirmation?.unresolved,null)
+})
+
+test("the editor can contribute a scoped finding without new goals or an assignment for every page",async()=>{
+  const run=await completePlanningFixture(await planningFixture())
+  const payload=emptyPosts()
+  run.payload.evidence=["2026-08-24","2026-08-31",run.week].map((week,i)=>({
+    week,reviewedAt:run.createdAt,availability:i===0?"unavailable":"available",
+    observations:[{level:"connected",source:"facebook",observation:"finding-"+i}],execution:[],unknowns:[],businessContext:"",
+    privateDetail:"never disclose",
+  }))
+  const reason:BrandReasoner=async <T,>(call:BrandModelCall)=>{
+    assert.equal(call.step,"weekly_editor_brief")
+    assert.match(JSON.stringify(call.input),/finding-1/)
+    assert.doesNotMatch(JSON.stringify(call.input),/never disclose|finding-[02]/)
+    return {creative:"",channels:{facebook:"ერთი გამოხმაურება ტენდენციას ვერ ადასტურებს.",instagram:""}} as T
+  }
+  await advanceEditorial(run,payload,()=>reason,async()=>[])
+  assert.equal(payload.editorial?.briefs.creative,"")
+  assert.equal(payload.editorial?.briefs.channels.instagram,"")
+})
+
+test("only a currently applicable binding rule can give the editor authority without a new request",async()=>{
+  const run=await completePlanningFixture(await planningFixture())
+  const payload=emptyPosts()
+  const rule:OperatingRule={id:"rule",revision:1,sourceNoteId:"private-note",activatedAt:run.createdAt,deactivatedAt:null,
+    status:"active",supersededBy:null,kind:"price",effect:"forbid",parameter:null,directive:"omit prices",
+    scope:operatingRuleScope({channel:"instagram"})}
+  payload.operatingRules=[rule,{...rule,directive:"obsolete",status:"reverted"},
+    {...rule,directive:"ads only",scope:operatingRuleScope({contentType:"advertising"})},
+    {...rule,directive:"price allowed",effect:"allow",scope:operatingRuleScope({channel:"facebook"})}]
+  const suggestion=null
+  const correction={facebook:{mandatory:null,suggestion},instagram:{mandatory:"ფასი არ მიუთითო.",suggestion}}
+  const result=(call:BrandModelCall)=>{
+    const input=JSON.stringify(call.input)
+    assert.match(input,/omit prices/)
+    assert.doesNotMatch(input,/obsolete|private-note|ads only/)
+    if(call.step==="weekly_editor_brief") return {creative:"",channels:{facebook:"",instagram:"ფასი არ მიუთითო."}}
+    assert.equal(call.step,"weekly_editor_coordinate")
+    assert.ok(call.validate?.({...correction,facebook:correction.instagram}).length)
+    return correction
+  }
+  const reason:BrandReasoner=async <T,>(call:BrandModelCall)=>result(call) as T
+  await advanceEditorial(run,payload,()=>reason,async()=>[])
+  Object.assign(payload.editorial!,{ideas:[],first:{facebook:decision([]),instagram:decision([graphic])},opinion:{facebook:null,instagram:null}})
+  await advanceEditorial(run,payload,()=>reason,async()=>[])
+  assert.equal(payload.editorial?.assignment?.facebook?.mandatory,null)
+  assert.equal(payload.editorial?.assignment?.instagram?.mandatory,correction.instagram.mandatory)
 })

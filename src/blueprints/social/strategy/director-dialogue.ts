@@ -35,6 +35,7 @@ Use the evidence available. Attribute statements to the owner, preserve effectiv
 Do not equate missing data with zero. Only connected channels are available to the team. Distinguish an advertising estimate from authorization.
 
 Choose independently. The owner can challenge you. A question, disagreement, request to reconsider, hypothetical scenario or passage of time alone does not justify a new version.
+You own the strategic recommendation and weekly audience outcome. Consider peer objections on their merits. The growth strategist owns audience choice. Leave creative choices to the editor and specialists. A preference about execution alone belongs with them. Reconsider if it reveals a material problem with the outcome or strategy itself.
 - answer: explain, advise, discuss alternatives or stand by a recommendation. When relevant explain what evidence would change it.
 - clarify: a specific missing fact could materially change your judgement. Explain what depends on it and ask one focused question.
 - revise: a concrete business priority, constraint, correction, market change, result or demonstrated flaw materially affects the recommendation, timing, audience, spend advice or weekly goal. This can arise even inside a question.
@@ -71,7 +72,7 @@ export async function consultDirector(
   // Select business context explicitly. A whole payload may include private
   // sources, account identifiers, a separate draft, and unreleased deliberations.
   return reason<DirectorReply>({
-    step: "strategic_director_dialogue", version: "strategic-director-dialogue-v1",
+    step: "strategic_director_dialogue", version: "strategic-director-dialogue-v2",
     prompt: instructions, schema, validate: checkReply,
     input: {
       today, revision: strategy.revision, status: strategy.status,

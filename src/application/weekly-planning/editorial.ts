@@ -12,6 +12,8 @@ import { CHANNEL_DECISION, DIRECTOR_DISCUSSION, DIRECTOR_IDEAS, EDITOR_BRIEF, ED
 import type { PlanningRun } from "../../blueprints/social/weekly-planning/model"
 import { countPostChannels, type PostChannel, type PostFormat, type PostsPayload } from "../../blueprints/social/weekly-planning/posts"
 import { isVideoFormat } from "../../blueprints/social/weekly-planning/production"
+import { applicablePostOperatingRules } from "../../blueprints/social/weekly-planning/post-context"
+import { modelWeeks } from "../../blueprints/social/strategy/small-account"
 import { recentEditorialWork } from "../../blueprints/social/weekly-planning/sequence"
 import type { BrandModelCall, BrandReasoner } from "../../infrastructure/models/brand-reasoning"
 import { permittedPostChannels } from "./channel-plan"
@@ -57,6 +59,26 @@ function sourceCandidates(work:EditorialWeek) {
 }
 type Candidate=ReturnType<typeof sourceCandidates>[number]
 type Coordination=ByChannel<{mandatory:string|null;suggestion:null|{note:string|null;sources:{id:string;description:string}[]}}>
+
+// An exact match is a cue for the author, never a veto. The editor also reads
+// all the plans for less obvious similarities independent of these keys.
+function samePageQuestion(posts:Placement[]) {
+  const seen=new Map<string,string>()
+  const dates=new Set<string>()
+  const normalize=(s:string)=>s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim()
+  for (const post of posts) {
+    const keys=[post.ideaKey,normalize(post.concept),post.visualPreview && normalize(post.visualPreview)]
+    for (const key of keys) {
+      if (!key) continue
+      const date=seen.get(key)
+      if (date) { dates.add(date); dates.add(post.date) }
+      else seen.set(key,post.date)
+    }
+  }
+  if (!dates.size) return null
+  return [...dates].sort().join(", ")+" — ამ გვერდზე ჩანაფიქრები ერთმანეთს ჰგავს. რას მიიღებს მაყურებელი განმეორებით ნახვისას? თუ გამეორება მიზანს ემსახურება, შეგიძლია გეგმა უცვლელად დატოვო."
+}
+
 function coordinate(work:EditorialWeek,decision:Coordination,sources:Candidate[]) {
   const offers:SourceOffer[]=[]
   const assignments:NonNullable<EditorialWeek["assignment"]>={}
@@ -75,7 +97,7 @@ function coordinate(work:EditorialWeek,decision:Coordination,sources:Candidate[]
   }
   for (const channel of work.active) {
     const {mandatory,suggestion}=decision[channel]!
-    assignments[channel]={mandatory,suggestion:suggestion?.note ?? null}
+    assignments[channel]={mandatory,suggestion:suggestion?.note ?? samePageQuestion(work.first[channel]?.posts ?? [])}
     for (const item of suggestion?.sources ?? []) invite(byId.get(item.id)!,channel,item.description)
   }
   // A common idea with matching production roles, or a Meta reel, merits
@@ -189,7 +211,7 @@ function commission(run:PlanningRun,payload:PostsPayload,work:EditorialWeek) {
 }
 
 export type DeskRole = "editor" | "director" | "author"
-/** Advance exactly one model call per lease. Persist first proposals before any
+/** Advance at most one model call per lease. Persist first proposals before any
  * cross-channel dialogue. Reopening a failed stage never recreates its siblings. */
 export async function advanceEditorial(run:PlanningRun,payload:PostsPayload,model:(role:DeskRole)=>BrandReasoner,
   readBank:()=>Promise<unknown[]>) {
@@ -198,7 +220,9 @@ export async function advanceEditorial(run:PlanningRun,payload:PostsPayload,mode
   const source=compileCreativeInput(p.basis,active,{week:run.week},undefined,p.production)
   const videoPaused=work?.videoPaused ?? p.production?.videoPaused===true
   const background={...planningSummary(creativeBackground(source)),...(videoPaused?{motion:{brief:"ამ კვირაში ვიდეოს არ ვაკეთებთ."}}:{}),
-    goal:p.objective?.objective,dates:days(run),directions:p.directions.map((d,i)=>({directionKey:"d"+(i+1),...d})),
+    goal:p.objective?.objective,dates:days(run),
+    // A single compatibility key is already present in the output schema.
+    ...(p.directions.length>1?{directions:p.directions.map((d,i)=>({directionKey:"d"+(i+1),...d}))}:{}),
     boundaries:p.socialStrategy?.payload.proposal?.plan.mustNotClaim ?? [],
     evidence:p.basis.payload.evidence.map(e=>({source:e.sourceKey,statement:e.statement})),
     visualRoles:["photographer","illustrator","both","video team"]}
@@ -206,26 +230,35 @@ export async function advanceEditorial(run:PlanningRun,payload:PostsPayload,mode
   // Coordination and replies already have the proposals, including selected items.
   const { assortment: catalogue, ...desk } = background
   const summary={...desk,...(catalogue ? {observedCategories:catalogue.categories} : {})}
-  const common={...summary,audience:selectedAudience(run)}
+  const audiences={audience:selectedAudience(run),channelAudiences:Object.fromEntries(active.map(c=>[c,selectedAudience(run,c).assigned]))}
+  const common={...summary,...audiences}
   const studio=!!payload.studioReview
   const creativeContext="\n"+mediaPrompt(videoPaused)+"\n"+CALENDAR_INSTRUCTIONS
-  const clientNotes=[p.priority,p.revisionNote,...(p.editorInstructions??[])].filter(Boolean)
+  const clientNotes=[p.priority,p.revisionNote,...(p.editorInstructions??[])].filter(note=>note?.trim())
   const requested=Object.fromEntries(active.map(c=>[c,p.cadence ? p.cadence[c] ?? 0 : null]))
-  const editor={...common,active,requested,clientNotes,operatingRules:payload.operatingRules ?? p.operatingRules ?? []}
+  const operatingRules=applicablePostOperatingRules((payload.operatingRules ?? p.operatingRules ?? []).filter(r=>r.status==="active"),
+    active.map(channel=>({channel}))).map(({kind,effect,parameter,directive,scope})=>({kind,effect,parameter,directive,scope}))
+  const editor={...common,active,requested,clientNotes,operatingRules}
   const protect=(v:unknown)=>privateNoteIssues(v,clientNotes)
   if (!work) {
-    const briefs=await checked<EditorialWeek["briefs"]>(model("editor"),{
-      step:"weekly_editor_brief",version:"editor-brief-v3",prompt:EDITOR_BRIEF+"\n"+CALENDAR_INSTRUCTIONS,
-      input:{...editor,priorPlans:recentEditorialWork(p,run.week),results:p.evidence?.filter(e=>e.availability==="available") ?? []},
-      schema:obj({creative:str(1200),channels:byChannel(active,str(1200))}),validate:protect})
+    const priorPlans=recentEditorialWork(p,run.week)
+    const results=modelWeeks(p.evidence ?? []).filter(e=>e.availability==="available" && e.week<run.week)
+    // The goal and assigned audiences already arrive intact. With no findings or
+    // obligations there is nothing for the editor to add before first proposals.
+    const briefs=clientNotes.length || operatingRules.length || priorPlans.length || results.length
+      ? await checked<EditorialWeek["briefs"]>(model("editor"),{
+        step:"weekly_editor_brief",version:"editor-brief-v4",prompt:EDITOR_BRIEF+"\n"+CALENDAR_INSTRUCTIONS,
+        input:{...editor,priorPlans,results},
+        schema:obj({creative:str(1200,0),channels:byChannel(active,str(1200,0))}),validate:protect})
+      : {creative:"",channels:{}}
     payload.editorial={active,videoPaused,briefs,first:{},replies:{}}
     return
   }
   if (!work.ideas) {
     const result=await checked<{ideas:NonNullable<EditorialWeek["ideas"]>}>(model("director"),{
-      step:"creative_director",version:"director-pool-v3",prompt:DIRECTOR_IDEAS+creativeContext,
-      input:{...background,audience:common.audience,active,brief:work.briefs.creative,unusedIdeas:await readBank()},
-      schema:obj({ideas:{type:"array",minItems:1,items:obj({title:str(180),concept:str(1400),condition:optional()})}})})
+      step:"creative_director",version:"director-pool-v4",prompt:DIRECTOR_IDEAS+creativeContext,
+      input:{...background,...audiences,active,brief:work.briefs.creative || undefined,unusedIdeas:await readBank()},
+      schema:obj({ideas:{type:"array",minItems:0,items:obj({title:str(180),concept:str(1400),condition:optional()})}}),validate:protect})
     work.ideas=result.ideas
     return
   }
@@ -237,9 +270,9 @@ export async function advanceEditorial(run:PlanningRun,payload:PostsPayload,mode
     const ask=requested[channel] ?? null
     const offered=reply ? choices(work,channel) : []
     const choice=await checked<ChannelDecision>(model("author"),{
-      step:"channel_"+channel+(first?"_first":"_reply"),version:"channel-author-v3",prompt:CHANNEL_DECISION+creativeContext+
+      step:"channel_"+channel+(first?"_first":"_reply"),version:"channel-author-v4",prompt:CHANNEL_DECISION+creativeContext+
         (studio?"\nIn visualPreview give the client one short complete Georgian sentence describing exactly what the audience will see. Omit production instructions, names of production roles and approval procedures. Use null only for a text-only post.":""),
-      input:{...(first ? background : summary),channel,audience:selectedAudience(run,channel),brief:work.briefs.channels[channel],
+      input:{...(first ? background : summary),channel,audience:selectedAudience(run,channel),brief:work.briefs.channels[channel] || undefined,
         formats:editorialFormats(channel,videoPaused,!!p.production?.instagramVideoStory),requestedCount:ask,
         ideas:keyed(work.ideas),...(reply?{offeredSources:offered,original:work.first[channel],peer:work.opinion?.[channel],editor:work.assignment?.[channel]}:{})},
       schema:channelSchema(run,work,channel,studio),validate:v=>{
@@ -260,9 +293,9 @@ export async function advanceEditorial(run:PlanningRun,payload:PostsPayload,mode
   }
   if (!work.opinion) {
     work.opinion=await checked(model("director"),{
-      step:"director_discussion",version:"peer-v3",prompt:DIRECTOR_DISCUSSION+creativeContext,
-      input:{...common,brief:work.briefs.creative,ideas:keyed(work.ideas),firstPlans:work.first},
-      schema:byChannel(active,optional(850))})
+      step:"director_discussion",version:"peer-v4",prompt:DIRECTOR_DISCUSSION+creativeContext,
+      input:{...common,brief:work.briefs.creative || undefined,ideas:keyed(work.ideas),firstPlans:work.first},
+      schema:byChannel(active,optional(850)),validate:protect})
     return
   }
   if (!work.assignment) {
@@ -272,9 +305,12 @@ export async function advanceEditorial(run:PlanningRun,payload:PostsPayload,mode
       id:sourceIds.length ? choice(sourceIds) : str(80),description:str(520),
     })}}),type:["object","null"]}
     const decision=await checked<Coordination>(model("editor"),{
-      step:"weekly_editor_coordinate",version:"coordination-v3",prompt:EDITOR_COORDINATE+"\n"+CALENDAR_INSTRUCTIONS,
+      step:"weekly_editor_coordinate",version:"coordination-v4",prompt:EDITOR_COORDINATE+"\n"+CALENDAR_INSTRUCTIONS,
       input:{...editor,briefs:work.briefs,firstPlans:work.first,availableSources,priorPlans:recentEditorialWork(p,run.week)},
-      schema:byChannel(active,obj({mandatory:optional(900),suggestion})),validate:v=>{
+      schema:obj(Object.fromEntries(active.map(channel=>{
+        const binding=clientNotes.length || applicablePostOperatingRules(operatingRules,[{channel}]).some(r=>r.effect!=="allow")
+        return [channel,obj({mandatory:binding ? optional(900) : {type:"null",enum:[null]},suggestion})]
+      }))),validate:v=>{
         const issues=protect(v)
         for (const channel of active) for (const source of (v as Coordination)[channel]?.suggestion?.sources ?? []) {
           if (!availableSources.some(c=>c.id===source.id && c.channel!==channel))
@@ -288,7 +324,7 @@ export async function advanceEditorial(run:PlanningRun,payload:PostsPayload,mode
   if (work.confirmation) throw Error("Editorial decisions already confirmed")
   const shared=agreedSources(work)
   work.confirmation=await checked(model("editor"),{
-    step:"weekly_editor_confirm",version:"editor-confirm-v3",prompt:EDITOR_CONFIRM+"\n"+CALENDAR_INSTRUCTIONS,
+    step:"weekly_editor_confirm",version:"editor-confirm-v4",prompt:EDITOR_CONFIRM+"\n"+CALENDAR_INSTRUCTIONS,
     input:{...editor,firstPlans:work.first,assignments:work.assignment,finalPlans:current(work),
       productionCoordination:{proposed:work.sourceOffers?.length ?? 0,agreed:shared.length,shared}},
     schema:obj({...(studio?{lead:str(700)}:{}),result:str(1900),comparison:str(1900),unresolved:optional(1600)}),
