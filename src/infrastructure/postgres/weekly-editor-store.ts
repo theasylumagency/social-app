@@ -253,6 +253,16 @@ export async function editWeek(pool:Pool,shown:Draft,desk:EditorDesk,action:stri
       const turn:EditorTurn={id:randomUUID(),stage:desk.stage,status:"pending",question:raw.trim(),
         ...(post?{postKey:key,title:post.title}:{})}
       const record:EditorRecord={turn,planAt:run.updatedAt,batchAt:posts?.updatedAt??null}
+      const index=form.get("answerIndex")
+      if(index!==null){
+        // The studio token covers this server-rendered list. Never accept
+        // question text, claims or evidence from a hidden form field.
+        requireState(typeof index==="string" && /^(0|[1-9]\d*)$/.test(index) && form.getAll("answerIndex").length===1)
+        const request=desk.requests[Number(index)]
+        requireState(request && !request.photo && request.postKeys.length &&
+          (request.postKeys.length===1 ? key===request.postKeys[0] : !key))
+        record.answerTo={text:request.text,postKeys:request.postKeys}
+      }
       await c.query("INSERT INTO weekly_planning_events(run_id,kind,payload) VALUES($1,'weekly-editor',$2::jsonb)",[id,JSON.stringify(record)])
       return
     }
@@ -298,7 +308,7 @@ export async function editWeek(pool:Pool,shown:Draft,desk:EditorDesk,action:stri
 }
 
 // One-post change requests are enforced at the persistence boundary too.
-function proposal(run:PlanningRun,posts:PostsBatch|null,turn:EditorTurn,result:EditorDecision):DraftVersion {
+function proposal(run:PlanningRun,posts:PostsBatch|null,turn:EditorTurn,result:EditorDecision,answerTo?:EditorRecord["answerTo"]):DraftVersion {
   requireState(result.preview?.length)
   if(!posts){
     requireState(!turn.postKey && !result.payload && (result.plan||result.instruction))
@@ -322,7 +332,8 @@ function proposal(run:PlanningRun,posts:PostsBatch|null,turn:EditorTurn,result:E
   old.outline.posts.forEach((post,i)=>{
     const key="p"+(i+1),candidate=next.outline!.posts[i]!
     requireState(post.format===candidate.format && candidate.dayOffset===post.dayOffset && isDeepStrictEqual(post.channels,candidate.channels))
-    if((turn.postKey&&turn.postKey!==key)||(turn.material&&!turn.material.postKeys.includes(key)))requireState(isDeepStrictEqual(post,candidate)&&isDeepStrictEqual(old.copies[key],next.copies[key]))
+    if((turn.postKey&&turn.postKey!==key)||(turn.material&&!turn.material.postKeys.includes(key))||(answerTo&&!answerTo.postKeys.includes(key)))
+      requireState(isDeepStrictEqual(post,candidate)&&isDeepStrictEqual(old.copies[key],next.copies[key]))
   })
   return {posts:next}
 }
@@ -350,7 +361,8 @@ export async function runWeeklyEditor(pool:Pool,owner:string,id:string,injected?
     }
     const lease=randomUUID()
     await save(c,row.id,{...row.payload,lease,expires:Date.now()+8*60_000})
-    return {last,history:history.slice(0,-1),editable,lease,website,rejected:row.payload.rejected,standing:await editorRules(c,owner,run.brandId)}
+    return {last,history:history.slice(0,-1),editable,lease,website,rejected:row.payload.rejected,
+      answerTo:row.payload.answerTo,standing:await editorRules(c,owner,run.brandId)}
   })
   if(!job)return
   const {last,history,lease,standing}=job
@@ -360,10 +372,10 @@ export async function runWeeklyEditor(pool:Pool,owner:string,id:string,injected?
   try{
     const reason=injected??createBrandReasoner(log=>recordPlanningModelRun(pool,id,log),{
       model:process.env.OPENAI_PLANNING_MODEL?.trim()||DEFAULT_ROLE_MODEL,reasoningEffort:"low",requestTimeoutMs:65000,maxOutputTokens:10000})
+    const requests=posts ? editorPreparation(preparationView(run,posts.payload,await listPostAssets(pool,owner,id)),posts,run).requests : []
     if(last.material){
       requireState(posts?.payload.outline)
-      const tasks=preparationView(run,posts.payload,await listPostAssets(pool,owner,id))
-      const request=editorPreparation(tasks,posts,run).requests.find(r=>r.photo?.id===last.material!.requestId)
+      const request=requests.find(r=>r.photo?.id===last.material!.requestId)
       requireState(request && isDeepStrictEqual(request.postKeys,last.material.postKeys))
       const rows=request.postKeys.map(key=>posts.payload.outline!.posts[Number(key.slice(1))-1]!)
       const vision=injected??createBrandReasoner(log=>recordPlanningModelRun(pool,id,log),{
@@ -371,10 +383,11 @@ export async function runWeeklyEditor(pool:Pool,owner:string,id:string,injected?
         reasoningEffort:"low",requestTimeoutMs:35000,maxOutputTokens:1400})
       material=await inspect(pool,run,last.id,last.material,request,rows,job.website,vision)
     }
-    const reply=await consultWeeklyEditor(run,posts,{question:last.question,history,standing,
+    const reply=await consultWeeklyEditor(run,posts,{question:last.question,history,standing,requests,
+      ...(job.answerTo?{answerTo:job.answerTo}:{}),
       ...(material?{material}:{}),...(last.postKey?{postKey:last.postKey}:{})},reason)
     if(reply.decision==="change"){
-      if(job.editable)patch=proposal(run,posts,last,reply)
+      if(job.editable)patch=proposal(run,posts,last,reply,job.answerTo)
       else result={decision:"clarify",reply:"ამ ვერსიის წარმოება ან დამტკიცება უკვე დაწყებულია. არსებული მასალა უცვლელად დავტოვე. ცვლილება მომავალი კვირისთვის განვიხილოთ?"}
     }
     result??=reply

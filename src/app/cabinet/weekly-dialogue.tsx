@@ -64,7 +64,7 @@ function Reply({turn, controls}:{turn:EditorTurn; controls:Controls}) {
   </div>
 }
 
-function Composer({controls,postKey,retry,open}:{controls:Controls;postKey?:string|undefined;retry:string;open:boolean}) {
+function Composer({controls,postKey,answerIndex,retry,open}:{controls:Controls;postKey?:string|undefined;answerIndex?:number|undefined;retry:string;open:boolean}) {
   const {brand,send}=controls
   const disabled=controls.disabled || !open
   const id=useId()
@@ -84,11 +84,12 @@ function Composer({controls,postKey,retry,open}:{controls:Controls;postKey?:stri
     const fields=new FormData()
     fields.set("comment",text)
     if(postKey)fields.set("postKey",postKey)
+    if(answerIndex!==undefined)fields.set("answerIndex",String(answerIndex))
     send("editor",fields)
   }
   return <form className="we-compose" onSubmit={submit}>
     <fieldset disabled={disabled}>
-      <label htmlFor={id}>{postKey?"რა გაინტერესებს ან რას შეცვლიდი ამ პოსტში?":"რა გინდა ჰკითხო ან გაუზიარო კვირის რედაქტორს?"}</label>
+      <label htmlFor={id}>{answerIndex!==undefined?"შენი პასუხი რედაქტორს":postKey?"რა გაინტერესებს ან რას შეცვლიდი ამ პოსტში?":"რა გინდა ჰკითხო ან გაუზიარო კვირის რედაქტორს?"}</label>
       <textarea id={id} ref={input} rows={3} name="comment" data-dictation-inline required maxLength={maxLength}
         value={draft} onInput={e=>{edit(e.currentTarget.value);setIssue(false)}} onChange={e=>edit(e.target.value)}/>
       {(issue || draft.length>maxLength) && <p role="alert">მოგვწერე 1-დან 3 000 სიმბოლომდე.</p>}
@@ -106,27 +107,31 @@ function Composer({controls,postKey,retry,open}:{controls:Controls;postKey?:stri
   </form>
 }
 
-export function EditorDialogue({postKey,title}:{postKey?:string|undefined; title?:string|undefined}) {
+export function EditorDialogue({postKey,title,answerIndex}:{postKey?:string|undefined; title?:string|undefined;answerIndex?:number}) {
   const controls=useContext(EditorContext)
   const id=useId()
   const history=(controls?.desk.turns ?? []).filter(turn=>!postKey || turn.postKey===postKey || turn.material?.postKeys.includes(postKey))
-  const latest=history.at(-1)
-  const own=history.filter(t=>!t.team && !t.material && t.postKey===postKey).at(-1)
+  const own=history.findLast(t=>!t.team && !t.material && t.postKey===postKey)
   const question=postKey && controls?.desk.recheck?.unresolved.find(issue=>issue.key===postKey)?.question
-  const initiallyOpen=!!own && (own.status!=="done" || own.action==="apply")
+  const answering=answerIndex!==undefined
+  const initiallyOpen=!answering && !!own && (own.status!=="done" || own.action==="apply")
   const [open,toggle]=useState(initiallyOpen)
   const [visited,visit]=useState(initiallyOpen)
   if(!controls || (!controls.desk.writable && !history.length)) return null
-  const earlier=history.slice(0,-1)
-  return <section id={postKey?undefined:controls.prefix+"-chat"} className={"rs-director we-chat"+(postKey?" we-post":"")} aria-labelledby={id+"-title"}>
-    <button type="button" className="rs-talk-toggle" id={id+"-title"} aria-expanded={open}
+  // The same thread can have several question cards. Only mount its
+  // conversation in a card when the owner opens that question.
+  const visible=answering&&!open?[]:history
+  const latest=visible.at(-1)
+  const earlier=visible.slice(0,-1)
+  return <section id={postKey||answering?undefined:controls.prefix+"-chat"} className={"rs-director we-chat"+(postKey?" we-post":"")} aria-labelledby={id+"-title"}>
+    <button type="button" className={answering?"cab-tool":"rs-talk-toggle"} id={id+"-title"} aria-expanded={open}
       aria-controls={id} onClick={()=>{visit(true);toggle(!open)}}>
       <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor"
         strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round">
         <path d="M7 18H5a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-6l-6 4zM7 9h10M7 13h6"/>
       </svg>
-      {question?"რედაქტორისთვის პასუხის მიწერა":postKey?"ამ პოსტზე საუბარი":"რედაქტორთან საუბარი"}
-      {!!history.length && <small aria-hidden="true">{history.length}</small>}
+      {answering||question?"რედაქტორისთვის პასუხის მიწერა":postKey?"ამ პოსტზე საუბარი":"რედაქტორთან საუბარი"}
+      {!answering && !!history.length && <small aria-hidden="true">{history.length}</small>}
     </button>
     <div id={id} className="rs-thread" hidden={!open}>
       {title && <strong>{title}</strong>}
@@ -137,8 +142,8 @@ export function EditorDialogue({postKey,title}:{postKey?:string|undefined; title
       <div aria-live="polite">{latest && <Reply turn={latest} controls={controls}/>}</div>
       {controls.problem && <div role="alert"><p>{controls.problem}</p>
         <button type="button" className="cab-tool" onClick={controls.refresh}>მდგომარეობის გადამოწმება</button></div>}
-      {visited && controls.desk.writable && own?.status!=="pending" && <Composer open={open} key={own?.id ?? "first"} controls={controls} postKey={postKey}
-        retry={own?.status==="failed"?own.question:""}/>}
+      {visited && controls.desk.writable && own?.status!=="pending" && <Composer open={open} key={own?.id ?? "first"} controls={controls} postKey={postKey} answerIndex={answerIndex}
+        retry={!answering && own?.status==="failed"?own.question:""}/>}
     </div>
   </section>
 }
@@ -291,7 +296,7 @@ function OwnerRequest({request,index,controls}:{request:Request;index:number;con
     {controls.problem && photo && (controls.failedPhoto===photo.id || turn?.status==="pending") && <div role="alert">{controls.problem}
       <button type="button" className="cab-tool" onClick={controls.refresh}>მდგომარეობის გადამოწმება</button></div>}
     {turn?.status!=="pending" && (done && choose ? <details><summary>სხვა ვარიანტის არჩევა</summary>{choose}</details> : choose)}
-    {desk.writable && !photo && <button className="cab-tool" type="button" onClick={()=>visit(prefix+"-chat",true)}>რედაქტორისთვის პასუხის მიწერა</button>}
+    {desk.writable && !photo && <EditorDialogue postKey={request.postKeys.length===1?request.postKeys[0]:undefined} answerIndex={index}/>}
   </section>
 }
 
@@ -302,7 +307,7 @@ export function EditorHead() {
   const pending=desk.turns.at(-1)?.status==="pending"
   const changes=desk.turns.some(t=>t.action==="apply")
   return <div className="we-head">
-    {desk.requests.map((request,i)=><OwnerRequest key={request.photo?.id ?? i} request={request} index={i} controls={controls}/>)}
+    {desk.requests.map((request,i)=><OwnerRequest key={request.photo?.id ?? JSON.stringify([request.postKeys,request.text])} request={request} index={i} controls={controls}/>)}
     {pending ? !desk.turns.at(-1)?.material && !desk.turns.at(-1)?.team && <p role="status">კვირის რედაქტორი პასუხს ამზადებს…</p>
       : changes && <p role="status">რედაქტორის შემოთავაზება მიმოწერაშია. განიხილე ცვლილება, რომ გავაგრძელოთ.</p>}
     <EditorDialogue/>

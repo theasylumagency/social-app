@@ -2,7 +2,10 @@ import { queueTeamRecheck, runWeeklyEditor } from "../infrastructure/postgres/we
 import { advanceEditorial, advanceScreenplay } from "../application/weekly-planning/editorial"
 import { priorEditorialIdeas } from "../infrastructure/postgres/weekly-posts-store"
 import { productionForWeek } from "../infrastructure/postgres/weekly-video-store"
-import { advanceTeam, finishTeam, startTeam } from "../application/weekly-planning/team"
+import { advanceTeam, finishTeam, pendingTeamTasks, startTeam } from "../application/weekly-planning/team"
+import { claimSources } from "../application/weekly-planning/claim-sources"
+import { reviewOutlineFacts } from "../application/weekly-planning/outline-facts"
+import { hydrateOutlineRun } from "../infrastructure/postgres/outline-sources"
 import { auditOmissions, advanceAssessment, freshF1, nextWave, exploreF1 } from "../application/weekly-planning/f1"
 import { advanceIdeaQueue, startIdeaQueue } from "../application/weekly-planning/idea-bank"
 import { freeGrant, hasDraftSubscription as hasSubscription } from "../infrastructure/postgres/studio-access"
@@ -64,6 +67,16 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
         return
       }
       if (step === "outline") {
+        if (payload.pendingFactReview) {
+          if (grant || !payload.studioReview || payload.studioReviewed || !payload.outline?.posts.length ||
+              !payload.creative?.mode || !payload.ideaBank?.length) throw Error("Unexpected outline review phase")
+          await reviewOutlineFacts(await hydrateOutlineRun(pool, run), payload,
+            createBrandReasoner(r => recordPlanningModelRun(pool, id, r), teamModel("brief")))
+          delete payload.pendingFactReview
+          // The writing checkpoint sets studioPause. Only the owner can resume it.
+          if (!await saveWeeklyPosts(pool, id, claim.token, payload, "writing")) throw Error("MODEL_LOST_LEASE")
+          return
+        }
         if (!payload.channelPlan) {
           const available = postChannels(run)
           if (payload.editorial && (grant || !creativeTeamEnabled())) throw Error("Editorial protocol paused")
@@ -96,8 +109,13 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
             payload.team = startTeam(input, payload, style, compare ? run : undefined)
           } else {
             const rules = payload.operatingRules ?? run.payload.operatingRules
+            const checking = pendingTeamTasks(payload.team).slice(0, 3).some(t => t.stage === "check" || t.stage === "recheck")
+            const sources = checking
+              ? claimSources(await hydrateOutlineRun(pool, run), new Date().toISOString()).map(({ref, excerpt}) => ({ref, excerpt}))
+              : []
             const done = await advanceTeam(payload.team, {
               brandId: run.brandId, week: run.week, objective: run.payload.objective,
+              ...(sources.length ? { sources } : {}),
               ...(run.payload.production ? { production:run.payload.production } : {}),
               directions: run.payload.directions, ...(rules ? { operatingRules: rules } : {}),
             }, stage => createBrandReasoner(r => recordPlanningModelRun(pool, id, r), teamModel(stage)),
@@ -191,6 +209,12 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
         payload.outline = schedule
         delete payload.sequenceReview
         step = payload.outline.posts.length ? "writing" : "ready"
+        if (step === "writing" && !grant && payload.studioReview && !payload.studioReviewed &&
+            payload.creative?.mode && payload.ideaBank?.length) {
+          // A review retry must reuse the saved schedule and claim a fresh lease.
+          payload.pendingFactReview = true
+          step = "outline"
+        }
         if (grant && step==="writing" && (!payload.f1 || payload.f1.plannerAudit)) payload.outlineOnly=true
         if (step === "ready") payload.review = { summary: payload.heldConcepts?.length
           ? "ყველა ჩანაფიქრი გადადებულია. პოსტი არ მომზადებულა."

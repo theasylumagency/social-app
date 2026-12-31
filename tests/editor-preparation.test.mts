@@ -56,14 +56,14 @@ test("shared original asks once without sharing evidence between posts or leakin
   assert.deepEqual(editorPreparation(originals,batch,{...run,id:"other"}),{requests:[],internalCount:2})
 })
 
-test("only open, valid and scoped client requests reach the editor's questions", () => {
+test("brand tasks without a matching reviewed idea stay internal and answered tasks stay closed", () => {
   const batch = prepared()
   const t = preparationView(run,batch.payload,[]).find(t=>t.id.endsWith("-original"))!
   const task: PreparationItem = {...t,id:"p1-1",owner:"brand",action:"INTERNAL",needsMedia:false}
   const result = editorPreparation([task,{...task,id:"p1-2"},{...task,id:"p2-1",postKeys:["p2"]},
     {...task,id:"p3-1",postKeys:["p3"]},{...task,answer:"done"}],batch,run)
-  assert.equal(result.internalCount,1)
-  assert.deepEqual(result.requests.map(r=>r.postKeys),[["p1"],["p2"]])
+  assert.equal(result.internalCount,4)
+  assert.deepEqual(result.requests,[])
   assert.doesNotMatch(JSON.stringify(result),/INTERNAL/)
   assert.deepEqual(editorPreparation([],null,run),{requests:[],internalCount:0})
 })

@@ -237,3 +237,21 @@ export function archiveIdea(idea: BankIdea, at: string): BankIdea {
   if (date(at) < date(idea.origin.at)) throw Error("Cannot archive a future idea")
   return { ...idea, archivedAt: idea.archivedAt ?? at }
 }
+
+/** Attach only scoped, current proof. Rebuild the derived conditions without
+ * changing the idea, its lineage or any independent review finding. */
+export function substantiateIdea(row:BankIdea, at:string, proofs:ReadonlyMap<string,ClaimEvidence>):BankIdea {
+  if (!proofs.size) return row
+  const claims = row.components.claims.map(c => {
+    const proof = proofs.get(c.id)
+    if (!proof || c.verification !== "unverified" || c.type !== "other" || !proof.ref ||
+        proof.result !== "verified" || proof.brandId !== row.brandId || proof.type !== c.type ||
+        proof.text !== c.text || !isCurrent(proof,at)) return c
+    return {...c, evidenceRef:proof.ref, evidence:{...proof}, verification:"verified" as const}
+  })
+  const components = {...row.components,claims}
+  const findings = row.verdict.findings.filter(f => !(f.reason==="unverified_claim" &&
+    claims.some(c=>c.id===f.claimId)))
+  const updated = verdict({...row, components, findings},claims,findings.some(f=>f.reason==="client_approval"))
+  return {...row,components,verdict:{...updated,ignored:row.verdict.ignored}}
+}

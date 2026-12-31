@@ -7,6 +7,8 @@ import { studioBrand, freeGrant } from "./studio-access"
 export type DraftVersion={posts?:PostsPayload; plan?:PlanningPayload}
 export type EditorRecord={
   turn:EditorTurn; batchAt:string|null; planAt:string
+  /** The owner-visible question selected on this revision, never a receipt. */
+  answerTo?:{text:string;postKeys:string[]}
   proposal?:DraftVersion; previous?:DraftVersion; instruction?:string
   // Never part of EditorTurn, the client, or another planning cycle.
   rejected?:import("../../application/weekly-planning/team-recheck").TeamFeedback

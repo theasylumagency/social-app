@@ -29,6 +29,8 @@ export function workProgress(batch:PostsBatch):WorkProgress {
       detail:total?"მომზადებულია "+count+" ტექსტი "+total+"-დან.":"მონახაზები შენახულია."}
   }
   const stage=(stage:string,detail:string):WorkProgress=>({phase:"outline",stage,detail})
+  if (p.pendingFactReview) return stage("რედაქტორი ამოწმებს ფაქტებს",
+    "განრიგი შენახულია. რედაქტორი წყაროებს ადარებს მონახაზებს და აზუსტებს, რა უნდა გკითხოთ.")
   if (!work && !p.channelPlan) return stage("რედაქტორი ამზადებს დავალებას","გუნდი შეთანხმებულ მიზანს და თითოეული არხის აუდიტორიას ეყრდნობა.")
   if (work && !work.confirmation) {
     if (!work.ideas) return stage("კრეატიული დირექტორი არჩევს იდეებს","რედაქტორმა არხების დავალებები მოამზადა.")

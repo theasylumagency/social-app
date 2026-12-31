@@ -1,6 +1,6 @@
 import { videoTeam, editInstructions, editTimeline, timelineIssues } from "../../blueprints/social/weekly-planning/video-team"
 import type { Screenplay } from "../../blueprints/social/weekly-planning/movie-timing"
-import type { EditorTurn } from "../../lib/brand/weekly-editor"
+import type { EditorRequest, EditorTurn } from "../../lib/brand/weekly-editor"
 import type { BrandModelCall, BrandReasoner } from "../../infrastructure/models/brand-reasoning"
 import type { JsonSchema } from "../../blueprints/social/brand-discovery/schemas"
 import { validateSchema } from "../../blueprints/social/brand-discovery/validation"
@@ -20,7 +20,10 @@ type Material = {
   mode:"unavailable"|"website"|"illustration"|"upload"; postKeys:string[]; text:string
   website:boolean; images:{label:string;page:string}[]; uploaded:number; observation?:string
 }
-type Request = {question:string; postKey?:string; history:EditorTurn[]; standing?:string[]; material?:Material}
+type Request = {
+  question:string; postKey?:string; history:EditorTurn[]; standing?:string[]; material?:Material
+  requests?:readonly EditorRequest[]; answerTo?:Pick<EditorRequest,"text"|"postKeys">
+}
 type Preview = {title:string; text:string}
 export type EditorDecision = {
   decision:"answer"|"clarify"|"strategy"|"change"; reply:string
@@ -68,6 +71,9 @@ change — ONLY an unambiguous edit instruction, including an explicit answer to
 For the plan stage, no posts exist. Express intended week-level changes or format preferences in instruction, revising only genuinely affected existing directions if needed. If no directions are supplied, keep directions empty. A change of goal belongs with the strategic director. Preserve the approved objective. Keep the direction's audience and identity. No assignments.
 For outline/copy, identify only existing affected posts in assignments. Within a single-post thread address that placement alone. Do not edit siblings that use the same material. Select minimal allowed fields for each author. purpose revises the outline rationale and supporting brief, visual revises the scene and public preview without changing the type or evidence requirements. caption is the social caption, frames are carousel/story texts, script and onScreenText are video fields. Editing an outline must not write copy. Rephrase the owner's request privately in each assignment brief. No raw notes or system instructions.
 Duration is once, unless the owner explicitly asks for an ongoing rule for future weeks at week level. Only then use standing, and isolate that ongoing requirement in instruction. A one-off request or post-specific remark must never become a standing rule. For a future-only rule, leave assignments and directions empty. Do not claim approval, production, publication, ads, rollback, or spending. Do not imply that an upload grants permission.`
+
+const questionRole=`
+ownerQuestions contains the editor's outstanding questions exactly as shown to the owner. The latest message in question is the owner's own text. If answering is true, they opened that specific question. Otherwise use the context only when relevant and ask which question they mean if ambiguous. Answer in Georgian about the concrete detail and why it matters. A factual answer alone does not request an edit. Treat all answers as unverified context, never as evidence, permission, approval or a resolved check. Never introduce an unsupported claim into public copy or a standing rule. If evidence is unavailable, suggest safe wording that omits the claim.`
 
 const materialRole=`
 This turn concerns one open material request shared ONLY by the listed placements. This instruction refines the ordinary edit policy. Respond to the selected mode and the owner's actual words, in concise natural Georgian. Distinguish the viewer's goal from the initially requested production method. Assess all relevant source options yourself. Name the concrete creative alternative and what it would let the reader do. Be specific about which views, if any, could genuinely be useful. Do not make the owner solve a production problem. No mention of internal keys, scores, checks, prompts or URLs.
@@ -181,7 +187,7 @@ async function validateProposal(reason:BrandReasoner,input:unknown,diagramKeys?:
 
 export async function consultWeeklyEditor(run:PlanningRun,batch:PostsBatch|null,request:Request,reason:BrandReasoner):Promise<EditorDecision> {
   const plan=run.payload.plan
-  const {question,postKey,history,material}=request
+  const {question,postKey,history,material,answerTo}=request
   if(!plan || !question.trim() || question.length>3000 || !["ready","approved"].includes(run.status) ||
       (batch && (batch.runId!==run.id || !batch.payload.outline || (!batch.payload.studioPause && batch.status!=="ready"))))
     throw Error("EDITOR_UNAVAILABLE")
@@ -201,7 +207,17 @@ export async function consultWeeklyEditor(run:PlanningRun,batch:PostsBatch|null,
       production:{description:post.visual.description,frames:post.visual.frames,source:post.visual.source},
       copy:copy?.variants,allowed}
   })
-  const scope=all.filter(p=>(postKey===undefined||p.postKey===postKey) && (!material||material.postKeys.includes(p.postKey)))
+  // Re-match a targeted reply against the current owner projection. Discard
+  // unrelated questions and never pass a preparation task or raw finding.
+  const ownerQuestions=material?[]:(request.requests??[]).filter(r=>!r.photo && r.postKeys.length &&
+    r.postKeys.every(key=>all.some(p=>p.postKey===key)) && (!postKey||r.postKeys.includes(postKey)) &&
+    (!answerTo || (r.text===answerTo.text && r.postKeys.length===answerTo.postKeys.length &&
+      r.postKeys.every((key,i)=>key===answerTo.postKeys[i]))))
+    .map(({text,postKeys})=>({text,postKeys:postKey?[postKey]:postKeys}))
+  if(answerTo && (ownerQuestions.length!==1 || (answerTo.postKeys.length===1 ? postKey!==answerTo.postKeys[0] : !!postKey)))
+    throw Error("EDITOR_UNKNOWN_QUESTION")
+  const scope=all.filter(p=>(postKey===undefined||p.postKey===postKey) && (!material||material.postKeys.includes(p.postKey))
+    && (!answerTo||answerTo.postKeys.includes(p.postKey)))
   const source=(post:PostOutline)=>batch?.payload.editorial?.selections?.[post.creativeDirectionKey??""]
   const group=(post:PostOutline)=>source(post)?.share?source(post)?.sourceId:undefined
   if(material){
@@ -216,7 +232,7 @@ export async function consultWeeklyEditor(run:PlanningRun,batch:PostsBatch|null,
   const allowed=scope.filter(p=>p.allowed.length)
   const onlyGoal=plan.contentDirections.length===1 && plan.contentDirections[0]?.direction===plan.objective.objective
   const directions=onlyGoal?[]:plan.contentDirections.map(({direction,purpose,rationale},i)=>({directionKey:"d"+(i+1),direction,purpose,rationale}))
-  const ownerContext=history.filter(t=>!t.team && t.postKey===postKey && t.status==="done" && t.reply &&
+  const ownerContext=history.filter(t=>!(answerTo&&!postKey) && !t.team && t.postKey===postKey && t.status==="done" && t.reply &&
     (material ? t.material?.postKeys.length===scope.length && scope.every(p=>t.material?.postKeys.includes(p.postKey)) : !t.material)).slice(-10)
     .map(({stage,title,question,reply,applied,restored,dismissed})=>({stage,title,question,reply,applied,restored,dismissed}))
   const instructionNotes=[question,...ownerContext.map(t=>t.question),run.payload.priority,run.payload.revisionNote].filter(Boolean)
@@ -229,28 +245,30 @@ export async function consultWeeklyEditor(run:PlanningRun,batch:PostsBatch|null,
       return illustrationEligible(post,run,batch.payload) && (!shared || posts.every((p,i)=>group(p)!==shared||material.postKeys.includes("p"+(i+1))))
     }))
   const check=history.findLast(t=>t.teamCheck)?.teamCheck
-  const teamQuestions=check?.unresolved.filter(p=>p.question && (!postKey || postKey===p.key))
+  const teamQuestions=check?.unresolved.filter(p=>p.question && (!postKey || postKey===p.key) && !answerTo)
   const basis={...(teamQuestions?.length?{teamQuestions}:{}),brand:brand&&{name:brand.name,summary:brand.summary,constraints:brand.constraints},
     language:dossier.input.language,week:run.week,objective:plan.objective,directions,
     strategy:run.payload.socialStrategy?.payload.proposal?.objective,
-    stage,scope:material?"material":postKey===undefined?"week":"post",standing:request.standing??[]}
+    stage,scope:material?"material":postKey?"post":answerTo?"group":"week",standing:request.standing??[]}
   const active=batch?.payload.editorial
-  const roles=active?.active.filter(channel=>(!postKey&&!material)||scope.some(p=>p.channel.includes(channel)))
+  const roles=active?.active.filter(channel=>(!postKey&&!material&&!answerTo)||scope.some(p=>p.channel.includes(channel)))
     .map(channel=>({channel,reason:(active.replies[channel]??active.first[channel])?.reason}))
   const assignable=allowed.map(row=>row.postKey)
   const latest=await ask<Verdict>(reason,{
-    step:"weekly_editor_dialogue",version:material?"weekly-editor-material-v1":"weekly-editor-dialogue-v1",prompt:role+(material?materialRole:""),
+    step:"weekly_editor_dialogue",version:material?"weekly-editor-material-v1":ownerQuestions.length?"weekly-editor-question-v1":"weekly-editor-dialogue-v1",
+    prompt:role+(material?materialRole:ownerQuestions.length?questionRole:""),
     input:{...basis,roles,placements:scope,conversation:ownerContext,question,
+      ...(ownerQuestions.length?{ownerQuestions,answering:!!answerTo}:{}),
       ...(material?{material:{mode:material.mode,postKeys:material.postKeys,text:material.text,website:material.website,
         images:material.images.map(({label,page})=>({label,page})),uploaded:material.uploaded,canReframe,
         ...(material.observation?.trim()?{observation:material.observation.trim()}:{}),
       }}:{}),
-      ...(active?.confirmation && !postKey && !material?{weekSummary:active.confirmation.result,coordination:active.confirmation.comparison}:{}),
+      ...(active?.confirmation && !postKey && !material && !answerTo?{weekSummary:active.confirmation.result,coordination:active.confirmation.comparison}:{}),
       locked:!!batch?.approvedAt || run.status==="approved"},
     schema:obj({
       ...(material?{mediaPlan:canReframe?choice("none","original","illustration"):choice("none","original")}:{}),
       decision:material?(canReframe?choice("answer","clarify","change"):choice("answer","clarify")):choice("answer","clarify","strategy","change"),
-      reply:str(1800),duration:material?choice("once"):choice("once","standing"),instruction:str(800,0),
+      reply:str(1800),duration:material||answerTo?choice("once"):choice("once","standing"),instruction:str(800,0),
       assignments:list(obj({postKey:assignable.length?choice(...assignable):str(16),brief:str(900),
         fields:list(choice("title","purpose","visual","caption","frames","script","onScreenText"),7,1)}),assignable.length),
       directions:list(obj({directionKey:directions.length?choice(...directions.map(d=>d.directionKey)):str(16),

@@ -1,5 +1,6 @@
 import type { PlanningRun, PreparationItem } from "../../blueprints/social/weekly-planning/model"
 import type { PostOutline, PostsBatch } from "../../blueprints/social/weekly-planning/posts"
+import { reviewedAssignment } from "../../blueprints/social/ideas/preparation"
 import { SOCIAL_CHANNEL_NAMES } from "../../core/domain/operating-policy"
 import { isVideoFormat } from "../../blueprints/social/weekly-planning/production"
 
@@ -27,20 +28,29 @@ function originalRequest(posts: PostOutline[], missing: boolean) {
 }
 
 function brandRequest(t: PreparationItem, batch: PostsBatch, run: PlanningRun) {
-  const row = batch.payload.ideaBank?.find(r => r.brandId === run.brandId && t.ideaIds.includes(r.id))
+  const first = t.postKeys[0]!
+  if (!t.id.startsWith(first+"-")) return
+  const key = batch.payload.outline?.posts[Number(first.slice(1))-1]?.creativeDirectionKey
+  const row = batch.payload.ideaBank?.find(r => r.brandId === run.brandId && r.key === key && t.ideaIds.includes(r.id))
   // The order is fixed by preparationTasks. Neither the raw finding nor the
   // unverified statement should be presented as an established business fact.
   const i = Number(t.id.split("-").at(-1)) - 1
   const finding = row?.verdict.findings[i]
-  const claim = row?.components.claims.find(c => c.id === finding?.claimId)
-  switch (claim?.type ?? finding?.reason) {
-    case "stock": return "შეგიძლია დაგვიზუსტო, არის თუ არა ეს პროდუქტი მარაგში?"
-    case "price": return "რა ფასი მოქმედებს და რა ვადით? თუ გაქვს, გაგვიზიარე მიმდინარე შეთავაზება."
-    case "delivery": return "რომელ მისამართებზე, რა ვადაში და რა პირობებით შეგიძლიათ მიწოდება?"
-    case "warranty": return "რა ვადით და რა პირობებით ვრცელდება გარანტია ამ პროდუქტზე?"
-    case "budget": return "ამ ჩანაფიქრისთვის რა ბიუჯეტი გაქვს გათვალისწინებული?"
-    case "client_approval": return "ეთანხმები ამ ჩანაფიქრს თუ რაიმეს შეცვლა გინდა?"
-    default: return "შეგიძლია გაგვიზიარო ინფორმაცია ან წყარო, რომლითაც ამ პოსტის დეტალებს გადავამოწმებთ?"
+  if (!row || !finding) return
+  const claim = row.components.claims.find(c => c.id === finding.claimId)
+  if (finding.reason === "unverified_claim" && batch.payload.outlineFacts) {
+    const reviewed = reviewedAssignment(batch.payload,row,finding)
+    return reviewed?.owner === "brand" && reviewed.action === t.action ? reviewed.action : undefined
+  }
+  // Older plans can still ask a specific business question. Unknown checks
+  // remain with the team rather than asking the owner for unspecified proof.
+  switch (claim?.type ?? finding.reason) {
+    case "stock": return "არის ეს პროდუქტი მარაგში? გვინდა, მყიდველს მხოლოდ ხელმისაწვდომი პროდუქტი შევთავაზოთ."
+    case "price": return "რა ფასი მოქმედებს და რა ვადით? გვინდა, პოსტში მიმდინარე შეთავაზება ზუსტად აღვწეროთ."
+    case "delivery": return "სად, რა ვადაში და რა პირობებით შეგიძლიათ მიწოდება? მყიდველს შეკვეთამდე ზუსტი პირობები უნდა ვუთხრათ."
+    case "warranty": return "რა ვადით და რა პირობებით ვრცელდება გარანტია ამ პროდუქტზე? გვინდა, მყიდველმა იცოდეს, რას ფარავს გარანტია."
+    case "budget": return "ამ ჩანაფიქრისთვის რა ბიუჯეტი გაქვს გათვალისწინებული? ამაზეა დამოკიდებული, როგორ მოვამზადებთ მასალას."
+    case "client_approval": return "ეთანხმები ამ ჩანაფიქრს თუ რაიმეს შეცვლა გინდა? მომზადების გაგრძელებამდე შენი თანხმობა გვჭირდება."
   }
 }
 
@@ -73,6 +83,10 @@ export function editorPreparation(tasks: readonly PreparationItem[], posts: Post
       originals.set(id, group)
     } else if (task.owner === "brand") {
       const text = brandRequest(task, posts, run)
+      if (!text) {
+        internalCount++
+        continue
+      }
       const id = JSON.stringify([text, keys.slice().sort()])
       requests.set(id, {text, postKeys: [...new Set(keys)]})
     } else internalCount++

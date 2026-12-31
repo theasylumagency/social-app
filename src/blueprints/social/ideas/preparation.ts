@@ -56,11 +56,47 @@ export function validatePreparation(posts: PostOutline[], candidates: readonly B
 }
 
 const defer = "გადავდოთ გამოქვეყნება და ხელახლა განვიხილოთ იდეა."
-function assignment(row: BankIdea, finding: Finding): Pick<PreparationTask, "owner" | "action"> {
+type Assignment = Pick<PreparationTask, "owner" | "action">
+
+// Keep the saved owner copy separate from private finding notes, claim text
+// and proof references. A question must also explain why the answer matters.
+const unsafe = /[\p{Cc}\p{Cf}<>@{}\[\]#*~`]|https?:|www\.|(?:\d[\s().+-]*){8}|პაროლ|წვდომის კოდ|password|bearer|api[_-]?key|token|evidenceRef|claim-\d|web-[a-f\d]{6}|\b[cpdgaf]\d+\b/iu
+// Neither half can consist entirely of a request for "this information"
+// and boilerplate about checking or preparing a post.
+const generic = /^(?:გთხოვ|შეგიძლი|შეიძლება|რომ|როგორ|რადგან|რათა|უნდა|არის|იყოს|ამის|ჩვენ|თქვენ|შენი|მოცემულ|აღნიშნულ|მეტი|დამატებით|საჭირო|სწორ|უფრო|კარგ|კონკრეტულ|მნიშვნელოვან|აუცილებელ|ინფორმაცი|დეტალ|მონაცემ|წყარო|ფაქტ|პასუხ|პოსტ|ტექსტ|მასალ|კონტენტ|ჩანაფიქრ)|დასტურ|ზუსტ|ზიარ|მოწმ|მზად|გვჭირდ|დაგვეხმარ|დაგვჭირდ|გვეხმარ|დავწერ|შევადგ/iu
+export function validOwnerQuestion(value: unknown): value is string {
+  if (typeof value !== "string" || unsafe.test(value)) return false
+  const parts = /^([^?]{15,190})\? ([^?]{15,210})\.$/u.exec(value)
+  return !!parts && [parts[1]!,parts[2]!].every(s => s === s.trim() && /[ა-ჰ]{3}/u.test(s) &&
+    s.match(/[\p{L}\p{N}]{3,}/gu)?.some(word => !generic.test(word)))
+}
+
+/** The review can change the responsible person, never establish proof.
+ * Verified claims must pass the separate idea-bank evidence checks. */
+export function reviewedAssignment(payload: PostsPayload, row: BankIdea, finding: Finding): Assignment | undefined {
+  const facts = payload.outlineFacts
+  if (!facts || finding.reason !== "unverified_claim") return
   const claim = row.components.claims.find(c => c.id === finding.claimId)
+  if (!claim || ["technical","legal","safety"].includes(claim.type)) return
+  const matches = facts.version === 1 && Array.isArray(facts.decisions) ? facts.decisions.filter(d =>
+    d.key === row.key && d.ideaId === row.id && d.claimId === claim.id) : []
+  const decision = matches.length === 1 && matches[0]?.text === claim.text ? matches[0] : undefined
+  if (claim.verification === "unverified" && decision?.disposition === "ask" && validOwnerQuestion(decision.question))
+    return {owner:"brand",action:decision.question}
+  const instruction = decision?.disposition === "internal" ? "დატოვეთ მხოლოდ შიდა მითითებად. ტექსტსა და ვიზუალში ფაქტად ნუ წარმოაჩენთ"
+    : decision?.disposition === "omit" ? "ამოიღეთ ტექსტიდან და ვიზუალიდან. ირიბადაც ნუ მიანიშნებთ"
+    : "გადაამოწმეთ წყაროთი. დადასტურებამდე ტექსტსა და ვიზუალში ნუ გამოიყენებთ"
+  return {owner:"editor",action:instruction + " — „" + claim.text + "“"}
+}
+
+function assignment(row: BankIdea, finding: Finding, payload?: PostsPayload): Assignment {
+  const claim = row.components.claims.find(c => c.id === finding.claimId)
+  const reviewed = payload && reviewedAssignment(payload,row,finding)
+  if (reviewed) return reviewed
   const owner = finding.reason === "production_check" || finding.reason === "asset_missing" ? "production"
     : ["stock", "budget", "client_approval"].includes(finding.reason) ? "brand"
     : claim && ["technical", "legal", "safety"].includes(claim.type) ? "specialist"
+    : payload?.studioReview && claim?.type === "other" ? "editor"
     : claim ? "brand" : "editor"
   const note = finding.note.trim()
   const fix = finding.fix?.trim()
@@ -118,7 +154,7 @@ export function preparationTasks(payload: PostsPayload, week: string, brandId: s
     const deadline = new Date(Date.parse(day) - (post.dayOffset ? 86400000 : 0)).toISOString().slice(0, 10)
     const fallback = post.preparationFallback?.trim() || defer
     row.verdict.findings.forEach((f, n) => {
-      const { owner, action } = assignment(row, f)
+      const { owner, action } = assignment(row, f, payload)
       // Share only identical and equally scoped work. Per-asset checks and
       // delegations must remain tied to the individual execution.
       const claim = row.components.claims.find(c => c.id === f.claimId)
@@ -131,7 +167,9 @@ export function preparationTasks(payload: PostsPayload, week: string, brandId: s
       const shareable = f.reason === "unverified_claim" && !!claim && (!!row.components.product?.trim() || !!specific)
       const scope = shareable ? [day, claim.type, claim.kind, claim.evidenceRef, row.components.audience, row.components.moment,
         ...(specific ? [specific,post.directionKey] : [])] : [postKey, n]
-      const group = JSON.stringify([owner, f.reason, action, row.components.product, scope])
+      // A reviewed owner question deliberately doesn't quote the claim. Its
+      // wording alone cannot merge otherwise distinct evidence obligations.
+      const group = JSON.stringify([owner, f.reason, action, claim?.text, row.components.product, scope])
       const due = row.verdict.unlock[n]?.deadline
       const date = preparationDeadline(due && validDay(due) && due < deadline ? due : deadline, week, post.dayOffset, plannedOn)
       const existing = groups.get(group)

@@ -77,6 +77,10 @@ export type PostsPayload = { studioReview?: boolean;studioPause?:boolean;studioR
   situationWork?: import("../creative/model").SituationWork
   f1?: import("../creative/f1").F1State
   ideaShortlist?: { key: string; reason: string }[]
+  pendingFactReview?: boolean
+  outlineFacts?: {version:1;reviewedAt:string;decisions:{
+    key:string;ideaId:string;claimId:string;text:string;disposition:"verified"|"internal"|"omit"|"ask";question?:string;ref?:string
+  }[]}
   ideaBank?: import("../ideas").BankIdea[]
   ideaQueue?: import("../ideas").IdeaQueue
   preparationEvidence?: Record<string, { text: string; by: string; at: string; revision: string }>

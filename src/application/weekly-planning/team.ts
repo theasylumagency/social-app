@@ -19,7 +19,7 @@ const text = (maxLength: number, minLength=1) => ({type:"string", minLength, max
 const one = (values: readonly string[]) => ({type:"string",enum:values})
 const object = (properties: Record<string, JsonSchema>) =>
   ({type:"object", additionalProperties:false, properties, required:Object.keys(properties)})
-export type TeamContext = Pick<PlanningRun,"brandId"|"week"> & Pick<PlanningRun["payload"],"directions"|"objective"|"operatingRules"|"production">
+export type TeamContext = {sources?:{ref:string;excerpt:string}[]} & Pick<PlanningRun,"brandId"|"week"> & Pick<PlanningRun["payload"],"directions"|"objective"|"operatingRules"|"production">
 type RecordValue = TeamWork["records"][string]
 export const taskId = ({stage,key}: TeamTask) => stage + ":" + key
 const get = <T extends RecordValue>(w: TeamWork, stage:TeamStage, key:string) => w.records[taskId({stage,key})] as T | undefined

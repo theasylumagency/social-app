@@ -108,6 +108,8 @@ export async function readPlanningView(pool: Pool, ownerId: string, brandId: str
     if (batch.payload.editorial) batch.payload.editorialDecisions=editorialSummary(batch.payload)
     delete batch.payload.team
     delete batch.payload.editorial
+    delete batch.payload.outlineFacts
+    delete batch.payload.pendingFactReview
     delete batch.payload.scheduleProgress
     delete batch.payload.reviewProgress
   }
