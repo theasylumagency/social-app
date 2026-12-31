@@ -54,7 +54,7 @@ test("exploration works before strategy and excludes voice, rules, proof and fou
   assert.deepEqual(exploration.directions.map(d => d.key), ["c1", "c2", "c3", "c4"])
 })
 
-test("fresh research sees observations and catalog only, then enriches free exploration without replacing discovery", async () => {
+test("fresh research sees observations and catalog categories only, then enriches free exploration without replacing discovery", async () => {
   const { payload: { basis }, week } = await planningFixture()
   const brand = basis.payload
   brand.input.notes = "private-sentinel"
@@ -67,12 +67,13 @@ test("fresh research sees observations and catalog only, then enriches free expl
   ] }])
   const original = structuredClone(basis)
   const expected = audienceResearchFixture()
-  expected.situations[1]!.basis = "ჩანთის სახელური"
+  expected.situations[1]!.basis = "აქსესუარები"
   const research = await researchAudienceSituations(basis, mockReasoner(call => {
     assert.equal(call.step, "audience_research")
     assert.deepEqual(Object.keys(call.input as object).sort(), ["assortment", "business", "observations", "offers"])
     assert.doesNotMatch(JSON.stringify(call.input), /sentinel|earlier-audience|example\.invalid|sourceKey|exactExcerpt|calendar/)
-    assert.match(JSON.stringify(call.input), /ჩანთის სახელური/)
+    assert.match(JSON.stringify(call.input), /აქსესუარები/)
+    assert.doesNotMatch(JSON.stringify(call.input), /ჩანთის სახელური/)
     assert.doesNotMatch(call.prompt, /example|calendar|campaign|platform|facebook|instagram|creative|post ideas/i)
     assert.deepEqual(call.validate!({ situations: [] }), [])
     const first = expected.situations[0]!

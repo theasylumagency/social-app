@@ -12,16 +12,19 @@ const disposable = NODE_ENV === "test" && PGDATABASE === "unda_manager_test"
 
 test("team profiles isolate owners and members, serialize first edits and retain only applied changes",
   { skip: !disposable }, async t => {
-  assert.ok(PGHOST?.startsWith("/"))
+  assert.ok(PGHOST?.startsWith("/") || PGHOST === "127.0.0.1")
   assert.equal(PGPORT, "55479")
   assert.equal(PGUSER, "unda")
   const pool = new Pool({ database: PGDATABASE, host: PGHOST, port: Number(PGPORT), user: PGUSER })
   t.after(() => pool.end())
   const check = await pool.query(`SELECT current_database()='unda_manager_test' AND current_user='unda'
-    AND inet_server_addr() IS NULL AS local_test, to_regclass('public.unda_team_profile_events') AS events`)
+    AND (inet_server_addr() IS NULL OR (inet_server_addr()='127.0.0.1' AND inet_client_addr()='127.0.0.1'))
+    AS local_test, to_regclass('public.unda_team_profile_events') AS events`)
   assert.equal(check.rows[0].local_test, true)
-  if (!check.rows[0].events)
+  if (!check.rows[0].events) {
     await pool.query(await readFile(join(process.cwd(), "db/migrations/0062_unda_team_profiles.sql"), "utf8"))
+    await pool.query(await readFile(join(process.cwd(), "db/migrations/0063_unda_team_assistant.sql"), "utf8"))
+  }
 
   const owner = randomUUID()
   const store = teamStore(pool, owner)
@@ -67,6 +70,15 @@ test("team profiles isolate owners and members, serialize first edits and retain
     assert.equal(row.expected_revision, row.decision === "conflict" ? 0 : 1)
     assert.deepEqual([row.previous_name, row.previous_skills, row.name, row.skills], [null, null, null, null])
   }
+
+  await t.test("the shared assistant has a separate profile for each owner", async()=>{
+    const assistant = teamStore(pool, randomUUID())
+    await assistant.finish("assistant",0,randomUUID(),"edited",first)
+    assert.deepEqual(await assistant.read("assistant"),{...first,revision:1})
+    assert.deepEqual(await assistant.list!(),new Map([["assistant",{...first,revision:1}]]))
+    assert.deepEqual(await assistant.read("materials"),initialProfile("materials"))
+    assert.deepEqual(await store.read("assistant"),initialProfile("assistant"))
+  })
 
   await t.test("legacy review history is read-only and cannot override an edited or cleared editor card",async()=>{
     const legacyOwner = randomUUID()

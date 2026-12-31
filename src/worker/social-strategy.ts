@@ -7,7 +7,7 @@ import { productionForWeek } from "../infrastructure/postgres/weekly-video-store
 import { currentWeek } from "../application/dashboard/model"
 import { accountModes, modelWeeks } from "../blueprints/social/strategy/small-account"
 import { attachLanguageEvidence, languageEvidence, currentProposal } from "../blueprints/social/strategy/language"
-import { commercialContext } from "../blueprints/social/brand-discovery/commercial"
+import { compactCommercial, compileBrandKnowledge } from "../blueprints/social/brand-discovery/knowledge"
 import type { Pool } from "pg"
 import { claimStrategy, readPrivatePlanningReviews } from "../infrastructure/postgres/social-strategy-store"
 import { inspectSocialPresence } from "../application/social-strategy/reconnaissance"
@@ -96,8 +96,8 @@ export async function runSocialStrategy(pool: Pool, ownerId: string, id: string,
       const saved = await pool.query("UPDATE social_strategies SET payload=$3::jsonb WHERE id=$1 AND lease_token=$2 AND lease_until>now()", [id, token, JSON.stringify(p)])
       if (!saved.rowCount) return
     }
-    const reason = createTeamReasoner(pool, ownerId, async (run) => { await pool.query("INSERT INTO social_strategy_model_runs(id,strategy_id,payload) VALUES($1,$2,$3::jsonb)", [run.id, id, JSON.stringify(run)]) }, study ? studyModel("strategy") : { model: process.env.OPENAI_PLANNING_MODEL?.trim() || DEFAULT_ROLE_MODEL, reasoningEffort: "low" })
     const weeks = await readPrivatePlanningReviews(pool, ownerId, s.brandId)
+    const reason = createTeamReasoner(pool, ownerId, async (run) => { await pool.query("INSERT INTO social_strategy_model_runs(id,strategy_id,payload) VALUES($1,$2,$3::jsonb)", [run.id, id, JSON.stringify(run)]) }, study ? studyModel("strategy") : { model: process.env.OPENAI_PLANNING_MODEL?.trim() || DEFAULT_ROLE_MODEL, reasoningEffort: "low" }, {study:p.basis.payload,evidence:weeks})
     const languages = languageEvidence(p.sources, weeks, p.basis.payload.input.language)
     const socialSources = p.sources.map(({ channel,url,capturedAt,text,availability }) => ({ channel,url,capturedAt,text,availability }))
     const week = currentWeek()
@@ -107,7 +107,7 @@ export async function runSocialStrategy(pool: Pool, ownerId: string, id: string,
       ...(state ? { active, channelResearch:state.report.reports.filter(report => report.connected) } : {}),
       ...(p.basis.payload.ownerResponses ? {ownerResponses:p.basis.payload.ownerResponses} : {}),
       ...(p.basis.payload.marketReview ? {marketReview:p.basis.payload.marketReview} : {}),
-      ...commercialContext(p.basis.payload), brand: p.basis.payload.understanding,
+      ...compactCommercial(p.basis.payload), brandKnowledge:compileBrandKnowledge(p.basis.payload), brand: p.basis.payload.understanding,
       audiences: p.basis.payload.landscape, envelope: p.basis.payload.envelope, socialSources,
       languageEvidence: languages, accountModes: accountModes(weeks, languages, week).filter(row => !active || active.some(channel => channel === row.channel)),
       evidence: modelWeeks(weeks), week,

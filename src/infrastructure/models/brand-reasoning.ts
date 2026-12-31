@@ -1,3 +1,4 @@
+import { AssistantLedgerFailure, assistantBoundary, assistantTool, type SharedAssistant } from "../../application/team/shared-assistant"
 import type { TeamStore } from "../../application/team/directory"
 import { boundary, openProfile, type TeamAction } from "../../application/team/optional-profile"
 import { createHash, randomUUID } from "node:crypto"
@@ -48,15 +49,15 @@ function situationMessages(model: string, instructions: string, input: unknown) 
   }
 }
 
-// Only identical brand voice, communication defaults and channel boundaries
+// Only stable brand knowledge, voice, defaults and channel boundaries
 // precede the cache break. Never cache a private correction as shared context.
 // The original input remains complete for metering and validation retries.
 function writerMessages(model: string, instructions: string, call: BrandModelCall) {
   if (!/^gpt-6[.-]/.test(model) || !call.cacheWriterPrefix || !/^post_writer_p[0-9]+$/.test(call.step)
     || call.materialJpeg || call.search || !call.input || typeof call.input !== "object") return
-  const { contentLanguage, voice, communication, operatingRules, ...job } = call.input as Record<string, unknown>
+  const { contentLanguage, voice, communication, operatingRules, brandKnowledge, ...job } = call.input as Record<string, unknown>
   if (!voice || !communication || !contentLanguage || !Array.isArray(operatingRules)) return
-  const text = JSON.stringify({ contentLanguage, voice, communication, operatingRules })
+  const text = JSON.stringify({ contentLanguage, voice, communication, operatingRules, brandKnowledge })
   return {
     prompt_cache_options: { mode: "explicit" },
     input: [
@@ -67,7 +68,7 @@ function writerMessages(model: string, instructions: string, call: BrandModelCal
   }
 }
 
-export function createBrandReasoner(record: (run: BrandModelRun) => Promise<void>, options: { team?: TeamStore | undefined; fetch?: typeof fetch; apiKey?: string; model?: string; reasoningEffort?: "none" | "low" | "medium" | undefined; sleep?: (ms: number) => Promise<unknown>; requestTimeoutMs?: number; extendedStudy?:boolean; singleAttempt?: boolean; maxOutputTokens?: number } = {}): BrandReasoner {
+export function createBrandReasoner(record: (run: BrandModelRun) => Promise<void>, options: { assistant?: SharedAssistant | undefined; team?: TeamStore | undefined; fetch?: typeof fetch; apiKey?: string; model?: string; reasoningEffort?: "none" | "low" | "medium" | undefined; sleep?: (ms: number) => Promise<unknown>; requestTimeoutMs?: number; extendedStudy?:boolean; singleAttempt?: boolean; maxOutputTokens?: number } = {}): BrandReasoner {
   return async <T>(call: BrandModelCall): Promise<T> => {
     const apiKey = options.apiKey ?? process.env.OPENAI_API_KEY
     if (!apiKey) throw new Error("AI_ANALYSIS_UNAVAILABLE")
@@ -85,7 +86,9 @@ export function createBrandReasoner(record: (run: BrandModelRun) => Promise<void
     // total call allowance between the original and any repair, instead of
     // repeatedly discarding a slow response at the ordinary per-request limit.
     const extended = options.extendedStudy && ["buyer_decision","profiles","envelope","presentation"].includes(call.step)
-    const deadline = extended ? Date.now()+MODEL_CALL_MAX_MS : Infinity
+    // A lookup and its follow-up share the stage budget, including repairs.
+    const deadline = extended || options.assistant
+      ? Date.now()+Math.min(MODEL_CALL_MAX_MS,options.requestTimeoutMs ?? Infinity) : Infinity
     const requestLimit = options.requestTimeoutMs ?? (extended ? 420_000 : BRAND_REASONING_TIMEOUT_MS)
     const maxOutputTokens = Math.min(options.maxOutputTokens ?? Infinity, call.version === "situation-observer-v1" ? 390 : focused ? 900 : extended ? 16000 : 10000)
     const sharedWriter = writerMessages(model, instructions, call)
@@ -95,6 +98,9 @@ export function createBrandReasoner(record: (run: BrandModelRun) => Promise<void
         call.materialJpeg.length > 1024*1024 || call.materialJpeg[0] !== 255 || call.materialJpeg[1] !== 216)) throw Error("INVALID_MATERIAL")
     const inputHash = createHash("sha256").update(inputText).update(call.materialJpeg ?? "").digest("hex")
     let ticket = await openProfile(options.team, call)
+    let assistant = call.search || call.materialJpeg || call.step==="material_review" ||
+      call.step==="shared_assistant" || options.singleAttempt ? undefined : options.assistant
+    let result: unknown
     let reference: unknown
     let invalid: unknown = null
     let failures: string[] = []
@@ -129,14 +135,21 @@ export function createBrandReasoner(record: (run: BrandModelRun) => Promise<void
       // become developer instructions, repairs, job fields or billing metadata.
       const info = ticket?.card ? { ownEntry: ticket.card } : reference
       const input = typeof context.input === "string" ? [{role:"user", content:context.input}] : context.input
-      const side = info ? { input: [
+      const side = info || result ? { input: [
         ...input.slice(0,-1),
-        { role:"developer", content: boundary },
-        { role:"user", content: JSON.stringify({ privateUndaDirectory: info }) },
+        ...(info ? [
+          { role:"developer", content: boundary },
+          { role:"user", content: JSON.stringify({ privateUndaDirectory: info }) },
+        ] : []),
+        ...(result ? [
+          { role:"developer", content: assistantBoundary },
+          { role:"user", content: JSON.stringify({ privateAssistantResult: result }) },
+        ] : []),
         ...input.slice(-1),
       ] } : {}
       reference = undefined
       const tools: unknown[] = ticket ? [...ticket.tools] : []
+      if (assistant && attempt===0) tools.push(assistantTool)
       if (call.search && attempt === 0) tools.push({ type:"web_search", search_context_size:"low",
         ...(call.search.country ? { user_location:{ type:"approximate", country:call.search.country } } : {}) })
       try {
@@ -149,12 +162,15 @@ export function createBrandReasoner(record: (run: BrandModelRun) => Promise<void
             // A repair works on the answer we already paid for and never searches again.
             ...(call.search && attempt === 0 ? { max_tool_calls: call.search.maxCalls, include: ["web_search_call.action.sources"] } : {}),
             ...(tools.length ? { tools } : {}),
-            ...(ticket && !call.search ? { parallel_tool_calls:false } : {}),
+            ...(tools.length && !call.search ? { parallel_tool_calls:false } : {}),
             max_output_tokens: maxOutputTokens, store: false, ...(call.step === "material_review" ? {} : {prompt_cache_key: `unda-${call.version}`}) }),
         })
-        if ((ticket || info) && (response.status === 400 || response.status === 422)) {
+        if ((response.status === 400 || response.status === 422) && (ticket || info ||
+            (assistant && /(?:function|tool)/iu.test((await response.text()).slice(0,2000))))) {
           // An endpoint without function support still gets the original job.
           ticket = undefined
+          assistant = undefined
+          result = undefined
           attempt--
           continue
         }
@@ -173,7 +189,7 @@ export function createBrandReasoner(record: (run: BrandModelRun) => Promise<void
         reachedOutputLimit = focused && body.status === "incomplete" &&
           (body.incomplete_details?.reason === "max_output_tokens" ||
             (!body.incomplete_details?.reason && body.usage?.output_tokens === maxOutputTokens))
-        if (ticket && body.status === "completed") actions = body.output?.filter(x => x.type === "function_call") ?? []
+        if ((ticket || (assistant && attempt===0)) && body.status === "completed") actions = body.output?.filter(x => x.type === "function_call") ?? []
         if ((!outputText && !actions.length) || (body.status && body.status !== "completed")) throw new Error("MODEL_INCOMPLETE")
       } catch (error) {
         const failure = modelFailure(error)
@@ -188,12 +204,22 @@ export function createBrandReasoner(record: (run: BrandModelRun) => Promise<void
         if (usable) return usable.value as T
         throw error
       }
-      if (ticket && !outputText && actions.length) {
+      if (!outputText && actions.length) {
         // A function-only response still consumes tokens. Meter it once, then
         // finish the original task without any further directory actions.
         await record({id:runId,step:call.step,promptVersion:call.version,model,inputHash,
           durationMs:Date.now()-started,usage,validationErrors:[]})
-        reference = await ticket.finish(runId, actions)
+        const action = actions[0]
+        if (assistant && actions.length===1 && action?.name===assistantTool.name && action.status==="completed") {
+          // One bounded, read-only lookup. Never route an assistant request to
+          // the directory's write path or include its output in the usage log.
+          try { result = await assistant(action.arguments ?? "") }
+          catch (error) {
+            if (error instanceof AssistantLedgerFailure) throw error
+            result = {status:"unavailable"}
+          }
+        } else if (ticket) reference = await ticket.finish(runId, actions)
+        assistant = undefined
         ticket = undefined
         attempt--
         continue

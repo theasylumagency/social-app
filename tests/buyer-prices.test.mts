@@ -63,7 +63,7 @@ async function beforeProfiles(calls: BrandModelCall[] = [], capture: DiscoveryAd
   return result
 }
 
-test("209 catalog-only amounts survive a price-free summary, buyer research, weekly planning and every situation prompt", async () => {
+test("209 catalog prices stay in the ledger and only two referenced amounts follow buyer research", async () => {
   const items = Array.from({ length: 209 }, (_, i) => ({
     id: "p" + (i + 1), name: "სახელური " + (i + 1), sku: "H-" + i,
     amount: (50 + i) + ".25", currency: "GEL", kind: "listed",
@@ -90,17 +90,26 @@ test("209 catalog-only amounts survive a price-free summary, buyer research, wee
   assert.ok(payload.prices.every(row => row.url === page.url && row.capturedAt === now && row.evidence.includes(row.amount)))
   assert.equal(publicDiscoveryPayload(payload).prices, undefined)
   assert.deepEqual(calls.map(c => c.step), ["understanding", "audiences", "buyer_decision", "profiles", "envelope"])
-  for (const call of calls) assert.deepEqual((call.input as { prices: unknown }).prices, expected, call.step)
+  const analyst = calls[0]!.input as Record<string, unknown>
+  assert.ok(analyst.catalogGuide)
+  assert.equal(analyst.prices, undefined)
+  assert.doesNotMatch(JSON.stringify(analyst), /H-208|სახელური 209|258\.25/)
+  assert.equal((calls[1]!.input as {prices?:unknown}).prices,undefined)
+  assert.deepEqual((calls[2]!.input as {prices:unknown}).prices,expected)
+  const cited={...expected,items:[items[0],items[208]],omitted:207}
+  for (const call of calls.slice(3)) assert.deepEqual((call.input as { prices: unknown }).prices, cited, call.step)
 
   const run = await planningFixture()
   run.payload.basis.payload = JSON.parse(JSON.stringify(planningDiscoveryPayload(payload)))
   const audience = await researchAudienceSituations(run.payload.basis, answer(calls, audienceResearchFixture()))
   const input = compileCreativeInput(run.payload.basis, ["facebook"], { week: run.week }, audience)
   assert.doesNotMatch(JSON.stringify(input), /https?:\/\/|private-|priceCurrency|"evidence"|"exactExcerpt"|"sourceKey"/)
-  assert.deepEqual(input.assortment?.groups.flatMap(g => g.names), items.map(p => p.name))
+  assert.equal(run.payload.basis.payload.assortment?.rows.filter(r=>r.sku).length,209)
+  assert.equal(input.assortment?.omittedNames,209)
+  assert.deepEqual(input.assortment?.groups,[])
   const contexts = [compileLandscapeContext(payload), compilePlanningContext(run), input]
   for (const context of contexts) {
-    assert.deepEqual(context.prices, expected)
+    assert.deepEqual(context.prices, cited)
     assert.deepEqual(context.buyerResearch, buyer)
   }
   const situations = creativeSituations(input)
@@ -117,7 +126,7 @@ test("209 catalog-only amounts survive a price-free summary, buyer research, wee
   }
   for (const call of calls.slice(3)) {
     const context = call.input as Record<string, unknown>
-    assert.deepEqual(context.prices, expected, call.step)
+    assert.deepEqual(context.prices, cited, call.step)
     assert.deepEqual(context.buyerResearch, buyer, call.step)
     assert.doesNotMatch(JSON.stringify(context), /https?:\/\/|private-|priceCurrency|"evidence"|"exactExcerpt"|"sourceKey"/)
   }
@@ -240,13 +249,14 @@ test("saved creative metadata cannot smuggle private price or buyer evidence int
   const extra = { url: page.url, evidence: "private-evidence" }
   const persisted = {
     ...input,
-    prices: { ...input.prices!, ...extra, items: input.prices!.items.map(item => ({ ...item, ...extra })) },
+    prices: { ...input.prices!, ...extra, items: [...input.prices!.items.map(item => ({ ...item, ...extra })),{...input.prices!.items[0]!,id:"orphan",name:"unrelated-legacy-row"}] },
     buyerResearch: { ...research, ...extra, decisions: [{ ...decision, ...extra }] },
   }
   const calls: BrandModelCall[] = []
   await exploreSituation(persisted, 0, answer(calls, { ideas: ["ერთი", "ორი"] }))
   const prompt = calls[0]!.input as Record<string, unknown>
   assert.doesNotMatch(JSON.stringify(prompt), /https?:\/\/|private-|"(?:url|evidence)"/)
-  assert.deepEqual(prompt.prices, priceContext(payload.prices))
+  assert.doesNotMatch(JSON.stringify(prompt), /unrelated-legacy-row/)
+  assert.deepEqual(prompt.prices, {...priceContext(payload.prices),omitted:1})
   assert.deepEqual(prompt.buyerResearch, research)
 })

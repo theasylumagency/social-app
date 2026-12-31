@@ -1,4 +1,5 @@
 import { loadBuffer } from "cheerio"
+import type { DiscoveryPayload } from "../../blueprints/social/brand-discovery/model"
 import type { PlanningRun } from "../../blueprints/social/weekly-planning/model"
 import type { PostOutline } from "../../blueprints/social/weekly-planning/posts"
 import { publicSourceUrl } from "../../blueprints/social/brand-discovery/public-source-url"
@@ -54,6 +55,16 @@ function resolve(raw: string | undefined, base: URL, photo = false): URL | null 
   } catch { return null }
 }
 
+/** Reuse the editor's same-origin, public catalog rules for observed listings. */
+export function catalogPage(website: string, raw: string) {
+  const root = site(website)
+  return root ? resolve(raw, root)?.href : undefined
+}
+
+export function productDetail(url: URL) {
+  return /^\/(?:[a-z]{2}\/)?(?:p|products?|items?)\/[^/]+\/?$/iu.test(url.pathname)
+}
+
 function words(value: string) {
   const parts = value.normalize("NFKC").toLocaleLowerCase("ka").match(/[\p{L}\d]{4,}/gu) ?? []
   return new Set(parts.filter(w=>!/^\d+$|^(?:როგორ|რატომ|სადაც|არის|მინდა|ჩემი|შენი|ერთი|იყოს|ფოტო|სურათ|პროდუქტ|მოდელ|ტექნიკ|კარუსელ|ფირფიტ|ილუსტრ|ქართულ|გამოიყენ|ფოტოგრაფ|შექმენი|საერთო|მთლიან|photo|picture|image|products?|model|with|your|this|that|from|have|what|which|about)$/iu.test(w))
@@ -68,16 +79,20 @@ function clean(value: string) {
 /** Candidate references from visible markup. Nothing here sees the pixels,
  * verifies suitability or usage rights, attaches media or records approval. */
 export async function editorImages(run: PlanningRun, website: string, posts: PostOutline[], dependencies: Dependencies = {}): Promise<Candidate[]> {
+  const subjects = posts.slice(0,30).filter(post => post.format !== "text")
+    .map(post => ({ title: post.title, context: post.visual.description + " " + post.brief.takeaway }))
+  return matchingImages(run.payload.basis.payload, website, subjects, dependencies)
+}
+
+export async function matchingImages(study: DiscoveryPayload, website: string, subjects: { title: string; context?: string }[], dependencies: Dependencies = {}): Promise<Candidate[]> {
   const root = site(website)
-  if (!root || !posts.length) return []
+  if (!root || !subjects.length) return []
   const approved = root.href
-  const study = run.payload.basis.payload
   if (study.input?.website && site(study.input.website)?.origin !== root.origin) return []
   const wanted = new Map<string,number>()
-  for (const post of posts.slice(0,30)) {
-    if (post.format === "text") continue
-    for (const term of words(post.title)) wanted.set(term, 4)
-    for (const term of words(post.visual.description + " " + post.brief.takeaway)) if (!wanted.has(term)) wanted.set(term, 1)
+  for (const subject of subjects.slice(0,30)) {
+    for (const term of words(subject.title)) wanted.set(term, 4)
+    for (const term of words(subject.context ?? "")) if (!wanted.has(term)) wanted.set(term, 1)
   }
   if (!wanted.size) return []
   const score = (label:string) => [...words(label)].reduce((sum,w) => sum+(wanted.get(w) ?? 0), 0)
@@ -104,7 +119,7 @@ export async function editorImages(run: PlanningRun, website: string, posts: Pos
     const $ = loadBuffer(result.html,{encoding:{defaultEncoding:"utf-8"}})
     $("script,style,noscript,template,svg,[hidden],footer").remove()
     const heading = clean($("h1").first().text() || $("title").first().text())
-    const isProduct = /^\/(?:[a-z]{2}\/)?(?:p|products?|items?)\/[^/]+\/?$/iu.test(base.pathname)
+    const isProduct = productDetail(base)
     $("a[href]").slice(0,240).each((_i,node) => {
       const link = $(node)
       const href = resolve(link.attr("href"),base)

@@ -21,8 +21,8 @@ export function creativeBackground(input: CreativeInput) {
   const { business, offers, observations, calendar, assortment } = input
   const catalog = assortment && {
     scope: assortment.scope, categories: assortment.categories, observedItems: assortment.observedItems,
-    omittedNames: assortment.omittedNames, omittedCategories: assortment.omittedCategories,
-    groups: assortment.groups.map(({ category, names }) => ({ category, names })),
+    omittedNames: assortment.observedItems, omittedCategories: assortment.omittedCategories,
+    groups: [],
   }
   // Labels about tone are editorial metadata, not part of discovery.
   const background = calendar && {

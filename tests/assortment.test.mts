@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { captureBrandWebsite } from "../src/infrastructure/web/website-discovery"
 import { advanceDiscovery, compileBusinessContext } from "../src/application/brand-discovery/advance"
 import { buildAssortment, projectAssortment } from "../src/blueprints/social/brand-discovery/assortment"
-import { emptyDiscovery, publicDiscoveryPayload, type DiscoverySession } from "../src/blueprints/social/brand-discovery/model"
+import { emptyDiscovery, publicDiscoveryPayload, planningDiscoveryPayload, type DiscoverySession } from "../src/blueprints/social/brand-discovery/model"
 import { BUSINESS_UNDERSTANDING_SCHEMA } from "../src/blueprints/social/brand-discovery/schemas"
 import { validateSchema, validateUnderstanding } from "../src/blueprints/social/brand-discovery/validation"
 import { compileCreativeInput } from "../src/blueprints/social/creative/context"
@@ -62,14 +62,16 @@ test("the corpus stores a separate public assortment, including late JSON-LD pro
   })
   assert.deepEqual((calls[0]!.input as { observedCatalogCategories: string[] }).observedCatalogCategories, view.categories)
   assert.doesNotMatch(JSON.stringify(calls[0]!.input), /code-202|სახელი 201/)
-  const p = publicDiscoveryPayload(second.payload)
+  assert.equal(publicDiscoveryPayload(second.payload).assortment,undefined)
+  const p = planningDiscoveryPayload(second.payload)
   assert.ok(p.sources.every(s => !s.text))
   assert.deepEqual(compileBusinessContext(p).observedCatalogCategories, view.categories)
   const input = compileCreativeInput({ sessionId: "d", revision: 1, confirmedAt: now, payload: p }, ["facebook"])
   const withExtras = { ...input, assortment: { ...input.assortment!, privateNote: "metadata-sentinel" } }
   await exploreCreativeDirections(withExtras, async <T,>(call: BrandModelCall) => {
     const request = JSON.stringify(call.input)
-    assert.match(request, /სახელი 202/)
+    assert.doesNotMatch(request, /სახელი 202/)
+    assert.deepEqual((call.input as typeof input).assortment?.categories, view.categories)
     assert.doesNotMatch(request, /sentinel|code-202|store\.example|facebook|sourceKey|exactExcerpt/)
     return { ideas: [] } as T
   })

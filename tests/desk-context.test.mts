@@ -101,11 +101,13 @@ test("directed copy and review exclude unrelated catalogues but keep local bound
   }
   await writePost(run,p,"p1",reason)
   await advancePostReview(run,p,reason)
-  assert.match(JSON.stringify(full),/UNRELATED_/)
+  assert.doesNotMatch(JSON.stringify(full),/UNRELATED_/)
+  assert.equal(run.payload.basis.payload.prices.length,120)
   assert.equal(calls.length,2)
   for(const call of calls){
     const input=JSON.stringify(call.input)
     assert.doesNotMatch(input,/UNRELATED_|private.example/)
+    assert.equal(input.match(/"brandKnowledge":/g)?.length,1)
     assert.match(input,/eligibleProof/)
     assert.match(input,/mustNotSay/)
     assert.match(input,/operatingRules/)

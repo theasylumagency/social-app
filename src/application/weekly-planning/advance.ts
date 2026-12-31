@@ -1,9 +1,10 @@
+import { reviewedMeasurements, reviewSummary } from "../team/shared-assistant"
 import { receiveBrief, type DirectorClarifications } from "./weekly-handoff"
 import { productionBrief, PRODUCTION_GUIDANCE } from "./production"
 import { SOCIAL_CHANNEL_NAMES } from "../../core/domain/operating-policy"
 import { ACCOUNT_RULES, modelWeeks, planningModes } from "../../blueprints/social/strategy/small-account"
 import { currentProposal } from "../../blueprints/social/strategy/language"
-import { CONTRAST_RULE, productMeasurements } from "../../blueprints/social/weekly-planning/product-contrast"
+import { CONTRAST_RULE } from "../../blueprints/social/weekly-planning/product-contrast"
 import { planningDays, CALENDAR_INSTRUCTIONS } from "./idea-bank"
 import { culturalContext } from "../../blueprints/social/calendar"
 import type { BrandId, IsoDate, IsoDateTime } from "../../core/domain"
@@ -37,7 +38,7 @@ export function compilePlanningContext(run: PlanningRun, retained?: readonly imp
   const end = new Date(`${run.week}T12:00:00Z`); end.setUTCDate(end.getUTCDate() + 6)
   return {
     ...productionBrief(p.production),
-    ...landscape, productMeasurements: productMeasurements(basis),
+    ...landscape, siteReview:reviewSummary(basis,p.sourceRefresh), productMeasurements: reviewedMeasurements(basis,p.sourceRefresh).slice(0,6),
     culturalCalendar: culturalContext(run.week), editorialDays: planningDays(run.week),
     selectedBrandGoals: p.socialStrategy?.payload.proposal ? [{ goalKey: "g1", title: p.socialStrategy.payload.proposal.objective, desiredChange: p.socialStrategy.payload.proposal.plan.audienceChange, rationale: p.socialStrategy.payload.proposal.rationale, progressSignals: p.socialStrategy.payload.proposal.measurement.map((m) => m.signal) }] : basis.goals.filter((g) => basis.feedback.selectedGoalIds?.includes(g.id)).map((g, i) => ({ goalKey: `g${i + 1}`, title: g.title, desiredChange: g.desiredChange, rationale: g.rationale, progressSignals: g.progressSignals })),
     communicationProfiles: basis.profiles.map((profile) => ({

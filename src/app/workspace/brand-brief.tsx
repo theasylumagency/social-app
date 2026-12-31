@@ -18,6 +18,6 @@ export function BrandBrief({ dossier, brandId }: { dossier: BrandDossier; brandI
     {p.sourceWarnings.length ? <section className="brief-caution"><h2>ცოდნის შეზღუდვები</h2><ul>{p.sourceWarnings.map((warning) => <li key={warning}>{warning}</li>)}</ul></section> : null}
     {u.openQuestions.length ? <details className="brief-details"><summary>{u.openQuestions.length} კითხვა, რომელიც ჩვენს გაგებას გააუმჯობესებს</summary><div className="brief-panel"><p>პასუხი შეგიძლიათ საჭიროებისას დაამატოთ; ეს კითხვები თავისთავად მუშაობას არ ბლოკავს.</p>{u.openQuestions.map((q) => <article key={q.question}><h3>{q.question}</h3><p>{q.whyItMatters}</p></article>)}<Link className="ws-text-link" href={refineHref}>კონტექსტის დამატება ↗</Link></div></details> : null}
     <details className="brief-details"><summary>სრული ანალიზი · შეთავაზებები, აუდიტორიები, ხმა და მტკიცებულებები</summary><div className="brief-full-brand"><BrandDossierView payload={p} refineHref={refineHref} embedded /></div></details>
-    <p className="brief-footnote">ეს დადასტურებული სამუშაო საფუძველია. წყაროების ავტომატური ხელახალი შემოწმება ჯერ არ არის ჩართული. <Link href="/workspace/brand?view=history">ცვლილებების ისტორია ↗</Link></p>
+    <p className="brief-footnote">ახალი კვირის დაგეგმვამდე საიტს ამ ჩანაწერს ვადარებთ. საიტზე აღმოჩენილი ცვლილება თქვენ მიერ დადასტურებულ ინფორმაციას ავტომატურად არ ცვლის. <Link href="/workspace/brand?view=history">ცვლილებების ისტორია ↗</Link></p>
   </div>
 }

@@ -5,7 +5,8 @@ import { SOCIAL_CHANNEL_NAMES } from "../../core/domain/operating-policy"
 import { ACCOUNT_RULES } from "../../blueprints/social/strategy/small-account"
 import { SCHEDULE_CONTRAST_RULE, validateProductContrasts } from "../../blueprints/social/weekly-planning/product-contrast"
 import { validateVisualSource } from "../../blueprints/social/weekly-planning/visual-source"
-import { commercialContext } from "../../blueprints/social/brand-discovery/commercial"
+import { compactCommercial, compileBrandKnowledge } from "../../blueprints/social/brand-discovery/knowledge"
+import { reviewedMeasurements, reviewSummary } from "../team/shared-assistant"
 import { calendarIssues, CALENDAR_INSTRUCTIONS, planningExploration, planningDays } from "./idea-bank"
 import { ideaFamily, planningCandidates, planningConditions, preparationTasks, validatePreparation } from "../../blueprints/social/ideas/preparation"
 import { duplicateCopyIssues } from "../../blueprints/social/weekly-planning/duplicate-hygiene"
@@ -16,7 +17,7 @@ import { cadenceTotal, countPostChannels, emptyPosts, postCopySchema, POSTS_REVI
 import { DIRECTED_REVIEW_LIMITS, DIRECTED_SCHEDULE_PROMPT, DIRECTED_WRITER_PROMPT, F1_SCHEDULE_PROMPT, POST_SCHEDULE_PROMPT, POST_WRITER_PROMPT, POSTS_REVIEW_PROMPT } from "../../blueprints/social/weekly-planning/prompts/posts"
 import { validatePlanningProse } from "../../blueprints/social/weekly-planning/validation"
 import { spreadPostDays } from "../../blueprints/social/weekly-planning/cadence"
-import { compilePostGenerationContext, compilePostEditorialContext, validateVariantOperatingRules } from "../../blueprints/social/weekly-planning/post-context"
+import { postJob, compilePostGenerationContext, compilePostEditorialContext, validateVariantOperatingRules } from "../../blueprints/social/weekly-planning/post-context"
 import {
   DIRECTED_POST_REVIEW_PROMPT, DIRECTED_POST_REVIEW_SCHEMA, directedPostReview, validateDirectedPostReview, type DirectedPostReview,
   POST_EDITORIAL_PROMPT, POST_EDITORIAL_SCHEMA, validatePostEditorialReview, consolidatePostReviews, type PostEditorialReview,
@@ -222,7 +223,7 @@ export async function advancePostSchedule(run: PlanningRun, reason: BrandReasone
         }),
         ...validatePostSchedule(value, run.payload.directions.map((_, i) => `d${i + 1}`)),
         ...validateChannelExecutions(next.posts, value.posts, target),
-        ...validateProductContrasts(next.posts, run.payload.basis.payload),
+        ...validateProductContrasts(next.posts, run.payload.basis.payload, reviewedMeasurements(run.payload.basis.payload,run.payload.sourceRefresh)),
         ...next.posts.flatMap((p, i) => validateVisualSource(p, run.payload.basis.payload.understanding)
           .map(problem => "posts[" + i + "]: " + problem)),
         ...(available ? validateCreativeSelection(next.posts, available) : []),
@@ -280,7 +281,7 @@ export async function writePost(run: PlanningRun, payload: PostsPayload, key: st
       ...(screenplay?{screenplay}:{}),
       ...(payload.editorial ? {channelBrief:payload.editorial.briefs.channels[post.channels[0]!.channel],
         mandatory:payload.editorial.assignment?.[post.channels[0]!.channel]?.mandatory} : {}),
-      ...conditions.input, editorialDay: planningDays(run.week)[post.dayOffset], ...authorContext,
+      ...conditions.input, siteReview:reviewSummary(run.payload.basis.payload,run.payload.sourceRefresh), editorialDay: planningDays(run.week)[post.dayOffset], ...authorContext,
       ...(directed ? { task: { ...authorContext.task, brief: obligations }, optionalIdeas: points } : {}),
       ...postFacts(executionRun, payload, post),
       ...(concept ? { creativeDirection: {
@@ -374,7 +375,7 @@ export async function advancePostReview(run: PlanningRun, payload: PostsPayload,
   const postContexts = outline.posts.map((post, i) => {
     const commission = directed && selectedCreativeDirection(payload, post)?.commission
     if (directed && !commission) throw Error("Missing creative commission")
-    const context = compilePostGenerationContext(executionRun, post, true)
+    const context = postJob(executionRun, post)
     const cut = payload.editorial?.scripts?.[pending[i]!]
     const fields = { postKey: pending[i]!, ...context, ...postFacts(executionRun, payload, post),
       ...(cut?.segments ? { plannedEdit: {segments:cut.segments, titleTimes:cut.titleTimes, treatment:cut.treatment} } : {}) }
@@ -389,7 +390,9 @@ export async function advancePostReview(run: PlanningRun, payload: PostsPayload,
   const conditions = draftPreparation(run, payload, pending)
   const input = {
     ...conditions.input, editorialDays: planningDays(run.week),
-    ...(directed ? {} : { internalGuidance: commercialContext(run.payload.basis.payload) }),
+    brandKnowledge:compileBrandKnowledge(run.payload.basis.payload),
+    siteReview:reviewSummary(run.payload.basis.payload,run.payload.sourceRefresh),
+    ...(directed ? {} : { internalGuidance: compactCommercial(run.payload.basis.payload) }),
     postContexts, weeklyOutline: directed ? {
       posts: outline.posts.map(({ title, dayOffset, contrast, visual, format }) => ({ title, dayOffset, contrast, format,
         visual: { kind: visual.kind, source: visual.source, producer: visual.producer, aspectRatio: visual.aspectRatio } })),

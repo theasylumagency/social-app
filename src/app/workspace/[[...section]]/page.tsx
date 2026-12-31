@@ -6,7 +6,7 @@ import { EvidenceClient } from "../evidence-client"
 import "../strategy.css"
 import { readPlanningView } from "../../../infrastructure/postgres/weekly-planning-store"
 import { readBrandDossier, readDossierHistory } from "../../../infrastructure/postgres/brand-discovery-store"
-import { publicDiscoveryPayload } from "../../../blueprints/social/brand-discovery/model"
+import { publicBrandDossier, publicStrategyView } from "../../../application/social-strategy/client-view"
 import "../../discovery.css"
 import { cookies } from "next/headers"
 import { notFound, redirect } from "next/navigation"
@@ -72,7 +72,7 @@ export default async function WorkspacePage({ params, searchParams }: Props) {
     section === "brand" && query.view === "history" ? readDossierHistory(pool, session.user.id, brand.id) : Promise.resolve([]),
     (section === "overview" || section === "week" || section === "content") ? readPlanningView(pool, session.user.id, brand.id, week) : Promise.resolve(null),
     (section === "overview" || section === "connections") ? readConnectionAccounts(new PostgresSocialConnectionsStore(pool), { ownerId: session.user.id, brandId: brand.id }) : Promise.resolve([]),
-    readStrategyView(pool, session.user.id, brand.id),
+    readStrategyView(pool, session.user.id, brand.id).then(publicStrategyView),
     section === "results" ? readWeekEvidence(pool, session.user.id, brand.id) : Promise.resolve([]),
     section === "results" ? new PostgresSocialAnalyticsStore(pool).listResults({ ownerId: session.user.id, brandId: brand.id }) : Promise.resolve([]),
     (section === "overview" || section === "content") ? readDeliveryView(pool, { ownerId: session.user.id, brandId: brand.id }) : Promise.resolve(null),
@@ -87,7 +87,7 @@ export default async function WorkspacePage({ params, searchParams }: Props) {
     {section === "content" && (strategy.active || planning?.run) ? <ContentView planning={planning!} brand={brand} ownerId={session.user.id} week={week} /> : null}
     {section === "content" ? <DeliveryStatus snapshot={delivery!} week={week} /> : null}
     {section === "results" ? <><ResultsClient results={analytics} /><details className="brief-details"><summary>ბიზნესკონტექსტის დამატება და წინა დაკვირვებები</summary><div className="brief-panel"><EvidenceClient key={brand.id} brandId={brand.id} initial={evidence} /></div></details></> : null}
-    {section === "brand" ? <BrandView history={history} dossier={dossier ? { ...dossier, payload: publicDiscoveryPayload(dossier.payload) } : null} brand={brand} sources={sources} view={textParam("view")} /> : null}
+    {section === "brand" ? <BrandView history={history} dossier={dossier && publicBrandDossier(dossier)} brand={brand} sources={sources} view={textParam("view")} /> : null}
     {section === "connections" ? <ConnectionsView brandName={brand.name} sources={sources} brandId={brand.id} accounts={accounts} available={socialConnectionsAvailable()} intentId={textParam("intent")} outcome={textParam("connection")} /> : null}
     {section === "settings" ? <SettingsView brand={brand} user={session.user} brandCount={brands.length} /> : null}
   </WorkspaceShell>

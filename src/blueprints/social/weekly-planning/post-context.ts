@@ -1,7 +1,7 @@
 import { canGenerateVideo, isVideoFormat } from "./production"
 import { currentProposal } from "../strategy/language"
 import { needsClientOriginal } from "./visual-source"
-import { commercialContext } from "../brand-discovery/commercial"
+import { compactCommercial, compileBrandKnowledge } from "../brand-discovery/knowledge"
 import { compileBrandVoice } from "../brand-voice"
 import type { PlanningRun } from "./model"
 import type { PostOutline, PostVariant } from "./posts"
@@ -28,6 +28,11 @@ export function validateVariantOperatingRules(variant: PostVariant, rules: reado
 
 /** The approved post job is the relevance boundary; global goals are upstream planning input. */
 export function compilePostGenerationContext(run: PlanningRun, post: PostOutline, sharedCommercial = false) {
+  return { brandKnowledge:compileBrandKnowledge(run.payload.basis.payload), ...postJob(run,post,sharedCommercial) }
+}
+
+// Review batches share one knowledge snapshot for all of their jobs.
+export function postJob(run: PlanningRun, post: PostOutline, sharedCommercial = true) {
   const p = run.payload
   const basis = p.basis.payload
   const u = basis.understanding!
@@ -70,7 +75,7 @@ export function compilePostGenerationContext(run: PlanningRun, post: PostOutline
     internalGuidance: {
       languageEvidence: currentProposal(p.socialStrategy?.payload.proposal)?.channels.filter(c => post.channels.some(v => v.channel === c.channel))
         .flatMap(c => c.languageEvidence ? [{ channel: c.channel, ...c.languageEvidence }] : []) ?? [],
-      ...(sharedCommercial ? {} : commercialContext(basis)), business: { name: u.name, description: u.summary }, positioning: u.positioning, socialObjective: p.socialStrategy?.payload.proposal?.objective ?? null, weeklyObjective: p.objective?.objective ?? null, contentDirection: direction, audiences, adaptationBias: adaptation?.bias ?? null },
+      ...(sharedCommercial ? {} : compactCommercial(basis)), business: { name: u.name, description: u.summary }, positioning: u.positioning, socialObjective: p.socialStrategy?.payload.proposal?.objective ?? null, weeklyObjective: p.objective?.objective ?? null, contentDirection: direction, audiences, adaptationBias: adaptation?.bias ?? null },
     voice: compileBrandVoice(u.voice, basis.sources),
     // These are boundaries/defaults, never additional communication jobs.
     communication: { toneRange: envelope.toneRange, terminologyRules: envelope.terminologyRules, ctaStyle: envelope.ctaStyle, salesPressure: envelope.salesPressure, inclusivityRules: envelope.inclusivityRules },
@@ -82,6 +87,6 @@ export function compilePostGenerationContext(run: PlanningRun, post: PostOutline
 }
 
 export function compilePostEditorialContext(run: PlanningRun, post: PostOutline) {
-  const { task, internalGuidance, assignedAudience, voice, communication, operatingRules, contentLanguage } = compilePostGenerationContext(run, post, true)
+  const { task, internalGuidance, assignedAudience, voice, communication, operatingRules, contentLanguage } = postJob(run, post)
   return { task, ...(assignedAudience ? {assignedAudience} : {}), voice, communication, operatingRules, contentLanguage, audience: internalGuidance.audiences, positioning: internalGuidance.positioning, contentDirection: internalGuidance.contentDirection }
 }

@@ -47,7 +47,8 @@ test("each distinct research and discovery situation has its own call with byte-
     const shared = body.input[1].content[0]
     assert.equal(shared.prompt_cache_breakpoint.mode, "explicit")
     assert.equal(Object.keys(JSON.parse(shared.text)).at(-1), "assortment")
-    assert.ok(shared.text.includes("პირველი წიგნი"))
+    assert.ok(shared.text.includes("წიგნები"))
+    assert.doesNotMatch(shared.text,/პირველი წიგნი/)
     assert.doesNotMatch(shared.text, /audienceHypotheses|audiences|platforms|remembranceScope|commercialFit/)
     assert.equal(JSON.stringify(body.input.slice(0, 2)), JSON.stringify(bodies[0].input.slice(0, 2)))
     assert.deepEqual(JSON.parse(body.input[2].content), { situation: situations[i] })

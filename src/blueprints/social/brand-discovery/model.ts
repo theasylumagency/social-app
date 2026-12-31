@@ -19,6 +19,8 @@ export type BrandUnderstanding = {
   positioning: string
   valueProposition: string
   offers: (SourceCitation & { name: string; description: string })[]
+  /** Optional for dossiers captured before business-understanding-v7. */
+  catalogOperations?: GroundedSignal[]
   distinctiveSignals: GroundedSignal[]
   audienceSignals: GroundedSignal[]
   voice: { traits: string[]; principles: string[]; examples: SourceCitation[]; behaviors?: VoiceBehavior[] }
@@ -57,6 +59,7 @@ export type DiscoveryPayload = {
   sources: DiscoverySource[]
   sourceWarnings: string[]
   assortment?: AssortmentMap
+  partialCatalog?: boolean
   prices?: PriceRecord[]
   buyerResearch?: BuyerResearch
   marketReview?: import("./markets").MarketReview | null
@@ -85,30 +88,44 @@ export type BrandDossier = { sessionId: string; revision: number; confirmedAt: s
 
 /** Keep the full source corpus on the server; the report includes verified excerpts. */
 export function publicDiscoveryPayload(payload: DiscoveryPayload): DiscoveryPayload {
-  const { prices, paidResearch, researchMemo, ...visible } = payload
+  const { prices, assortment, paidResearch, researchMemo, ...visible } = payload
+  void assortment
   void researchMemo
   void paidResearch // The account fingerprint is internal. The cabinet exposes only safe, current reports.
   // Keep price excerpts and raw source links private, just like page text.
   void prices
-  return { ...visible, sources: payload.sources.map(({styleReferences: _style, ...source}) => ({ ...source, text: "" })) }
+  return { ...visible, sources: payload.sources.map(({ key, url, title, capturedAt }) => ({ key, url, title, capturedAt, text: "" })) }
+}
+
+/** Public style references must come from the captured brand site. */
+export function publicBrandPages(payload: DiscoveryPayload) {
+  const website = payload.input.website.trim()
+  const site = publicSourceUrl(website && !website.includes("://") ? "https://"+website : website)
+  const host = (url: string) => new URL(url).hostname.replace(/^www\./u, "")
+  const pages = new Set<DiscoverySource>()
+  if (!site) return pages
+  const domain = host(site)
+  for (const page of payload.sources) {
+    const href = publicSourceUrl(page.url)
+    if (href && host(href) === domain && !/^(?:owner|founder|correction|notes?|private)$/iu.test(page.key)) pages.add(page)
+  }
+  return pages
 }
 
 /** Weekly jobs must retain the normalized amounts referenced by buyer research,
  * while leaving raw source excerpts behind in the confirmed dossier. */
 export function planningDiscoveryPayload(payload: DiscoveryPayload): DiscoveryPayload {
   const snapshot = publicDiscoveryPayload(payload)
+  if (payload.assortment) snapshot.assortment=payload.assortment
   delete snapshot.presentation
   // Save only the citations that survived verification against the actual same-brand page.
   // Never restore the source corpus or give any quotation authority as factual proof.
   const voice = payload.understanding?.voice
-  const website = payload.input.website.trim()
-  const site = publicSourceUrl(website && !website.includes("://") ? "https://"+website : website)
-  const host = (url:string) => new URL(url).hostname.replace(/^www\./u,"")
-  if (voice && site) {
+  if (voice) {
     const citations = [...voice.examples, ...(voice.behaviors ?? [])]
+    const pages = publicBrandPages(payload)
     for (const [i, page] of payload.sources.entries()) {
-      const href = publicSourceUrl(page.url)
-      if (!href || host(href)!==host(site) || /^(?:owner|founder|correction|notes?|private)$/iu.test(page.key)) continue
+      if (!pages.has(page)) continue
       const text = normalizeExcerpt(page.text)
       const quotes = citations.filter(c=>c.sourceKey===page.key).map(c=>normalizeExcerpt(c.exactExcerpt))
         .filter(q=>q.length>=12 && q.length<=700 && text.includes(q))

@@ -3,7 +3,9 @@ import type { MemberId } from "./directory"
 // A step may also run joint or anonymous prompts. Only these versions have
 // one identified author. Rechecks use the version sent by team-recheck.ts.
 const assignments: readonly [step: string, member: MemberId, ...versions: string[]][] = [
+  ["shared_assistant", "assistant", "shared-assistant-v1"],
   ["material_review", "materials", "material-review-v2"],
+  ["understanding", "materials", "business-understanding-v7"],
   ["understanding", "business", "business-understanding-v6"],
   ["market_review", "market", "paid-markets-v1"],
   ["buyer_decision", "buyer", "buyer-decision-v1", "buyer-coverage-v3"],

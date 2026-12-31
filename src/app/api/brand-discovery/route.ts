@@ -3,12 +3,12 @@ import { getDatabasePool } from "../../_server/database"
 import { rememberBrand } from "../../_server/active-brand"
 import { ensurePersonalWorkspace } from "../../../infrastructure/postgres/workspace-store"
 import { confirmDiscovery, DiscoveryConflict, isDiscoveryId, readDiscovery, retryDiscovery, reviseDiscovery, saveDiscoveryDraft, startDiscovery } from "../../../infrastructure/postgres/brand-discovery-store"
-import type { DiscoverySession } from "../../../blueprints/social/brand-discovery/model"
+import { publicDiscoveryPayload, type DiscoverySession } from "../../../blueprints/social/brand-discovery/model"
 
 export const runtime = "nodejs"
 
 function publicSession(session: DiscoverySession | null) {
-  return session ? { ...session, payload: { ...session.payload, sources: session.payload.sources.map((source) => ({ ...source, text: "" })) } } : null
+  return session ? { ...session, payload: publicDiscoveryPayload(session.payload) } : null
 }
 export async function GET(request: Request) {
   const session = await currentSession()

@@ -1,4 +1,6 @@
 import { videoTeam, editInstructions, screenplayForFrames, referenceInstructions, timelineIssues } from "../../blueprints/social/weekly-planning/video-team"
+import { reviewSummary } from "../team/shared-assistant"
+import { compileBrandKnowledge } from "../../blueprints/social/brand-discovery/knowledge"
 import { planningSummary } from "./desk-context"
 import { randomUUID } from "node:crypto"
 import type { JsonSchema } from "../../blueprints/social/brand-discovery/schemas"
@@ -196,13 +198,14 @@ export async function advanceEditorial(run:PlanningRun,payload:PostsPayload,mode
   const source=compileCreativeInput(p.basis,active,{week:run.week},undefined,p.production)
   const videoPaused=work?.videoPaused ?? p.production?.videoPaused===true
   const background={...planningSummary(creativeBackground(source)),...(videoPaused?{motion:{brief:"ამ კვირაში ვიდეოს არ ვაკეთებთ."}}:{}),
+    brandKnowledge:compileBrandKnowledge(p.basis.payload),siteReview:reviewSummary(p.basis.payload,p.sourceRefresh),
     goal:p.objective?.objective,dates:days(run),
     // A single compatibility key is already present in the output schema.
     ...(p.directions.length>1?{directions:p.directions.map((d,i)=>({directionKey:"d"+(i+1),...d}))}:{}),
     boundaries:p.socialStrategy?.payload.proposal?.plan.mustNotClaim ?? [],
     evidence:p.basis.payload.evidence.map(e=>({source:e.sourceKey,statement:e.statement})),
     visualRoles:["photographer","illustrator","both","video team"]}
-  // The director and initial channel proposals see the observed catalogue.
+  // Early proposals get the catalog guide. Specific items are available on demand.
   // Coordination and replies already have the proposals, including selected items.
   const { assortment: catalogue, ...desk } = background
   const summary={...desk,...(catalogue ? {observedCategories:catalogue.categories} : {})}

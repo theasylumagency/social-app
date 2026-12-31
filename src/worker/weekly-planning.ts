@@ -1,3 +1,6 @@
+import { confirmedBasis } from "../infrastructure/postgres/outline-sources"
+import { refreshSources } from "../application/weekly-planning/source-refresh"
+import { weeklyAssistantScope } from "../application/team/shared-assistant"
 import { productionForWeek } from "../infrastructure/postgres/weekly-video-store"
 import { freeGrant } from "../infrastructure/postgres/studio-access"
 import { hasDraftSubscription as hasSubscription } from "../infrastructure/postgres/studio-access"
@@ -5,7 +8,7 @@ import { DEFAULT_ROLE_MODEL, MODEL_STAGE_RESERVE_MS, OPERATOR_WORKER_BUDGET_MS, 
 import type { Pool } from "pg"
 import { advanceWeeklyPlanning } from "../application/weekly-planning/advance"
 import { createTeamReasoner } from "../infrastructure/postgres/team-reasoner"
-import { claimPlanningRun, failPlanningStep, finishPlanningStep, recordPlanningModelRun } from "../infrastructure/postgres/weekly-planning-store"
+import { claimPlanningRun, failPlanningStep, finishPlanningStep, saveSourceRefresh, recordPlanningModelRun } from "../infrastructure/postgres/weekly-planning-store"
 
 export async function runWeeklyPlanning(pool: Pool, ownerId: string, id: string, budgetMs = OPERATOR_WORKER_BUDGET_MS) {
   const deadline = Date.now() + budgetMs
@@ -14,9 +17,22 @@ export async function runWeeklyPlanning(pool: Pool, ownerId: string, id: string,
     const claim = await claimPlanningRun(pool, ownerId, id)
     if (!claim) return
     try {
-      const production = !freeGrant() && await productionForWeek(pool,ownerId,claim.run.brandId,claim.run.week)
+      const paid = !freeGrant()
+      if (paid && claim.run.step==="objective" && !claim.run.payload.sourceRefresh) {
+        const basis = await confirmedBasis(pool,claim.run)
+        const report = await refreshSources(basis,new Date().toISOString())
+        if (!await saveSourceRefresh(pool,claim.run,claim.token,report)) return
+        claim.run.payload.sourceRefresh=report
+      }
+      const production = paid && await productionForWeek(pool,ownerId,claim.run.brandId,claim.run.week)
       if (production) claim.run.payload.production = production
-      const next = await advanceWeeklyPlanning(claim.run, createTeamReasoner(pool, ownerId, (run) => recordPlanningModelRun(pool, id, run), { model: process.env.OPENAI_PLANNING_MODEL?.trim() || process.env.OPENAI_BRAND_MODEL?.trim() || DEFAULT_ROLE_MODEL, ...(claim.run.payload.founderPosts ? { reasoningEffort: "low" as const } : {}) }))
+      const scope = paid ? weeklyAssistantScope(claim.run.payload, async () =>
+        (await confirmedBasis(pool,claim.run)).payload) : undefined
+      const reason = createTeamReasoner(pool,ownerId,run=>recordPlanningModelRun(pool,id,run),{
+        model: process.env.OPENAI_PLANNING_MODEL?.trim() || process.env.OPENAI_BRAND_MODEL?.trim() || DEFAULT_ROLE_MODEL,
+        ...(claim.run.payload.founderPosts ? { reasoningEffort:"low" } : {}),
+      },scope)
+      const next = await advanceWeeklyPlanning(claim.run,reason)
       if (!await finishPlanningStep(pool, claim.run, claim.token, next.payload, next.step)) return
       if (next.step === "ready") return
     } catch (error) {

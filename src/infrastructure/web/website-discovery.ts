@@ -1431,16 +1431,18 @@ export async function inspectPublicPage(url: string): Promise<{ url: string; tex
     ...(samples ? { publicLanguages: samples } : {}) }
 }
 
+type InspectionDependencies = Pick<WebsiteDiscoveryDependencies, "fetchPage" | "resolveAddresses">
+
 /** Reuse the catalog's DNS, origin, transaction, body and redirect checks.
  * A redirect may normalize a trailing slash but cannot select another path.
  * The caller's deadline covers the whole group of public page reads. */
-export async function inspectCatalogHtml(website: string, page: string, signal: AbortSignal,
-  dependencies: Pick<WebsiteDiscoveryDependencies, "fetchPage" | "resolveAddresses"> = {},
-): Promise<{ url: string; html: Buffer }> {
+async function inspectCatalogPage(website: string, page: string, signal: AbortSignal,
+  dependencies: InspectionDependencies,
+): Promise<CrawledWebsitePage> {
   const root = normalizeWebsiteUrl(website)
   const target = normalizeWebsiteUrl(page)
   const read = dependencies.fetchPage ?? fetch
-  const result = await fetchHtmlPage(target, (input, init) => {
+  return fetchHtmlPage(target, (input, init) => {
     signal.throwIfAborted()
     const current = new URL(String(input))
     if (current.pathname.replace(/\/$/, "") !== target.pathname.replace(/\/$/, "") ||
@@ -1449,5 +1451,25 @@ export async function inspectCatalogHtml(website: string, page: string, signal: 
     return read(current, { ...init, credentials: "omit", cache: "no-store",
       signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal })
   }, dependencies.resolveAddresses ?? defaultResolveAddresses, root.origin)
-  return { url: result.url, html: result.html }
+}
+
+export async function inspectCatalogHtml(website: string, page: string, signal: AbortSignal,
+  dependencies: InspectionDependencies = {},
+): Promise<{ url: string; html: Buffer }> {
+  const { url, html } = await inspectCatalogPage(website, page, signal, dependencies)
+  return { url, html }
+}
+
+/** Compare one known page using discovery's own text, product and price readers.
+ * No script requests, catalog traversal or new sources during a weekly check. */
+export async function inspectCatalogSnapshot(website: string, page: string, signal: AbortSignal,
+  dependencies: InspectionDependencies, priorLength?: number,
+): Promise<WebsiteCorpusPage> {
+  const result = await inspectCatalogPage(website, page, signal, dependencies)
+  signal.throwIfAborted()
+  const { rows, prices } = readCatalog(result, new URL(result.url).origin)
+  // A prior conditions page only stored its first 5,000 characters. Keep the
+  // comparison within that capture instead of reporting its tail as new text.
+  const text = priorLength === MAX_CONDITION_PAGE_CHARS ? result.text.slice(0, priorLength) : result.text
+  return { url: result.url, text, assortment: rows, prices }
 }

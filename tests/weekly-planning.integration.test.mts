@@ -13,7 +13,8 @@ import { readdir, readFile } from "node:fs/promises"
 import { Pool } from "pg"
 import { ensurePersonalWorkspace } from "../src/infrastructure/postgres/workspace-store"
 import { saveDiscoveryDraft, startDiscovery, claimDiscovery, finishDiscoveryStep, confirmDiscovery } from "../src/infrastructure/postgres/brand-discovery-store"
-import { resolvePreparation, readPlanningRun, readPlanningView, beginWeeklyPlanning, claimPlanningRun, finishPlanningStep, failPlanningStep, retryPlanningRun, approvePlanningRun, changeWeeklyCadence } from "../src/infrastructure/postgres/weekly-planning-store"
+import { confirmedBasis } from "../src/infrastructure/postgres/outline-sources"
+import { saveSourceRefresh, resolvePreparation, readPlanningRun, readPlanningView, beginWeeklyPlanning, claimPlanningRun, finishPlanningStep, failPlanningStep, retryPlanningRun, approvePlanningRun, changeWeeklyCadence } from "../src/infrastructure/postgres/weekly-planning-store"
 import { readWeeklyBrief } from "../src/infrastructure/postgres/dashboard-store"
 import { completePlanningFixture, discoveryFixture } from "./weekly-planning-fixture"
 import { beginWeeklyPosts, claimWeeklyPosts, readWeeklyPosts, saveWeeklyPosts, savePostCopy, failWeeklyPosts, mutatePostAsset, readPostAsset, listPostAssets } from "../src/infrastructure/postgres/weekly-posts-store"
@@ -59,10 +60,18 @@ test("weekly planning is owner-scoped, durable, revisioned, foundation-bound and
   assert.equal(claims.filter(Boolean).length, 1)
   const one = claims.find(Boolean)!
   assert.ok(Date.parse(one.run.leaseUntil!) - Date.now() > MODEL_CALL_MAX_MS)
+  const check = {checkedAt:new Date().toISOString(),unchanged:[],changed:[],unavailable:["https://private.example/"],skipped:0}
+  assert.equal((await confirmedBasis(pool,one.run)).sessionId,one.run.payload.basis.sessionId)
+  await assert.rejects(confirmedBasis(pool,{...one.run,ownerId:"other"}))
+  assert.equal(await saveSourceRefresh(pool,one.run,randomUUID(),check),false)
+  assert.equal(await saveSourceRefresh(pool,one.run,one.token,check),true)
+  assert.equal(await saveSourceRefresh(pool,one.run,one.token,check),false)
+  assert.equal((await readPlanningView(pool,"owner",brandId,input.week)).run?.payload.sourceRefresh,undefined)
   await failPlanningStep(pool, one.run, one.token, "Test outage before model completion")
   await retryPlanningRun(pool, "owner", first.id, 1)
   const recovered = (await claimPlanningRun(pool, "owner", first.id))!
   assert.equal(recovered.run.step, "objective")
+  assert.deepEqual(recovered.run.payload.sourceRefresh,check)
   assert.equal(await finishPlanningStep(pool, one.run, one.token, one.run.payload, "focus"), false)
   const ready = await completePlanningFixture(recovered.run)
   await finishPlanningStep(pool, recovered.run, recovered.token, ready.payload, "ready")
@@ -137,6 +146,7 @@ test("weekly planning is owner-scoped, durable, revisioned, foundation-bound and
 
   const revision = await beginWeeklyPlanning(pool, "owner", { ...input, id: randomUUID(), parentId: first.id, parentVersion: 1, revisionNote: "ჯერ მხოლოდ ფოტოების შეფასების შესაძლებლობა ავხსნათ", priority: "დაზიანების ფოტოების მომზადება" })
   assert.equal(revision.version, 2)
+  assert.deepEqual(revision.payload.sourceRefresh,check)
   assert.equal(revision.payload.previousVersion?.objective, ready.payload.objective!.objective)
   assert.match(revision.payload.revisionNote, /ფოტოების/)
   assert.equal((await readPlanningView(pool, "owner", brandId, input.week)).approved?.id, first.id)

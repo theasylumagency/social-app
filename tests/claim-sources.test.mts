@@ -154,3 +154,22 @@ test("separate claims get a first chance at context before a repeated theme fill
   assert.equal(new Set(found.map(s=>s.ref)).size,10)
   assert.ok(found.map(s=>s.excerpt).join("").length<=3000)
 })
+
+test("weekly refresh suppresses changed, unavailable and skipped pages without replacing proof or extending expiry", () => {
+  const run = fixture(), p = run.payload.basis.payload
+  const retained = url + "/care"
+  p.sources.push({ ...p.sources[0]!, key: "s2", url: retained, text: signal })
+  p.evidence.push({ ...evidence(signal, "e2"), sourceKey: "s2" })
+  const before = claimSources(run, at)
+  assert.equal(before.length, 2)
+  for (const status of ["changed", "unavailable", "skipped"]) {
+    run.payload.sourceRefresh = {
+      checkedAt: at, unchanged: [retained],
+      changed: status === "changed" ? [{ url, fields: ["text"], before: offer, after: "We now also repair belts." }] : [],
+      unavailable: status === "unavailable" ? [url] : [], skipped: status === "skipped" ? 1 : 0,
+    }
+    assert.deepEqual(claimSources(run, at, ["repair leather bags", "repair belts"]), [before[1]])
+  }
+  run.payload.sourceRefresh!.checkedAt = "2026-09-09T10:00:00Z"
+  assert.deepEqual(claimSources(run, at), [])
+})

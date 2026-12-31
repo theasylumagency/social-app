@@ -1,34 +1,11 @@
 import { createHash } from "node:crypto"
-import { publicSourceUrl } from "../../blueprints/social/brand-discovery/public-source-url"
+import { instant, pageUrl, sensitive, sourceNeedsReview } from "./source-refresh"
 import type { PlanningRun } from "../../blueprints/social/weekly-planning/model"
-import { isIsoDateTime } from "../../core/domain/primitives"
 import { isWeek, shiftWeek } from "../dashboard/model"
 
 type ClaimSource = { ref: string; excerpt: string; capturedAt: string; url: string; validUntil: string }
 type Page = Omit<ClaimSource, "ref" | "excerpt"> & { text: string; passages: string[] }
 const day = 86_400_000
-const sensitive = /[<>\p{Cc}\p{Cf}@]|https?:|www\.|bearer\s+\S+|(?:token|api[_-]?key|password|secret|session|signature|პაროლი)\s*[=:]|(?:\d[\s().+-]*){9}/iu
-
-function instant(value: string) {
-  return typeof value === "string" && isIsoDateTime(value) && /(?:Z|[+-]\d\d:\d\d)$/u.test(value)
-    ? Date.parse(value) : NaN
-}
-
-function pageUrl(raw: string | null, site?: URL) {
-  if (typeof raw !== "string" || !raw.trim() || raw.length > 500 || /[\\\p{Cc}]/u.test(raw)) return
-  const href = publicSourceUrl(!site && !/^[a-z][a-z\d+.-]*:/iu.test(raw) ? "https://" + raw.trim() : raw)
-  if (!href) return
-  const url = new URL(href)
-  const host = (u: URL) => u.hostname.replace(/^www\./u, "")
-  if (url.port || url.search || /\.(?:internal|lan|localdomain)\.?$/iu.test(url.hostname) ||
-      (site && (url.protocol !== site.protocol || host(url) !== host(site)))) return
-  try {
-    const path = decodeURIComponent(url.pathname)
-    if (sensitive.test(path) || /[\\%?#]/u.test(path) || /%2f/iu.test(url.pathname) ||
-      /\/(?:account|admin|api|auth|cart|checkout|login|orders?|password|private|reset|session|token|user)(?:[/.=-]|$)/iu.test(path)) return
-    return url
-  } catch { return }
-}
 
 const compact = (value: string) => value.replace(/\s+/gu, " ").trim()
 const list = <T>(values?: T[]): T[] => Array.isArray(values) ? values : []
@@ -47,6 +24,8 @@ export function claimSources(run: PlanningRun, at: string, claims: string[] = []
   const now = instant(at), confirmed = instant(basis?.confirmedAt)
   const site = pageUrl(study?.input?.website)
   if (!site || !(confirmed <= now) || !isWeek(run.week)) return []
+  const refresh = run.payload.sourceRefresh
+  if (refresh && !(confirmed <= instant(refresh.checkedAt) && instant(refresh.checkedAt) <= now)) return []
   const end = Date.parse(shiftWeek(run.week, 1) + "T00:00:00+04:00")
   if (now >= end) return []
 
@@ -62,7 +41,7 @@ export function claimSources(run: PlanningRun, at: string, claims: string[] = []
     seen.add(key)
     const url = pageUrl(source.url, site), captured = instant(source.capturedAt)
     const until = Math.min(end, captured + 30 * day)
-    if (!url || !(captured <= confirmed && now < until) || typeof source.text !== "string" || !source.text.trim()) continue
+    if (!url || sourceNeedsReview(refresh, url.href) || !(captured <= confirmed && now < until) || typeof source.text !== "string" || !source.text.trim()) continue
     // Discovery keeps separate page blocks on separate lines, including headings
     // and navigation. Don't join them into a sentence during retrieval.
     const passages = wanted.size ? source.text.split(/[\r\n]+|(?<=[.!?…])\s+/u).filter(s => s.length <= 360) : []
@@ -95,7 +74,7 @@ export function claimSources(run: PlanningRun, at: string, claims: string[] = []
   if (presentation?.revision === basis.revision) for (const citation of list(presentation.sources)) {
     if (citation?.kind !== "page" || !citation.excerpt) continue
     const url = pageUrl(citation.url, site)
-    if (url) for (const page of pages.values())
+    if (url && !sourceNeedsReview(refresh, url.href)) for (const page of pages.values())
       if (new URL(page.url).pathname === url.pathname && instant(page.capturedAt) === instant(citation.capturedAt))
         add(page, citation.excerpt)
   }

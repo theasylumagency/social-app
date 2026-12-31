@@ -76,14 +76,15 @@ export async function runDirectorTurn(pool:Pool, owner:string, id:string, inject
   if (!job) return
   const {s,last,lease}=job
   try {
+    const weeks=await readWeekEvidence(pool,owner,brand)
     const reason=injected ?? createTeamReasoner(pool, owner, async run=>{
       await pool.query("INSERT INTO social_strategy_model_runs(id,strategy_id,payload) VALUES($1,$2,$3::jsonb)",
         [run.id,id,JSON.stringify(run)])
     },{model:process.env.OPENAI_PLANNING_MODEL?.trim() || DEFAULT_ROLE_MODEL,
-      reasoningEffort:"low",requestTimeoutMs:45_000,maxOutputTokens:3200})
+      reasoningEffort:"low",requestTimeoutMs:45_000,maxOutputTokens:3200},{study:s.payload.basis.payload,evidence:weeks})
     const today=new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Tbilisi"})
     const response=await consultDirector(reason,s,s.payload.conversation!.slice(0,-1),last.question,
-      await readWeekEvidence(pool,owner,brand),today)
+      weeks,today)
     if (response.decision==="revise") {
       await proposeStrategy(pool,owner,{id:randomUUID(),brandId:brand,parentId:id,
         reason:s.status==="approved" ? response.reason : "founderFeedback",comment:response.brief,

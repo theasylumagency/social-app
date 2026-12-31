@@ -48,7 +48,7 @@ export async function runBrandDiscovery(pool: Pool, ownerId: string, id: string,
     try {
       const paid = !!session.brandId && studioBrand()===session.brandId && !freeGrant()
       const options = paid ? {extendedStudy:true,model: process.env.OPENAI_BRAND_MODEL?.trim() || DEFAULT_ROLE_MODEL, ...models} : models
-      const reason = paid ? createTeamReasoner(pool, ownerId, run => recordDiscoveryModelRun(pool, session, run), options)
+      const reason = paid ? createTeamReasoner(pool, ownerId, run => recordDiscoveryModelRun(pool, session, run), options, {study:session.payload})
         : createBrandReasoner(run => recordDiscoveryModelRun(pool, session, run), options)
       if (paid && session.brandId) {
         const research=session.payload.paidResearch
@@ -88,7 +88,7 @@ export async function runBrandDiscovery(pool: Pool, ownerId: string, id: string,
           const prior=await pool.query<{leads:StudyCompetitor[]}>(`SELECT coalesce(result->'competitors',result#>'{short,competitors}') AS leads FROM free_studies
             WHERE owner_id=$1 AND brand_id=$2 AND status='ready'`,[ownerId,session.brandId])
           const leads=prior.rows[0]?.leads
-          const analyst=createTeamReasoner(pool, ownerId, run=>recordDiscoveryModelRun(pool,session,run),{model:process.env.OPENAI_BRAND_MODEL?.trim()||DEFAULT_ROLE_MODEL,reasoningEffort:"low"})
+          const analyst=createTeamReasoner(pool, ownerId, run=>recordDiscoveryModelRun(pool,session,run),{model:process.env.OPENAI_BRAND_MODEL?.trim()||DEFAULT_ROLE_MODEL,reasoningEffort:"low"},{study:session.payload})
           return currentMarket(session,payload,analyst,Array.isArray(leads)?leads:[],at).catch(e=>{
             // A missing lookup cannot authorize unsupported comparisons. A ledger
             // failure is not a lookup failure and must stay visible to the worker.

@@ -1,4 +1,4 @@
-import { commercialContext } from "../brand-discovery/commercial"
+import { compactCommercial } from "../brand-discovery/knowledge"
 import { projectAssortment } from "../brand-discovery/assortment"
 import type { BrandDossier } from "../brand-discovery/model"
 import type { JsonSchema } from "../brand-discovery/schemas"
@@ -8,10 +8,11 @@ import { normalizeExcerpt } from "../brand-discovery/validation"
 export function businessObservations(basis: BrandDossier) {
   const { understanding, assortment } = basis.payload
   if (!understanding) throw Error("Brand discovery is required for creative exploration")
+  const catalog=assortment?.rows.length ? projectAssortment(assortment,6000) : undefined
   return {
     business: understanding.summary,
-    ...commercialContext(basis.payload),
-    ...(assortment?.rows.length ? { assortment: projectAssortment(assortment) } : {}),
+    ...compactCommercial(basis.payload),
+    ...(catalog ? { assortment: {...catalog,groups:[],omittedNames:catalog.observedItems} } : {}),
     offers: understanding.offers.map(({ name, description }) => ({ name, description })),
     observations: [...new Set([...understanding.distinctiveSignals, ...understanding.audienceSignals].map(signal => signal.statement))],
   }
@@ -61,7 +62,7 @@ export const AUDIENCE_RESEARCH_SCHEMA: JsonSchema = {
 export function validateAudienceResearch(value: AudienceResearch, input: ReturnType<typeof businessObservations>) {
   const observed = new Set([
     ...input.offers.map(o => o.name), ...input.observations,
-    ...(input.assortment?.categories ?? []), ...(input.assortment?.groups.flatMap(g => g.names) ?? []),
+    ...(input.assortment?.categories ?? []),
   ].map(normalizeExcerpt))
   const seen = new Set<string>()
   const errors: string[] = []

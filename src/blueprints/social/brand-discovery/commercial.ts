@@ -72,9 +72,14 @@ export type CommercialContext = { decisionOffers?: { offerKey: string; name: str
 // when resuming from a stored creative input, never pass through raw records.
 export function commercialProjection(input: CommercialContext): CommercialContext {
   const out: CommercialContext = {}
+  // Older saved creative inputs can still contain the entire price ledger.
+  // Reapply the same projection before sending them to any model.
   if (input.prices) {
-    const { capturedAt, items, omitted } = input.prices
-    out.prices = { status: "observed_only", capturedAt, items: items.map(({ id, name, sku, amount, currency, kind }) =>
+    const { capturedAt, items:all } = input.prices
+    const cited = new Set(input.buyerResearch?.decisions.flatMap(d=>d.priceIds))
+    const items = all.filter(item=>cited.has(item.id))
+    const omitted = input.prices.omitted + all.length - items.length
+    if (items.length) out.prices = { status: "observed_only", capturedAt, items: items.map(({ id, name, sku, amount, currency, kind }) =>
       ({ id, name, ...(sku ? { sku } : {}), amount, currency, kind })), omitted }
   }
   if (input.decisionOffers) out.decisionOffers = input.decisionOffers.map(({ offerKey, name }) => ({ offerKey, name }))

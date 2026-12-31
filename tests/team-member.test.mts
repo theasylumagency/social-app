@@ -9,7 +9,9 @@ const member = (step: string, version: string, input: unknown = {}) => individua
 
 test("the responsible editor coordinates planning, revisions and rechecks under one identity", () => {
   const cases = [
+    ["shared_assistant", "shared-assistant-v1", "assistant"],
     ["material_review", "material-review-v2", "materials"],
+    ["understanding", "business-understanding-v7", "materials"],
     ["understanding", "business-understanding-v6", "business"],
     ["market_review", "paid-markets-v1", "market"],
     ["buyer_decision", "buyer-decision-v1", "buyer"],

@@ -1,8 +1,9 @@
 import { canContinueWithoutSite } from "./source-notes"
 import { analyzeBuyerDecisions } from "./buyer-coverage"
-import { capturePrices, commercialContext, makeBuyerInput } from "../../blueprints/social/brand-discovery/commercial"
+import { capturePrices, makeBuyerInput } from "../../blueprints/social/brand-discovery/commercial"
 import { groundSwitchPrices, mergeSwitchPrices, PRICE_SWITCH_PROMPT, PRICE_SWITCH_SCHEMA, validateSwitchPrices, type SwitchPrices } from "../../blueprints/social/brand-discovery/price-switch"
-import { buildAssortment, projectAssortment } from "../../blueprints/social/brand-discovery/assortment"
+import { catalogGuide, compactCommercial, compileBrandKnowledge } from "../../blueprints/social/brand-discovery/knowledge"
+import { buildAssortment } from "../../blueprints/social/brand-discovery/assortment"
 import type { AudienceHypothesis, AudienceCommunicationProfile, CommunicationEnvelope } from "../../blueprints/social/audience"
 import { resolveAudienceLandscape } from "../../blueprints/social/audience-resolution"
 import type { BrandUnderstanding, DiscoverySession, DiscoveryPayload, DiscoverySource } from "../../blueprints/social/brand-discovery/model"
@@ -28,10 +29,10 @@ export type DiscoveryAdvanceDependencies = {
 export function compileBusinessContext(payload: DiscoveryPayload) {
   const u = payload.understanding
   if (!u) throw new Error("Business understanding required")
-  const assortment = payload.assortment && projectAssortment(payload.assortment, 6000)
+  const { categories } = catalogGuide(payload)
   return {
-    ...(assortment && assortment.categories.length ? { observedCatalogCategories: assortment.categories } : {}),
-    ...commercialContext(payload),
+    ...(categories.length ? { observedCatalogCategories: categories } : {}),
+    ...compactCommercial(payload),
     locale: "ka", contentLanguage: payload.input.language,
     business: { name: u.name, description: u.summary, businessModel: u.businessModel },
     offers: u.offers.map(({ name, description }) => ({ name, description })),
@@ -52,7 +53,7 @@ export function compileLandscapeContext(payload: DiscoveryPayload) {
       ? { ...base, buyingSituation: entry.audience.buyingSituation, currentNeed: entry.audience.currentNeed, decisionStage: entry.audience.decisionStage, mainQuestions: entry.audience.mainQuestions, likelyBarriers: entry.audience.likelyBarriers, founderStance: entry.founderStance, founderNote: payload.feedback.stances.find((s) => s.audienceHypothesisId === entry.audience.id)?.note ?? null }
       : { ...base, buyingSituation: entry.audience.description, founderStance: null, founderNote: entry.audience.notes ?? null }
   }) ?? []
-  return { ...business, brandVoice: business.voice, audiences, eligibleProof: [] }
+  return { ...business, brandKnowledge: compileBrandKnowledge(payload), brandVoice: business.voice, audiences, eligibleProof: [] }
 }
 
 export async function advanceDiscovery(session: DiscoverySession, deps: DiscoveryAdvanceDependencies): Promise<{ payload: DiscoveryPayload; step: DiscoverySession["step"] }> {
@@ -66,6 +67,7 @@ export async function advanceDiscovery(session: DiscoverySession, deps: Discover
   if (session.step === "sources") {
     p.sources = []
     delete p.assortment
+    delete p.partialCatalog
     delete p.marketReview
     delete p.prices
     delete p.buyerResearch
@@ -87,6 +89,7 @@ export async function advanceDiscovery(session: DiscoverySession, deps: Discover
         const assortment = buildAssortment(pages)
         if (assortment.rows.length) p.assortment = { ...assortment, capturedAt: now }
         if (pages.some(page => page.partialCatalog)) {
+          p.partialCatalog = true
           p.sourceWarnings.push("კატალოგის ყველა გვერდის წაკითხვა ვერ მოხერხდა. ასორტიმენტი მხოლოდ ხელმისაწვდომ ჩანაწერებს მოიცავს.")
         }
         p.sources = pages.filter(page => !page.catalogOnly).map((page, i) => ({ key: `s${i + 1}`, url: page.url, title: page.title ?? new URL(page.url).hostname, text: page.text, capturedAt: now }))
@@ -102,13 +105,23 @@ export async function advanceDiscovery(session: DiscoverySession, deps: Discover
   }
   if (session.step === "understanding") {
     delete p.buyerResearch
-    const categories = p.assortment && projectAssortment(p.assortment, 6000).categories
-    const proposal = await deps.reason<BrandUnderstanding>({ step: "understanding", version: "business-understanding-v6", prompt: BUSINESS_UNDERSTANDING_PROMPT,
-      input: { locale: "ka", sources: p.sources, ...commercialContext(p), ...(categories?.length ? { observedCatalogCategories: categories } : {}) }, schema: BUSINESS_UNDERSTANDING_SCHEMA,
+    const { categories, ...guide } = catalogGuide(p)
+    const websiteCoverage = !p.input.website ? "not_supplied" : p.sources.some(s => s.url) ? "observed_pages" :
+      p.assortment?.rows.length ? "listings_only" : "unavailable"
+    const proposal = await deps.reason<BrandUnderstanding>({ step: "understanding", version: "business-understanding-v7", prompt: BUSINESS_UNDERSTANDING_PROMPT,
+      input: {
+        locale: "ka", contentLanguage: p.input.language, asOf: now.slice(0, 10), websiteCoverage, sources: p.sources,
+        catalogGuide: guide, ...(categories.length ? { observedCatalogCategories: categories } : {}),
+      }, schema: BUSINESS_UNDERSTANDING_SCHEMA,
       validate: (value) => validateUnderstanding(anchorUnderstandingCitations(value as BrandUnderstanding, p.sources), p.sources) })
     p.understanding = anchorUnderstandingCitations(proposal, p.sources)
     const u = p.understanding
-    const signals = [...u.offers.map((offer) => ({ statement: `${offer.name}: ${offer.description}`, sourceKey: offer.sourceKey, exactExcerpt: offer.exactExcerpt })), ...u.distinctiveSignals, ...u.audienceSignals, ...u.voice.examples.map((citation) => ({ ...citation, statement: citation.exactExcerpt }))]
+    const signals = [
+      ...u.offers.map((offer) => ({ statement: `${offer.name}: ${offer.description}`, sourceKey: offer.sourceKey, exactExcerpt: offer.exactExcerpt })),
+      ...u.distinctiveSignals, ...u.audienceSignals,
+      ...u.voice.examples.map((citation) => ({ ...citation, statement: citation.exactExcerpt })),
+      ...(u.catalogOperations ?? []),
+    ]
     p.evidence = signals.map((signal, i) => ({ ...signal, key: `e${i + 1}`, id: `evidence:discovery:${prefix}:${i + 1}` }))
     return { payload: p, step: "audiences" }
   }

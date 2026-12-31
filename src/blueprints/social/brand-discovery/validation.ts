@@ -38,6 +38,7 @@ type CitationEntry = { path: string; citation: SourceCitation }
 function understandingCitations(value: BrandUnderstanding): CitationEntry[] {
   return [
     ...value.offers.map((citation, i) => ({ path: `offers[${i}]`, citation })),
+    ...(value.catalogOperations ?? []).map((citation, i) => ({ path: `catalogOperations[${i}]`, citation })),
     ...value.distinctiveSignals.map((citation, i) => ({ path: `distinctiveSignals[${i}]`, citation })),
     ...value.audienceSignals.map((citation, i) => ({ path: `audienceSignals[${i}]`, citation })),
     ...value.voice.examples.map((citation, i) => ({ path: `voice.examples[${i}]`, citation })),

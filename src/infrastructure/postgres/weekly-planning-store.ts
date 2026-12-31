@@ -20,6 +20,7 @@ import type { Pool, PoolClient } from "pg"
 import type { IsoDateTime } from "../../core/domain"
 import type { BrandDossier } from "../../blueprints/social/brand-discovery/model"
 import { planningDiscoveryPayload } from "../../blueprints/social/brand-discovery/model"
+import { publicBrandDossier, publicSocialStrategy } from "../../application/social-strategy/client-view"
 import type { PlanningRun, PlanningPayload, PlanningView } from "../../blueprints/social/weekly-planning/model"
 import { summarizePlan } from "../../blueprints/social/weekly-planning/model"
 import { approveWeeklyPlan, requestWeeklyPlanChanges, supersedeWeeklyPlan } from "../../blueprints/social/weekly-plan-lifecycle"
@@ -78,6 +79,15 @@ export async function readPlanningRun(pool: Pool, ownerId: string, id: string): 
   const r = await pool.query<Row>(`SELECT ${fields} FROM weekly_planning_runs r WHERE ${owned} AND r.id=$2`, [ownerId, id])
   return r.rows[0] ? fromRow(r.rows[0]) : null
 }
+/** A worker may use a private comparison. The page and client API never receive it. */
+export function planningClientRun(run: PlanningRun | null) {
+  if (!run) return null
+  const payload = { ...run.payload, basis: publicBrandDossier(run.payload.basis) }
+  delete payload.sourceRefresh
+  if (payload.socialStrategy) payload.socialStrategy = publicSocialStrategy(payload.socialStrategy)
+  return { ...run, payload }
+}
+
 export async function readPlanningView(pool: Pool, ownerId: string, brandId: string, week: string): Promise<PlanningView & {studio?:OutlineView;desk?:ReturnType<typeof editorPreparation>;visuals?:Record<string,string>}> {
   const [r, approved, history, foundation, strategy] = await Promise.all([
     pool.query<Row>(`SELECT ${fields} FROM weekly_planning_runs r WHERE ${owned} AND r.brand_id=$2 AND r.week_start=$3::date AND r.status NOT IN ('superseded','changesRequested') ORDER BY r.version DESC LIMIT 1`, [ownerId, brandId, week]),
@@ -115,7 +125,7 @@ export async function readPlanningView(pool: Pool, ownerId: string, brandId: str
     delete batch.payload.reviewProgress
   }
   const motion = run && await videoOverview(pool,ownerId,brandId,week)
-  return { ...(desk?{desk,visuals}:{}), ...(studio ? {studio} : {}), ...(motion ? {motion} : {}), run, posts, assets, preparation, approvedPosts, approvedAssets, approved: approved.rows[0] ? fromRow(approved.rows[0]) : null, history: history.rows.map((r) => ({ id: r.id, version: r.version, status: r.status, updatedAt: r.updated_at.toISOString(), objective: r.objective })), basis: foundation, stale: !!run && (run.payload.socialStrategy?.id !== strategy.active?.id || !run.payload.socialStrategy || run.payload.basis.sessionId !== foundation?.sessionId || run.payload.basis.revision !== foundation.revision) }
+  return { ...(desk?{desk,visuals}:{}), ...(studio ? {studio} : {}), ...(motion ? {motion} : {}), run:planningClientRun(run), posts, assets, preparation, approvedPosts, approvedAssets, approved: approved.rows[0] ? planningClientRun(fromRow(approved.rows[0])) : null, history: history.rows.map((r) => ({ id: r.id, version: r.version, status: r.status, updatedAt: r.updated_at.toISOString(), objective: r.objective })), basis: foundation && publicBrandDossier(foundation), stale: !!run && (run.payload.socialStrategy?.id !== strategy.active?.id || !run.payload.socialStrategy || run.payload.basis.sessionId !== foundation?.sessionId || run.payload.basis.revision !== foundation.revision) }
 }
 
 export type BeginPlanningInput = { id: string; brandId: string; week: string } & (
@@ -211,6 +221,8 @@ export async function beginWeeklyPlanning(pool: Pool, ownerId: string, input: Be
     // One current usable version per recent week; failed/rejected/superseded plans are not exposure.
     const prior = input.replan ? { rows: [] } : await c.query<Row & { posts_payload: PostsPayload | null }>(`SELECT DISTINCT ON (r.week_start) ${fields},p.payload AS posts_payload FROM weekly_planning_runs r LEFT JOIN weekly_post_batches p ON p.run_id=r.id WHERE r.brand_id=$1 AND r.owner_user_id=$3 AND r.week_start<$2::date AND r.week_start>=$2::date-28 AND r.status IN ('ready','approved') ORDER BY r.week_start DESC,r.version DESC LIMIT 3`, [input.brandId, input.week, ownerId])
     const payload: PlanningPayload = {
+      ...(!grant && previous && sameKnowledgeWeek(previous,ownerId,input.brandId,input.week,foundation)
+        && previous.payload.sourceRefresh ? {sourceRefresh:previous.payload.sourceRefresh} : {}),
       socialStrategy, evidence, accountModes, basis: foundation, operatingRules, channelPolicies,
       priority: input.replan ? previous!.payload.priority : input.priority.trim(),
       revisionNote: fresh ? "აქტიური არხების ახალი სტრატეგია" : input.revisionNote?.trim() ?? "",
@@ -384,6 +396,22 @@ export async function claimPlanningRun(pool: Pool, ownerId: string, id: string) 
   const run = fromRow(row)
   return { run: row.notes ? { ...run, directorClarifications: row.notes } : run, token }
 }
+export function sameKnowledgeWeek(previous:PlanningRun,owner:string,brand:string,week:string,basis:BrandDossier) {
+  const was=previous.payload.basis
+  return previous.ownerId===owner && previous.brandId===brand && previous.week===week &&
+    was.sessionId===basis.sessionId && was.revision===basis.revision && was.confirmedAt===basis.confirmedAt
+}
+
+// Persist before calling the planner. A failed model request can resume without
+// a second crawl. An expired worker cannot replace another worker's snapshot.
+export async function saveSourceRefresh(pool:Pool, run:PlanningRun, token:string, report:NonNullable<PlanningPayload["sourceRefresh"]>) {
+  const saved=await pool.query(`UPDATE weekly_planning_runs r SET payload=jsonb_set(payload,'{sourceRefresh}',$6::jsonb)
+    WHERE r.id=$1 AND r.owner_user_id=$2 AND r.brand_id=$3 AND r.version=$4 AND r.lease_token=$5
+      AND r.lease_until>now() AND r.status='running' AND r.step='objective' AND NOT (payload ? 'sourceRefresh')`,
+    [run.id,run.ownerId,run.brandId,run.version,token,JSON.stringify(report)])
+  return saved.rowCount===1
+}
+
 export async function finishPlanningStep(pool: Pool, run: PlanningRun, token: string, payload: PlanningPayload, step: PlanningRun["step"]) {
   return transaction(pool, async (c) => {
     if (!await validChannelLease(c,run.id,token,[],true)) return false
