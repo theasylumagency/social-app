@@ -2,6 +2,7 @@ import type { BrandReasoner } from "../../../infrastructure/models/brand-reasoni
 import type { DiscoveryPayload } from "./model"
 import type { StudyCompetitor } from "../study/model"
 
+export const MARKET_REVIEW_VERSION = "paid-markets-v2"
 export type MarketReview = { checkedAt:string; local: StudyCompetitor[]; international: StudyCompetitor[] }
 
 const text=(maxLength:number)=>({type:"string",minLength:1,maxLength})
@@ -37,8 +38,9 @@ export async function compareMarkets(p:DiscoveryPayload,reason:BrandReasoner,pre
   const u=p.understanding!
   const leads=previous.flatMap(c=>page(c.url)?[{name:c.name,url:c.url}]:[])
   const rows=await reason<Omit<MarketReview,"checkedAt">>({
-    step:"market_review",version:"paid-markets-v1",schema,search:{maxCalls:10,country:"GE"},
+    step:"market_review",version:MARKET_REVIEW_VERSION,schema,search:{maxCalls:10,country:"GE"},
     prompt:`You are the market and competition researcher. BusinessModel identifies the starting markets.
+Match local alternatives to the same buying situation. Explain in contrast whether the buyer would change the product, the seller, or both. Treat included services as conditions of that purchase unless there is evidence of a separate buying decision. Catalog detail alone cannot establish demand.
 On the public web, first revisit earlier named leads using fresh sources. Search independently for two or three genuine local alternatives and two or three international analogues when evidence supports them.
 A lead is unverified. Only return a company with the exact URL of a page you inspected in this run. Never treat a past comparison as current.
 Give the specific offer, current displayed price with its unit, scope and date when shown or null if missing, and a concrete contrast or unknown. Respect availability and geography.

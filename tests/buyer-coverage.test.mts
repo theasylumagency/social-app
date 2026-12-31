@@ -33,7 +33,7 @@ test("nine lines require nine explicit assignments and survive reordering and sh
  const {execute,calls,runs}=simulate({coverage,decisions})
  const result=await execute()
  assert.equal(runs.length,1)
- assert.equal(runs[0]!.promptVersion,"buyer-coverage-v3")
+ assert.equal(runs[0]!.promptVersion,"buyer-coverage-v4")
  assert.deepEqual(validateSchema(result,BUYER_SCHEMA),[])
  assert.deepEqual(validateBuyerResearch(result,input),[])
  assert.deepEqual(result.decisions[0]!.offerKeys,["o5","o9"])

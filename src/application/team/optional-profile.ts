@@ -61,6 +61,7 @@ async function colleagues(store: TeamStore) {
 export async function openProfile(store: TeamStore | undefined, call: { step:string; version:string; input:unknown }) {
   if (!store || call.step === "material_review") return
   const member = individualMember(call)
+  if (member === "business") return
   if (!member) {
     // Shared authors can consult the directory without impersonating anyone.
     if (!/^video_script_p[1-9]\d*$/.test(call.step) ||
@@ -81,6 +82,7 @@ export async function openProfile(store: TeamStore | undefined, call: { step:str
 // The same capability works for every role. Only trusted assignment code
 // can supply a member key. The provider never receives a target parameter.
 export async function openMemberProfile(store: TeamStore, member: MemberId) {
+  if (!Object.hasOwn(directory, member)) return
   try {
     const p = await store.read(member)
     if (!validProfile(p)) return

@@ -76,7 +76,7 @@ test("one director decision preserves the growth audience and exposes only the w
 test("revision reassesses the outcome and retains the private synthesis separately", async () => {
   const f = fixture(weeklyGoal,true)
   const proposal = await f.run()
-  assert.equal(f.runs.at(-1)?.promptVersion,"strategic-director-revision-v3")
+  assert.equal(f.runs.at(-1)?.promptVersion,"strategic-director-revision-v4")
   assert.match(f.calls.at(-1)!.instructions,/recover its underlying purpose/)
   assert.equal(f.council.decision?.revisionSummary,"შეიცვალა ვადა.")
   assert.equal(proposal.weeklyBrief?.goal,weeklyGoal)
@@ -96,7 +96,7 @@ test("an invalid handoff never becomes a council decision", async () => {
 test("private quote checks do not introduce a previous proposal or an extra director instruction", async () => {
   const f = fixture(statement,false,[statement])
   await assert.rejects(f.run,/MODEL_CONTRACT/)
-  assert.equal(f.runs.at(-1)?.promptVersion,"strategic-director-v3")
+  assert.equal(f.runs.at(-1)?.promptVersion,"strategic-director-v4")
   for (const call of f.calls) assert.ok(!call.input.includes(statement))
   assert.equal(f.council.decision,undefined)
 })
@@ -107,7 +107,7 @@ test("a fresh assessment preserves dated owner facts without suggesting a previo
     {source:"owner",receivedAt:"2026-09-07T09:00:00Z",statement:"15 იანვარს ვიხსნებით."}
   ]}
   await f.run()
-  assert.equal(f.runs.at(-1)?.promptVersion,"strategic-director-fresh-v2")
+  assert.equal(f.runs.at(-1)?.promptVersion,"strategic-director-fresh-v3")
   assert.match(f.calls[0]!.input,/15 იანვარს/)
   assert.match(f.calls.at(-1)!.input,/15 იანვარს/)
   assert.doesNotMatch(f.calls.at(-1)!.instructions,/Review the previous proposal/)
@@ -123,7 +123,7 @@ test("the independent strategist remains blind while the director can refine or 
   for (const choice of [refined, null]) {
     const f = fixture(weeklyGoal, false, [], memory, choice)
     const proposal = await f.run()
-    assert.equal(f.runs[0]?.promptVersion,"brand-choice-v3")
+    assert.equal(f.runs[0]?.promptVersion,"brand-choice-v4")
     assert.deepEqual(JSON.parse(f.calls[0]!.input).brand.proposedVoice,trial)
     assert.match(f.calls[0]!.instructions,/proposedVoice is a trial/)
     assert.match(f.calls[0]!.instructions,/Likes and reach do not establish emotion/)

@@ -66,7 +66,7 @@ function resolve(value:Assignment, input:Input): {errors:string[],result:BuyerRe
 
 export async function analyzeBuyerDecisions(reason:BrandReasoner,input:Input & {channelAssessments?:unknown}): Promise<BuyerResearch> {
   if (!input.channelAssessments || input.offers.length < 2) return reason<BuyerResearch>({
-    step:"buyer_decision", version:"buyer-decision-v1", prompt:BUYER_PROMPT, input, schema:BUYER_SCHEMA,
+    step:"buyer_decision", version:"buyer-decision-v2", prompt:BUYER_PROMPT, input, schema:BUYER_SCHEMA,
     validate:value=>validateBuyerResearch(value as BuyerResearch,input),
   })
   const schema = coverageSchema(input)
@@ -78,7 +78,7 @@ export async function analyzeBuyerDecisions(reason:BrandReasoner,input:Input & {
     requiredPrices.get(key)!.push(id)
   }
   const assigned = await reason<Assignment>({
-    step:"buyer_decision", version:"buyer-coverage-v3", schema,
+    step:"buyer_decision", version:"buyer-coverage-v4", schema,
     input:requiredPrices.size ? {...input, priceIdsByOffer:Object.fromEntries(requiredPrices)} : input,
     prompt: BUYER_PROMPT + `
 When prices.items has entries cite at least one relevant observed price. For each offer in priceIdsByOffer, cite at least one ID from that group on a decision covering that offer. Use these IDs only with their matching offer. Keep the observation distinct from a current quote.

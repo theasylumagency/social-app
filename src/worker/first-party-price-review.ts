@@ -58,7 +58,7 @@ export async function reviewFirstPartyPrices(pool:Pool,observed:string,model?:Br
     const facts=makeBuyerInput(revised,compileLandscapeContext(revised).audiences)
     const reason=model??createBrandReasoner(r=>recordDiscoveryModelRun(pool,d,r))
     const buyerResearch=await reason<BuyerResearch>({
-      step:"buyer_decision",version:"calculator-review-v1",schema:BUYER_SCHEMA,
+      step:"buyer_decision",version:"calculator-review-v2",schema:BUYER_SCHEMA,
       prompt:BUYER_PROMPT+" Reassess the same decisions with the verified calculator data. Keep monthly and annual totals distinct. Explain tradeoffs concretely in Georgian. Match the relevant price IDs to each decision. Never assign a package amount to a custom project.",
       input:{...facts,prior:original.buyerResearch,calculator:"Public tariff by total number of brands. Over ten is by agreement. No charge for a single initial research and plan. Test checkout does not collect funds."},
       validate:v=>validateBuyerResearch(v as BuyerResearch,facts),

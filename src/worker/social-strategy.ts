@@ -60,7 +60,7 @@ export async function proposeDirectorRecommendation(reason: BrandReasoner, input
     ...(council.clarification?.notes.map(note => note.statement) ?? [])]
   const growth = await adviseStrategy(reason, council, context, checkpoint, active, notes)
   const proposed = await reason<Recommendation>({
-    step: "social_strategy", version: revised ? "strategic-director-revision-v3" : fresh ? "strategic-director-fresh-v2" : "strategic-director-v3",
+    step: "social_strategy", version: revised ? "strategic-director-revision-v4" : fresh ? "strategic-director-fresh-v3" : "strategic-director-v4",
     prompt: strategyPrompt(active, true) + "\n" + DIRECTOR_PROMPT + (revised ? "\n" + REVISION_PROMPT : fresh ? "\n" + CLARIFICATION_RULES : ""),
     input: { ...context, previousProposal: currentProposal(input.previousProposal),
       revisionReason: input.revisionReason, founderComment: input.founderComment, council },

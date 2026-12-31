@@ -2,19 +2,26 @@ import type { MemberId } from "./directory"
 
 // A step may also run joint or anonymous prompts. Only these versions have
 // one identified author. Rechecks use the version sent by team-recheck.ts.
-const assignments: readonly [step: string, member: MemberId, ...versions: string[]][] = [
+// v6 keeps its original author for historical attribution. Only active
+// MemberId values may open a profile or update the directory.
+type AuthorId = MemberId | "business"
+const assignments: readonly [step: string, member: AuthorId, ...versions: string[]][] = [
   ["shared_assistant", "assistant", "shared-assistant-v1"],
   ["material_review", "materials", "material-review-v2"],
   ["understanding", "materials", "business-understanding-v7", "business-understanding-v8", "business-understanding-v9"],
   ["understanding", "business", "business-understanding-v6"],
-  ["market_review", "market", "paid-markets-v1"],
-  ["buyer_decision", "buyer", "buyer-decision-v1", "buyer-coverage-v3"],
-  ["brand_strategist", "brand", "brand-choice-v1", "brand-choice-v2", "brand-choice-v3"],
+  ["market_review", "market", "paid-markets-v1", "paid-markets-v2"],
+  ["buyer_decision", "buyer", "buyer-decision-v1", "buyer-decision-v2", "buyer-coverage-v3", "buyer-coverage-v4"],
+  ["brand_strategist", "brand", "brand-choice-v1", "brand-choice-v2", "brand-choice-v3", "brand-choice-v4"],
   ["idea_shortlist", "brand", "idea-shortlist-v2", "idea-shortlist-f1-v1"],
   ["independent_strategist", "independent", "independent-choice-v1"],
   ["growth_strategist", "growth", "growth-choice-v2"],
   ["presentation", "strategy", "director-presentation-v2"],
-  ["social_strategy", "strategy", "strategic-director-v2", "strategic-director-v3", "strategic-director-revision-v2", "strategic-director-revision-v3", "strategic-director-fresh-v1", "strategic-director-fresh-v2"],
+  ["social_strategy", "strategy",
+    "strategic-director-v2", "strategic-director-v3", "strategic-director-v4",
+    "strategic-director-revision-v2", "strategic-director-revision-v3", "strategic-director-revision-v4",
+    "strategic-director-fresh-v1", "strategic-director-fresh-v2", "strategic-director-fresh-v3",
+  ],
   ["strategic_director_dialogue", "strategy", "strategic-director-dialogue-v2"],
   ["weekly_strategy", "strategy", "legacy-director-v11", "director-week-rollover-v1", "director-week-replan-v1"],
   ["weekly_editor_brief", "editor", "editor-brief-v5"],
@@ -47,7 +54,7 @@ function channel(value: unknown) {
   if (value === "facebook" || value === "instagram" || value === "linkedin") return value
 }
 
-export function individualMember({ step, version, input }: { step: string; version: string; input: unknown }): MemberId | undefined {
+export function individualMember({ step, version, input }: { step: string; version: string; input: unknown }): AuthorId | undefined {
   // Only use the assigned channel. Ignore suggested roles, other channels
   // mentioned in the brief and the identities of prior contributors.
   if (version === "channel-research-v2" || version === "channel-author-v6") {

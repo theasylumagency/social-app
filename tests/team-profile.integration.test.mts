@@ -80,6 +80,26 @@ test("team profiles isolate owners and members, serialize first edits and retain
     assert.deepEqual(await store.read("assistant"),initialProfile("assistant"))
   })
 
+  await t.test("retired business profiles remain in history without leaking into the materials analyst's card",async()=>{
+    const legacyOwner=randomUUID()
+    const cards=teamStore(pool,legacyOwner)
+    const run=randomUUID()
+    await pool.query(`INSERT INTO public.unda_team_profile_events
+      (run_id, owner_user_id, member_id, expected_revision, revision, decision, previous_name, previous_skills, name, skills)
+      VALUES ($1,$2,'business',0,1,'edited','','',$3,$4)`,[run,legacyOwner,first.name,first.skills])
+    const history=async()=> (await pool.query(`SELECT * FROM public.unda_team_profile_events
+      WHERE owner_user_id=$1 AND member_id='business'`,[legacyOwner])).rows
+    const before=await history()
+    assert.equal(before.length,1)
+    assert.deepEqual(await cards.list!(),new Map())
+    assert.deepEqual(await cards.read("materials"),initialProfile("materials"))
+    await assert.rejects(cards.read("business" as never),/Unknown team member/)
+    await assert.rejects(cards.finish("business" as never,1,randomUUID(),"edited",second),/Unknown team member/)
+    await cards.finish("materials",0,randomUUID(),"edited",second)
+    assert.deepEqual(await cards.list!(),new Map([["materials",{...second,revision:1}]]))
+    assert.deepEqual(await history(),before)
+  })
+
   await t.test("legacy review history is read-only and cannot override an edited or cleared editor card",async()=>{
     const legacyOwner = randomUUID()
     const inherited = teamStore(pool, legacyOwner)

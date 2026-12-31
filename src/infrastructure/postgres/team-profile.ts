@@ -10,13 +10,15 @@ export function teamStore(pool: Pool, owner: string): TeamStore {
   // owner has never edited the editor card. Its history and revision sequence
   // remain intact. Reading it creates no new event or synthetic edit.
   async function profiles(db: Pool | PoolClient, member: MemberId | null) {
-    const { rows } = await db.query<Profile & {member_id: MemberId | "review"}>(`
+    const { rows } = await db.query<Profile & {member_id: MemberId | "review" | "business"}>(`
       SELECT DISTINCT ON (member_id) member_id, name, skills, revision
       FROM public.unda_team_profile_events WHERE owner_user_id=$1 AND decision='edited'
         AND ($2::text IS NULL OR member_id=$2 OR ($2='editor' AND member_id='review'))
       ORDER BY member_id, revision DESC`, [owner, member])
     const cards = new Map<MemberId, Profile>()
     for (const {member_id, name, skills, revision} of rows) {
+      // The former business analyst retains a separate history and no active card.
+      if (member_id === "business") continue
       if (member_id === "review") {
         if (!cards.has("editor")) cards.set("editor", {name, skills, revision:0})
       } else if (Object.hasOwn(directory, member_id)) {

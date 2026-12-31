@@ -52,8 +52,9 @@ function mock(outputs: unknown[][], store: Partial<TeamStore> = {}) {
 }
 
 test("all roles start without assigned names and have valid skills",()=>{
-  assert.equal(members.length,25)
+  assert.equal(members.length,24)
   assert.equal(Object.hasOwn(directory,"review"),false)
+  assert.equal(Object.hasOwn(directory,"business"),false)
   assert.equal(directory.editor.role,"პასუხისმგებელი რედაქტორი")
   for(const member of members){
     const entry=initialProfile(member)
@@ -61,6 +62,16 @@ test("all roles start without assigned names and have valid skills",()=>{
     assert.ok(entry.skills.length>0)
     assert.equal(entry.name,"")
   }
+})
+test("a historical business analysis cannot access a retired or a successor's profile",async()=>{
+  const seen:string[]=[]
+  const read:TeamStore["read"]=async member=>{ seen.push(member); return initialProfile("materials") }
+  const {reason,requests,events}=mock([[task]],{read})
+  await reason({...call,step:"understanding",version:"business-understanding-v6",input:{member:"materials"}})
+  assert.equal(requests[0]?.tools,undefined)
+  assert.equal(await openMemberProfile({read,finish:async()=>{}}, "business" as never),undefined)
+  assert.deepEqual(seen,[])
+  assert.deepEqual(events,[])
 })
 test("no assignment, extra reply or extra request for an ordinary task",async()=>{
   const {reason,requests,events,ledger} = mock([[task]])
@@ -119,6 +130,10 @@ test("reader can consult all roles without another edit opportunity",async()=>{
   const {colleagues:ref,resources}=directoryContext(requests[1]!)
   assert.ok(resources.some(r=>r.includes("Omni")))
   assert.equal(ref.length,members.length)
+  assert.ok(!ref.some(r=>r.role==="ბიზნესანალიტიკოსი"))
+  assert.match(directory.materials.skills,/ბიზნესმოდელის/)
+  assert.match(directory.buyer.scope,/სხვა გამყიდველის არჩევას/)
+  assert.match(directory.strategy.scope,/რეალურ მოთხოვნაზე/)
   assert.ok(resources.some(r=>r.includes("თავად კატალოგი ცალკე რჩება")))
   const assistant=ref.find(r=>r.role===directory.assistant.role)
   assert.ok(assistant)
@@ -141,6 +156,8 @@ test("assistant, analyst and strategist can only edit their own card regardless 
     {step:"understanding",version:"business-understanding-v9",member:"materials"},
     {step:"brand_strategist",version:"brand-choice-v2",member:"brand"},
     {step:"brand_strategist",version:"brand-choice-v3",member:"brand"},
+    {step:"brand_strategist",version:"brand-choice-v4",member:"brand"},
+    {step:"buyer_decision",version:"buyer-coverage-v4",member:"buyer"},
   ] as const
   for(const {step,version,member} of jobs) {
     const {reason,requests,events}=mock([[task,edit(profile)]])
@@ -209,7 +226,7 @@ test("all independent identities can edit only themselves, including roles that 
 
 test("an unavailable function does not repeat search or mutate a shared job after a completed result",async()=>{
   const {reason,requests,events,ledger}=mock([[{type:"web_search_call"},task]])
-  await reason({...call,step:"market_review",version:"paid-markets-v1",search:{maxCalls:3,country:"GE"}})
+  await reason({...call,step:"market_review",version:"paid-markets-v2",search:{maxCalls:3,country:"GE"}})
   assert.equal(requests[0]!.max_tool_calls,3)
   assert.equal(requests[0]!.tools?.at(-1)?.type,"web_search")
   assert.equal((ledger[0]!.usage as Record<string,unknown>).web_search_calls,1)
