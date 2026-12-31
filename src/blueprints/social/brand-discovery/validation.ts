@@ -34,6 +34,8 @@ export function validateSchema(value: unknown, schema: Schema, path = "output", 
 
 export const normalizeExcerpt = (value: string) => value.normalize("NFKC").replace(/\s+/gu, " ").trim()
 
+export const sensitive = /[<>@\p{Cc}\p{Cf}]|[a-z][a-z0-9+.-]*:\/\/|www\.|\b(?:mailto|tel|data):|bearer\s+\S+|(?:token|api[_-]?key|password|secret|session|signature|პაროლი)\s*[=:]|\bsk-[\w-]{12,}|(?:\d[\s().+-]*){9}/iu
+
 // When an owner remark is copied into otherwise shareable prose, omit the
 // whole sentence. Cutting it in the middle could lose an essential qualifier.
 export const comparable = (value: string) => normalizeExcerpt(value).toLocaleLowerCase("ka").replace(/[.!?…]+$/u, "")
@@ -52,6 +54,7 @@ function understandingCitations(value: BrandUnderstanding): CitationEntry[] {
     ...(value.catalogOperations ?? []).map((citation, i) => ({ path: `catalogOperations[${i}]`, citation })),
     ...value.distinctiveSignals.map((citation, i) => ({ path: `distinctiveSignals[${i}]`, citation })),
     ...value.audienceSignals.map((citation, i) => ({ path: `audienceSignals[${i}]`, citation })),
+    ...(value.decisionGuides ?? []).map((citation, i) => ({ path: `decisionGuides[${i}]`, citation })),
     ...(value.experience ?? []).map((citation, i) => ({ path: `experience[${i}]`, citation })),
     ...value.voice.examples.map((citation, i) => ({ path: `voice.examples[${i}]`, citation })),
     ...(value.voice.behaviors ?? []).map((citation, i) => ({ path: `voice.behaviors[${i}]`, citation })),
@@ -114,7 +117,8 @@ export function anchorUnderstandingCitations(value: BrandUnderstanding, sources:
   return anchored
 }
 
-export function validateUnderstanding(value: BrandUnderstanding, sources: readonly DiscoverySource[]): string[] {
+export function validateUnderstanding(value: BrandUnderstanding, sources: readonly DiscoverySource[],
+  publicPages?: ReadonlySet<DiscoverySource>): string[] {
   const errors: string[] = []
   for (const field of ["summary", "businessModel", "positioning", "valueProposition"] as const) {
     if (value[field].length >= 690 && !/[.!?…][”»"')]*$/u.test(value[field].trim())) errors.push(`${field}: finish the last sentence`)
@@ -124,6 +128,15 @@ export function validateUnderstanding(value: BrandUnderstanding, sources: readon
     const source = sourceMap.get(citation.sourceKey)
     const quote = normalizeExcerpt(citation.exactExcerpt)
     if (!source || quote.length < 12 || quote.length > 700 || !source.includes(quote)) errors.push(`Unverifiable source excerpt at ${path}: ${citation.sourceKey}`)
+  }
+  const decisions = new Set<string>()
+  for (const [i, row] of (value.decisionGuides ?? []).entries()) {
+    const source = sources.find(s => s.key === row.sourceKey)
+    if (!source?.url || (publicPages && !publicPages.has(source)))
+      errors.push(`decisionGuides[${i}]: cite a public brand page or omit this guide`)
+    const key = comparable(row.decision)
+    if (decisions.has(key)) errors.push(`decisionGuides[${i}]: duplicate choice`)
+    decisions.add(key)
   }
   for (const [i, row] of (value.experience ?? []).entries()) {
     if (![row.before, row.during, row.after].some(value => value?.trim()))

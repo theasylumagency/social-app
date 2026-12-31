@@ -1,6 +1,6 @@
 import { commercialContext, commercialProjection, type CommercialContext } from "./commercial"
 import { compileBrandVoice } from "../brand-voice"
-import { publicBrandPages, verifiedExperiences, type DiscoveryPayload, type SourceCitation } from "./model"
+import { decisionGuideText, publicBrandPages, verifiedDecisionGuides, verifiedExperiences, type DiscoveryPayload, type SourceCitation } from "./model"
 import { normalizeExcerpt } from "./validation"
 
 // A projection of one revision. Never persist a second editable copy of the dossier.
@@ -60,6 +60,7 @@ export function catalogDependentText(payload: DiscoveryPayload): string[] {
     ...u.constraints, ...u.voice.traits, ...u.voice.principles, ...(u.voice.behaviors ?? []).map(b => b.instruction),
     ...u.openQuestions.flatMap(q => [q.question, q.whyItMatters]), ...payload.hypotheses.flatMap(h => [h.buyingSituation, ...h.assumptions]),
     ...catalogGuide(payload).categories, ...(u.catalogOperations ?? []).map(s => s.statement),
+    ...(u.decisionGuides ?? []).flatMap(decisionGuideText),
     ...(u.experience ?? []).flatMap(r => [r.person, r.situation, r.before, r.during, r.after, r.alternative]),
   ].filter((line): line is string => !!line).map(normalizeExcerpt)
   // Only compare individual lines against codes actually present in this small
@@ -144,6 +145,14 @@ export function compileBrandKnowledge(payload: DiscoveryPayload) {
       ...u.distinctiveSignals.flatMap(s => observation(s, "distinction", s.statement)).slice(0, 3),
       ...u.audienceSignals.flatMap(s => observation(s, "audience_signal", s.statement)).slice(0, 2),
     ],
+    decisionGuides: verifiedDecisionGuides(payload, pages).flatMap(row => {
+      const category = stable(row.category, 120), decision = stable(row.decision)
+      const criteria = stable(row.criteria, 300), verify = stable(row.verify), limits = stable(row.limits)
+      if (!category || !decision || !criteria || !verify || !limits) return []
+      const index = payload.sources.findIndex(s => s.key === row.sourceKey)
+      return [{ use: row.use, category, decision, criteria, verify, limits,
+        sourceOrdinal: index + 1, observedOn: observedDate(payload.sources[index]?.capturedAt) }]
+    }),
     // Keep untested reactions separate from source-backed observations. Only
     // same-site anchors survive. No excerpt, source URL or voice trial does.
     experience: verifiedExperiences(payload, pages).flatMap(row => {
@@ -189,11 +198,12 @@ export function compileBrandKnowledge(payload: DiscoveryPayload) {
 export type BrandKnowledge = NonNullable<ReturnType<typeof compileBrandKnowledge>>
 
 // The council gets the analyst's language trial in its role-specific input.
-// Use only the verified projections in brandKnowledge for reactions and catalog
+// Use only the verified projections in brandKnowledge for advice, reactions and catalog
 // operations. Sending a second raw copy would bypass redaction and duplicate them.
 export function strategyBrand(payload: DiscoveryPayload) {
   if (!payload.understanding) return null
   const brand = { ...payload.understanding }
+  delete brand.decisionGuides
   delete brand.experience
   delete brand.catalogOperations
   return brand

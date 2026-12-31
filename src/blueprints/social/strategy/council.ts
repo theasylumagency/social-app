@@ -122,10 +122,12 @@ export function brandMemoryIssues(memory: BrandMemory | null | undefined, notes:
 
 export function brandStrategistCall(facts: unknown, privateNotes: string[] = [], rules = baseRules): BrandModelCall {
   return {
-    step: "brand_strategist", version: "brand-choice-v2", schema: withBrandMemory(opinion), input: councilFacts(facts, "proposedVoice"),
+    step: "brand_strategist", version: "brand-choice-v3", schema: withBrandMemory(opinion), input: councilFacts(facts, "proposedVoice"),
     validate: value => [...completeCouncilProse(value), ...brandMemoryIssues((value as BrandOpinion).brandMemory, privateNotes)],
     prompt: `${rules}
 You are the brand strategist. What specific decision could this business change for a buyer?
+When relevant, use brandKnowledge.decisionGuides to explain in basis one distinction that changes this decision. What does the buyer know about their own situation, what should they compare, and which condition could change the answer? Keep the brand's actual practice separate from the professional interpretation and the hoped-for reaction. Check that the analyst's language trial preserves that distinction.
+If suitability depends on missing conditions, a precise variant or specialist judgement, name the unresolved check. Never infer performance, compatibility or the reason for a price difference from similar listings. A missing guide is no reason to invent one or force a technical angle.
 Choose a defensible advantage using named evidence. Compare the strongest competing association, its merits and the cost of giving it up. Explain the choice or deferral in basis.
 Explain a small reversible test, what result would reverse your choice, and what would remain uncertain.
 ${BRAND_MEMORY_RULES}`,

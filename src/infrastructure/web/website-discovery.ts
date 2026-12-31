@@ -1,3 +1,4 @@
+import { readDeclaredSpec, type DeclaredSpec } from "../../blueprints/social/brand-discovery/declared-spec"
 import { readMeasurement, type Measurement } from "../../blueprints/social/brand-discovery/measurements"
 import { publicLanguages } from "./social-language"
 import type { PublicLanguages } from "../../blueprints/social/strategy/language"
@@ -1222,12 +1223,13 @@ function readCatalog(page: CrawledWebsitePage, rootOrigin: string) {
   const rows: AssortmentLabel[] = []
   const links = new Set<string>()
   const clean = (s: unknown) => typeof s === "string" ? s.replace(/\s+/gu, " ").trim() : ""
-  const add = (kind: NonNullable<AssortmentLabel["kind"]>, value: unknown, group?: unknown, code?: unknown, measurements?: Measurement[]) => {
+  const add = (kind: NonNullable<AssortmentLabel["kind"]>, value: unknown, group?: unknown, code?: unknown, measurements?: Measurement[], declarations?: DeclaredSpec[]) => {
     const name = clean(value)
     if (!name || name.length > 240 || GENERIC_OFFER_LABELS.has(name.toLocaleLowerCase("ka")) || CATALOG_NAV.test(name)) return
     const category = clean(group)
     const sku = typeof code === "number" ? String(code) : clean(code)
-    rows.push({ kind, name, ...(category && { category }), ...(sku && { sku }), ...(measurements?.length && { measurements }) })
+    rows.push({ kind, name, ...(category && { category }), ...(sku && { sku }), ...(measurements?.length && { measurements }),
+      ...(kind === "product" && sku && sku.length <= 100 && declarations?.length && { declarations }) })
   }
   const visit = (node: unknown, depth = 0, group = ""): void => {
     if (depth > 12) return
@@ -1264,13 +1266,53 @@ function readCatalog(page: CrawledWebsitePage, rootOrigin: string) {
   // Price and physical data remain independent, including on unpriced works.
   const measures = (box: ReturnType<CheerioAPI>) => box.find('p,.dimensions,[itemprop="size"],[itemprop="weight"],[data-measurement]')
     .toArray().slice(0, 24).map(node => readMeasurement($(node).text())).filter((m): m is Measurement => !!m)
+  // Read declarations from one labelled card before corpus de-duplication.
+  // Never borrow a sibling's measurements, variant, price or stock status.
+  const cardFields = (card: ReturnType<CheerioAPI>) => {
+    const codes = new Set<string>()
+    const collect = (value: unknown) => { const id = clean(value); if (id) codes.add(id) }
+    collect(card.attr("data-sku"))
+    card.find('[itemprop="sku"],.sku,[data-sku]').each((_i, el) => {
+      const node = $(el)
+      collect(node.attr("data-sku"))
+      if (node.is('[itemprop="sku"],.sku')) {
+        collect(node.attr("content"))
+        collect(node.text())
+      }
+    })
+    const declarations: DeclaredSpec[] = []
+    if (card.find('article,[itemtype$="/ProductGroup"],.variations,.variations_form').length) return {}
+    let ambiguous = false
+    const lines = card.find("p,li,tr,dd,.description,.product-description,[itemprop=description]").toArray()
+    if (lines.length > 120) return {}
+    for (const el of lines) {
+      const node = $(el)
+      if (node.find("p,li,tr,dd,del,s,ins,button,input").length) continue
+      const cells = node.children("td,th")
+      if (node.is("tr") && cells.length !== 2) continue
+      const text = cells.length === 2 ? cells.first().text()+" "+cells.last().text()
+        : node.is("dd") ? node.prev("dt").text()+" "+node.text() : node.clone().find("br").replaceWith("\n").end().text()
+      for (const raw of text.split(/\r?\n/u)) {
+        const id = /^(?:(?:product )?(?:id|sku|code)|(?:პროდუქტის )?(?:კოდი|id|sku))(?: *[:#] *| +)(.+)$/iu
+          .exec(clean(raw).replace(/^[*•-] +/u,""))
+        if (id) { collect(id[1]); continue }
+        const spec = readDeclaredSpec(raw)
+        if (spec) declarations.push(spec)
+        if (declarations.length > 16) ambiguous = true
+      }
+    }
+    if (codes.size !== 1 || ambiguous) return {}
+    return { sku: [...codes][0], declarations }
+  }
   $("article").each((_i, el) => {
     const box = $(el)
     if (box.closest(cardSelector).length || box.find(cardSelector + ", article").length) return
     const title = box.find("h2,h3,h4")
     if (title.length !== 1) return
     const observations = measures(box)
-    if (observations.length) add("product", title.find("a").first().text() || title.text(), group, box.attr("data-sku"), observations)
+    const data = cardFields(box)
+    if (observations.length || data.declarations?.length)
+      add("product", title.find("a").first().text() || title.text(), group, box.attr("data-sku") || data.sku, observations, data.declarations)
   })
   $(cardSelector).each((_i, el) => {
     const card = $(el)
@@ -1278,10 +1320,12 @@ function readCatalog(page: CrawledWebsitePage, rootOrigin: string) {
     const title = card.find('[itemprop="name"], .product-title, .product-name, .woocommerce-loop-product__title, h2, h3, h4').first()
     const name = card.attr("data-product-name") || title.attr("content") || title.text()
     const category = card.attr("data-category-name") || clean(card.find('[itemprop="category"], .product-category').first().text()) || group
-    const sku = card.attr("data-sku") || card.find('[itemprop="sku"]').first().attr("content")
     const single = !card.find(cardSelector).length
+    const sku = card.attr("data-sku") || card.find('[itemprop="sku"]').first().attr("content")
+    const service = card.is('.service-card, [itemtype$="/Service"]')
+    const fields = single && !service && card.find("h2,h3,h4").length <= 1 ? cardFields(card) : {}
     if (single) prices.card(card, name, sku)
-    add(card.is('.service-card, [itemtype$="/Service"]') ? "service" : "product", name, category, sku, single ? measures(card) : undefined)
+    add(service ? "service" : "product", name, category, sku || fields.sku, single ? measures(card) : undefined, fields.declarations)
   })
   $("a[href]").each((_i, element) => {
     const anchor = $(element)

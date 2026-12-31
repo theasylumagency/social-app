@@ -1,6 +1,6 @@
 "use client"
 
-import { ExperienceCases } from "./brand-experience"
+import { DecisionGuides, ExperienceCases } from "./brand-experience"
 import Link from "next/link"
 import { useEffect, useState } from "react"
 import type { DiscoveryPayload, SourceCitation } from "../blueprints/social/brand-discovery/model"
@@ -77,6 +77,7 @@ export function BrandDossierView({ payload: p, busy = false, onFeedback, onConfi
     <section id="bd-business" className="bd-section">
       <div className="bd-section-heading"><span className="bd-section-number">01</span><div><p className="bd-eyebrow">საქმიანობა და განსხვავება</p><h2>რას ვხედავთ ზედაპირის მიღმა</h2></div></div>
       <div className="bd-business-grid"><article><h3>როგორ ქმნით ღირებულებას</h3><p>{u.businessModel}</p></article><article><h3>რა ადგილს იკავებთ</h3><p>{u.positioning}</p></article><article><h3>რატომ არის ეს საჭირო</h3><p>{u.valueProposition}</p></article></div>
+      <DecisionGuides rows={u.decisionGuides} citation={row => <Citation citation={row} payload={p} />} />
       <ExperienceCases rows={u.experience} citation={row => <Citation citation={row} payload={p} />} />
       <div className="bd-subheading"><h3>შეთავაზების სტრუქტურა</h3><span>{u.offers.length} მიმართულება</span></div>
       <div className="bd-offers">{u.offers.map((offer, i) => <article key={offer.name}><span className="bd-offer-index">{String(i + 1).padStart(2, "0")}</span><h4>{offer.name}</h4><p>{offer.description}</p><Citation citation={offer} payload={p} /></article>)}</div>

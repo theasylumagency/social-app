@@ -46,7 +46,7 @@ test("the materials analyst receives bounded coverage in a single reading and re
       return result as T
     },
   })
-  assert.deepEqual(calls.map(c => c.version), ["business-understanding-v8"])
+  assert.deepEqual(calls.map(c => c.version), ["business-understanding-v9"])
   const input = calls[0]!.input as { catalogGuide: {coverage: string}; observedCatalogCategories: string[] }
   assert.equal(input.catalogGuide.coverage, "partial")
   assert.equal(input.observedCatalogCategories.length, 12)
@@ -209,6 +209,7 @@ test("legacy notes-only dossiers keep scoped observations separate from hypothes
   assert.equal((calls[0]!.input as {websiteCoverage: string}).websiteCoverage, "not_supplied")
   const u = payload.understanding!
   delete u.catalogOperations
+  delete u.decisionGuides
   delete u.experience
   delete u.proposedVoice
   assert.deepEqual(validateUnderstanding(u, payload.sources), [])
@@ -218,6 +219,7 @@ test("legacy notes-only dossiers keep scoped observations separate from hypothes
   assert.equal(knowledge.use, "internal_guidance_only")
   assert.equal(knowledge.catalog.coverage, "not_observed")
   assert.deepEqual(knowledge.catalog.operations, [])
+  assert.deepEqual(knowledge.decisionGuides, [])
   assert.deepEqual(knowledge.experience, [])
   assert.equal(knowledge.observations[0]!.origin, "owner_statement")
   assert.equal(knowledge.buyerHypotheses.length, 1)

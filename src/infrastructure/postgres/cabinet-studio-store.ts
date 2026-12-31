@@ -238,12 +238,16 @@ function present(state: State): StudioSnapshot {
   const review=strategy?.payload.council?.clarification
   const note=review?.notes.at(-1)
   const earlier=strategy?.payload.previousProposal
-  const experience=study?.payload.understanding?.experience?.length && ["ready","confirmed"].includes(study.status)
-    ? compileBrandKnowledge(study.payload)?.experience.map(({person,situation,before,during,after,alternative})=>
-        ({person,situation,before,during,after,alternative})) : undefined
+  const knowledge=study?.payload.understanding && ["ready","confirmed"].includes(study.status)
+    ? compileBrandKnowledge(study.payload) : undefined
+  const experience=knowledge?.experience.map(({person,situation,before,during,after,alternative})=>
+    ({person,situation,before,during,after,alternative}))
+  const decisionGuides=knowledge?.decisionGuides.map(({category,decision,criteria,verify,limits})=>
+    ({category,decision,criteria,verify,limits}))
   return { week, token, ...previous, ...(state.editor?{editor:state.editor}:{}),channelStudy:state.channelStudy, ...(state.archive.length?{archive:state.archive}:{}), ...(canUndo?{undo:canUndo}:{}),
     ...(state.previous?{previousOrder:state.previous}:{}),...(state.canReplan?{canReplan:true as const}:{}),
     study: study && { id:study.id, revision:study.revision, status:study.status,
+      ...(decisionGuides?.length ? {decisionGuides} : {}),
       ...(experience?.length ? {experience} : {}),
       ...(state.stage ? {stage:state.stage}:{}),
       ...(state.tracking ? {progress:{...state.tracking,...(preview?{preview}:{}),

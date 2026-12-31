@@ -1,6 +1,6 @@
 "use client"
 
-import { BrandMemoryGoal, ExperienceCases } from "../brand-experience"
+import { BrandMemoryGoal, DecisionGuides, ExperienceCases } from "../brand-experience"
 import { IntakeView, NetworkReview, Outcome, ProgressView, StudioResult, type StudioContext } from "./studio-path"
 import { orderStep } from "./weekly-order"
 import { WeeklyPrevious } from "./weekly-previous"
@@ -118,6 +118,7 @@ function Material({ view, step }: { view: StudioSnapshot; step: Step }) {
   const { study, strategy, plan, posts } = view
   if (step === "study" && study) return <>
     {study.status!=="failed"&&(study.presentation ? <Presentation document={study.presentation}/> : study.summary && <p>{study.summary}</p>)}
+    <DecisionGuides rows={study.decisionGuides} />
     <ExperienceCases rows={study.experience} />
     {study.ownerResponses?.map((r,i)=><div className="rs-answer" key={i}><strong>{r.question}</strong><p>{r.answer}</p></div>)}
   </>

@@ -123,7 +123,7 @@ test("the independent strategist remains blind while the director can refine or 
   for (const choice of [refined, null]) {
     const f = fixture(weeklyGoal, false, [], memory, choice)
     const proposal = await f.run()
-    assert.equal(f.runs[0]?.promptVersion,"brand-choice-v2")
+    assert.equal(f.runs[0]?.promptVersion,"brand-choice-v3")
     assert.deepEqual(JSON.parse(f.calls[0]!.input).brand.proposedVoice,trial)
     assert.match(f.calls[0]!.instructions,/proposedVoice is a trial/)
     assert.match(f.calls[0]!.instructions,/Likes and reach do not establish emotion/)
@@ -147,6 +147,22 @@ test("no invented target, private note, or duplicate counter-signal gets accepte
     assert.ok(!JSON.stringify(f.runs).includes(statement))
     if (suggested === leaked) assert.equal(f.saves(),0)
   }
+})
+
+test("professional guidance reaches both strategists as scoped reasoning, independently of the trial voice", () => {
+  const guide = {use:"decision_support_only", category:"შეკეთება", decision:"რა ჩანს ფოტოზე?",
+    criteria:"გარეგნული დაზიანება და შიდა ცვეთა სხვადასხვა შემოწმებას საჭიროებს.",
+    verify:"რომელი ნაწილი უნდა ნახოს ხელოსანმა ადგილზე?", limits:"ფოტოთი სამუშაოს ვადა არ დგინდება.",
+    sourceOrdinal:1, observedOn:"2026-09-07"}
+  const knowledge = {decisionGuides:[guide]}
+  const input = {brandKnowledge:knowledge,brand:{proposedVoice:trial}}
+  const call = brandStrategistCall(input)
+  assert.deepEqual(call.input,input)
+  assert.deepEqual(independentFacts(input),{brandKnowledge:knowledge,brand:{}})
+  assert.match(call.prompt,/decisionGuides/)
+  assert.match(call.prompt,/condition could change the answer/)
+  assert.match(call.prompt,/reason for a price difference/)
+  assert.deepEqual(call.schema,brandStrategistCall({}).schema)
 })
 
 test("new choices are explicit, bounded and cannot grant approval", () => {
@@ -179,6 +195,8 @@ test("a paid single call handles experience while old dossiers and the short stu
     alternative:null,sourceKey:"s",exactExcerpt:"შეფასება ფოტოს მიხედვით."}]
   const study = strategyCall({},[],undefined,true,payload,"")
   const paid = strategyCall({},[],undefined,false,payload,"")
+  assert.match(paid.prompt,/decisionGuides/)
+  assert.match(paid.prompt,/missing checks in proofNeeds/)
   assert.deepEqual([old.version,study.version,paid.version],["social-strategy-v6","study-strategy-v3","social-strategy-v7"])
   const proposal = strategyProposal()
   for (const call of [old,study]) {

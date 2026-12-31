@@ -5,11 +5,11 @@ import type { MemberId } from "./directory"
 const assignments: readonly [step: string, member: MemberId, ...versions: string[]][] = [
   ["shared_assistant", "assistant", "shared-assistant-v1"],
   ["material_review", "materials", "material-review-v2"],
-  ["understanding", "materials", "business-understanding-v7", "business-understanding-v8"],
+  ["understanding", "materials", "business-understanding-v7", "business-understanding-v8", "business-understanding-v9"],
   ["understanding", "business", "business-understanding-v6"],
   ["market_review", "market", "paid-markets-v1"],
   ["buyer_decision", "buyer", "buyer-decision-v1", "buyer-coverage-v3"],
-  ["brand_strategist", "brand", "brand-choice-v1", "brand-choice-v2"],
+  ["brand_strategist", "brand", "brand-choice-v1", "brand-choice-v2", "brand-choice-v3"],
   ["idea_shortlist", "brand", "idea-shortlist-v2", "idea-shortlist-f1-v1"],
   ["independent_strategist", "independent", "independent-choice-v1"],
   ["growth_strategist", "growth", "growth-choice-v2"],

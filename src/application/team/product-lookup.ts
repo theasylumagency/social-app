@@ -1,3 +1,5 @@
+import { readDeclaredSpec, type DeclaredSpec } from "../../blueprints/social/brand-discovery/declared-spec"
+import { sourceNeedsReview, type SourceRefresh } from "../weekly-planning/source-refresh"
 import { loadBuffer, type CheerioAPI } from "cheerio"
 import type { DiscoveryPayload } from "../../blueprints/social/brand-discovery/model"
 import { isIsoDate, isIsoDateTime } from "../../core/domain/primitives"
@@ -133,9 +135,7 @@ export async function observeProduct(payload: DiscoveryPayload, query: string, d
   return result
 }
 
-type Specification = { section: "description" | "table"; property: "runtime" | "dimensions"; label: string; value: string }
-const duration = /^(?:(?:ერთი |ერთხელ )?(?:სრული )?დატენვით |აკუმულატორის |ბატარეის )?(?:მუშაობის (?:დრო|ხანგრძლივობა)(?: სრული დატენვით)?|მუშაობს|run ?time|operating time|battery (?:life|duration))\s*[:–—-]?\s*(\d{1,3}(?:[.,]\d{1,2})?(?:\s*[-–—]\s*\d{1,3}(?:[.,]\d{1,2})?)?\s*(?:საათი|საათს|საათამდე|საათის განმავლობაში|სთ|hours?|hrs?))$/iu
-const dimensions = /^(?:ზომა|ზომები|გაბარიტები|dimensions|size)\s*[:–—-]?\s*((?:\d{1,5}(?:[.,]\d{1,2})?\s*[x×*]\s*){1,2}\d{1,5}(?:[.,]\d{1,2})?\s*(?:მმ|სმ|მ|mm|cm|m))$/iu
+type Specification = DeclaredSpec & { section: "description" | "table" }
 
 /** Declared specifications only. Reject a second product on the page and
  * preserve contradictory table and description entries independently. */
@@ -147,13 +147,11 @@ function specifications(html: Buffer, sku: string) {
     for (const line of text.split(/[\n;]|[.]\s+/u, 24)) {
       const clean = line.replace(/\s+/gu, " ").trim().replace(/\.$/u, "")
       if (clean.length > 160) continue
-      const id = /^(?:sku|(?:პროდუქტის )?კოდი)\s*:?\s+(.+)$/iu.exec(clean)
+      const id = /^(?:(?:product )?(?:id|sku|code)|(?:პროდუქტის )?(?:კოდი|id|sku))(?: *[:#] *| +)(.+)$/iu
+        .exec(clean.replace(/^[*•-] +/u, ""))
       if (id) codes.add(code(id[1]))
-      const runtime = duration.exec(clean)?.[1]
-      const value = runtime ?? dimensions.exec(clean)?.[1]
-      if (!value) continue
-      const label = clean.slice(0, -value.length).replace(/[\s:–—-]+$/u, "")
-      observations.set(section + label + value, { section, property: runtime ? "runtime" : "dimensions", label, value })
+      const spec = readDeclaredSpec(clean)
+      if (spec) observations.set(JSON.stringify([section, spec]), { section, ...spec })
     }
   }
   let products = 0, group = false
@@ -172,7 +170,11 @@ function specifications(html: Buffer, sku: string) {
   const ids = '[data-sku],[itemprop="sku"],.sku'
   root.find(ids).addBack(ids).each((_i, node) => {
     const entry = $(node)
-    codes.add(code(entry.attr("data-sku") ?? entry.attr("content") ?? entry.text()))
+    if (entry.attr("data-sku") !== undefined) codes.add(code(entry.attr("data-sku")))
+    if (entry.is('[itemprop="sku"],.sku')) {
+      if (entry.attr("content") !== undefined) codes.add(code(entry.attr("content")))
+      if (entry.text().trim()) codes.add(code(entry.text()))
+    }
   })
   root.find("br").replaceWith("\n")
   root.find('p, li, .description, .product-description, [itemprop="description"]').slice(0, 80).each((_i, node) => {
@@ -182,10 +184,38 @@ function specifications(html: Buffer, sku: string) {
     const cells = $(row).children("th,td")
     if (cells.length === 2) add("table", cells.first().text() + " " + cells.last().text())
   })
-  return codes.size === 1 && codes.has(sku) && observations.size <= 8 ? [...observations.values()] : []
+  return codes.size === 1 && codes.has(sku) && observations.size <= 16 ? [...observations.values()] : []
 }
 
-export async function compareProducts(payload: DiscoveryPayload, skuList: string[], deps: Dependencies = {}) {
+// An archived declaration is neither a live observation nor an approved
+// public fact. Keep the original date. Never fall back to stale page text.
+function archivedSources(p: DiscoveryPayload, sku: string, refresh?: SourceRefresh) {
+  const map = p.assortment
+  if (!map?.capturedAt || !isIsoDateTime(map.capturedAt)) return []
+  const rows = map.rows.filter(r => r.kind === "product" && code(r.sku) === sku)
+  if (rows.length !== 1 || !rows[0]?.declarations?.length) return []
+  const row = rows[0]
+  if (row.sources.length > 3 || row.declarations!.length > 48) return []
+  const capturedAt = map.capturedAt
+  const result = []
+  for (const [index, url] of row.sources.entries()) {
+    const declared = row.declarations!.filter(d => d.sourceIndex === index)
+    if (!declared.length) continue
+    if (declared.length > 16 || catalogPage(p.input.website, url) !== url || sourceNeedsReview(refresh, url)) return []
+    const observations: DeclaredSpec[] = []
+    for (const entry of declared) {
+      // Re-parse persisted fields and project a closed vocabulary only.
+      const spec = readDeclaredSpec([entry.label, entry.value, entry.condition].filter(Boolean).join(" "))
+      if (!spec || spec.property !== entry.property || spec.value !== entry.value || spec.label !== entry.label ||
+        spec.condition !== entry.condition) return []
+      observations.push(spec)
+    }
+    result.push({url, capturedAt, observations})
+  }
+  return result
+}
+
+export async function compareProducts(payload: DiscoveryPayload, skuList: string[], deps: Dependencies = {}, refresh?: SourceRefresh) {
   const checkedAt = new Date().toISOString()
   const codes = [...new Set(skuList.map(code))]
   if (!codes.length || codes.length > 2 || codes.some(sku => !validCode.test(sku))) return { checkedAt, items: [] }
@@ -205,7 +235,10 @@ export async function compareProducts(payload: DiscoveryPayload, skuList: string
       const observations = specifications(html, sku)
       return observations.length ? [{ url, checkedAt, observations }] : []
     })
-    return { sku, status: sources.length ? "observed" : "unknown", sources }
+    const archive = archivedSources(payload, sku, refresh)
+    return { sku, status: sources.length ? "observed" : archive.length ? "captured_only" : "unknown", sources,
+      ...(archive.length ? { archive } : {}) }
+
   })
   return { checkedAt, items }
 }

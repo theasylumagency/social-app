@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import type { ExperienceExcerpt } from "../lib/brand/studio-model"
+import type { GuideExcerpt, ExperienceExcerpt } from "../lib/brand/studio-model"
 import type { BrandMemory } from "../blueprints/social/strategy/model"
 
 const stages = [["before", "მანამდე"], ["during", "ამ დროს"], ["after", "შემდეგ"]] as const
@@ -56,4 +56,28 @@ export function BrandMemoryGoal({ choice, workspace = false }: {
       </div>
     </details>
   </section>
+}
+
+
+export function DecisionGuides<Row extends GuideExcerpt>({ rows, citation }: {
+  rows: readonly Row[] | undefined
+  citation?: (row: Row) => ReactNode
+}) {
+  if (!rows?.length) return null
+  return <details className={citation ? "bd-detail" : undefined}>
+    <summary className={citation ? undefined : "rs-row"}>რა ეხმარება ადამიანს არჩევანის გაკეთებაში?{citation && <span aria-hidden="true">+</span>}</summary>
+    <div className={citation ? "bd-audiences" : "rs-material"}>
+      {rows.map((row,i) => <article key={i} className={citation ? "bd-audience" : undefined}>
+        <h3>{row.category}</h3>
+        <p className={citation ? "bd-audience-situation" : undefined}>{row.decision}</p>
+        <strong>რა განსაზღვრავს არჩევანს</strong>
+        <p>{row.criteria}</p>
+        {citation?.(row)}
+        <strong>რა უნდა გადავამოწმოთ</strong>
+        <p>{row.verify}</p>
+        <strong>რას ვერ ვასკვნით ამ წყაროდან</strong>
+        <p>{row.limits}</p>
+      </article>)}
+    </div>
+  </details>
 }

@@ -1,7 +1,9 @@
+import type { DeclaredSpec } from "./declared-spec"
 import type { Measurement } from "./measurements"
 
 /** A public listing is an observation. Neither a stock count nor a claim about demand is inferred. */
 export type AssortmentLabel = {
+  readonly declarations?: readonly DeclaredSpec[]
   readonly measurements?: readonly Measurement[]
   readonly name: string
   readonly category?: string
@@ -9,9 +11,10 @@ export type AssortmentLabel = {
   readonly kind?: "category" | "product" | "service"
 }
 type CatalogPage = { readonly url: string; readonly assortment?: readonly AssortmentLabel[] }
-type CatalogRow = Omit<AssortmentLabel, "measurements"> & {
+type CatalogRow = Omit<AssortmentLabel, "measurements" | "declarations"> & {
   kind: NonNullable<AssortmentLabel["kind"]>
   sources: string[]
+  declarations?: (DeclaredSpec & { sourceIndex: number })[]
   measurements?: (Measurement & { sourceIndex: number })[]
 }
 export type AssortmentMap = {
@@ -60,6 +63,17 @@ export function buildAssortment(pages: readonly CatalogPage[]): AssortmentMap {
         for (const { property, value } of item.measurements) {
           if (!row.measurements.some(m => m.sourceIndex === sourceIndex && m.property === property && m.value === value))
             row.measurements.push({ sourceIndex, property, value })
+        }
+      }
+      // A declaration belongs to one source, one SKU and one product card.
+      // Keep different readings so the assistant can report disagreement.
+      if (kind === "product" && sku && item.declarations?.length) {
+        const sourceIndex = row.sources.indexOf(url.href)
+        row.declarations ??= []
+        for (const { property, label, value, condition } of item.declarations) {
+          if (row.declarations.some(d => d.sourceIndex === sourceIndex && d.property === property &&
+              d.label === label && d.value === value && d.condition === condition)) continue
+          row.declarations.push({ sourceIndex, property, label, value, ...(condition ? { condition } : {}) })
         }
       }
       rows.set(identity, row)

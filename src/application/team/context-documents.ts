@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import { catalogDependentText, catalogGuide, compileBrandKnowledge } from "../../blueprints/social/brand-discovery/knowledge"
-import { planningDiscoveryPayload, type ExperienceHypothesis, type BrandDossier, type DiscoveryPayload } from "../../blueprints/social/brand-discovery/model"
+import { planningDiscoveryPayload, decisionGuideText, type ExperienceHypothesis, type BrandDossier, type DiscoveryPayload } from "../../blueprints/social/brand-discovery/model"
 import { approvedRecall, comparable, copiedRemarks, privateBrandText, prose, sensitive } from "../../blueprints/social/shared-reference"
 import { NETWORKS, type ChannelStudy, type Network } from "../../blueprints/social/strategy/channel-study"
 import type { SocialStrategy, SocialStrategyProposal } from "../../blueprints/social/strategy/model"
@@ -64,6 +64,7 @@ function brandProjection(p: DiscoveryPayload, copied: string[]) {
     ...p,
     understanding: {
       ...u,
+      decisionGuides: (u.decisionGuides ?? []).filter(row => decisionGuideText(row).every(keep)),
       experience: (u.experience ?? []).filter(row => experienceText(row).every(keep)),
       offers: u.offers.filter(o => keep(o.name)),
       distinctiveSignals: u.distinctiveSignals.filter(s => keep(s.statement)),
@@ -134,6 +135,7 @@ export function contextParts({ basis, strategy, channels, active, weekly }: Cont
     ...u.constraints, ...u.voice.traits, ...u.voice.principles, ...(u.voice.behaviors ?? []).map(b => b.instruction),
     ...p.hypotheses.flatMap(h => [h.buyingSituation, ...h.assumptions]),
     ...u.openQuestions.flatMap(q => [q.question, q.whyItMatters]),
+    ...(u.decisionGuides ?? []).flatMap(decisionGuideText),
     ...(u.experience ?? []).flatMap(experienceText), ...catalog.categories, ...(u.catalogOperations ?? []).map(s => s.statement),
   ])
   const parts = [part("brand", [basis.sessionId, basis.revision, basis.confirmedAt], {

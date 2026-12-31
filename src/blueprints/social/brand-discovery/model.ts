@@ -2,7 +2,7 @@ import type { BuyerResearch, PriceRecord } from "./commercial"
 import type { AudienceHypothesis, AudienceLandscape, AudienceCommunicationProfile, CommunicationEnvelope, FounderAudienceStance, FounderProvidedAudience } from "../audience"
 import type { AssortmentMap } from "./assortment"
 import type { VoiceBehavior } from "../brand-voice"
-import { comparable, copiedRemarks, normalizeExcerpt } from "./validation"
+import { comparable, copiedRemarks, normalizeExcerpt, sensitive } from "./validation"
 import { publicSourceUrl } from "./public-source-url"
 
 export type DiscoverySource = {
@@ -11,6 +11,8 @@ export type DiscoverySource = {
   styleReferences?: string[]
   /** Situation citations only. Never add them to the public claims ledger. */
   experienceReferences?: string[]
+  /** The source anchors a choice, not a public technical claim. */
+  decisionReferences?: string[]
 }
 export type SourceCitation = { sourceKey: string; exactExcerpt: string }
 export type GroundedSignal = SourceCitation & { statement: string }
@@ -21,6 +23,16 @@ export type ExperienceHypothesis = SourceCitation & {
   person: string; situation: string
   before: string | null; during: string | null; after: string | null; alternative: string | null
 }
+/** A repeatable way to examine a choice. The cited passage anchors the
+ * reasoning, while individual offers still require their own lookup. */
+export type DecisionGuide = SourceCitation & {
+  use?: "decision_support_only"
+  category: string; decision: string; criteria: string; verify: string; limits: string
+}
+
+export function decisionGuideText(row: DecisionGuide) {
+  return [row.category, row.decision, row.criteria, row.verify, row.limits]
+}
 export type BrandUnderstanding = {
   name: string
   summary: string
@@ -30,6 +42,8 @@ export type BrandUnderstanding = {
   offers: (SourceCitation & { name: string; description: string })[]
   /** Optional for dossiers captured before business-understanding-v7. */
   catalogOperations?: GroundedSignal[]
+  /** Absent before business-understanding-v9. */
+  decisionGuides?: DecisionGuide[]
   distinctiveSignals: GroundedSignal[]
   audienceSignals: GroundedSignal[]
   /** These fields are absent in dossiers predating business-understanding-v8. */
@@ -39,10 +53,11 @@ export type BrandUnderstanding = {
   constraints: string[]
   openQuestions: { question: string; whyItMatters: string }[]
 }
-/** For tasks that need the business description without an experimental voice or possible reactions. */
+/** For tasks that need the business description without derived advice, experimental voice or possible reactions. */
 export function observedUnderstanding(value: BrandUnderstanding | null) {
   if (!value) return null
-  const { experience, proposedVoice, ...observed } = value
+  const { decisionGuides, experience, proposedVoice, ...observed } = value
+  void decisionGuides
   void experience
   void proposedVoice
   return observed
@@ -117,8 +132,11 @@ export function publicDiscoveryPayload(payload: DiscoveryPayload): DiscoveryPayl
   if (visible.understanding) {
     visible.understanding = { ...visible.understanding }
     delete visible.understanding.proposedVoice
+    const pages = publicBrandPages(payload)
     if (visible.understanding.experience)
-      visible.understanding.experience = verifiedExperiences(payload, publicBrandPages(payload))
+      visible.understanding.experience = verifiedExperiences(payload, pages)
+    if (visible.understanding.decisionGuides)
+      visible.understanding.decisionGuides = verifiedDecisionGuides(payload, pages)
   }
   return { ...visible, sources: payload.sources.map(({ key, url, title, capturedAt }) => ({ key, url, title, capturedAt, text: "" })) }
 }
@@ -138,25 +156,56 @@ export function publicBrandPages(payload: DiscoveryPayload) {
   return pages
 }
 
-/** Verify public anchors and remove copied private lines before the source text disappears. */
-export function verifiedExperiences(payload: DiscoveryPayload, pages: ReadonlySet<DiscoverySource>) {
-  const rows = payload.understanding?.experience
-  if (!rows?.length) return []
-  const privateLines = [
+function privateLines(payload: DiscoveryPayload, pages: ReadonlySet<DiscoverySource>) {
+  return [
     payload.input.notes, ...payload.sources.filter(s => !pages.has(s)).map(s => s.text),
     ...(payload.ownerResponses ?? []).map(r => r.answer), ...payload.feedback.stances.map(s => s.note),
     ...payload.feedback.founderAudiences.map(a => a.notes),
   ]
+}
+
+function verifiedAnchor(payload: DiscoveryPayload, pages: ReadonlySet<DiscoverySource>, row: SourceCitation,
+  references: "decisionReferences" | "experienceReferences") {
+  const source = payload.sources.find(s => s.key === row.sourceKey)
+  if (!source || !pages.has(source)) return false
+  const quote = normalizeExcerpt(row.exactExcerpt)
+  return quote.length >= 12 && quote.length <= 700 && (source.text
+    ? normalizeExcerpt(source.text).includes(quote)
+    : source[references]?.includes(quote) === true)
+}
+
+// Keep category names such as 3D printing, but omit prices, standalone
+// figures and attached measurement units from reusable decision guidance.
+const numericDetail = /\p{Sc}|(?:^|[^\p{L}\p{N}])\d+(?:[მკ]?ლ|ლიტრ\p{L}*|კგ|გ|მმ|სმ|მ|კვტ|ვტ|სთ|წთ|ml|l|kg|g|mm|cm|m|kw|w|v|ah|gel|usd|eur|ლარ\p{L}*)?(?![\p{L}\p{N}])/iu
+
+/** A guide is indivisible. Dropping a qualifier could turn a conditional
+ * comparison into a promise. Never project copied notes or per-item values. */
+export function verifiedDecisionGuides(payload: DiscoveryPayload, pages: ReadonlySet<DiscoverySource>) {
+  const rows = payload.understanding?.decisionGuides
+  if (!rows?.length) return []
+  const copied = new Set(copiedRemarks(privateLines(payload, pages), rows.flatMap(decisionGuideText)))
+  return rows.flatMap(row => {
+    if (!verifiedAnchor(payload, pages, row, "decisionReferences")) return []
+    const quote = comparable(row.exactExcerpt)
+    if (decisionGuideText(row).some(value => {
+      const line = comparable(value)
+      return !line || line.includes(quote) || copied.has(line) || sensitive.test(line) || numericDetail.test(line)
+    })) return []
+    const { category, decision, criteria, verify, limits, sourceKey, exactExcerpt } = row
+    return [{ use: "decision_support_only" as const, category, decision, criteria, verify, limits, sourceKey, exactExcerpt }]
+  }).slice(0, 3)
+}
+
+/** Verify public anchors and remove copied private lines before the source text disappears. */
+export function verifiedExperiences(payload: DiscoveryPayload, pages: ReadonlySet<DiscoverySource>) {
+  const rows = payload.understanding?.experience
+  if (!rows?.length) return []
   const fields = rows.flatMap(r => [r.person, r.situation, r.before, r.during, r.after, r.alternative])
     .filter((value): value is string => !!value)
-  const copied = new Set(copiedRemarks(privateLines, fields))
+  const copied = new Set(copiedRemarks(privateLines(payload, pages), fields))
   return rows.flatMap(row => {
-    const source = payload.sources.find(s => s.key === row.sourceKey)
-    if (!source || !pages.has(source)) return []
+    if (!verifiedAnchor(payload, pages, row, "experienceReferences")) return []
     const quote = normalizeExcerpt(row.exactExcerpt)
-    if (quote.length < 12 || quote.length > 700 || !(source.text
-      ? normalizeExcerpt(source.text).includes(quote)
-      : source.experienceReferences?.includes(quote))) return []
     const derived = (value: string | null) => {
       if (!value) return null
       const line = comparable(value)
@@ -182,12 +231,15 @@ export function planningDiscoveryPayload(payload: DiscoveryPayload): DiscoveryPa
     const citations = [...voice.examples, ...(voice.behaviors ?? [])]
     const pages = publicBrandPages(payload)
     const experience = snapshot.understanding?.experience ?? []
+    const guides = snapshot.understanding?.decisionGuides ?? []
     for (const [i, page] of payload.sources.entries()) {
       if (!pages.has(page)) continue
       const text = normalizeExcerpt(page.text)
       const quotes = (rows: SourceCitation[]) => rows.filter(c => c.sourceKey === page.key).map(c => normalizeExcerpt(c.exactExcerpt))
       const style = quotes(citations).filter(q => q.length >= 12 && q.length <= 700 && (text ? text.includes(q) : page.styleReferences?.includes(q)))
       const situations = quotes(experience)
+      const choices = quotes(guides)
+      if (choices.length) snapshot.sources[i]!.decisionReferences = [...new Set(choices)]
       if (style.length) snapshot.sources[i]!.styleReferences = [...new Set(style)]
       if (situations.length) snapshot.sources[i]!.experienceReferences = [...new Set(situations)]
     }

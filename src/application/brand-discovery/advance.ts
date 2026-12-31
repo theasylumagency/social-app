@@ -1,3 +1,4 @@
+import { indexCapturedSpecifications } from "../team/captured-specifications"
 import { canContinueWithoutSite } from "./source-notes"
 import { analyzeBuyerDecisions } from "./buyer-coverage"
 import { capturePrices, makeBuyerInput } from "../../blueprints/social/brand-discovery/commercial"
@@ -6,7 +7,7 @@ import { catalogDependentText, catalogGuide, compactCommercial, compileBrandKnow
 import { buildAssortment } from "../../blueprints/social/brand-discovery/assortment"
 import type { AudienceHypothesis, AudienceCommunicationProfile, CommunicationEnvelope } from "../../blueprints/social/audience"
 import { resolveAudienceLandscape } from "../../blueprints/social/audience-resolution"
-import type { BrandUnderstanding, DiscoverySession, DiscoveryPayload, DiscoverySource } from "../../blueprints/social/brand-discovery/model"
+import { decisionGuideText, publicBrandPages, verifiedDecisionGuides, type BrandUnderstanding, type DiscoverySession, type DiscoveryPayload, type DiscoverySource } from "../../blueprints/social/brand-discovery/model"
 import type { AudienceHypothesisModelOutput } from "../../blueprints/social/brand-discovery/audience-contract"
 import type { AudienceCommunicationProfileModelOutput } from "../../blueprints/social/brand-discovery/communication-profile-contract"
 import type { CommunicationEnvelopeModelOutput } from "../../blueprints/social/brand-discovery/communication-envelope-contract"
@@ -93,6 +94,7 @@ export async function advanceDiscovery(session: DiscoverySession, deps: Discover
           p.sourceWarnings.push("კატალოგის ყველა გვერდის წაკითხვა ვერ მოხერხდა. ასორტიმენტი მხოლოდ ხელმისაწვდომ ჩანაწერებს მოიცავს.")
         }
         p.sources = pages.filter(page => !page.catalogOnly).map((page, i) => ({ key: `s${i + 1}`, url: page.url, title: page.title ?? new URL(page.url).hostname, text: page.text, capturedAt: now }))
+        indexCapturedSpecifications(p)
       } catch {
         if (!canContinueWithoutSite(p.input.notes)) throw new Error("SOURCE_UNAVAILABLE")
         p.sourceWarnings.push("ვებსაიტი ვერ წავიკითხეთ. ანალიზი თქვენ მიერ მოწოდებულ ინფორმაციას ეყრდნობა.")
@@ -108,12 +110,13 @@ export async function advanceDiscovery(session: DiscoverySession, deps: Discover
     const { categories, ...guide } = catalogGuide(p)
     const websiteCoverage = !p.input.website ? "not_supplied" : p.sources.some(s => s.url) ? "observed_pages" :
       p.assortment?.rows.length ? "listings_only" : "unavailable"
-    const proposal = await deps.reason<BrandUnderstanding>({ step: "understanding", version: "business-understanding-v8", prompt: BUSINESS_UNDERSTANDING_PROMPT,
+    const pages = publicBrandPages(p)
+    const proposal = await deps.reason<BrandUnderstanding>({ step: "understanding", version: "business-understanding-v9", prompt: BUSINESS_UNDERSTANDING_PROMPT,
       input: {
         locale: "ka", contentLanguage: p.input.language, asOf: now.slice(0, 10), websiteCoverage, sources: p.sources,
         catalogGuide: guide, ...(categories.length ? { observedCatalogCategories: categories } : {}),
       }, schema: BUSINESS_UNDERSTANDING_SCHEMA,
-      validate: (value) => validateUnderstanding(anchorUnderstandingCitations(value as BrandUnderstanding, p.sources), p.sources) })
+      validate: (value) => validateUnderstanding(anchorUnderstandingCitations(value as BrandUnderstanding, p.sources), p.sources, pages) })
     p.understanding = anchorUnderstandingCitations(proposal, p.sources)
     const u = p.understanding
     // A source verifies the situation only. Neither a feeling nor a proposed
@@ -124,6 +127,9 @@ export async function advanceDiscovery(session: DiscoverySession, deps: Discover
     const specific = new Set(catalogDependentText(p))
     if (specific.size && u.catalogOperations)
       u.catalogOperations = u.catalogOperations.filter(row => !specific.has(normalizeExcerpt(row.statement)))
+    if (u.decisionGuides)
+      u.decisionGuides = verifiedDecisionGuides(p, pages).filter(row =>
+        decisionGuideText(row).every(value => !specific.has(normalizeExcerpt(value))))
     const signals = [
       ...u.offers.map((offer) => ({ statement: `${offer.name}: ${offer.description}`, sourceKey: offer.sourceKey, exactExcerpt: offer.exactExcerpt })),
       ...u.distinctiveSignals, ...u.audienceSignals,

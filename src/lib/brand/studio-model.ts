@@ -1,7 +1,7 @@
 import type { PostsBatch } from "../../blueprints/social/weekly-planning/posts"
 import type { ChannelReport, Network } from "../../blueprints/social/strategy/channel-study"
 import type { PresentationDocument } from "../../blueprints/social/brand-discovery/presentation"
-import type { ExperienceHypothesis } from "../../blueprints/social/brand-discovery/model"
+import type { DecisionGuide, ExperienceHypothesis } from "../../blueprints/social/brand-discovery/model"
 import type { BrandMemory } from "../../blueprints/social/strategy/model"
 
 type HeldDrafts = { items: {channel:string; reason:"neither" | "correction"}[]; canRetry:boolean }
@@ -23,6 +23,7 @@ export type StudioPreview = {
   question?: string
 }
 
+export type GuideExcerpt = Pick<DecisionGuide, "category" | "decision" | "criteria" | "verify" | "limits">
 export type ExperienceExcerpt = Pick<ExperienceHypothesis, "person" | "situation" | "before" | "during" | "after" | "alternative">
 
 export type StrategyExcerpt = {
@@ -45,6 +46,7 @@ export type StudioSnapshot = {
   archive?: {revision:number;document:import("../../blueprints/social/brand-discovery/presentation").PresentationDocument}[]
   channelStudy?: import("../../blueprints/social/strategy/channel-study").ChannelStudy | null
   study: null | {
+    decisionGuides?: GuideExcerpt[]
     experience?: ExperienceExcerpt[]
     presentation?:import("../../blueprints/social/brand-discovery/presentation").PresentationDocument
     ownerResponses?:{question:string;answer:string}[]

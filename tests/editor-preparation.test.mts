@@ -6,7 +6,8 @@ import { preparationView, recordPreparation } from "../src/application/weekly-pl
 import type { PlanningRun, PreparationItem } from "../src/blueprints/social/weekly-planning/model"
 import type { PostsBatch } from "../src/blueprints/social/weekly-planning/posts"
 import type { BrandModelCall } from "../src/infrastructure/models/brand-reasoning"
-import { DIRECTED_REVIEW_LIMITS, DIRECTED_WRITER_PROMPT, DIRECTED_SCHEDULE_PROMPT } from "../src/blueprints/social/weekly-planning/prompts/posts"
+import { DIRECTED_REVIEW_LIMITS, DIRECTED_WRITER_PROMPT, DIRECTED_SCHEDULE_PROMPT, POST_WRITER_PROMPT, POSTS_REVIEW_PROMPT } from "../src/blueprints/social/weekly-planning/prompts/posts"
+import { CHANNEL_DECISION, EDITOR_BRIEF } from "../src/blueprints/social/weekly-planning/editorial"
 import { IDEA_CHECKS } from "../src/blueprints/social/ideas/review"
 import { scheduleFixture, copyFixture } from "./weekly-posts-fixture"
 
@@ -66,6 +67,22 @@ test("brand tasks without a matching reviewed idea stay internal and answered ta
   assert.deepEqual(result.requests,[])
   assert.doesNotMatch(JSON.stringify(result),/INTERNAL/)
   assert.deepEqual(editorPreparation([],null,run),{requests:[],internalCount:0})
+})
+
+test("decision guidance can shape an idea but technical claims still need post-specific proof", () => {
+  for (const prompt of [EDITOR_BRIEF, CHANNEL_DECISION, POST_WRITER_PROMPT, DIRECTED_WRITER_PROMPT])
+    assert.match(prompt,/brandKnowledge\.decisionGuides/)
+  for (const prompt of [POST_WRITER_PROMPT, DIRECTED_WRITER_PROMPT]) {
+    assert.match(prompt,/ask_unda_assistant if available/)
+    assert.match(prompt,/exact SKUs or one product name or category/)
+    assert.match(prompt,/Without matching publicFacts or eligibleProof/)
+    assert.match(prompt,/ask a concrete question that assumes no answer/)
+    assert.match(prompt,/Leave technical detail out of unrelated posts/)
+  }
+  for (const prompt of [POSTS_REVIEW_PROMPT, DIRECTED_REVIEW_LIMITS]) {
+    assert.match(prompt,/exact variant, units, arithmetic, conditions and evidence date/)
+    assert.match(prompt,/assistant lookup cannot authorize a public claim/)
+  }
 })
 
 test("review avoids routine geometry and unrelated advice, while real product claims still need proof", async () => {

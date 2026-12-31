@@ -61,3 +61,19 @@ test("the proposal and approved strategy show intended recall and its reversal t
     assert.doesNotMatch(report, /private draft/)
   }
 })
+
+test("a decision guide displays the verification and limits together, never raw private material",()=>{
+  const p=discovery()
+  const html=()=>renderToStaticMarkup(createElement(BrandDossierView,{payload:publicDiscoveryPayload(p)}))
+  const title="რა ეხმარება ადამიანს არჩევანის გაკეთებაში?"
+  assert.ok(!html().includes(title))
+  const exactExcerpt="დეტალის კოდი მითითებულია ეტიკეტზე."
+  const row={sourceKey:"s1",exactExcerpt,category:"სათადარიგო ნაწილები",decision:"საჭიროა დაზიანებული ნაწილის შეცვლა.",
+    criteria:"სახელები შეიძლება ემთხვეოდეს. შეადარეთ კოდები.",verify:"რომელი კოდი აწერია ძველ დეტალს?",limits:"თავსებადობა დასაზუსტებელია."}
+  p.sources.push({key:"s1",title:"დეტალები",url:website,text:exactExcerpt,capturedAt:at})
+  p.understanding!.decisionGuides=[row]
+  const report=html()
+  for(const text of [title,exactExcerpt,row.category,row.decision,row.criteria,row.verify,row.limits])assert.ok(report.includes(text))
+  p.input.notes=row.limits
+  assert.ok(!html().includes(title))
+})

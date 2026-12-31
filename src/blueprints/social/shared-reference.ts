@@ -1,13 +1,12 @@
 import { isIsoDateTime } from "../../core/domain/primitives"
 import { publicBrandPages, type BrandDossier, type DiscoveryPayload } from "./brand-discovery/model"
-import { comparable, copiedRemarks, normalizeExcerpt } from "./brand-discovery/validation"
+import { comparable, copiedRemarks, normalizeExcerpt, sensitive } from "./brand-discovery/validation"
 import type { PlanningRun } from "./weekly-planning/model"
 import type { SocialStrategy } from "./strategy/model"
 import { brandMemoryIssues } from "./strategy/council"
 
-export const sensitive = /[<>@\p{Cc}\p{Cf}]|[a-z][a-z0-9+.-]*:\/\/|www\.|\b(?:mailto|tel|data):|bearer\s+\S+|(?:token|api[_-]?key|password|secret|session|signature|პაროლი)\s*[=:]|\bsk-[\w-]{12,}|(?:\d[\s().+-]*){9}/iu
 
-export { comparable, copiedRemarks }
+export { comparable, copiedRemarks, sensitive }
 
 export function prose(copied: string[]) {
   const privateText = new Set(copied)

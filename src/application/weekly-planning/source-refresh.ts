@@ -62,7 +62,9 @@ const priceKey = (p: PriceRecord) => JSON.stringify([p.name, p.sku, p.kind, p.cu
 function listingKey(row: AssortmentMap["rows"][number], index: number) {
   const measurements = (row.measurements ?? []).filter(m => m.sourceIndex === index)
     .map(m => JSON.stringify([m.property, m.value])).sort()
-  return JSON.stringify([row.kind, row.name, row.category, row.sku, measurements])
+  const declarations = (row.declarations ?? []).filter(d => d.sourceIndex === index)
+    .map(d => JSON.stringify([d.property, d.label, d.value, d.condition])).sort()
+  return JSON.stringify([row.kind, row.name, row.category, row.sku, measurements, declarations])
 }
 function differs(before: Set<string>, now: string[]) {
   const current = new Set(now)
