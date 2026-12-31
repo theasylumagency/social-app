@@ -1,0 +1,257 @@
+#!/bin/bash
+""":"
+exec sudo python3 -I -B "$0" "$@"
+":"""
+"""Vineyard isolated author. Check, run once, or restore previous temporary owner-only preview."""
+import fcntl
+import importlib.util
+import json
+import os
+from pathlib import Path
+import resource
+import shutil
+import socket
+import subprocess
+import sys
+
+
+def check(ok):
+    if not ok:
+        raise RuntimeError("precondition")
+
+
+def run(mode):
+    check(mode in ("c", "r", "d") and len(sys.argv) <= 2)
+    spec = importlib.util.spec_from_file_location("release", Path(__file__).resolve().with_name("u61.py"))
+    u = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(u)
+    head = u.r.git("rev-parse", "--verify", "HEAD").decode().strip()
+    check(head=="04629cf265f96f4c77792a4f3e34b25d0fea15ce")
+    u.manifest(head)
+    target = u.r.ROOT / head[:12]
+    save = u.r.BACKUPS / ("unda-u61-" + target.name)
+    check(u.r.working(u.r.WEB) == target)
+    u.check_stage(save, head, target, True)
+    u.seal(save, target, head)
+
+    # Run the sealed copy as the application user. No credentials in argv,
+    # console output, temporary files, or the privileged process environment.
+    env = u.r.environment()
+    keep = {"OPENAI_POST_WRITER_MODEL","OPENAI_POST_REVIEW_MODEL","OPENAI_EDITOR_SUMMARY_MODEL","UNDA_ACCESS_MODE", "DATABASE_URL", "BILLING_MODE", "OPENAI_POST_PLANNER_MODEL", "OPENAI_PLANNING_MODEL"}
+    check(env.get("OPENAI_API_KEY") and env.get("UNDA_ACCESS_MODE")=="closed-beta" and env.get("SOCIAL_STUDIO_ENABLED") != "false")
+    import pwd,stat
+    from time import time
+    from tempfile import mkstemp
+    account=pwd.getpwnam("unda")
+    folder=Path("/var/lib/unda-weekly-experiment")
+    if not folder.exists():
+        folder.mkdir(mode=0o700)
+        os.chown(folder,account.pw_uid,account.pw_gid)
+    check(folder.is_dir() and folder.resolve()==folder and folder.stat().st_uid in (account.pw_uid,0))
+    target_file=folder/"report.json"
+    old=folder/"vine-67-before.json"
+    report_file=folder/"vine-67-result.json"
+    def regular(p):
+        if not os.path.lexists(p):return False
+        st=p.lstat()
+        check(stat.S_ISREG(st.st_mode) and st.st_uid in (0,account.pw_uid) and st.st_size < 5000000)
+        return True
+    exists=regular(target_file)
+    if mode == "d":
+        check(regular(report_file) and exists and report_file.samefile(target_file))
+        if regular(old):os.replace(old,target_file)
+        else:target_file.unlink()
+        print("V67 PREVIEW_CLOSED")
+        return
+    check(not regular(old) and not regular(report_file))
+    if mode == "r":
+        if exists:
+            with os.fdopen(os.open(target_file,os.O_RDONLY|os.O_NOFOLLOW)) as f:
+                previous=json.load(f)
+            check(previous.get("until",0)<time()*1000)
+        keep.add("OPENAI_API_KEY")
+    config = {name: env[name] for name in keep if env.get(name)}
+    # Evaluate the exact reviewed tool in the running app's module environment.
+    node = shutil.which("node")
+    source = r'''// One dry-run commission. Access is read-only. No post edits, media queue, credits,
+// approval or publishing. A separate private experiment report is owner-gated.
+import {readFileSync,existsSync} from "node:fs"
+import {createHash} from "node:crypto"
+import {Pool} from "pg"
+import {studioProfile,withinStudio} from "./src/infrastructure/postgres/studio-access"
+import {readPlanningRun} from "./src/infrastructure/postgres/weekly-planning-store"
+import {readWeeklyPosts} from "./src/infrastructure/postgres/weekly-posts-store"
+import {advanceEditorial} from "./src/application/weekly-planning/editorial"
+import {CHANNEL_DECISION,VISUAL_OPTIONS} from "./src/blueprints/social/weekly-planning/editorial"
+import {privateNoteIssues} from "./src/blueprints/social/weekly-planning/validation"
+import {createBrandReasoner,type BrandModelCall,type BrandModelRun} from "./src/infrastructure/models/brand-reasoning"
+import {validateSchema} from "./src/blueprints/social/brand-discovery/validation"
+import {postStageModel} from "./src/infrastructure/models/runtime-policy"
+import {LONG_CONTEXT_TOKENS,usageCost} from "./src/application/admin-console/prices"
+const week='2026-12-28', mode=process.env.VINEYARD_MODE
+const stat:Record<string,number>={step:0}
+function check(ok:unknown):asserts ok{if(!ok)throw Error("stop")}
+const sha=(v:unknown)=>createHash("sha256").update(JSON.stringify(v)).digest("hex")
+const obj=(properties:Record<string,unknown>)=>({type:"object",properties,required:Object.keys(properties),additionalProperties:false})
+const str=(n=860,min=1)=>({type:"string",minLength:min,maxLength:n})
+const opt=(...v:string[])=>({type:"string",enum:v})
+const problems=(v:unknown)=>/@|https?:|(?:[0-9][\s()-]*){9}|\b(?:key|secret|password|token|credential|session|bearer)\b|[A-Za-z0-9_-]{38,}/iu.test(JSON.stringify(v))
+const out:Record<string,unknown>={}
+const usage:Array<Record<string,number|string|null|boolean>>=[]
+type Input={ideas:{ideaKey:string;title:string;concept:string;condition?:string|null;directorNote?:string|null}[];brief?:string;channel:string;formats:string[];requestedCount:number|null;[k:string]:unknown}
+const config=JSON.parse(readFileSync(0,"utf8"))
+async function main(){
+ check(mode==="c"||mode==="r")
+ for(const k of ["DATABASE_URL","BILLING_MODE","UNDA_ACCESS_MODE","OPENAI_API_KEY","OPENAI_POST_WRITER_MODEL","OPENAI_PLANNING_MODEL"]) if(typeof config[k]==='string')process.env[k]=config[k]
+ check(config.UNDA_ACCESS_MODE==="closed-beta" && config.DATABASE_URL && process.getuid?.()!==0)
+ const db=new Pool({connectionString:config.DATABASE_URL,max:2,connectionTimeoutMillis:9500,options:"-c statement_timeout=15000 -c default_transaction_read_only=on"})
+ try {
+ stat.step=1
+ const {rows}=await db.query(`SELECT r.id,r.owner_user_id AS owner,r.brand_id AS brand
+ FROM weekly_planning_runs r JOIN brand_profiles p ON p.brand_id=r.brand_id AND NOT p.archived
+ JOIN social_strategies s ON s.id::text=r.payload#>>'{socialStrategy,id}' AND s.status='approved' AND s.revision=4
+ AND s.owner_user_id=r.owner_user_id AND s.brand_id=r.brand_id
+ WHERE lower(p.website) IN ('https://rodo.ge/','https://rodo.ge','rodo.ge') AND r.week_start=$1::date AND r.version=3
+ AND r.status IN ('ready','approved') AND EXISTS(SELECT 1 FROM weekly_planning_events e
+ WHERE e.run_id=r.id AND e.kind='studio-order' AND e.payload->>'state'='done') LIMIT 2`,[week])
+ check(rows.length===1)
+ const {id,owner,brand}=rows[0]
+ await withinStudio(owner,brand,async()=>{
+ stat.step=2
+ check(await studioProfile(db,owner,brand))
+ const run=await readPlanningRun(db,owner,id)
+ const posts=await readWeeklyPosts(db,owner,id)
+ check(run && posts && run.brandId===brand && run.ownerId===owner && run.week===week && run.version===3 && posts.payload.studioReview)
+ const p=posts.payload
+ const post=p.outline?.posts[2]
+ check(post && post.dayOffset===6 && post.channels.length===1 && post.channels[0]?.channel==="facebook" && post.format==="carousel" && post.title.includes("მობრუნდები") && post.creativeDirectionKey)
+ const w=structuredClone(p.editorial)
+ const chosen=w?.selections?.[post.creativeDirectionKey]
+ check(w && w.ideas && chosen && w.first.facebook)
+ stat.step=3
+ const prev=await db.query(`SELECT input_hash FROM weekly_planning_model_runs WHERE run_id=$1 AND step='channel_facebook_first'
+ AND prompt_version='channel-author-v6' AND validation_errors='[]'::jsonb`, [id])
+ check(prev.rowCount)
+ delete w.first.facebook;delete w.assignment;w.replies={}
+ let base:Input|undefined
+ const stop={}
+ let match=false
+ for(const [a,b] of [[-1,-1],[1,1],[1,0],[0,0],[0,1]]){
+   const trial=structuredClone(run)
+   if(a!==-1 && trial.payload.production) Object.assign(trial.payload.production,{aiVideo:!!a,instagramVideoStory:!!b})
+   const got:BrandModelCall[]=[]
+   try{await advanceEditorial(trial,{...p,editorial:w},()=>async call=>{got.push(call);throw stop},async()=>[])}catch(err){if(err!==stop)throw err}
+   const call=got[0]
+   check(call?.step==="channel_facebook_first" && call.version==="channel-author-v6")
+   const raw=call.input as Input
+   check(!("original" in raw) && !("peer" in raw) && raw.channel==="facebook")
+   base??=raw
+   if(prev.rows.some(x=>x.input_hash===sha(raw))){match=true;base=raw;break}
+ }
+ check(base)
+ const seed=base.ideas.find(i=>chosen.ideaKey && i.ideaKey===chosen.ideaKey)
+ const core=seed??{title:post.title,concept:post.brief.job,takeaway:post.brief.takeaway}
+ stat.seed=Number(!!seed);stat.matched=Number(match);stat.ideas=base.ideas.length
+ const {ideas,formats,requestedCount,...background}=base
+ const authorInput={...background,idea:core,placementDate:"2027-01-03",formats:["image","carousel"],requestedCount:1}
+ const brandName=run.payload.basis.payload.understanding?.name??"RODO"
+ const brandPositioning=run.payload.basis.payload.understanding?.positioning??""
+ const notes=[run.payload.priority,run.payload.revisionNote,...(run.payload.editorInstructions??[])].filter((t):t is string=>!!t)
+ const audit=await db.query(`SELECT item->>'prompt' prompt,item->'overlay' AS overlay FROM weekly_planning_events e CROSS JOIN LATERAL jsonb_array_elements(e.payload->'items') AS item
+ WHERE e.run_id=$1 AND e.kind='studio-order' AND e.payload->>'state'='done' AND item->>'type'='image' AND item->'targets' @> '[{"postKey":"p3"}]'::jsonb ORDER BY (item#>>'{targets,0,slot}')::int`,[id])
+ check(audit.rows.length===3)
+ const baseline=audit.rows.map(r=>({prompt:r.prompt,overlay:r.overlay}))
+ const details={seed:core,brand:brandName,positioning:brandPositioning.slice(0,160),baseline,matched:match,source:seed?"director":"post",oldProducer:post.visual.producer}
+ stat.old=baseline.length
+ check(!problems([brandName,brandPositioning.slice(0,160),core]) && !privateNoteIssues(details,notes).length)
+ stat.step=4
+ if(mode==="c")return
+ check(config.OPENAI_API_KEY)
+ const model=postStageModel("writing")
+ const record=async(r:BrandModelRun)=>{
+  const u=r.usage as {input_tokens?:number;output_tokens?:number;input_tokens_details?:{cached_tokens?:number}}
+  const input=u?.input_tokens??0,output=u?.output_tokens??0,cached=u?.input_tokens_details?.cached_tokens??0
+  const usd=input||output?usageCost({model:r.model,day:week,long:input>LONG_CONTEXT_TOKENS,input,output,cached,cacheWrite:0,seconds:0}):null
+  usage.push({step:r.step,model:r.model,input,output,cached,usd,valid:!r.validationErrors.length})
+  stat.calls=usage.length
+ }
+ const call=async<T,>(step:string,prompt:string,input:unknown,schema:Record<string,unknown>,extra:(v:T)=>string[]=()=>[])=>{
+  const validate=(v:unknown)=>{
+   const errors=validateSchema(v,schema)
+   if(errors.length)return errors
+   if(problems(v))return ["Do not include links, contact details, credentials or internal identifiers."]
+   return [...privateNoteIssues(v,notes),...extra(v as T)]
+  }
+  const instance=createBrandReasoner(record,{model,reasoningEffort:"low",requestTimeoutMs:110000})
+  const response=await instance<T>({step,version:"rodo-commission-v1",prompt,input,schema,validate})
+  check(!validate(response).length)
+  return response
+ }
+ const [opening,,autonomy]=CHANNEL_DECISION.split("\n")
+ check(opening && autonomy && autonomy.includes("final creative say"))
+ const instructions=[opening,autonomy,VISUAL_OPTIONS,
+ "For this one Facebook feed idea, send your chosen visual colleague the actual still-image commission. Own your Facebook copy. Decide the image direction, specialist and format independently. For one image provide one frame with empty heading and body. For a carousel use two to six frames with the exact card words (nonempty body) that the platform will typeset separately. For either format, use the brief and each frame's request however you normally would when ordering work. The audience and intended use can be included as you see fit. Return only the commission including caption. The supplied date concerns the post, not a publishing authorization. No fabricated evidence, permissions or unsupported commitments."].join("\n")
+ type Job={producer:"illustrator"|"photographer"|"both";format:"image"|"carousel";aspect:"1:1"|"4:5";caption:string;brief:string;frames:Array<{request:string;heading:string;body:string}>}
+ const schema=obj({producer:opt("photographer","illustrator","both"),format:opt("image","carousel"),aspect:opt("1:1","4:5"),caption:str(2400),brief:str(1600),frames:{type:"array",minItems:1,maxItems:6,items:obj({request:str(940),heading:str(160,0),body:str(500,0)})}})
+ const order=await call<Job>("facebook_commission",instructions,authorInput,schema,j=>j.format==="image"?j.frames.length!==1||j.frames.some(f=>f.body||f.heading)?["One image requires exactly one frame without typeset text."]:[]:j.frames.length<2||j.frames.some(f=>!f.body.trim())?["A carousel requires two to six cards with nonempty bodies."]:[])
+ const locked=structuredClone(order)
+ stat.frames=order.frames.length
+ stat.step=5
+ const reason=await call<{direction:string;specialist:string;attention:string;response:string}>("facebook_followup",
+ "You are the Facebook author of the enclosed, already issued commission. For internal research provide a concise professional rationale for the chosen approach and choice of colleague, what the viewer should notice, and the response you would expect. Distinguish expectation from observed results. Do not rewrite the commission or give more directions to the artist. One or two sentences per answer.",
+ {context:authorInput,commission:locked},obj({direction:str(550),specialist:str(500),attention:str(450),response:str(450)}))
+ check(sha(locked)===sha(order))
+ stat.step=6
+ // The private preview carries no owner notes, run or account identifiers in its HTML.
+ const safeBaseline=problems(baseline)?baseline.map(b=>({prompt:b.prompt.slice(b.prompt.lastIndexOf('{"brand"')),overlay:b.overlay})):baseline
+ check(!problems(safeBaseline) && !privateNoteIssues(safeBaseline,notes).length)
+ const view={...details,baseline:safeBaseline,order:locked,reason,usage}
+ const escape=(s:string)=>s.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;")
+ const html='<!doctype html><html lang="ka"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>RODO · ვენახი · სამუშაო ჩანაწერი</title><style>body{margin:7vh auto;padding:0 18px;max-width:820px;background:#142634;color:#f4faf8;font:16px/1.75 system-ui}h2{color:#91dec0}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}details{border-top:1px solid #527376;padding:24px 0}summary{cursor:pointer}</style><h2>RODO · ვენახი</h2><h1>Facebook · ვიზუალური შეკვეთა</h1><p>'+escape(order.brief)+'</p><p>'+escape(order.caption)+'</p><details><summary>შეკვეთა, ავტორის განმარტება და შედარება</summary><pre>'+escape(JSON.stringify(view,null,2))+'</pre></details></html>'
+ out.capture={ownerId:owner,brandId:brand,runId:id,week,html,until:Date.now()+4*3600000}
+ })
+ }finally{await db.end()}
+}
+main().catch((err:any)=>{stat.error=1;stat.line=Number(err.stack?.split("\n").find((l:string)=>l.includes("[eval]")&&!l.includes("at check "))?.match(/:(\d+):\d+/)?.[1]??0);stat.guard=Number(err.message==="stop");if(/^\d{5}$/.test(err.code??""))stat.sql=Number(err.code);process.exitCode=1}).finally(()=>process.stdout.write(JSON.stringify({stat,...out})))
+'''
+    transform = subprocess.run([node,"-e","process.stdout.write(require('esbuild').transformSync(require('fs').readFileSync(0,'utf8'),{loader:'ts',format:'cjs',target:'es2022'}).code)"],
+        user="unda",group="unda",extra_groups=[],cwd=target,timeout=15,env={"PATH":os.environ["PATH"]},
+        input=source.encode(),capture_output=True,check=True)
+    result = subprocess.run(
+        [node,"--import","tsx","-e",transform.stdout.decode()],
+        user="unda", group="unda", extra_groups=[], cwd=target, timeout=560,
+        env={"PATH": os.environ["PATH"], "PGUSER":"unda", "NODE_ENV": "production", "VINEYARD_MODE": mode},
+        input=json.dumps(config).encode(), capture_output=True)
+    data=json.loads(result.stdout)
+    report=data["stat"]
+    check(isinstance(report,dict) and len(report)<=24)
+    check(all(k.isascii() and k.isalpha() and len(k)<=32 and type(v) is int and 0<=v<1000000 for k,v in report.items()))
+    print("V67","STOP" if result.returncode else "OK",json.dumps(report,sort_keys=True),flush=True)
+    if not result.returncode and mode=="r":
+        item=data["capture"]
+        check(set(item)=={"ownerId","brandId","runId","week","until","html"} and item["week"]=="2026-12-28")
+        check(len(item["html"])<200000 and time()*1000<item["until"]<=time()*1000+14500000)
+        fd,tmp=mkstemp(dir=folder)
+        with os.fdopen(fd,"w") as f:
+            json.dump(item,f,ensure_ascii=False)
+            f.flush()
+            os.fsync(f.fileno())
+            os.fchown(f.fileno(),account.pw_uid,account.pw_gid)
+        os.replace(tmp,report_file)
+        if exists:os.replace(target_file,old)
+        os.link(report_file,target_file)
+        print("V67 OWNER_PREVIEW")
+    sys.exit(1 if result.returncode else 0)
+if __name__ == "__main__":
+    os.umask(0o077)
+    os.environ["PATH"] = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    try:
+        check(os.geteuid() == 0 and os.environ.get("SUDO_USER") == "ubuntu"
+              and socket.gethostname().split(".")[0] == "unda-prod-01")
+        with open("/run/lock/unda-vine67.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            run(sys.argv[1] if len(sys.argv) > 1 else "c")
+    except Exception as exc:
+        print("V67 STOP", type(exc).__name__)
+        sys.exit(1)
