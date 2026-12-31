@@ -1,0 +1,17 @@
+db/migrations/0062_unda_team_profiles.sql
+src/application/team/directory.ts
+src/application/team/member.ts
+src/application/team/optional-profile.ts
+src/infrastructure/models/brand-reasoning.ts
+src/infrastructure/postgres/channel-study.ts
+src/infrastructure/postgres/director-conversation.ts
+src/infrastructure/postgres/team-profile.ts
+src/infrastructure/postgres/team-reasoner.ts
+src/infrastructure/postgres/weekly-editor-store.ts
+src/worker/brand-discovery.ts
+src/worker/social-strategy.ts
+src/worker/weekly-planning.ts
+src/worker/weekly-posts.ts
+tests/team-directory.test.mts
+tests/team-member.test.mts
+tests/team-profile.integration.test.mts

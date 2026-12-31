@@ -1,3 +1,4 @@
+import { createBrandReasoner } from "../infrastructure/models/brand-reasoning"
 import { directPresentation, sourcePresentation } from "../blueprints/social/brand-discovery/presentation"
 import { researchChannels, researchScope } from '../infrastructure/postgres/channel-study'
 import { currentMarket } from "../application/brand-discovery/study-reuse"
@@ -9,7 +10,7 @@ import { DEFAULT_ROLE_MODEL, MODEL_STAGE_RESERVE_MS, OPERATOR_WORKER_BUDGET_MS, 
 import type { Pool } from "pg"
 import type { DiscoveryStep } from "../blueprints/social/brand-discovery/model"
 import { advanceDiscovery } from "../application/brand-discovery/advance"
-import { createBrandReasoner } from "../infrastructure/models/brand-reasoning"
+import { createTeamReasoner } from "../infrastructure/postgres/team-reasoner"
 import { captureBrandWebsite } from "../infrastructure/web/website-discovery"
 import { readDiscovery, claimDiscovery, finishDiscoveryStep, failDiscoveryStep, recordDiscoveryModelRun } from "../infrastructure/postgres/brand-discovery-store"
 
@@ -47,7 +48,8 @@ export async function runBrandDiscovery(pool: Pool, ownerId: string, id: string,
     try {
       const paid = !!session.brandId && studioBrand()===session.brandId && !freeGrant()
       const options = paid ? {extendedStudy:true,model: process.env.OPENAI_BRAND_MODEL?.trim() || DEFAULT_ROLE_MODEL, ...models} : models
-      const reason = createBrandReasoner((run) => recordDiscoveryModelRun(pool, session, run), options)
+      const reason = paid ? createTeamReasoner(pool, ownerId, run => recordDiscoveryModelRun(pool, session, run), options)
+        : createBrandReasoner(run => recordDiscoveryModelRun(pool, session, run), options)
       if (paid && session.brandId) {
         const research=session.payload.paidResearch
         if (!research?.active.length || research.key!==(await researchScope(pool,ownerId,session.brandId)).key)
@@ -86,7 +88,7 @@ export async function runBrandDiscovery(pool: Pool, ownerId: string, id: string,
           const prior=await pool.query<{leads:StudyCompetitor[]}>(`SELECT coalesce(result->'competitors',result#>'{short,competitors}') AS leads FROM free_studies
             WHERE owner_id=$1 AND brand_id=$2 AND status='ready'`,[ownerId,session.brandId])
           const leads=prior.rows[0]?.leads
-          const analyst=createBrandReasoner(run=>recordDiscoveryModelRun(pool,session,run),{model:process.env.OPENAI_BRAND_MODEL?.trim()||DEFAULT_ROLE_MODEL,reasoningEffort:"low"})
+          const analyst=createTeamReasoner(pool, ownerId, run=>recordDiscoveryModelRun(pool,session,run),{model:process.env.OPENAI_BRAND_MODEL?.trim()||DEFAULT_ROLE_MODEL,reasoningEffort:"low"})
           return currentMarket(session,payload,analyst,Array.isArray(leads)?leads:[],at).catch(e=>{
             // A missing lookup cannot authorize unsupported comparisons. A ledger
             // failure is not a lookup failure and must stay visible to the worker.

@@ -14,7 +14,8 @@ import { inspectSocialPresence } from "../application/social-strategy/reconnaiss
 import { operatingStrategySchema, STRATEGY_SCHEMA, validateStrategyProposal, type ReconSource, type SocialStrategyProposal } from "../blueprints/social/strategy/model"
 import { strategyPrompt } from "../blueprints/social/strategy/prompt"
 import { STUDY_STRATEGY_PROMPT } from "../blueprints/social/study/prompts"
-import { createBrandReasoner, type BrandReasoner } from "../infrastructure/models/brand-reasoning"
+import { createTeamReasoner } from "../infrastructure/postgres/team-reasoner"
+import { type BrandReasoner } from "../infrastructure/models/brand-reasoning"
 import { modelFailure, studyModel, OPERATOR_LEASE_MS, DEFAULT_ROLE_MODEL } from "../infrastructure/models/runtime-policy"
 
 type DirectorInput = {
@@ -95,7 +96,7 @@ export async function runSocialStrategy(pool: Pool, ownerId: string, id: string,
       const saved = await pool.query("UPDATE social_strategies SET payload=$3::jsonb WHERE id=$1 AND lease_token=$2 AND lease_until>now()", [id, token, JSON.stringify(p)])
       if (!saved.rowCount) return
     }
-    const reason = createBrandReasoner(async (run) => { await pool.query("INSERT INTO social_strategy_model_runs(id,strategy_id,payload) VALUES($1,$2,$3::jsonb)", [run.id, id, JSON.stringify(run)]) }, study ? studyModel("strategy") : { model: process.env.OPENAI_PLANNING_MODEL?.trim() || DEFAULT_ROLE_MODEL, reasoningEffort: "low" })
+    const reason = createTeamReasoner(pool, ownerId, async (run) => { await pool.query("INSERT INTO social_strategy_model_runs(id,strategy_id,payload) VALUES($1,$2,$3::jsonb)", [run.id, id, JSON.stringify(run)]) }, study ? studyModel("strategy") : { model: process.env.OPENAI_PLANNING_MODEL?.trim() || DEFAULT_ROLE_MODEL, reasoningEffort: "low" })
     const weeks = await readPrivatePlanningReviews(pool, ownerId, s.brandId)
     const languages = languageEvidence(p.sources, weeks, p.basis.payload.input.language)
     const socialSources = p.sources.map(({ channel,url,capturedAt,text,availability }) => ({ channel,url,capturedAt,text,availability }))

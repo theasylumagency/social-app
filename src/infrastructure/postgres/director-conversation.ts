@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto"
 import type { Pool } from "pg"
 import { consultDirector, type DirectorTurn, type DirectorReply } from "../../blueprints/social/strategy/director-dialogue"
 import type { SocialStrategy } from "../../blueprints/social/strategy/model"
-import { createBrandReasoner, type BrandReasoner } from "../models/brand-reasoning"
+import { createTeamReasoner } from "./team-reasoner"
+import { type BrandReasoner } from "../models/brand-reasoning"
 import { DEFAULT_ROLE_MODEL } from "../models/runtime-policy"
 import { requireChannelStudy } from "./channel-study"
 import { proposeStrategy, readStrategyView, readWeekEvidence, strategyTransaction } from "./social-strategy-store"
@@ -75,7 +76,7 @@ export async function runDirectorTurn(pool:Pool, owner:string, id:string, inject
   if (!job) return
   const {s,last,lease}=job
   try {
-    const reason=injected ?? createBrandReasoner(async run=>{
+    const reason=injected ?? createTeamReasoner(pool, owner, async run=>{
       await pool.query("INSERT INTO social_strategy_model_runs(id,strategy_id,payload) VALUES($1,$2,$3::jsonb)",
         [run.id,id,JSON.stringify(run)])
     },{model:process.env.OPENAI_PLANNING_MODEL?.trim() || DEFAULT_ROLE_MODEL,

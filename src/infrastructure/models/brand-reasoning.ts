@@ -1,3 +1,5 @@
+import type { TeamStore } from "../../application/team/directory"
+import { boundary, openProfile, type TeamAction } from "../../application/team/optional-profile"
 import { createHash, randomUUID } from "node:crypto"
 import type { JsonSchema } from "../../blueprints/social/brand-discovery/schemas"
 import { validateSchema } from "../../blueprints/social/brand-discovery/validation"
@@ -65,7 +67,7 @@ function writerMessages(model: string, instructions: string, call: BrandModelCal
   }
 }
 
-export function createBrandReasoner(record: (run: BrandModelRun) => Promise<void>, options: { fetch?: typeof fetch; apiKey?: string; model?: string; reasoningEffort?: "none" | "low" | "medium" | undefined; sleep?: (ms: number) => Promise<unknown>; requestTimeoutMs?: number; extendedStudy?:boolean; singleAttempt?: boolean; maxOutputTokens?: number } = {}): BrandReasoner {
+export function createBrandReasoner(record: (run: BrandModelRun) => Promise<void>, options: { team?: TeamStore | undefined; fetch?: typeof fetch; apiKey?: string; model?: string; reasoningEffort?: "none" | "low" | "medium" | undefined; sleep?: (ms: number) => Promise<unknown>; requestTimeoutMs?: number; extendedStudy?:boolean; singleAttempt?: boolean; maxOutputTokens?: number } = {}): BrandReasoner {
   return async <T>(call: BrandModelCall): Promise<T> => {
     const apiKey = options.apiKey ?? process.env.OPENAI_API_KEY
     if (!apiKey) throw new Error("AI_ANALYSIS_UNAVAILABLE")
@@ -92,6 +94,8 @@ export function createBrandReasoner(record: (run: BrandModelRun) => Promise<void
     if (call.materialJpeg && (call.step !== "material_review" || call.search || !options.singleAttempt ||
         call.materialJpeg.length > 1024*1024 || call.materialJpeg[0] !== 255 || call.materialJpeg[1] !== 216)) throw Error("INVALID_MATERIAL")
     const inputHash = createHash("sha256").update(inputText).update(call.materialJpeg ?? "").digest("hex")
+    let ticket = await openProfile(options.team, call)
+    let reference: unknown
     let invalid: unknown = null
     let failures: string[] = []
     let transientRetries = 0
@@ -104,6 +108,8 @@ export function createBrandReasoner(record: (run: BrandModelRun) => Promise<void
         if(usable)return usable.value as T
         throw new DOMException("Study stage time budget reached","TimeoutError")
       }
+      const runId = randomUUID()
+      let actions: TeamAction[] = []
       let usage: unknown = {}
       let outputText: string
       let reachedOutputLimit = false
@@ -119,19 +125,39 @@ export function createBrandReasoner(record: (run: BrandModelRun) => Promise<void
           task: "Repair only these contract violations. Preserve valid reasoning. Do not add authority fields.",
         }),
       }
+      // Preserve the cache prefix and the exact task. Directory contents never
+      // become developer instructions, repairs, job fields or billing metadata.
+      const info = ticket?.card ? { ownEntry: ticket.card } : reference
+      const input = typeof context.input === "string" ? [{role:"user", content:context.input}] : context.input
+      const side = info ? { input: [
+        ...input.slice(0,-1),
+        { role:"developer", content: boundary },
+        { role:"user", content: JSON.stringify({ privateUndaDirectory: info }) },
+        ...input.slice(-1),
+      ] } : {}
+      reference = undefined
+      const tools: unknown[] = ticket ? [...ticket.tools] : []
+      if (call.search && attempt === 0) tools.push({ type:"web_search", search_context_size:"low",
+        ...(call.search.country ? { user_location:{ type:"approximate", country:call.search.country } } : {}) })
       try {
         const response = await (options.fetch ?? fetch)("https://api.openai.com/v1/responses", {
           method: "POST", signal: AbortSignal.timeout(timeoutMs),
           headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
-          body: JSON.stringify({ model, ...context,
+          body: JSON.stringify({ model, ...context, ...side,
             text: { ...(freeExploration ? {} : { verbosity: "low" }), format: { type: "json_schema", name: sharedWriter ? "brand_post_writer" : `brand_${call.step}`, strict: true, schema: call.schema } },
             ...(options.reasoningEffort ? { reasoning: { effort: options.reasoningEffort } } : {}),
             // A repair works on the answer we already paid for and never searches again.
-            ...(call.search && attempt === 0 ? { max_tool_calls: call.search.maxCalls, include: ["web_search_call.action.sources"],
-              tools: [{ type: "web_search", search_context_size: "low",
-                ...(call.search.country ? { user_location: { type: "approximate", country: call.search.country } } : {}) }] } : {}),
+            ...(call.search && attempt === 0 ? { max_tool_calls: call.search.maxCalls, include: ["web_search_call.action.sources"] } : {}),
+            ...(tools.length ? { tools } : {}),
+            ...(ticket && !call.search ? { parallel_tool_calls:false } : {}),
             max_output_tokens: maxOutputTokens, store: false, ...(call.step === "material_review" ? {} : {prompt_cache_key: `unda-${call.version}`}) }),
         })
+        if ((ticket || info) && (response.status === 400 || response.status === 422)) {
+          // An endpoint without function support still gets the original job.
+          ticket = undefined
+          attempt--
+          continue
+        }
         if (!response.ok) throw new Error(`MODEL_HTTP_${response.status}`)
         const body = await response.json() as { output?: { type?: string; action?: SearchAction; content?: { type: string; text?: string; annotations?: { url?: string }[] }[] }[]; usage?: { output_tokens?: number }; status?: string; incomplete_details?: { reason?: string } }
         usage = body.usage ?? {}
@@ -147,10 +173,11 @@ export function createBrandReasoner(record: (run: BrandModelRun) => Promise<void
         reachedOutputLimit = focused && body.status === "incomplete" &&
           (body.incomplete_details?.reason === "max_output_tokens" ||
             (!body.incomplete_details?.reason && body.usage?.output_tokens === maxOutputTokens))
-        if (!outputText || body.status === "incomplete") throw new Error("MODEL_INCOMPLETE")
+        if (ticket && body.status === "completed") actions = body.output?.filter(x => x.type === "function_call") ?? []
+        if ((!outputText && !actions.length) || (body.status && body.status !== "completed")) throw new Error("MODEL_INCOMPLETE")
       } catch (error) {
         const failure = modelFailure(error)
-        await record({ id: randomUUID(), step: call.step, promptVersion: call.version, model, inputHash, durationMs: Date.now() - started, usage, validationErrors: [JSON.stringify(failure)] })
+        await record({ id: runId, step: call.step, promptVersion: call.version, model, inputHash, durationMs: Date.now() - started, usage, validationErrors: [JSON.stringify(failure)] })
         if (!(extended && (failure.kind==="timeout" || deadline-Date.now()<60000)) && !options.singleAttempt && (failure.transient || reachedOutputLimit) && transientRetries < 1) {
           transientRetries++
           console.warn("Model request retry", { step: call.step, model, validationAttempt: attempt + 1, retry: transientRetries, backoffMs: MODEL_RETRY_BACKOFF_MS, ...failure })
@@ -160,6 +187,16 @@ export function createBrandReasoner(record: (run: BrandModelRun) => Promise<void
         }
         if (usable) return usable.value as T
         throw error
+      }
+      if (ticket && !outputText && actions.length) {
+        // A function-only response still consumes tokens. Meter it once, then
+        // finish the original task without any further directory actions.
+        await record({id:runId,step:call.step,promptVersion:call.version,model,inputHash,
+          durationMs:Date.now()-started,usage,validationErrors:[]})
+        reference = await ticket.finish(runId, actions)
+        ticket = undefined
+        attempt--
+        continue
       }
       failures = []
       try { invalid = JSON.parse(outputText) } catch { failures = ["Invalid JSON"]; invalid = outputText.slice(0, 12000) }
@@ -175,7 +212,11 @@ export function createBrandReasoner(record: (run: BrandModelRun) => Promise<void
         failures = [...failures, ...advice]
       }
       // Persistence failure must never cause a second paid provider request.
-      await record({ id: randomUUID(), step: call.step, promptVersion: call.version, model, inputHash, durationMs: Date.now() - started, usage, validationErrors: failures })
+      await record({ id: runId, step: call.step, promptVersion: call.version, model, inputHash, durationMs: Date.now() - started, usage, validationErrors: failures })
+      if (ticket) {
+        if (!failures.length) await ticket.finish(runId, actions)
+        ticket = undefined
+      }
       if (!failures.length) return invalid as T
     }
     if (usable) return usable.value as T

@@ -17,7 +17,7 @@ import { completeSituations, exploreCreativeDirections, exploreSituation, nextSi
 import { compileCreativeInput } from "../blueprints/social/creative/context"
 import { createChannelPlan } from "../application/weekly-planning/channel-plan"
 import { applyPostReview } from "../blueprints/social/weekly-planning/posts"
-import { createBrandReasoner } from "../infrastructure/models/brand-reasoning"
+import { createTeamReasoner } from "../infrastructure/postgres/team-reasoner"
 import { readPlanningRun, recordPlanningModelRun } from "../infrastructure/postgres/weekly-planning-store"
 import { shortlistIdeas } from "../application/weekly-planning/shortlist"
 import { creativeSituations, type SituationWork } from "../blueprints/social/creative/model"
@@ -45,7 +45,7 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
         const production = await productionForWeek(pool,ownerId,run.brandId,run.week)
         if (production) run.payload.production = production
       }
-      const reason = createBrandReasoner((r) => recordPlanningModelRun(pool, id, r), { model, reasoningEffort: "low" })
+      const reason = createTeamReasoner(pool, ownerId, (r) => recordPlanningModelRun(pool, id, r), { model, reasoningEffort: "low" })
       let step = claim.batch.step
       if (payload.f1 && !payload.f1.plannerAudit && !creativeExplorationEnabled()) {
         // An operator pause freezes incomplete F1 selection and audit as well
@@ -56,7 +56,7 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
       if ((step === "writing" || step === "review") && payload.f1 && !payload.f1.plannerAudit) {
         // The original schedule is already persisted. A failed explanation can
         // never cause a replacement plan, new shortlist, or duplicate writing.
-        const planner = createBrandReasoner((r)=>recordPlanningModelRun(pool,id,r), {model:postStageModel("outline"),reasoningEffort:"low"})
+        const planner = createTeamReasoner(pool, ownerId, (r)=>recordPlanningModelRun(pool,id,r), {model:postStageModel("outline"),reasoningEffort:"low"})
         await auditOmissions(payload, "plannerAudit", {objective:run.payload.objective, focus:run.payload.focus}, planner)
         if (!await saveWeeklyPosts(pool, id, claim.token, payload, step)) throw Error("MODEL_LOST_LEASE")
         continue
@@ -72,7 +72,7 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
           if (grant || !payload.studioReview || payload.studioReviewed || !payload.outline?.posts.length ||
               !payload.creative?.mode || !payload.ideaBank?.length) throw Error("Unexpected outline review phase")
           await reviewOutlineFacts(await hydrateOutlineRun(pool, run), payload,
-            createBrandReasoner(r => recordPlanningModelRun(pool, id, r), teamModel("brief")))
+            createTeamReasoner(pool, ownerId, r => recordPlanningModelRun(pool, id, r), teamModel("brief")))
           delete payload.pendingFactReview
           // The writing checkpoint sets studioPause. Only the owner can resume it.
           if (!await saveWeeklyPosts(pool, id, claim.token, payload, "writing")) throw Error("MODEL_LOST_LEASE")
@@ -83,7 +83,7 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
           if (payload.editorial && (grant || !creativeTeamEnabled())) throw Error("Editorial protocol paused")
           if (!grant && creativeTeamEnabled() && !payload.creative && !payload.team && !payload.f1 && !payload.situationWork &&
               available.length && Date.parse(run.payload.plannedOn) <= Date.parse(run.week) + 6 * 86400000) {
-            await advanceEditorial(run, payload, role => createBrandReasoner(r=>recordPlanningModelRun(pool,id,r),
+            await advanceEditorial(run, payload, role => createTeamReasoner(pool, ownerId, r=>recordPlanningModelRun(pool,id,r),
               role==="author" ? {model:postStageModel("writing"),reasoningEffort:"low"} : teamModel(role==="director"?"director":"brief")),
               ()=>priorEditorialIdeas(pool,ownerId,run.brandId,id))
           } else payload.channelPlan = await createChannelPlan(run, reason, payload)
@@ -119,7 +119,7 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
               ...(sources.length ? { sources } : {}),
               ...(run.payload.production ? { production:run.payload.production } : {}),
               directions: run.payload.directions, ...(rules ? { operatingRules: rules } : {}),
-            }, stage => createBrandReasoner(r => recordPlanningModelRun(pool, id, r), teamModel(stage)),
+            }, stage => createTeamReasoner(pool, ownerId, r => recordPlanningModelRun(pool, id, r), teamModel(stage)),
             (key, value) => saveTeamRecord(pool, id, claim.token, key, value),
             payload.outline?.posts.map(post => post.brief.job))
             // Finish the usable commissions together. No rejected concept enters the planner.
@@ -193,7 +193,7 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
             if (!await saveWeeklyPosts(pool, id, claim.token, payload, "outline")) throw Error("MODEL_LOST_LEASE")
             continue
           }
-          const reviewer = createBrandReasoner(r=>recordPlanningModelRun(pool,id,r),{
+          const reviewer = createTeamReasoner(pool, ownerId, r=>recordPlanningModelRun(pool,id,r),{
             model:payload.ideaQueue.pending.length ? creativeStageModel("critic") : creativeStageModel("exploration"), reasoningEffort:"low"})
           if (await advanceIdeaQueue(payload.ideaQueue,payload.creative,ctx,reviewer)) {
             payload.ideaBank = payload.ideaQueue.reviewed
@@ -238,7 +238,7 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
         if (Object.keys(payload.copies).length === payload.outline!.posts.length) step = "review"
       } else if (step === "review") {
         const critic = payload.creative?.mode === "directed" ? undefined :
-          createBrandReasoner((r) => recordPlanningModelRun(pool, id, r), { model: creativeStageModel("critic"), reasoningEffort: "low" })
+          createTeamReasoner(pool, ownerId, (r) => recordPlanningModelRun(pool, id, r), { model: creativeStageModel("critic"), reasoningEffort: "low" })
         const review = await advancePostReview(run, payload, reason, critic)
         if (review) {
           step = applyPostReview(payload, review)
@@ -250,7 +250,7 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
           delete payload.retainedReview
           if (!grant && payload.studioReview && !payload.finalQuestions) {
             try {
-              await reviewFinalQuestions(run,payload,createBrandReasoner(
+              await reviewFinalQuestions(run,payload,createTeamReasoner(pool, ownerId,
                 r => recordPlanningModelRun(pool,id,r), {...teamModel("brief"),singleAttempt:true,requestTimeoutMs:45000}))
             } catch { console.warn("Final question review unavailable. Keeping original assignments.") }
           }

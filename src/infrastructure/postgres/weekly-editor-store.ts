@@ -16,7 +16,8 @@ import { consultWeeklyEditor, type EditorDecision } from "../../application/week
 import type { PlanningRun } from "../../blueprints/social/weekly-planning/model"
 import type { PostsBatch } from "../../blueprints/social/weekly-planning/posts"
 import type { EditorDesk, EditorTurn } from "../../lib/brand/weekly-editor"
-import { createBrandReasoner, type BrandReasoner } from "../models/brand-reasoning"
+import { createTeamReasoner } from "./team-reasoner"
+import { type BrandReasoner } from "../models/brand-reasoning"
 import { DEFAULT_ROLE_MODEL, recheckModel } from "../models/runtime-policy"
 import { requireChannelStudy } from "./channel-study"
 import { readPlanningRun, recordPlanningModelRun } from "./weekly-planning-store"
@@ -128,7 +129,7 @@ async function finishTeamCheck(pool:Pool,shown:Draft,last:EditorTurn,lease:strin
   // publication grant. Do not start a request too late for the current lease.
   const reason:BrandReasoner=injected??(async call=>{
     if(Date.now()>=deadline)throw Error("Recheck time limit")
-    return createBrandReasoner(log=>recordPlanningModelRun(pool,run.id,log),{
+    return createTeamReasoner(pool, run.ownerId, log=>recordPlanningModelRun(pool,run.id,log),{
       model:recheckModel(call.step),requestTimeoutMs:60000,reasoningEffort:"low"
     })(call)
   })
@@ -370,7 +371,7 @@ export async function runWeeklyEditor(pool:Pool,owner:string,id:string,injected?
   let result:EditorDecision|undefined,patch:DraftVersion|undefined
   let material:Awaited<ReturnType<typeof materialContext>>|undefined
   try{
-    const reason=injected??createBrandReasoner(log=>recordPlanningModelRun(pool,id,log),{
+    const reason=injected??createTeamReasoner(pool, owner, log=>recordPlanningModelRun(pool,id,log),{
       model:process.env.OPENAI_PLANNING_MODEL?.trim()||DEFAULT_ROLE_MODEL,reasoningEffort:"low",requestTimeoutMs:65000,maxOutputTokens:10000})
     const requests=posts ? editorPreparation(preparationView(run,posts.payload,await listPostAssets(pool,owner,id)),posts,run).requests : []
     if(last.material){
@@ -378,7 +379,7 @@ export async function runWeeklyEditor(pool:Pool,owner:string,id:string,injected?
       const request=requests.find(r=>r.photo?.id===last.material!.requestId)
       requireState(request && isDeepStrictEqual(request.postKeys,last.material.postKeys))
       const rows=request.postKeys.map(key=>posts.payload.outline!.posts[Number(key.slice(1))-1]!)
-      const vision=injected??createBrandReasoner(log=>recordPlanningModelRun(pool,id,log),{
+      const vision=injected??createTeamReasoner(pool, owner, log=>recordPlanningModelRun(pool,id,log),{
         model:process.env.OPENAI_BRAND_MODEL?.trim()||DEFAULT_ROLE_MODEL,singleAttempt:true,
         reasoningEffort:"low",requestTimeoutMs:35000,maxOutputTokens:1400})
       material=await inspect(pool,run,last.id,last.material,request,rows,job.website,vision)

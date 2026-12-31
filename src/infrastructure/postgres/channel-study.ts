@@ -4,7 +4,8 @@ import { NETWORKS, studyNetwork, type ChannelStudy, type Network } from "../../b
 import { studyDay, studyKey } from "../../application/brand-discovery/study-reuse"
 import type { DiscoveryPayload, DiscoverySession } from "../../blueprints/social/brand-discovery/model"
 import type { SocialStrategy } from "../../blueprints/social/strategy/model"
-import { createBrandReasoner, type BrandReasoner } from "../models/brand-reasoning"
+import { createTeamReasoner } from "./team-reasoner"
+import { type BrandReasoner } from "../models/brand-reasoning"
 import { DEFAULT_ROLE_MODEL, OPERATOR_LEASE_MS } from "../models/runtime-policy"
 import { readBrandDossier, readDiscovery, recordDiscoveryModelRun } from "./brand-discovery-store"
 import { channelAccounts, accountEvidence } from "./channel-accounts"
@@ -173,7 +174,7 @@ export async function runChannelStudy(pool: Pool, owner: string, brand: string, 
   try {
     const session = await readDiscovery(pool,owner,claim.basis.sessionId)
     if (session?.status !== "confirmed" || session.brandId !== brand || session.revision !== claim.basis.revision) return
-    const reason = substitute ?? createBrandReasoner(run => recordDiscoveryModelRun(pool,session,run), {
+    const reason = substitute ?? createTeamReasoner(pool, owner, run => recordDiscoveryModelRun(pool,session,run), {
       model: process.env.OPENAI_PLANNING_MODEL?.trim() || DEFAULT_ROLE_MODEL, reasoningEffort:"low",
     })
     const missing = NETWORKS.filter(channel => !claim.report.reports.some(r => r.channel === channel))
