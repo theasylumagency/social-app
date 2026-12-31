@@ -42,6 +42,7 @@ tests/outline-facts.test.mts
 tests/outline-routing.test.mts
 tests/publication-bundle-fixture.ts
 tests/research-freedom.test.mts
+tests/short-study-fixture.ts
 tests/team-posts.test.mts
 tests/team-recheck.test.mts
 tests/visual-autonomy.test.mts
