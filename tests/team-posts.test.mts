@@ -93,6 +93,9 @@ test("directed copy gets one evidence-based final read, with no critic or creati
     assert.match(call.prompt, /outstanding conditions/)
     assert.doesNotMatch(call.prompt, /assessed separately|Rate brandFidelity/)
     assert.match(JSON.stringify(call.input), /გაიგოს, ვისი გვერდია/)
+    assert.match(call.prompt, /channel author owns the final creative choice/)
+    assert.match(call.prompt, /overlapping titles alone are never defects/)
+    assert.doesNotMatch(call.prompt, /optional suggestion to shorten/)
     const input = call.input as { preparation: unknown[]; postContexts: { publicFacts: unknown[]; eligibleProof: unknown[] }[] }
     assert.ok(input.preparation.length)
     assert.deepEqual(input.postContexts[0]?.publicFacts, [])
@@ -100,7 +103,8 @@ test("directed copy gets one evidence-based final read, with no critic or creati
     const report = (patch: object = {}, postKey = "p1") => ({
       summary: "გადასამოწმებელია", posts: [{ postKey, issues: [{ ...issue, ...patch }] }],
     })
-    assert.deepEqual(validateSchema(report({ kind: "readability" }), call.schema), [])
+    assert.ok(validateSchema(report({ kind: "readability" }), call.schema).length)
+    assert.ok(call.validate!(report({ kind: "commission", basis: commission.reaction })).length)
     assert.ok(validateSchema(report({ kind: "CTAQuality" }), call.schema).length)
     assert.ok(call.validate!(report({ observedText: "გამოგონილი ციტატა" })).length)
     assert.ok(call.validate!(report({ kind: "languageRule" })).length)

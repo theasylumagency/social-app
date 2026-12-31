@@ -20,14 +20,14 @@ const assignments: readonly [step: string, member: MemberId, ...versions: string
   ["weekly_editor_confirm", "editor", "editor-confirm-v5"],
   ["weekly_editor_dialogue", "editor", "weekly-editor-dialogue-v1", "weekly-editor-material-v1", "weekly-editor-question-v1"],
   ["weekly_editor_followup", "editor", "owner-explanation-v3-recheck-v1"],
-  ["outline_facts", "editor", "weekly-editor-facts-v3"],
+  ["weekly_editor_check", "editor", "weekly-editor-check-v1", "weekly-illustration-check-v1"],
+  ["post_review", "editor", "directed-review-v5", "directed-review-v5-recheck-v1"],
+  ["outline_facts", "editor", "weekly-editor-facts-v3", "weekly-final-questions-v1"],
   ["creative_exploration", "creative", "creative-exploration-v4", "creative-situation-v1"],
   ["creative_director", "creative", "director-pool-v6", "team-pair-director-v1",
     ...["director", "finish", "repair"].flatMap(stage =>
       ["", "-bold", "-curious"].map(style => `team-${stage}${style}-v1`))],
   ["director_discussion", "creative", "peer-v6"],
-  ["weekly_editor_check", "review", "weekly-editor-check-v1", "weekly-illustration-check-v1"],
-  ["post_review", "review", "directed-review-v5", "directed-review-v5-recheck-v1"],
 ]
 
 const writers = new Set([

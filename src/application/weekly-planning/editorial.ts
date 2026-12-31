@@ -284,6 +284,16 @@ export async function advanceEditorial(run:PlanningRun,payload:PostsPayload,mode
     return
   }
   if (!work.assignment) {
+    const priorPlans=recentEditorialWork(p,run.week)
+    // One page with at most one placement has no coordination decision to
+    // make unless there is history or an actual obligation to reconcile.
+    const only=active.length===1 ? active[0] : undefined
+    if (only && (work.first[only]?.posts.length ?? 0)<2 && !priorPlans.length &&
+        !clientNotes.length && !operatingRules.length) {
+      work.assignment={[only]:{mandatory:null,suggestion:null}}
+      work.sourceOffers=[]
+      return
+    }
     const availableSources=sourceCandidates(work)
     const sourceIds=availableSources.map(s=>s.id)
     const suggestion={...obj({note:optional(900),sources:{type:"array",minItems:0,items:obj({
@@ -291,7 +301,7 @@ export async function advanceEditorial(run:PlanningRun,payload:PostsPayload,mode
     })}}),type:["object","null"]}
     const decision=await checked<Coordination>(model("editor"),{
       step:"weekly_editor_coordinate",version:"coordination-v5",prompt:EDITOR_COORDINATE+"\n"+CALENDAR_INSTRUCTIONS,
-      input:{...editor,briefs:work.briefs,firstPlans:work.first,availableSources,priorPlans:recentEditorialWork(p,run.week)},
+      input:{...editor,briefs:work.briefs,firstPlans:work.first,availableSources,priorPlans},
       schema:obj(Object.fromEntries(active.map(channel=>{
         const binding=clientNotes.length || applicablePostOperatingRules(operatingRules,[{channel}]).some(r=>r.effect!=="allow")
         return [channel,obj({mandatory:binding ? optional(900) : {type:"null",enum:[null]},suggestion})]

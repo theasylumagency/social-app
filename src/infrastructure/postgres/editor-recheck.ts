@@ -6,7 +6,7 @@ import { weeklyPostIndex } from "../../blueprints/social/weekly-planning/post-ke
 import type { EditorDesk, TeamCheck } from "../../lib/brand/weekly-editor"
 import type { TeamRecheck } from "../../application/weekly-planning/team-recheck"
 
-// The weekly editor owns an open issue until the affected author returns a
+// The responsible editor owns an open issue until the affected author returns a
 // checked draft, a precise owner question, or an explicit unsuccessful result.
 // Derive the scope on the server. A client cannot pick a replacement target.
 export function recheckKeys(posts:PostsBatch, texts:EditorDesk["texts"]):string[] {

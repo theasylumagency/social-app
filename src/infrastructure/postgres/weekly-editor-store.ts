@@ -91,7 +91,7 @@ async function assignTeam(ctx:Locked,automatic:boolean) {
   const keys=await scope(ctx)
   if(!keys.length)return false
   const turn:EditorTurn={id:randomUUID(),stage:"copy",team:true,title:"გუნდის გადამოწმება",
-    question:"კვირის რედაქტორმა გადასამოწმებელი ტექსტები ავტორებს დაუბრუნა.",
+    question:"პასუხისმგებელმა რედაქტორმა გადასამოწმებელი ტექსტები ავტორებს დაუბრუნა.",
     status:"pending",teamCheck:{keys,resolved:[],unresolved:[],failed:[]}}
   const record:EditorRecord={turn,planAt:run.updatedAt,batchAt:posts.updatedAt}
   // Only a team turn on this exact revision retains teamCheck. Carry just
@@ -384,14 +384,14 @@ export async function runWeeklyEditor(pool:Pool,owner:string,id:string,injected?
         reasoningEffort:"low",requestTimeoutMs:35000,maxOutputTokens:1400})
       material=await inspect(pool,run,last.id,last.material,request,rows,job.website,vision)
     }
-    const reply=await consultWeeklyEditor(run,posts,{question:last.question,history,standing,requests,
+    const reply=await consultWeeklyEditor(run,posts,{question:last.question,history,standing,requests,editable:job.editable,
       ...(job.answerTo?{answerTo:job.answerTo}:{}),
       ...(material?{material}:{}),...(last.postKey?{postKey:last.postKey}:{})},reason)
     if(reply.decision==="change"){
-      if(job.editable)patch=proposal(run,posts,last,reply,job.answerTo)
-      else result={decision:"clarify",reply:"ამ ვერსიის წარმოება ან დამტკიცება უკვე დაწყებულია. არსებული მასალა უცვლელად დავტოვე. ცვლილება მომავალი კვირისთვის განვიხილოთ?"}
+      requireState(job.editable)
+      patch=proposal(run,posts,last,reply,job.answerTo)
     }
-    result??=reply
+    result=reply
   }catch{ /* A failed attempt is retryable; never manufacture an answer. */ }
   await locked(pool,{run,posts},async ({c,editable})=>{
     const row=await editorRecord(c,id,last.id)

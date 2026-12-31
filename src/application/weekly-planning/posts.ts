@@ -47,7 +47,7 @@ function keys(run: PlanningRun) {
 const PROVISIONAL_SCHEDULE = `
 Both approved and conditional directions can serve the plan. Pick by strategic and creative value. Give the original and adaptations equal consideration, selecting only one version per family across the week. A conditional choice creates private preparation tasks before publication. Keep its key, including for each channel adaptation. Use null only for genuinely independent ideas. Preserve the mechanism without asserting unverified claims in any brief, visual or public wording. For conditional choices give a specific preparationFallback in Georgian for a separate review if verification fails, or say which post to defer and why. When requested for other choices set preparationFallback to null.`
 const PREPARATION = `
-Preparation tasks and contingencies are private, outstanding and confer no evidence or permission. The channel author owns the creative choice. Weigh editorial advice independently. Use supplied brand knowledge within scope. Keep the idea alive while colleagues research an open issue. Do not present an unresolved promise as fact in words or visuals, even by implication. Never expose internal notes, invent confirmation or restore unsupported claims during a repair. A pending production check alone does not invalidate a draft.`
+Preparation tasks and contingencies are private, outstanding and confer no evidence or permission. The channel author owns the creative choice. Choose how to meet the actual requirements yourself. Use supplied brand knowledge within scope. Keep the idea alive while colleagues research an open issue. Do not present an unresolved promise as fact in words or visuals, even by implication. Never expose internal notes, invent confirmation or restore unsupported claims during a repair. A pending production check alone does not invalidate a draft.`
 
 /** Model projections resolve a single buyer. No unresolved index or sibling ideas leave the batch. */
 function withBuyer(direction: CreativeDirection, input?: CreativeInput) {
@@ -380,11 +380,11 @@ export async function advancePostReview(run: PlanningRun, payload: PostsPayload,
       ...(cut?.segments ? { plannedEdit: {segments:cut.segments, titleTimes:cut.titleTimes, treatment:cut.treatment} } : {}) }
     if (!commission) return fields
     const { job, takeaway, mustNotSay } = post.brief
-    // Evaluate the actual promise. A list of possible supporting examples is
-    // neither an owner's instruction nor a checklist for the final reader.
+    // The intended reaction stays visible as context. It is a hypothesis,
+    // never an obligation that can force a rewrite.
     const mandatory = payload.editorial?.assignment?.[commission.channel]?.mandatory ?? null
     return { ...fields, commission, mandatory, task: { ...context.task, brief: {job, takeaway, mustNotSay} },
-      commitments: [job, takeaway, commission.reaction, ...(mandatory ? [mandatory] : [])] }
+      commitments: [job, takeaway, ...(mandatory ? [mandatory] : [])] }
   })
   const conditions = draftPreparation(run, payload, pending)
   const input = {

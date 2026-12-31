@@ -42,7 +42,7 @@ function Reply({turn, controls}:{turn:EditorTurn; controls:Controls}) {
     {turn.status==="pending" && <p className="rs-dialogue-state">{turn.team?"გუნდი პოსტებს ამოწმებს…":"რედაქტორი ამზადებს პასუხს…"}</p>}
     {turn.status==="failed" && <p role="alert">{turn.team?"გადამოწმება ვერ დასრულდა.":"პასუხი ვერ მივიღეთ. შეგიძლია შეტყობინება ხელახლა გაგზავნო."}</p>}
     {turn.status==="done" && <div className="rs-director-reply">
-      <strong>UNDA · {turn.team?"გუნდის გადამოწმება":"კვირის რედაქტორი"}</strong>
+      <strong>UNDA · {turn.team?"გუნდის გადამოწმება":"პასუხისმგებელი რედაქტორი"}</strong>
       {turn.reply && <p>{turn.reply}</p>}
       {turn.material && <MaterialSources turn={turn}/>}
       {turn.decision==="strategy" && <a href="/cabinet?tab=strategy">სტრატეგიული დირექტორის გვერდზე გადასვლა</a>}
@@ -89,7 +89,7 @@ function Composer({controls,postKey,answerIndex,retry,open}:{controls:Controls;p
   }
   return <form className="we-compose" onSubmit={submit}>
     <fieldset disabled={disabled}>
-      <label htmlFor={id}>{answerIndex!==undefined?"შენი პასუხი რედაქტორს":postKey?"რა გაინტერესებს ან რას შეცვლიდი ამ პოსტში?":"რა გინდა ჰკითხო ან გაუზიარო კვირის რედაქტორს?"}</label>
+      <label htmlFor={id}>{answerIndex!==undefined?"შენი პასუხი რედაქტორს":postKey?"რა გაინტერესებს ან რას შეცვლიდი ამ პოსტში?":"რა გინდა ჰკითხო ან გაუზიარო პასუხისმგებელ რედაქტორს?"}</label>
       <textarea id={id} ref={input} rows={3} name="comment" data-dictation-inline required maxLength={maxLength}
         value={draft} onInput={e=>{edit(e.currentTarget.value);setIssue(false)}} onChange={e=>edit(e.target.value)}/>
       {(issue || draft.length>maxLength) && <p role="alert">მოგვწერე 1-დან 3 000 სიმბოლომდე.</p>}
@@ -308,7 +308,7 @@ export function EditorHead() {
   const changes=desk.turns.some(t=>t.action==="apply")
   return <div className="we-head">
     {desk.requests.map((request,i)=><OwnerRequest key={request.photo?.id ?? JSON.stringify([request.postKeys,request.text])} request={request} index={i} controls={controls}/>)}
-    {pending ? !desk.turns.at(-1)?.material && !desk.turns.at(-1)?.team && <p role="status">კვირის რედაქტორი პასუხს ამზადებს…</p>
+    {pending ? !desk.turns.at(-1)?.material && !desk.turns.at(-1)?.team && <p role="status">პასუხისმგებელი რედაქტორი პასუხს ამზადებს…</p>
       : changes && <p role="status">რედაქტორის შემოთავაზება მიმოწერაშია. განიხილე ცვლილება, რომ გავაგრძელოთ.</p>}
     <EditorDialogue/>
   </div>

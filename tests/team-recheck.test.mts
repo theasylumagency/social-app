@@ -102,7 +102,7 @@ test("only assigned drafts return to their authors and independent readers, pres
   }
 })
 
-test("a single takeaway needs no supporting list, and optional readability never commissions repairs", async () => {
+test("a single takeaway needs no supporting list, and old readability notes never reach creators", async () => {
   const outline = scheduleFixture()
   outline.posts[0]!.brief.points = []
   assert.deepEqual(validateSchema(outline, POST_SCHEDULE_SCHEMA), [])
@@ -110,9 +110,9 @@ test("a single takeaway needs no supporting list, and optional readability never
   payload.repairs = 0
   const issue = { ...defect("ძველი ტექსტი 7"), kind: "readability" as const, repairInstruction: "აბზაცი შეიძლება დამოკლდეს." }
   const note = { summary: "წასაკითხად მზადაა.", posts: [{ postKey: "p8", issues: [issue] }] }
-  assert.deepEqual(validateSchema(note, DIRECTED_POST_REVIEW_SCHEMA), [])
+  assert.ok(validateSchema(note, DIRECTED_POST_REVIEW_SCHEMA).length)
   const advice = directedPostReview(note)
-  assert.equal(advice.issues[0]?.severity, "advisory")
+  assert.deepEqual(advice.issues, [])
   assert.deepEqual(advice.editorial?.posts[0]?.issues, [])
   assert.equal(applyPostReview(payload, advice), "ready")
   assert.equal(payload.repairs, 0)

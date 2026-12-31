@@ -7,7 +7,7 @@ import type { BrandModelCall } from "../src/infrastructure/models/brand-reasonin
 
 const member = (step: string, version: string, input: unknown = {}) => individualMember({ step, version, input })
 
-test("research, strategy, creative, weekly editing and final review have distinct authors", () => {
+test("the responsible editor coordinates planning, revisions and rechecks under one identity", () => {
   const cases = [
     ["material_review", "material-review-v2", "materials"],
     ["understanding", "business-understanding-v6", "business"],
@@ -35,6 +35,7 @@ test("research, strategy, creative, weekly editing and final review have distinc
     ["weekly_editor_dialogue", "weekly-editor-question-v1", "editor"],
     ["weekly_editor_followup", "owner-explanation-v3-recheck-v1", "editor"],
     ["outline_facts", "weekly-editor-facts-v3", "editor"],
+    ["outline_facts", "weekly-final-questions-v1", "editor"],
     ["creative_director", "director-pool-v6", "creative"],
     ["creative_director", "team-pair-director-v1", "creative"],
     ["creative_director", "team-director-v1", "creative"],
@@ -43,10 +44,10 @@ test("research, strategy, creative, weekly editing and final review have distinc
     ["creative_exploration", "creative-exploration-v4", "creative"],
     ["creative_exploration", "creative-situation-v1", "creative"],
     ["director_discussion", "peer-v6", "creative"],
-    ["weekly_editor_check", "weekly-editor-check-v1", "review"],
-    ["weekly_editor_check", "weekly-illustration-check-v1", "review"],
-    ["post_review", "directed-review-v5", "review"],
-    ["post_review", "directed-review-v5-recheck-v1", "review"],
+    ["weekly_editor_check", "weekly-editor-check-v1", "editor"],
+    ["weekly_editor_check", "weekly-illustration-check-v1", "editor"],
+    ["post_review", "directed-review-v5", "editor"],
+    ["post_review", "directed-review-v5-recheck-v1", "editor"],
   ] as const
   for (const [step, version, expected] of cases) {
     assert.equal(member(step, version, { memberId: "sound", role: "director" }), expected, version)
@@ -89,7 +90,7 @@ test("joint work, anonymous roles and shared step names never select a colleague
     ["video_script_p1", "video-team-v4-recheck-v1"], ["post_writer_p1", "editor-channel-cut-v1"],
     ["creative_exploration", "team-observer-v1"], ["concept_check", "team-check-v6"],
     ["weekly_strategy", "audience-link-v1"], ["social_strategy", "study-strategy-v3"],
-    ["outline_facts", "weekly-final-questions-v1"], ["material_review", "weekly-photos-v1"],
+    ["outline_facts", "weekly-questions-v1"], ["material_review", "weekly-photos-v1"],
     ["channel_facebook_reply", "channel-author-v6"], ["channel_research_linkedin", "channel-research-v2"],
     ["channel_research_instagram", "channel-author-v6"], ["channel_instagram_first", "channel-research-v2"],
     ["channel_repair", "channel-repair-v1"], ["post_schedule", "directed-schedule-v6"],

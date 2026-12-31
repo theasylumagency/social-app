@@ -35,7 +35,9 @@ function mock(outputs: unknown[][], store: Partial<TeamStore> = {}) {
 }
 
 test("all roles start without assigned names and have valid skills",()=>{
-  assert.equal(members.length,25)
+  assert.equal(members.length,24)
+  assert.equal(Object.hasOwn(directory,"review"),false)
+  assert.equal(directory.editor.role,"პასუხისმგებელი რედაქტორი")
   for(const member of members){
     const entry=initialProfile(member)
     assert.ok(validProfile(entry),member)
@@ -97,11 +99,35 @@ test("reader can consult all roles without another edit opportunity",async()=>{
   await reason(call)
   const {colleagues:ref,resources}=JSON.parse(requests[1].input[1].content).privateUndaDirectory
   assert.ok(resources.some((r:string)=>r.includes("Omni")))
-  assert.equal(ref.length,25)
+  assert.equal(ref.length,24)
+  assert.equal(ref.filter((r:any)=>r.role===directory.editor.role).length,1)
   assert.equal(ref.find((r:any)=>r.role===directory.editor.role).name,profile.name)
   assert.ok(ref.some((r:any)=>r.scope===directory.photographer.scope))
   assert.equal(requests[1].tools,undefined)
   assert.equal(events[0]![3],"unchanged")
+})
+test("client dialogue and the former review stages share one editor card", async()=>{
+  const jobs = [
+    {step:"weekly_editor_dialogue",version:"weekly-editor-dialogue-v1"},
+    {step:"outline_facts",version:"weekly-final-questions-v1"},
+    {step:"weekly_editor_check",version:"weekly-illustration-check-v1"},
+    {step:"post_review",version:"directed-review-v5"},
+    {step:"post_review",version:"directed-review-v5-recheck-v1"},
+  ]
+  const {reason, requests, events}=mock(jobs.map(()=>[task]), {
+    read:async id=>{
+      assert.equal(id,"editor")
+      return {...profile,revision:7}
+    },
+  })
+  for(const job of jobs) await reason({...call, ...job, input:{member:"review"}})
+  assert.equal(requests.length,jobs.length)
+  assert.equal(events.length,jobs.length)
+  for(const request of requests){
+    const {ownEntry}=JSON.parse(request.input[1].content).privateUndaDirectory
+    assert.deepEqual(ownEntry,{role:directory.editor.role,...profile})
+  }
+  for(const [member,revision,,decision] of events)assert.deepEqual([member,revision,decision],["editor",7,"unchanged"])
 })
 test("shared and private work cannot write personal data",async()=>{
   for(const job of [{...call,step:"video_script_p1",version:"video-team-v4"},
@@ -124,7 +150,7 @@ test("provider rejection falls back once and an unavailable directory never brea
   }
 })
 
-test("all 25 independent identities can edit only themselves, including roles that currently share a job", async()=>{
+test("all independent identities can edit only themselves, including roles that currently share a job", async()=>{
   for (const member of members) {
     const observed:Parameters<TeamStore["finish"]>[]=[]
     const access=await openMemberProfile({ read:async id=>initialProfile(id),finish:async(...args)=>{observed.push(args)} },member)

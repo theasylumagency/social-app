@@ -56,6 +56,40 @@ test("weekly editor sees the correct original concept, brief and copy, keeps a q
     assert.equal((await consultWeeklyEditor(run,batch,request,model([{...answer,decision}]))).decision,decision)
 })
 
+test("a locked week keeps the same conversation open for feedback and questions without commissioning edits",async()=>{
+  const {run,batch}=await example()
+  const before=structuredClone({run,batch})
+  const feedback={decision:"answer",reply:"ტექსტის შემოკლების თხოვნა ამ საუბარში ჩაიწერა. არსებული ვერსია უცვლელია."}
+  const calls:BrandModelCall[]=[]
+  const reason=model([feedback,{decision:"answer",reply:answer.reply}],calls)
+  const locked={...request,editable:false}
+  assert.deepEqual(await consultWeeklyEditor(run,batch,locked,reason),feedback)
+  const followUp=await consultWeeklyEditor(run,batch,{...locked,question:"რატომ შეარჩიეთ ეს ტექსტი?",history:[
+    {id:"1",stage:"copy",postKey:"p2",status:"done",question:request.question,reply:feedback.reply},
+  ]},reason)
+  assert.deepEqual(followUp,{decision:"answer",reply:answer.reply})
+  assert.deepEqual(calls.map(c=>c.step),["weekly_editor_dialogue","weekly_editor_dialogue"])
+  assert.ok(JSON.stringify(calls[1]!.input).includes(request.question))
+  for(const call of calls){
+    const input=call.input as {locked:boolean;placements:{allowed:string[]}[]}
+    assert.equal(input.locked,true)
+    assert.deepEqual(input.placements.map(p=>p.allowed),[[]])
+    assert.deepEqual(call.schema.required,["decision","reply"])
+    assert.ok(call.validate?.(edit).length)
+    assert.ok(call.validate?.({...feedback,decision:"change"}).length)
+  }
+  assert.deepEqual({run,batch},before)
+})
+
+test("approval always overrides edit permissions and rejects injected changes before asking an author",async()=>{
+  const {run,batch}=await example()
+  const calls:BrandModelCall[]=[]
+  const reason=model([edit,edit],calls)
+  await assert.rejects(consultWeeklyEditor(run,{...batch,approvedAt:run.updatedAt},{...request,editable:true},reason),/INVALID_EDITOR_REPLY/)
+  await assert.rejects(consultWeeklyEditor({...run,status:"approved"},batch,request,reason),/INVALID_EDITOR_REPLY/)
+  assert.deepEqual(calls.map(c=>c.step),["weekly_editor_dialogue","weekly_editor_dialogue"])
+})
+
 test("one author, one proposed caption, independent readback, other placements and all receipts unchanged",async()=>{
   const {run,batch}=await example()
   const before=structuredClone(batch)

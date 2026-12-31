@@ -96,7 +96,7 @@ for(const both of [true,false]) test("shared production requires two independent
   assert.doesNotMatch(editorialSummary(payload).join(" "),/facebook-1|facebook-2/)
 })
 
-test("a saved idea without a director note resumes at the author without rebuilding the pool",async()=>{
+test("one saved idea resumes at its author and a lone placement skips empty coordination",async()=>{
   const run=await completePlanningFixture(await planningFixture())
   run.payload.cadence={facebook:1,instagram:0}
   const payload=emptyPosts()
@@ -114,7 +114,6 @@ test("a saved idea without a director note resumes at the author without rebuild
         return decision([{...graphic,ideaKey:"i1"}])
       }
       case "director_discussion": return {facebook:null}
-      case "weekly_editor_coordinate": return {facebook:{mandatory:null,suggestion:null}}
       case "weekly_editor_confirm":
         return {lead:"ერთი ნივთის ორი მხარე.",result:"ერთი პოსტია დაგეგმილი.",comparison:"გეგმა უცვლელია.",unresolved:null,affectedChannels:[]}
       default: throw Error("Unexpected model call "+call.step)
@@ -122,8 +121,28 @@ test("a saved idea without a director note resumes at the author without rebuild
   }
   const reason:BrandReasoner=async <T,>(call:BrandModelCall)=>result(call) as T
   for(let i=0;!payload.channelPlan&&i<5;i++) await advanceEditorial(run,payload,()=>reason,async()=>[])
-  assert.deepEqual(calls,["channel_facebook_first","director_discussion","weekly_editor_coordinate","weekly_editor_confirm"])
+  assert.deepEqual(calls,["channel_facebook_first","director_discussion","weekly_editor_confirm"])
+  assert.deepEqual(payload.editorial.assignment,{facebook:{mandatory:null,suggestion:null}})
   assert.equal(payload.editorial.selections?.c1?.ideaKey,"i1")
+})
+
+test("even one placement gets coordination if the owner gave an instruction",async()=>{
+  const run=await completePlanningFixture(await planningFixture())
+  run.payload.cadence={facebook:1,instagram:0}
+  run.payload.editorInstructions=["ამ კვირაში ფასი არსად დაწეროთ."]
+  const payload=emptyPosts()
+  payload.editorial={active:["facebook"],videoPaused:false,briefs:{creative:"",channels:{}},
+    first:{facebook:decision([graphic])},replies:{},ideas:[],opinion:{facebook:null}}
+  const calls:string[]=[]
+  const reason:BrandReasoner=async <T,>(call:BrandModelCall)=>{
+    calls.push(call.step)
+    assert.match(call.prompt,/brand's continuing contact and coordinator/)
+    assert.match(call.prompt,/Do not propose a creative fix/)
+    return {facebook:{mandatory:"ფასი გამოტოვეთ.",suggestion:null}} as T
+  }
+  await advanceEditorial(run,payload,()=>reason,async()=>[])
+  assert.deepEqual(calls,["weekly_editor_coordinate"])
+  assert.equal(payload.editorial.assignment?.facebook?.mandatory,"ფასი გამოტოვეთ.")
 })
 
 test("one goal reaches each peer directly, and an explicit same-page suggestion is advice",async()=>{

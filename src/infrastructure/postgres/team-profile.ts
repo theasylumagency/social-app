@@ -1,30 +1,40 @@
 import type { Pool, PoolClient } from "pg"
-import { initialProfile, validProfile } from "../../application/team/directory"
+import { directory, initialProfile, validProfile } from "../../application/team/directory"
 import type { MemberId, Profile, TeamStore } from "../../application/team/directory"
 
 // The worker supplies the authenticated owner and resolves the member from its own assignment.
 export function teamStore(pool: Pool, owner: string): TeamStore {
   if (!owner || /[@\s]/u.test(owner)) throw new Error("Invalid team owner ID")
 
+  // The retired review card supplies initial display values only when this
+  // owner has never edited the editor card. Its history and revision sequence
+  // remain intact. Reading it creates no new event or synthetic edit.
+  async function profiles(db: Pool | PoolClient, member: MemberId | null) {
+    const { rows } = await db.query<Profile & {member_id: MemberId | "review"}>(`
+      SELECT DISTINCT ON (member_id) member_id, name, skills, revision
+      FROM public.unda_team_profile_events WHERE owner_user_id=$1 AND decision='edited'
+        AND ($2::text IS NULL OR member_id=$2 OR ($2='editor' AND member_id='review'))
+      ORDER BY member_id, revision DESC`, [owner, member])
+    const cards = new Map<MemberId, Profile>()
+    for (const {member_id, name, skills, revision} of rows) {
+      if (member_id === "review") {
+        if (!cards.has("editor")) cards.set("editor", {name, skills, revision:0})
+      } else if (Object.hasOwn(directory, member_id)) {
+        cards.set(member_id, {name, skills, revision})
+      }
+    }
+    for (const card of cards.values()) if (!validProfile(card)) throw new Error("Invalid team profile")
+    return cards
+  }
+
   async function current(db: Pool | PoolClient, member: MemberId): Promise<Profile> {
-    const { rows } = await db.query<Profile>(`
-      SELECT name, skills, revision FROM public.unda_team_profile_events
-      WHERE owner_user_id=$1 AND member_id=$2 AND decision='edited'
-      ORDER BY revision DESC LIMIT 1`, [owner, member])
-    const profile = rows[0] ?? initialProfile(member)
-    if (!validProfile({ name: profile.name, skills: profile.skills })) throw new Error("Invalid team profile")
-    return profile
+    if (!Object.hasOwn(directory, member)) throw new Error("Unknown team member")
+    return (await profiles(db, member)).get(member) ?? initialProfile(member)
   }
 
   return {
     read: member => current(pool, member),
-    async list() {
-      const { rows } = await pool.query<Profile & {member_id: MemberId}>(`
-        SELECT DISTINCT ON (member_id) member_id, name, skills, revision
-        FROM public.unda_team_profile_events WHERE owner_user_id=$1 AND decision='edited'
-        ORDER BY member_id, revision DESC`, [owner])
-      return new Map(rows.filter(validProfile).map(({member_id, ...p}) => [member_id, p]))
-    },
+    list: () => profiles(pool, null),
     async finish(member, expectedRevision, run, decision, next) {
       const client = await pool.connect()
       try {

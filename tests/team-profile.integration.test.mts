@@ -67,4 +67,38 @@ test("team profiles isolate owners and members, serialize first edits and retain
     assert.equal(row.expected_revision, row.decision === "conflict" ? 0 : 1)
     assert.deepEqual([row.previous_name, row.previous_skills, row.name, row.skills], [null, null, null, null])
   }
+
+  await t.test("legacy review history is read-only and cannot override an edited or cleared editor card",async()=>{
+    const legacyOwner = randomUUID()
+    const inherited = teamStore(pool, legacyOwner)
+    for (const id of [owner, legacyOwner]) {
+      await pool.query(`INSERT INTO public.unda_team_profile_events
+        (run_id, owner_user_id, member_id, expected_revision, revision, decision, previous_name, previous_skills, name, skills)
+        VALUES ($1,$2,'review',0,1,'edited','','',$3,$4),($5,$2,'review',1,2,'edited',$3,$4,$6,$7)`,
+        [randomUUID(),id,first.name,first.skills,randomUUID(),second.name,second.skills])
+    }
+    assert.deepEqual(await store.list!(),new Map([["editor",{name:"",skills:"",revision:2}]]))
+    assert.deepEqual(await store.read("editor"),{name:"",skills:"",revision:2})
+    assert.deepEqual(await inherited.read("editor"),{...second,revision:0})
+    assert.deepEqual(await inherited.list!(),new Map([["editor",{...second,revision:0}]]))
+    assert.deepEqual(await inherited.read("creative"),initialProfile("creative"))
+    assert.deepEqual(await teamStore(pool,randomUUID()).read("editor"),start)
+    await assert.rejects(inherited.read("review" as never),/Unknown team member/)
+    await assert.rejects(inherited.finish("review" as never, 2, randomUUID(), "edited", first),/Unknown team member/)
+    const history = async()=> (await pool.query(`SELECT * FROM public.unda_team_profile_events
+      WHERE owner_user_id=$1 ORDER BY member_id DESC, revision`,[legacyOwner])).rows
+    const before = await history()
+    assert.equal(before.length,2)
+    await inherited.finish("editor",0,randomUUID(),"edited",second)
+    await inherited.finish("editor",0,randomUUID(),"edited",first)
+    await inherited.finish("editor",0,randomUUID(),"edited",second)
+    const after = await history()
+    assert.deepEqual(after.filter(row=>row.member_id==="review"),before)
+    const changes = after.filter(row=>row.member_id==="editor")
+    assert.deepEqual(changes.map(row=>row.decision).sort(),["conflict","edited","unchanged"])
+    const edit=changes.find(row=>row.decision==="edited")
+    assert.deepEqual([edit.previous_name, edit.previous_skills],[second.name,second.skills])
+    assert.deepEqual(await inherited.read("editor"),{...first,revision:1})
+    assert.deepEqual(await inherited.list!(),new Map([["editor",{...first,revision:1}]]))
+  })
 })

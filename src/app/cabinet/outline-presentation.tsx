@@ -61,7 +61,7 @@ function Decisions({doc}: {doc:OutlineDocument}) {
       {goal && <div><dt>კვირის მიზანი</dt><dd>{goal}</dd></div>}
       {doc.ideas!==undefined && <div><dt>კრეატიული დირექტორი</dt><dd>შემოთავაზებული იდეები · {doc.ideas}</dd></div>}
       {channels.map(c=><div key={c.channel}><dt>{channelName(c.channel)} · {c.count} პოსტი</dt><dd>{c.reason}</dd></div>)}
-      {editor.length>0 && <div><dt>კვირის რედაქტორი</dt><dd>{editor.map(text=><p key={text}>{text}</p>)}</dd></div>}
+      {editor.length>0 && <div><dt>პასუხისმგებელი რედაქტორი</dt><dd>{editor.map(text=><p key={text}>{text}</p>)}</dd></div>}
     </dl>
   </details>
 }
@@ -75,7 +75,7 @@ export function OutlinePresentation({document:doc}:{document:OutlineDocument}) {
   }
   const review = unique([doc.editor?.unresolved ?? "", ...(doc.review ?? [])])
   return <div className="ps-studio op-studio" lang="ka">
-    <PresentationCover byline="კვირის რედაქტორი">
+    <PresentationCover byline="პასუხისმგებელი რედაქტორი">
       <div className="ps-meta"><span>{doc.brand}</span><span>{weekLabel(doc.week)}</span></div>
       <h3>{doc.items.length ? doc.items.length+" პოსტის ჩანაფიქრი" : "ამ კვირაში პოსტები დაგეგმილი არ არის"}</h3>
       {(doc.lead || doc.goal) && <p className="ps-lead">{doc.lead || doc.goal}</p>}
@@ -129,7 +129,7 @@ function TeamReview({items}:{items:WrittenItem[]}) {
     {pending && !error && <p>შედეგი აქ გამოჩნდება. გვერდი ავტომატურად განახლდება.</p>}
     {state==="available" && canStart && <p>რედაქტორი მხოლოდ ამ პოსტებს დაუბრუნებს არხების სპეციალისტებს. დანარჩენი ტექსტები უცვლელი დარჩება.</p>}
     {!!resolved.length && desk.turns.some(turn=>turn.team && turn.action==="restore") &&
-      <p>წინა ვერსიის აღდგენა შეგიძლია კვირის რედაქტორთან მიმოწერიდან.</p>}
+      <p>წინა ვერსიის აღდგენა შეგიძლია პასუხისმგებელ რედაქტორთან მიმოწერიდან.</p>}
     {!!unresolved.length && <p>{unresolved.some(issue=>issue.question)
       ?"რედაქტორის შეკითხვას შესაბამის პოსტთან უპასუხე."
       :"დასაზუსტებელი პოსტები უცვლელი დარჩა. მიზეზს თითოეულ პოსტთან ნახავ."}</p>}
@@ -273,7 +273,7 @@ export function CopyPresentation({posts,week,objective}:{posts:ReadyPosts;week:s
     counts.set(item.channel,(counts.get(item.channel) ?? 0)+1)
   }
   return <div className="ps-studio op-studio op-texts" lang="ka">
-    <PresentationCover byline="კვირის რედაქტორი">
+    <PresentationCover byline="პასუხისმგებელი რედაქტორი">
       <div className="ps-meta"><span>{weekLabel(week)}</span></div>
       <h3>{started ? "კვირის პოსტები" : total ? total+" პოსტის მონახაზი" : "კვირის პოსტების მონახაზები"}</h3>
       {objective && <p className="ps-lead">{objective}</p>}
