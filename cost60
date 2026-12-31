@@ -1,0 +1,155 @@
+#!/bin/bash
+""":"
+exec sudo python3 -I -B "$0" "$@"
+":"""
+"""Read-only RODO usage report. bash cost60 [HHMMSS-UTC [end-HHMMSS-UTC]].
+No arguments prints a UTC start marker. A single marker reads up to the
+current DB time. Both markers refer to the most recent matching UTC times.
+No prompts, credentials, IDs, comments or customer data in the output.
+"""
+import fcntl
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import resource
+import shutil
+import socket
+import subprocess
+import sys
+
+QUERY = r"""
+const {Client}=require("pg")
+const {usageCost,LONG_CONTEXT_TOKENS}=require("./src/application/admin-console/prices.ts")
+const {connectionString,args}=JSON.parse(require("node:fs").readFileSync(0,"utf8"))
+const db=new Client({connectionString,connectionTimeoutMillis:5000})
+let where=0
+function assert(ok){if(!ok)throw Error()}
+async function read(){
+ await db.connect()
+ await db.query("BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+ await db.query("SET LOCAL statement_timeout='8s'")
+ where=1
+ const who=await db.query(`SELECT r.owner_user_id AS owner,r.brand_id AS brand,b.workspace_id AS space,
+   floor(extract(epoch FROM transaction_timestamp()))::bigint AS ts,
+   CASE WHEN q.payload->'studioPause'='true'::jsonb AND q.approved_at IS NULL
+   AND q.payload->'copies'='{}'::jsonb THEN 1 ELSE 0 END AS paused
+   FROM weekly_planning_runs r JOIN brand_profiles p ON p.brand_id=r.brand_id
+   JOIN brands b ON b.id=r.brand_id JOIN workspaces w ON w.id=b.workspace_id AND w.owner_user_id=r.owner_user_id
+   LEFT JOIN weekly_post_batches q ON q.run_id=r.id
+   WHERE lower(p.website) IN ('https://rodo.ge/','https://rodo.ge','rodo.ge') AND NOT p.archived
+   AND r.week_start='2026-12-28'::date AND r.version=2
+   AND EXISTS(SELECT 1 FROM weekly_planning_runs old JOIN weekly_planning_events e ON e.run_id=old.id
+      WHERE old.owner_user_id=r.owner_user_id AND old.brand_id=r.brand_id AND old.week_start=r.week_start
+      AND old.version=1 AND e.kind='studio-order' AND e.payload->>'state'='done')`)
+ assert(who.rowCount===1)
+ const {owner,brand,space,ts,paused}=who.rows[0],now=Number(ts)
+ function anchor(time,until){
+   const h=+time.slice(0,2), m=+time.slice(2,4), s=+time.slice(4)
+   assert(h<24&&m<60&&s<60)
+   const d=until-until%86400+h*3600+m*60+s
+   return d>until?d-86400:d
+ }
+ const end=args[1]?anchor(args[1],now):now
+ const start=args[0]?anchor(args[0],end):end
+ const from=new Date(1000*start), to=new Date(1000*end)
+ const lines=["UTC "+from.toISOString().slice(0,19)+" -> "+to.toISOString().slice(0,19)+" pausedV2="+paused]
+ where=2
+ const {rows}=await db.query(`SELECT brand_id IS NULL AS loose,stage,model,outcome,metered,
+   to_char(occurred_at AT TIME ZONE 'Asia/Tbilisi','YYYY-MM-DD') AS day,
+   input_tokens,cached_tokens,cache_write_tokens,output_tokens,audio_seconds,search_calls,invoice_usd
+   FROM model_usage WHERE owner_id=$1 AND (brand_id=$2 OR brand_id IS NULL)
+     AND occurred_at >= $3 AND occurred_at < $4 ORDER BY occurred_at,id`,[owner,brand,from,to])
+ const groups=new Map()
+ const stat=name=>{if(!groups.has(name))groups.set(name,{n:0,m:0,ng:0,f:0,usd:0,inp:0,out:0,cache:0,web:0});return groups.get(name)}
+ const total=stat("TOTAL")
+ for(const r of rows){
+   const input=+r.input_tokens,output=+r.output_tokens,cached=+r.cached_tokens,searches=+r.search_calls,seconds=+r.audio_seconds
+   const known=r.metered||searches||seconds ? usageCost({model:r.model,day:r.day,input,output,cached,cacheWrite:+r.cache_write_tokens,
+     seconds,searches,long:input>LONG_CONTEXT_TOKENS,invoiceUsd:r.stage==="videos"&&r.invoice_usd!==null?+r.invoice_usd:null}):null
+   const stats=r.loose ? [stat("unattached")] : [total,stat(r.stage)]
+   if(!r.loose && r.outcome!=="ok")stats.push(stat("retrySubset"))
+   for(const a of stats){
+     a.n++; a.inp+=input; a.out+=output; a.cache+=cached; a.web+=searches; a.usd+=(known??0)
+     if(!r.metered||known===null)a.m++
+     if(r.outcome==="rejected")a.ng++
+     if(r.outcome==="failed")a.f++
+   }
+ }
+ where=3
+ const {rows:[c]}=await db.query(`SELECT
+    coalesce(-sum(l.delta) FILTER(WHERE g.id IS NOT NULL),0) AS image,
+    coalesce(-sum(l.delta) FILTER(WHERE j.id IS NOT NULL),0) AS video,
+    count(DISTINCT g.id) AS stills,count(DISTINCT j.id) AS films
+    FROM visual_credit_ledger l
+    LEFT JOIN visual_generations g ON g.id=l.generation_id
+    LEFT JOIN reel_jobs j ON j.id=l.video_job_id
+    WHERE l.workspace_id=$1 AND coalesce(g.brand_id,j.brand_id)=$2
+      AND l.created_at >= $3 AND l.created_at < $4`,[space,brand,from,to])
+ where=4
+ const {rows:[status]}=await db.query(`SELECT
+    (SELECT count(*) FROM visual_generations WHERE workspace_id=$1 AND brand_id=$2 AND status='pending') AS pending,
+    (SELECT count(*) FROM reel_jobs WHERE brand_id=$2 AND state IN ('queued','directing','render','rendering')) AS movies,
+    (SELECT count(*) FROM weekly_planning_events e JOIN weekly_planning_runs r ON r.id=e.run_id
+       WHERE r.brand_id=$2 AND e.kind='studio-order' AND e.payload->>'state'='working') AS working,
+    (SELECT sum(delta) FROM visual_credit_ledger WHERE workspace_id=$1) AS ledger,
+    (SELECT count(*) FROM weekly_planning_runs WHERE brand_id=$2 AND created_at >= $3 AND created_at < $4) AS plans,
+    (SELECT count(*) FROM social_strategies WHERE brand_id=$2 AND created_at >= $3 AND created_at < $4) AS strategies`,[space,brand,from,to])
+ await db.query("ROLLBACK")
+ lines.push("n rejected failed missing USD (retrySubset included; unattached excluded)")
+ for(const [name,a] of groups){
+   assert(/^[a-zA-Z_]{1,24}$/.test(name))
+   lines.push([name,a.n,a.ng,a.f,a.m,a.usd.toFixed(7)].join(" "))
+ }
+ lines.push("input="+total.inp+" cached="+total.cache+" output="+total.out+" searches="+total.web)
+ lines.push("image="+c.stills+" video="+c.films+" debit="+c.image+"+"+c.video+" ledger="+status.ledger)
+ lines.push("pending="+status.pending+" films="+status.movies+" working="+status.working+" plans="+status.plans+" strategies="+status.strategies)
+ lines.push("UTC anchor "+from.toISOString().slice(11,19).replaceAll(":",""))
+ return lines
+}
+read().then(lines=>process.stdout.write(JSON.stringify(lines))).catch(e=>{
+ process.stdout.write(JSON.stringify(["DB stop "+where+" "+(/^[A-Z0-9]{5}$/.test(e.code)?e.code:"NA")]))
+ process.exitCode=1
+}).finally(()=>db.end().catch(()=>{}))
+"""
+
+def check(ok):
+    if not ok:
+        raise RuntimeError("precondition")
+
+def run(args):
+    check(len(args)<=2 and all(re.fullmatch("[0-9]{6}",a) for a in args))
+    spec=importlib.util.spec_from_file_location("release",Path(__file__).resolve().with_name("u60.py"))
+    u=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(u)
+    head=u.r.git("rev-parse","--verify","HEAD").decode().strip()
+    u.manifest(head)
+    target=u.r.ROOT / head[:12]
+    save=u.r.BACKUPS / ("unda-u60-"+target.name)
+    check(u.r.working(u.r.WEB)==target)
+    u.check_stage(save,head,target,True)
+    u.seal(save,target,head)
+    config={"connectionString":u.r.environment()["DATABASE_URL"],"args":args}
+    result=subprocess.run([shutil.which("node"),"--import","tsx","-e",QUERY],cwd=target,
+        user="unda",group="unda",extra_groups=[],timeout=45,capture_output=True,
+        input=json.dumps(config).encode(),env={"PATH":os.environ["PATH"],"NODE_ENV":"production","PGUSER":"unda"})
+    report=json.loads(result.stdout)
+    check(isinstance(report,list) and len(report)<=32)
+    for line in report:
+        check(isinstance(line,str) and re.fullmatch(r"[A-Za-z0-9_ =+().:;>\-]{1,120}",line))
+        print("C60",line,flush=True)
+    sys.exit(1 if result.returncode else 0)
+
+if __name__=="__main__":
+    os.umask(0o077)
+    os.environ["PATH"]="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+    resource.setrlimit(resource.RLIMIT_CORE,(0,0))
+    try:
+        check(os.geteuid()==0 and os.environ.get("SUDO_USER")=="ubuntu" and socket.gethostname().split(".")[0]=="unda-prod-01")
+        with open("/run/lock/unda-public.lock","a") as lock:
+            fcntl.flock(lock,fcntl.LOCK_SH|fcntl.LOCK_NB)
+            run(sys.argv[1:])
+    except Exception as exc:
+        print("C60 STOP",type(exc).__name__)
+        sys.exit(1)

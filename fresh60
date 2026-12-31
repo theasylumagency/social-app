@@ -1,0 +1,162 @@
+#!/bin/bash
+""":"
+exec sudo python3 -I -B "$0" "$@"
+":"""
+"""Single beta assessment, with prior approval and existing orders retained.
+bash fresh60 checks the unique eligible draft. Only start queues the new version.
+No network keys, no approval, production or publishing path.
+"""
+import fcntl
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import resource
+import shutil
+import socket
+import subprocess
+import sys
+
+QUERY = r"""
+const { Pool }=require('pg')
+const { randomUUID }=require('node:crypto')
+const { isDeepStrictEqual }=require('node:util')
+const store=p=>require('./src/infrastructure/postgres/'+p+'.ts')
+const { withinStudio,studioProfile,replanPilot }=store('studio-access')
+const { strategyTransaction,readStrategyView }=store('social-strategy-store')
+const { assertEditorSettled }=store('editor-threads')
+const { requireChannelStudy }=store('channel-study')
+const { editingAllowed }=store('editor-recheck')
+const { currentWeek }=require('./src/application/dashboard/model.ts')
+const config=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
+process.env.BILLING_MODE=config.billing
+process.env.UNDA_ACCESS_MODE=config.beta
+const pool=new Pool({connectionString:config.connectionString,connectionTimeoutMillis:5000,options:'-c statement_timeout=12000 -c lock_timeout=3000'})
+const week="2026-12-28",version=2,write=config.args[0]==='start'
+let stage=0
+const report=[]
+function requireState(v){if(!v)throw Error("precondition")}
+const target = `FROM weekly_planning_runs r JOIN brand_profiles p ON p.brand_id=r.brand_id
+  WHERE lower(p.website) IN ('https://rodo.ge/','https://rodo.ge','rodo.ge') AND NOT p.archived
+    AND r.week_start=$1::date AND r.version=$2`
+async function selectScope(db, lock) {
+  const result = await db.query(`SELECT r.id,r.owner_user_id AS owner,r.brand_id AS brand,
+    r.xmin::text AS plan,b.xmin::text AS batch,
+    ARRAY(SELECT e.id::text||'/'||e.xmin::text FROM weekly_planning_events e WHERE e.run_id=r.id ORDER BY e.id) AS events
+    FROM weekly_planning_runs r JOIN brand_profiles p ON p.brand_id=r.brand_id
+    JOIN weekly_post_batches b ON b.run_id=r.id
+    WHERE (SELECT count(*) ${target})=1 AND r.id IN (SELECT r.id ${target})
+      AND r.status='ready' AND r.step='ready' AND r.lease_token IS NULL AND r.lease_until IS NULL
+      AND b.status='queued' AND b.step='writing' AND b.lease_token IS NULL AND b.lease_until IS NULL
+      AND b.approved_at IS NULL AND b.approved_by_user_id IS NULL AND b.error IS NULL AND r.error IS NULL
+      AND b.payload->'copies'='{}'::jsonb AND b.payload->'studioPause'='true'::jsonb
+      AND jsonb_array_length(b.payload#>'{outline,posts}')=5
+      AND NOT EXISTS (SELECT 1 FROM weekly_planning_runs n WHERE n.brand_id=r.brand_id
+        AND n.week_start=r.week_start AND n.version>r.version)
+      AND EXISTS (SELECT 1 FROM social_strategies s WHERE s.brand_id=r.brand_id AND s.owner_user_id=r.owner_user_id
+        AND s.id::text=r.payload#>>'{socialStrategy,id}' AND s.status='approved')
+      AND NOT EXISTS (SELECT 1 FROM weekly_planning_events e WHERE e.run_id=r.id
+        AND e.kind IN ('editor-texts','studio-outline','posts-approved','approved'))
+      AND EXISTS (SELECT 1 FROM weekly_planning_events f JOIN weekly_planning_runs old
+        ON old.id::text=f.payload#>>'{replanFrom,id}' JOIN weekly_planning_events o ON o.run_id=old.id
+        WHERE f.run_id=r.id AND f.kind='studio-start' AND old.brand_id=r.brand_id AND old.week_start=r.week_start
+        AND old.owner_user_id=r.owner_user_id AND old.version=1 AND o.kind='studio-order' AND o.payload->>'state'='done')
+      AND ${editingAllowed} ${lock ? "FOR UPDATE OF r,b,p" : ""}`, [week, version])
+  requireState(result.rowCount === 1 && currentWeek() === week)
+  return result.rows[0]
+}
+
+
+async function main(){
+ stage=1
+ const scope=await selectScope(pool,false)
+ const {owner,brand,id}=scope
+ await withinStudio(owner,brand,()=>strategyTransaction(pool,owner,brand,async c=>{
+  stage=2
+  await c.query("SELECT pg_advisory_xact_lock(hashtext($1))",["weekly-plan:"+brand+":"+week])
+  requireState(isDeepStrictEqual(scope,await selectScope(c,true)))
+  const profile=await studioProfile(c,owner,brand)
+  requireState(profile && replanPilot(profile.website,week))
+  await assertEditorSettled(c,id)
+  stage=3
+  const {active,latest}=await readStrategyView(c,owner,brand)
+  requireState(active && active.id===latest?.id && active.payload.conversation?.at(-1)?.status!=="pending")
+  const live=await requireChannelStudy(c,owner,brand,active)
+  requireState(live.report.active.length===2 && ['facebook','instagram'].every(k=>live.report.active.includes(k)))
+  requireState(live.basis.sessionId===active.payload.basis.sessionId && live.basis.revision===active.payload.basis.revision)
+  stage=4
+  const {rows:[state]}=await c.query(`SELECT
+   (SELECT count(*)::int FROM social_strategies WHERE owner_user_id=$1 AND created_at>now()-interval '1 hour') AS recent,
+   (SELECT coalesce(max(revision),0)+1 FROM social_strategies WHERE brand_id=$2) AS next,
+   (SELECT count(*)::int FROM social_strategies WHERE brand_id=$2 AND status IN ('queued','running')) AS busy,
+   (SELECT count(*)::int FROM weekly_planning_runs r LEFT JOIN weekly_post_batches b ON b.run_id=r.id
+     WHERE r.brand_id=$2 AND r.id<>$3 AND (r.status IN ('queued','running') OR b.status IN ('queued','running'))) AS other,
+   (SELECT count(*)::int FROM weekly_planning_events e JOIN weekly_planning_runs r ON r.id=e.run_id
+     WHERE r.brand_id=$2 AND e.kind='studio-order' AND e.payload->>'state'='working') AS producing,
+   to_char(transaction_timestamp() AT TIME ZONE 'UTC','HH24MISS') AS anchor`,[owner,brand,id])
+  report.push("pending="+state.busy+" other="+state.other+" orders="+state.producing+" recent="+state.recent)
+  requireState(state.recent<8 && state.busy===0 && state.other===0 && state.producing===0)
+  stage=5
+  const notes=(active.payload.council?.clarification?.notes??[]).map(({source,receivedAt,statement})=>{
+    requireState(source==='owner' && typeof statement==='string' && statement.trim() && !!receivedAt)
+    return {source,receivedAt,statement}
+  })
+  const date=t=>/15\s*იანვარ|იანვრ.{0,6}15|2027-01-15|15[.\/]01|jan(?:uary)?\s+15|15\s+jan/i.test(t)
+  const hasDate=notes.some(n=>date(n.statement))||date(JSON.stringify([live.basis.payload.understanding,live.basis.payload.ownerResponses,live.report.reports]))
+  report.push("notes="+notes.length+" opening="+Number(hasDate)+" revision="+state.next+" UTC="+state.anchor)
+  requireState(hasDate)
+  if(!write)return
+  stage=6
+  const council=notes.length?{clarification:{freshAssessment:true,parentRevision:active.revision,notes}}:{}
+  const payload={council,channelStudy:live.report,basis:live.basis,sources:null,proposal:null,previousProposal:null,reason:null,comment:'',approvedAt:null}
+  requireState((await c.query(`INSERT INTO social_strategies(id,brand_id,owner_user_id,revision,status,payload)
+    VALUES($1,$2,$3,$4,'queued',$5::jsonb)`,[randomUUID(),brand,owner,state.next,JSON.stringify(payload)])).rowCount===1)
+ }))
+ report.push(write?"QUEUED ONE STRATEGY":"CHECK ONLY")
+}
+main().catch(e=>{report.push('STOP '+stage+' '+(/^[A-Z0-9]{5}$/.test(e.code)?e.code:'NA'));process.exitCode=1})
+ .finally(async()=>{await pool.end();process.stdout.write(JSON.stringify(report))})
+"""
+
+def check(ok):
+    if not ok:
+        raise RuntimeError("precondition")
+
+def run(args):
+    check(args in ([], ["start"]))
+    spec=importlib.util.spec_from_file_location("release",Path(__file__).resolve().with_name("u60.py"))
+    u=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(u)
+    head=u.r.git("rev-parse","--verify","HEAD").decode().strip()
+    u.manifest(head)
+    target=u.r.ROOT / head[:12]
+    save=u.r.BACKUPS / ("unda-u60-"+target.name)
+    check(u.r.working(u.r.WEB)==target)
+    u.check_stage(save,head,target,True)
+    u.seal(save,target,head)
+    env=u.r.environment()
+    check(env.get("UNDA_ACCESS_MODE")=="closed-beta" and env.get("SOCIAL_STUDIO_ENABLED")!="false" and env.get("OPENAI_API_KEY"))
+    config={"connectionString":env["DATABASE_URL"],"beta":env["UNDA_ACCESS_MODE"],"billing":env["BILLING_MODE"],"args":args}
+    result=subprocess.run([shutil.which("node"),"--import","tsx","-e",QUERY],cwd=target,
+        user="unda",group="unda",extra_groups=[],timeout=45,capture_output=True,
+        input=json.dumps(config).encode(),env={"PATH":os.environ["PATH"],"NODE_ENV":"production","PGUSER":"unda"})
+    report=json.loads(result.stdout)
+    check(isinstance(report,list) and len(report)<=32)
+    for line in report:
+        check(isinstance(line,str) and re.fullmatch(r"[A-Za-z0-9_ =+().:;>\-]{1,120}",line))
+        print("F60",line,flush=True)
+    sys.exit(1 if result.returncode else 0)
+
+if __name__=="__main__":
+    os.umask(0o077)
+    os.environ["PATH"]="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+    resource.setrlimit(resource.RLIMIT_CORE,(0,0))
+    try:
+        check(os.geteuid()==0 and os.environ.get("SUDO_USER")=="ubuntu" and socket.gethostname().split(".")[0]=="unda-prod-01")
+        with open("/run/lock/unda-public.lock","a") as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            run(sys.argv[1:])
+    except Exception as exc:
+        print("F60 STOP",type(exc).__name__)
+        sys.exit(1)

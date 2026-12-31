@@ -87,3 +87,20 @@ test("private quote checks do not introduce a previous proposal or an extra dire
   for (const call of f.calls) assert.ok(!call.input.includes(statement))
   assert.equal(f.council.decision,undefined)
 })
+
+test("a fresh assessment preserves dated owner facts without suggesting a previous solution",async()=>{
+  const f=fixture()
+  f.council.clarification={parentRevision:1,freshAssessment:true,notes:[
+    {source:"owner",receivedAt:"2026-09-07T09:00:00Z",statement:"15 იანვარს ვიხსნებით."}
+  ]}
+  await f.run()
+  assert.equal(f.runs.at(-1)?.promptVersion,"strategic-director-fresh-v1")
+  assert.match(f.calls[0]!.input,/15 იანვარს/)
+  assert.match(f.calls.at(-1)!.input,/15 იანვარს/)
+  assert.doesNotMatch(f.calls.at(-1)!.instructions,/Review the previous proposal/)
+  assert.equal(f.council.decision?.revisionSummary,undefined)
+  const mixed=fixture(weeklyGoal,true)
+  mixed.council.clarification!.freshAssessment=true
+  await assert.rejects(mixed.run,/Mixed strategy inputs/)
+  assert.equal(mixed.calls.length,0)
+})

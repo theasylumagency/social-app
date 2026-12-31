@@ -19,6 +19,8 @@ export type StrategyCouncil = {
   challenges?: { weakPoint: string; lowerCost: string }
   decision?: { spend: string; reviewWhen: string; revisionSummary?: string }
   clarification?: {
+    /** Carry only the owner’s dated statements into a fresh assessment. */
+    freshAssessment?: true
     parentRevision: number
     directorBrief?: string
     previousDecision?: { spend: string; reviewWhen: string }
@@ -181,7 +183,7 @@ Provide spend and reviewWhen separately. Distinguish a proposed trial and full e
 If the owner's means differ, explain what remains feasible, the loss and timing. If early results exceed the goal suggest saving funds or increasing the outcome within the existing cap, only as options.
 Keep advertising recommendations, budgets and internal disagreements out of the weekly brief and public copy. Never infer an authorization from a comment.`
 
-const CLARIFICATION_RULES = `Consider the owner's dated statements in order. directorBrief or directorInterpretation is the director's synthesis of an exchange, not an owner quote or instruction. Use it to resolve short follow-ups while independently evaluating the underlying evidence. Distinguish new business facts from preferences and questions. Use the timing stated by the owner, not the receipt time as an effective date. Reconcile corrections with older observations. Leave missing details open. This is private planning context, never permission for a public claim, announcement, expense or publication.`
+export const CLARIFICATION_RULES = `Consider the owner's dated statements in order. directorBrief or directorInterpretation is the director's synthesis of an exchange, not an owner quote or instruction. Use it to resolve short follow-ups while independently evaluating the underlying evidence. Distinguish new business facts from preferences and questions. Use the timing stated by the owner, not the receipt time as an effective date. Reconcile corrections with older observations. Leave missing details open. This is private planning context, never permission for a public claim, announcement, expense or publication.`
 
 export const REVISION_PROMPT = CLARIFICATION_RULES + `
 Reassess the outcome independently. If the old goal prescribed a particular execution, recover its underlying purpose and leave the creative choice open. Preserve sound decisions when only execution changes.

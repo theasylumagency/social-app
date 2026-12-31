@@ -1,5 +1,5 @@
 import { requireChannelStudy } from "../infrastructure/postgres/channel-study"
-import { adviseStrategy, completeCouncilProse, DIRECTOR_PROMPT, directorSchema, REVISION_PROMPT, weeklyGoalIssues, type StrategyCouncil } from "../blueprints/social/strategy/council"
+import { CLARIFICATION_RULES, adviseStrategy, completeCouncilProse, DIRECTOR_PROMPT, directorSchema, REVISION_PROMPT, weeklyGoalIssues, type StrategyCouncil } from "../blueprints/social/strategy/council"
 import { hasDraftSubscription, freeGrant } from "../infrastructure/postgres/studio-access"
 import { creativeProduction } from "../blueprints/social/weekly-planning/production"
 import { privateNoteIssues } from "../blueprints/social/weekly-planning/validation"
@@ -46,13 +46,15 @@ export async function proposeDirectorRecommendation(reason: BrandReasoner, input
   // Production briefs include creative instructions and do not define the goal.
   delete context.motion
   const schema = active ? operatingStrategySchema(active) : STRATEGY_SCHEMA
+  const fresh = council.clarification?.freshAssessment === true
+  if (fresh && (input.previousProposal || input.founderComment || input.revisionReason || council.clarification?.directorBrief || council.clarification?.previousDecision)) throw Error("Mixed strategy inputs")
   const growth = await adviseStrategy(reason, council, context, checkpoint, active)
-  const revised = !!council.clarification
+  const revised = !!council.clarification && !fresh
   const notes = [input.founderComment ?? "", ...(input.ownerStatements ?? []),
     ...(council.clarification?.notes.map(note => note.statement) ?? [])]
   const proposed = await reason<Recommendation>({
-    step: "social_strategy", version: revised ? "strategic-director-revision-v2" : "strategic-director-v2",
-    prompt: strategyPrompt(active, true) + "\n" + DIRECTOR_PROMPT + (revised ? "\n" + REVISION_PROMPT : ""),
+    step: "social_strategy", version: revised ? "strategic-director-revision-v2" : fresh ? "strategic-director-fresh-v1" : "strategic-director-v2",
+    prompt: strategyPrompt(active, true) + "\n" + DIRECTOR_PROMPT + (revised ? "\n" + REVISION_PROMPT : fresh ? "\n" + CLARIFICATION_RULES : ""),
     input: { ...context, previousProposal: currentProposal(input.previousProposal),
       revisionReason: input.revisionReason, founderComment: input.founderComment, council },
     schema: directorSchema(schema, revised),

@@ -1,5 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
+import { duplicateCopyIssues } from "../src/blueprints/social/weekly-planning/duplicate-hygiene"
 import { recheckTeamPosts } from "../src/application/weekly-planning/team-recheck"
 import { buildIdeaBank, IDEA_CHECKS } from "../src/blueprints/social/ideas"
 import { applyPostReview, POST_SCHEDULE_SCHEMA, postRepairFeedback, type PostsPayload } from "../src/blueprints/social/weekly-planning/posts"
@@ -195,7 +196,19 @@ test("the editor can compare the planned visual with the promise without asking 
   assert.equal(result.unresolved[0]?.question, undefined)
   assert.deepEqual(result.payload, payload)
 })
-for (const mode of ["same", "blocked", "fail", "repeat", "mismatch", "wrong"]) test("retain prior copy and blocker on " + mode, async () => {
+test("a reviewed channel-author reprise is advisory and leaves the original intact", async () => {
+  const { run, payload } = await week()
+  const result = await recheckTeamPosts(run, payload, target, mock([], "repeat"))
+  assert.deepEqual(result.resolved, target)
+  assert.deepEqual(result.payload.copies.p8, payload.copies.p1)
+  assert.deepEqual(result.payload.copies.p1, payload.copies.p1)
+  assert.deepEqual(duplicateCopyIssues(result.payload).map(i => [i.postKey, i.severity]), [["p8", "advisory"]])
+  assert.ok(!result.payload.review!.issues.some(i => i.postKey === "p8" && i.severity === "blocking"))
+  const legacy = structuredClone(result.payload)
+  delete legacy.editorial
+  assert.deepEqual(duplicateCopyIssues(legacy).map(i => i.severity), ["blocking"])
+})
+for (const mode of ["same", "blocked", "fail", "mismatch", "wrong"]) test("retain prior copy and blocker on " + mode, async () => {
   const { run, payload } = await week()
   const result = await recheckTeamPosts(run, payload, target, mock([], mode))
   const failedKey = mode === "mismatch" ? "p4" : "p8"

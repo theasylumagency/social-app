@@ -48,8 +48,8 @@ test("an illustrative video can be planned without unlocking generation, uploads
 
 test("the concept check distinguishes a fictional scene from evidence and real rights", async () => {
   const row = await checkConcept(async <T,>(call: import("../src/infrastructure/models/brand-reasoning").BrandModelCall) => {
-    assert.match(call.prompt,/non-identifiable subject needs no personal release/)
-    assert.match(call.prompt,/cannot verify real performance/)
+    assert.match(call.prompt,/A fictional, unidentifiable subject does not/)
+    assert.match(call.prompt,/Synthetic media cannot prove a demonstration, testimonial or outcome/)
     assert.doesNotMatch(JSON.stringify(call.input), /"default":"silence"/)
     return {checks:IDEA_CHECKS,claims:[],findings:[]} as T
   }, {brandId:"brand",week:"2027-04-05",objective:null,directions:[]},

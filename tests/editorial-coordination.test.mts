@@ -59,7 +59,7 @@ for(const both of [true,false]) test("shared production requires two independent
         return {facebook:null,instagram:null}
       case "weekly_editor_coordinate": {
         const nomination=(id:string)=>({facebook:{mandatory:null,suggestion:null},
-          instagram:{mandatory:null,suggestion:{note:null,sources:[{id,description}]}}})
+          instagram:{mandatory:null,suggestion:{note:null,sources:[{id,description},{id:"facebook-2",description:graphic.concept}]}}})
         assert.ok(call.validate?.(nomination("instagram-1")).length)
         return both ? nomination("facebook-1") : {...nomination("facebook-1"),facebook:{mandatory:null,suggestion:{
           note:null,sources:[{id:"instagram-1",description}],
@@ -69,12 +69,13 @@ for(const both of [true,false]) test("shared production requires two independent
       case "channel_instagram_reply": {
         const {offeredSources,original}=call.input as {offeredSources:{id:string}[];original:ChannelDecision}
         assert.deepEqual(offeredSources.map(s=>s.id),[both?"facebook-1":"instagram-1","facebook-2"])
-        assert.ok(call.validate?.(decision([{...graphic,share:"facebook-1"}])).length)
-        return decision(original.posts.map((p,i)=>({...p,share:!both && call.step==="channel_instagram_reply" ? null : offeredSources[i]!.id})))
+        assert.ok(call.validate?.({revision:decision([{...graphic,share:offeredSources[0]!.id}])}).length)
+        if (!both && call.step==="channel_instagram_reply") return {revision:null}
+        return {revision:decision(original.posts.map((p,i)=>({...p,share:offeredSources[i]!.id})))}
       }
       case "weekly_editor_confirm":
         assert.equal((call.input as {productionCoordination:{agreed:number}}).productionCoordination.agreed,both?2:0)
-        return {lead,result:"დაგეგმილია ოთხი განთავსება.",comparison:"თარიღები შენარჩუნდა.",unresolved:null}
+        return {lead,result:"დაგეგმილია ოთხი განთავსება.",comparison:"თარიღები შენარჩუნდა.",unresolved:null,affectedChannels:[]}
       default: throw Error("Unexpected model call "+call.step)
     }
   }
@@ -115,7 +116,7 @@ test("a saved idea without a director note resumes at the author without rebuild
       case "director_discussion": return {facebook:null}
       case "weekly_editor_coordinate": return {facebook:{mandatory:null,suggestion:null}}
       case "weekly_editor_confirm":
-        return {lead:"ერთი ნივთის ორი მხარე.",result:"ერთი პოსტია დაგეგმილი.",comparison:"გეგმა უცვლელია.",unresolved:null}
+        return {lead:"ერთი ნივთის ორი მხარე.",result:"ერთი პოსტია დაგეგმილი.",comparison:"გეგმა უცვლელია.",unresolved:null,affectedChannels:[]}
       default: throw Error("Unexpected model call "+call.step)
     }
   }
@@ -125,7 +126,7 @@ test("a saved idea without a director note resumes at the author without rebuild
   assert.equal(payload.editorial.selections?.c1?.ideaKey,"i1")
 })
 
-test("one goal reaches each peer directly, and same-page overlap is an invitation even without an editor note",async()=>{
+test("one goal reaches each peer directly, and an explicit same-page suggestion is advice",async()=>{
   const run=await completePlanningFixture(await planningFixture())
   const p=run.payload, goal=p.objective!.objective
   p.directions=[{...p.directions[0]!,direction:"internal mapping only"}]
@@ -154,13 +155,13 @@ test("one goal reaches each peer directly, and same-page overlap is an invitatio
       case "director_discussion": return {facebook:null}
       case "weekly_editor_coordinate":
         assert.ok(call.validate?.({facebook:{mandatory:"შეცვალე სიუჟეტი",suggestion:null}}).length)
-        return {facebook:{mandatory:null,suggestion:null}}
+        return {facebook:{mandatory:null,suggestion:{note:"შეადარე 2026-09-10, 2026-09-11.",sources:[]}}}
       case "channel_facebook_reply":
         assert.equal(input.editor?.mandatory,null)
         assert.match(input.editor!.suggestion,/2026-09-10, 2026-09-11/)
-        return original
+        return {revision:null}
       case "weekly_editor_confirm":
-        return {lead:"ერთი ნივთი სხვადასხვა ხედით.",result:"სერია გრძელდება.",comparison:"ორივე თარიღი შენარჩუნდა.",unresolved:null}
+        return {lead:"ერთი ნივთი სხვადასხვა ხედით.",result:"სერია გრძელდება.",comparison:"ორივე თარიღი შენარჩუნდა.",unresolved:null,affectedChannels:[]}
       default: throw Error("Unexpected model call "+call.step)
     }
   }
