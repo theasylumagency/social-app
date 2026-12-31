@@ -78,6 +78,8 @@ export type PostsPayload = { studioReview?: boolean;studioPause?:boolean;studioR
   f1?: import("../creative/f1").F1State
   ideaShortlist?: { key: string; reason: string }[]
   pendingFactReview?: boolean
+  /** Routing only. No evidence, owner response, verification or publication consent. */
+  finalQuestions?: {version:1;decisions:{id:string;revision:string;disposition:"retain"|"not_used"}[]}
   outlineFacts?: {version:1;reviewedAt:string;decisions:{
     key:string;ideaId:string;claimId:string;text:string;disposition:"verified"|"internal"|"omit"|"ask";question?:string;ref?:string;advice?:string
   }[]}

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import { markedGenerated, needsClientOriginal, type VisualBrand } from "../../blueprints/social/weekly-planning/visual-source"
-import { preparationDeadline, preparationTasks, type PreparationTask } from "../../blueprints/social/ideas/preparation"
+import { preparationDeadline, preparationTasks, reviewedAssignment, type PreparationTask } from "../../blueprints/social/ideas/preparation"
 import type { PlanningRun } from "../../blueprints/social/weekly-planning/model"
 import type { PostsPayload, PostAsset } from "../../blueprints/social/weekly-planning/posts"
 
@@ -39,6 +39,39 @@ function previousReceiptAction(payload: PostsPayload, task: PreparationTask) {
   if (facts && task.owner !== "specialist") return
   const old = task.owner === "specialist" ? "სთხოვეთ შესაბამის სპეციალისტს მტკიცების წყაროთი გადამოწმება" : "გადაამოწმეთ წყაროთი"
   return old + " ან ამოიღეთ დაუდასტურებელი მტკიცება — „" + claim.text + "“"
+}
+
+// Match the specific persisted owner assignment, never a generic request, an
+// asset, a specialist decision, or a delegated approval. For shared placements
+// only a single unambiguous underlying claim can be reconciled.
+const reserved = /ნებართვ|უფლებ|თანხმობ|ლიცენზი|დამტკიცებ|პერსონალურ|კონფიდენციალ|გარანტი|უსაფრთხ|მარაგ|ფასდაკლებ|სერტიფი|მიწოდებ|(?<!\p{L})ფას(?:ი|ად|ებ)|[%₾$€]|\b(?:rights?|licen[cs]e|consent|approval|permission|privacy|guarantee|stock|delivery|price|warranty|safety|legal)\b/iu
+export function finalQuestionClaim(payload: PostsPayload, task: PreparationTask) {
+  if (!payload.studioReview || payload.studioPause || payload.outlineOnly || !payload.review ||
+      task.invalid || task.owner !== "brand" || task.ideaIds.length !== 1 || !task.postKeys.length ||
+      !/^p[1-9]\d*-[1-9]\d*$/.test(task.id) || !task.id.startsWith(task.postKeys[0]+"-")) return
+  const rows=payload.ideaBank?.filter(r=>r.id===task.ideaIds[0])
+  if (rows?.length!==1) return
+  const row=rows[0]!
+  const finding=row.verdict.findings[Number(task.id.split("-")[1])-1]
+  if (finding?.reason!=="unverified_claim" || finding.component!=="claims" || !finding.claimId) return
+  const claims=row.components.claims.filter(c=>c.id===finding.claimId)
+  const claim=claims.length===1 ? claims[0] : undefined
+  if (claim?.type!=="other" || claim.verification!=="unverified" || claim.evidence ||
+      reserved.test(claim.text) || reserved.test(task.action)) return
+  const assignment=reviewedAssignment(payload,row,finding)
+  if (assignment?.owner!=="brand" || assignment.action!==task.action) return
+  if (task.postKeys.some(key=>{
+    const post=payload.outline?.posts[Number(key.slice(1))-1]
+    return !post || post.creativeDirectionKey!==row.key || !payload.copies[key]?.variants.length
+  })) return
+  return claim
+}
+
+// Production scripts live outside post.copy. Bind the final comparison to
+// those too, without changing any receipt signed under an earlier release.
+export function finalQuestionRevision(payload: PostsPayload, task: PreparationTask, revision: string) {
+  const cuts=task.postKeys.map(key=>payload.editorial?.scripts?.[key] ?? null)
+  return cuts.some(Boolean) ? digest({revision,cuts}) : revision
 }
 
 export function preparationView(run: Run, payload: PostsPayload, assets: readonly PostAsset[], at = new Date().toISOString()) {
@@ -87,6 +120,14 @@ export function preparationView(run: Run, payload: PostsPayload, assets: readonl
       && Date.parse(saved.at) <= Date.parse(at) && validNote(saved.text) ? saved.text : null
     // Shared checks always refer to placements on the same day.
     const deadline = preparationDeadline(task.deadline, week, posts[0]!.outline.dayOffset, run.payload?.plannedOn)
+    const comparison=payload.finalQuestions
+    if (!answer && comparison?.version===1 && Array.isArray(comparison.decisions) && finalQuestionClaim(payload,task)) {
+      const matches=comparison.decisions.filter(d=>d?.id===task.id)
+      if (matches.length===1 && matches[0]?.disposition==="not_used" &&
+          matches[0].revision===finalQuestionRevision(payload,task,revision))
+        return { ...task, deadline, revision, answer, needsMedia, owner:"editor" as const,
+          action:"საბოლოო მონახაზი ამ მტკიცებას არ ეყრდნობა. გამოქვეყნებამდე გადაამოწმეთ ტექსტი და მომზადებული მასალა." }
+    }
     return { ...task, deadline, revision, answer, needsMedia }
   })
 }

@@ -4,6 +4,7 @@ import { priorEditorialIdeas } from "../infrastructure/postgres/weekly-posts-sto
 import { productionForWeek } from "../infrastructure/postgres/weekly-video-store"
 import { advanceTeam, finishTeam, pendingTeamTasks, startTeam } from "../application/weekly-planning/team"
 import { claimSources } from "../application/weekly-planning/claim-sources"
+import { reviewFinalQuestions } from "../application/weekly-planning/final-questions"
 import { reviewOutlineFacts } from "../application/weekly-planning/outline-facts"
 import { hydrateOutlineRun } from "../infrastructure/postgres/outline-sources"
 import { auditOmissions, advanceAssessment, freshF1, nextWave, exploreF1 } from "../application/weekly-planning/f1"
@@ -245,7 +246,15 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
           // inspectable and block approval without a pointless paid rewrite.
           if (step==="ready") holdUnmetObligation(payload)
         }
-        if (step === "ready") delete payload.retainedReview
+        if (step === "ready") {
+          delete payload.retainedReview
+          if (!grant && payload.studioReview && !payload.finalQuestions) {
+            try {
+              await reviewFinalQuestions(run,payload,createBrandReasoner(
+                r => recordPlanningModelRun(pool,id,r), {...teamModel("brief"),singleAttempt:true,requestTimeoutMs:45000}))
+            } catch { console.warn("Final question review unavailable. Keeping original assignments.") }
+          }
+        }
       }
       if (!await saveWeeklyPosts(pool, id, claim.token, payload, step)) throw Error("MODEL_LOST_LEASE")
       if (step === "ready" && !grant && payload.studioReview && payload.review?.issues.some(i=>i.severity==="blocking")) {
