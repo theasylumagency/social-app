@@ -19,17 +19,21 @@ function week() {
   const payload = emptyPosts()
   const outline = scheduleFixture()
   outline.posts.splice(1)
+  outline.posts[0]!.visual.source="client_original"
   payload.outline = outline
   payload.copies.p1 = copyFixture()
   return payload
 }
 
-test("planner cannot use illustration for visual products, while unrelated scenography remains available", () => {
+test("sector alone permits diagrams but illustrations cannot stand in for authentic work", () => {
   const post = scheduleFixture().posts[0]!
   for (const summary of ["ფერწერის გალერეა", "ხელოვნების ნიმუშები", "დიზაინის სტუდია", "საბავშვო ტანსაცმელი", "საკვების მიტანა", "Artist studio", "Original paintings", "Fashion design", "Clothing", "Food", "Bakery"]) {
     const brand = { summary, offers: [] }
+    assert.equal(needsClientOriginal(post, brand), false, summary)
+    post.visual.description="ჩვენი ნამუშევრის ნამდვილი ფოტო"
     assert.equal(needsClientOriginal(post, brand), true, summary)
     assert.ok(validateVisualSource(post, brand).length, summary)
+    post.visual.description="ნივთის მარტივი სქემა და ორი შეფასების კითხვა"
   }
   const farm = { summary: "Farm equipment and spare parts, agricultural machinery", offers: [] }
   post.visual.description = "An illustrated farm in a cut-paper art style"
@@ -49,6 +53,8 @@ test("draft production preserves an upload requirement through writer and editor
   const post = scheduleFixture().posts[0]!
   actual.payload.basis.payload.understanding!.summary = art.summary
   actual.payload.basis.payload.input.language = "en"
+  assert.equal(compilePostGenerationContext(actual,post).task.visualSource,"illustrative")
+  post.visual.description="Our original painting"
   const writer = compilePostGenerationContext(actual, post)
   assert.equal(writer.task.visualSource, "client_original")
   assert.equal(writer.contentLanguage, "en")

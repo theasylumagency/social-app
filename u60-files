@@ -46,5 +46,6 @@ tests/short-study-fixture.ts
 tests/team-posts.test.mts
 tests/team-recheck.test.mts
 tests/visual-autonomy.test.mts
+tests/visual-source.test.mts
 tests/weekly-editorial.test.mts
 tests/weekly-replay.test.mts
