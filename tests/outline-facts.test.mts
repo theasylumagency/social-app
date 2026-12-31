@@ -102,3 +102,44 @@ test("server hydration rejects new revisions, honors ownership, keeps raw source
   row.revision++
   await assert.rejects(hydrateOutlineRun(db,run),/changed/)
 })
+
+test("an unusual official product description with its exact model can count as knowledge, never extra promises", async()=>{
+  for(const [text,expected] of [
+    ["ვქმნით პორტატიულ დროის მანქანას T-700.","verified"],
+    ["ვქმნით პორტატიულ დროის მანქანას T-701.","internal"],
+    ["დროის მანქანა T-700 25 ლარი ღირს.","internal"],
+    ["დროის მანქანა T-700 უსაფრთხოა.","internal"],
+  ] as const){
+    const {run,payload}=await fixture()
+    const quote="ვქმნით პორტატიულ დროის მანქანას T-700."
+    const dossier=run.payload.basis.payload
+    dossier.sources[0]!.text=dossier.evidence[0]!.exactExcerpt=quote
+    payload.ideaBank![0]!.components.claims[0]!.text=text
+    const ref=outlineSources(run,payload,new Date().toISOString())[0]!.ref
+    await reviewOutlineFacts(run,payload,reply({ref,quote}))
+    assert.equal(payload.outlineFacts!.decisions[0]!.disposition,expected)
+    assert.equal(payload.ideaBank![0]!.components.claims[0]!.verification,expected==="verified"?"verified":"unverified")
+  }
+})
+
+test("editorial advice stays scoped, does not suppress the idea, and never exposes model prose",async()=>{
+  for(const why of ["fictional","incidental","PRIVATE bearer token abcde",null]){
+    const {run,payload}=await fixture()
+    await reviewOutlineFacts(run,payload,reply({disposition:"omit",quote:null,why}))
+    const tasks=preparationTasks(payload,run.week,run.brandId,new Date().toISOString())
+    assert.equal(payload.outlineFacts!.decisions[0]!.advice,why==="fictional"||why==="incidental"?why:"source")
+    assert.doesNotMatch(JSON.stringify([tasks,payload.outlineFacts]),/PRIVATE|bearer|ამოიღეთ/)
+    assert.match(tasks[0]!.action,/ავტორი წყვეტს/)
+  }
+})
+
+test("short concrete questions survive punctuation differences and invalid ones get a chance for repair",async()=>{
+  const {run,payload}=await fixture()
+  const ask={disposition:"ask",question:"როდის ვხსნით",why:"თარიღს გახსნის აფიშაზე დავწერთ",quote:null}
+  await reviewOutlineFacts(run,payload,async <T,>(call:Parameters<BrandReasoner>[0])=>{
+    const invalid=await reply({...ask,question:"პაროლი?"})(call)
+    assert.equal(call.advise?.(invalid).length,1)
+    return reply(ask)<T>(call)
+  })
+  assert.equal(payload.outlineFacts!.decisions[0]?.question,"როდის ვხსნით? თარიღს გახსნის აფიშაზე დავწერთ.")
+})

@@ -4,7 +4,7 @@ import { creativeJob } from "../../blueprints/social/creative/team"
 import { SOCIAL_CHANNEL_NAMES } from "../../core/domain/operating-policy"
 import { ACCOUNT_RULES } from "../../blueprints/social/strategy/small-account"
 import { SCHEDULE_CONTRAST_RULE, validateProductContrasts } from "../../blueprints/social/weekly-planning/product-contrast"
-import { validateVisualSource, visualProductBrand } from "../../blueprints/social/weekly-planning/visual-source"
+import { validateVisualSource } from "../../blueprints/social/weekly-planning/visual-source"
 import { commercialContext } from "../../blueprints/social/brand-discovery/commercial"
 import { calendarIssues, CALENDAR_INSTRUCTIONS, planningExploration, planningDays } from "./idea-bank"
 import { ideaFamily, planningCandidates, planningConditions, preparationTasks, validatePreparation } from "../../blueprints/social/ideas/preparation"
@@ -38,7 +38,7 @@ export function postsContext(run: PlanningRun, retained?: PostSchedule["posts"])
     selectedBrandGoals: context.selectedBrandGoals.filter((g) => !run.payload.review || run.payload.review.brandGoalKeys.includes(g.goalKey)),
     audiences: context.audiences.filter((a) => audienceKeys.includes(a.audienceKey)).map(({founderNote:_note,...audience})=>audience),
     communicationProfiles: context.communicationProfiles.filter((p) => audienceKeys.includes(p.audienceKey)),
-    requestedCadence: run.payload.cadence ?? null, contentAudienceDirections: run.payload.adaptation, executionPolicy: { clientOriginalRequired: visualProductBrand(run.payload.basis.payload.understanding), channelsAreRecommendations: true, publishingEnabled: false, renderingAuthorized: false, founderUploadAvailable: true } }
+    requestedCadence: run.payload.cadence ?? null, contentAudienceDirections: run.payload.adaptation, executionPolicy: { originalsDecidedPerVisual: true, channelsAreRecommendations: true, publishingEnabled: false, renderingAuthorized: false, founderUploadAvailable: true } }
 }
 function keys(run: PlanningRun) {
   const c = compilePlanningContext(run)
@@ -47,7 +47,7 @@ function keys(run: PlanningRun) {
 const PROVISIONAL_SCHEDULE = `
 Both approved and conditional directions can serve the plan. Pick by strategic and creative value. Give the original and adaptations equal consideration, selecting only one version per family across the week. A conditional choice creates private preparation tasks before publication. Keep its key, including for each channel adaptation. Use null only for genuinely independent ideas. Preserve the mechanism without asserting unverified claims in any brief, visual or public wording. For conditional choices give a specific preparationFallback in Georgian for a separate review if verification fails, or say which post to defer and why. When requested for other choices set preparationFallback to null.`
 const PREPARATION = `
-Preparation tasks and contingencies are private, outstanding and confer no evidence or permission. Keep the creative device. Exclude unverified promises from wording and visuals, including by implication. Never expose internal notes, invent confirmation or restore unsupported claims during a repair. A pending production check alone does not invalidate a draft.`
+Preparation tasks and contingencies are private, outstanding and confer no evidence or permission. The channel author owns the creative choice. Weigh editorial advice independently. Use supplied brand knowledge within scope. Keep the idea alive while colleagues research an open issue. Do not present an unresolved promise as fact in words or visuals, even by implication. Never expose internal notes, invent confirmation or restore unsupported claims during a repair. A pending production check alone does not invalidate a draft.`
 
 /** Model projections resolve a single buyer. No unresolved index or sibling ideas leave the batch. */
 function withBuyer(direction: CreativeDirection, input?: CreativeInput) {
@@ -80,6 +80,20 @@ export async function createPostSchedule(run: PlanningRun, reason: BrandReasoner
 // A single response covers a tractable set of detailed visual and copy briefs.
 // The worker persists this private prefix before starting the next request.
 const SCHEDULE_BATCH = 8
+/** The author can leave promotion advice entirely open. The private legacy
+ * view still needs a metric, which always comes from the original commission. */
+export function attachSignal(plan:PostSchedule, directions:readonly CreativeDirection[]):PostSchedule {
+  return {...plan,posts:plan.posts.map(post=>{
+    const advice=post.consideration
+    const signal=directions.find(d=>d.key===post.creativeDirectionKey)?.commission?.signal
+    if (!advice || !signal) return post
+    const boost=advice.boost ? {...advice.boost, signal} : {
+      decision:"observe" as const, signal, reason:"ფასიან გავრცელებაზე რეკომენდაცია არ გაცემულა.", study:null,
+    }
+    return {...post,consideration:{...advice,boost}}
+  })}
+}
+
 export async function advancePostSchedule(run: PlanningRun, reason: BrandReasoner, existing: PostsPayload): Promise<PostSchedule | null> {
   const requestedPlan = existing?.channelPlan ? savedChannelPlan(existing.channelPlan) : fixedChannelPlan(run)
   if (!requestedPlan) throw Error("Plan channel roles and counts before creating posts")
@@ -182,7 +196,7 @@ export async function advancePostSchedule(run: PlanningRun, reason: BrandReasone
     weeklyBrief:undefined, previousVersion:undefined,
   } : raw
   const result = await reason<PostSchedule>({
-    step: "post_schedule", version: directed ? "directed-schedule-v5" : f1 ? "founder-post-schedule-f1-v3" : "founder-post-schedule-v16",
+    step: "post_schedule", version: directed ? "directed-schedule-v6" : f1 ? "founder-post-schedule-f1-v3" : "founder-post-schedule-v16",
     prompt: (author ? "You are the " + author.channel + " specialist completing your own accepted channel plan after editorial coordination. Preserve decisions by key, especially the exact date offset, format, and chosen production role. Give the photographer, illustrator or both a direct brief. For a video supply the idea to the director and screenwriter without dictating a technique. Where share is set, carry that mutually agreed source into the brief and describe your channel's use of it. Otherwise choose independently. Sharing a plan grants no usage rights or approval to cross-post. " : "") +
       (directed ? DIRECTED_SCHEDULE_PROMPT : POST_SCHEDULE_PROMPT) + (run.payload.production || author ? PRODUCTION_GUIDANCE : "") + "\n" + ACCOUNT_RULES + "\n" + SCHEDULE_CONTRAST_RULE + "\n" + CALENDAR_INSTRUCTIONS + (!directed && candidates.length ? PROVISIONAL_SCHEDULE : "") + (f1 ? "\n" + F1_SCHEDULE_PROMPT : ""),
     input: { ...scoped, channelPlan, requestedCadence: cadence, retainedPosts,
@@ -190,8 +204,11 @@ export async function advancePostSchedule(run: PlanningRun, reason: BrandReasone
       ...(f1 ? { minimumNewPurchaseSteps: minimumPurchaseSteps(kept, batchSize) } : {}),
       ...(available ? { creativeDirections: available.directions.map(d => withBuyer(d, available.input)), strategicReasons } : {}) },
     schema: independentPostScheduleSchema(available, hasConditions, !!f1, batchSize, run.payload.production ??
-      (author ? {aiVideo:false,instagramVideoStory:false,availableCredits:null,renewalAt:null,renewalConfirmed:false} : undefined)),
-    ground: value => normalizeStorySlides(value as PostSchedule),
+      (author ? {aiVideo:false,instagramVideoStory:false,availableCredits:null,renewalAt:null,renewalConfirmed:false} : undefined),!!author && !!directed),
+    ground: value => {
+      const normalized=normalizeStorySlides(value as PostSchedule)
+      return author && directed && available ? attachSignal(normalized,available.directions) : normalized
+    },
     validate: (v) => {
       const next = v as PostSchedule
       const value = combine(next)
@@ -257,7 +274,7 @@ export async function writePost(run: PlanningRun, payload: PostsPayload, key: st
   const authorContext=compilePostGenerationContext(executionRun, post, directed)
   const { points, ...obligations } = authorContext.task.brief
   return reason<PostCopy>({
-    step: `post_writer_${key}`, version: directed ? "directed-writer-v4" : "founder-post-writer-v11",
+    step: `post_writer_${key}`, version: directed ? "directed-writer-v5" : "founder-post-writer-v11",
     prompt: (directed ? DIRECTED_WRITER_PROMPT : POST_WRITER_PROMPT) + "\n" + CALENDAR_INSTRUCTIONS + conditions.prompt,
     input: {
       ...(screenplay?{screenplay}:{}),
@@ -423,7 +440,7 @@ export async function advancePostReview(run: PlanningRun, payload: PostsPayload,
       postContexts: postContexts.map(({ voice: _voice, communication: _communication, ...specific }) => specific),
     } : input
     const review = await reason<DirectedPostReview>({
-      step: "post_review", version: "directed-review-v4",
+      step: "post_review", version: "directed-review-v5",
       prompt: DIRECTED_POST_REVIEW_PROMPT + DIRECTED_REVIEW_LIMITS + checks,
       input: readerInput, schema: DIRECTED_POST_REVIEW_SCHEMA,
       validate: v => [...validateDirectedPostReview(v as DirectedPostReview, posts), ...validatePlanningProse(v, keys(run))],

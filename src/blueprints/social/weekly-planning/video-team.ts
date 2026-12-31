@@ -1,7 +1,7 @@
-import { movieTiming, validTitleTimes, type Screenplay } from "./movie-timing"
+import { movieTiming, referenceSlots, validTitleTimes, type Screenplay } from "./movie-timing"
 
 const text = (maxLength: number, minLength = 1) => ({ type: "string", minLength, maxLength })
-const object = (properties: Record<string, unknown>) => ({
+const object = <T extends Record<string, unknown>>(properties: T) => ({
   type: "object", properties, required: Object.keys(properties), additionalProperties: false,
 })
 
@@ -13,10 +13,23 @@ export const editTimeline = {
     start: { type: "number" }, end: { type: "number" },
   }) },
 }
-export const screenplaySchema = object({
+const screenplayFields = {
   script: text(1800, 0), onScreenText: { type: "array", items: text(180), minItems: 0, maxItems: 6 },
   treatment: text(800), ...editTimeline,
-})
+}
+export const screenplaySchema = object(screenplayFields)
+
+export function screenplayForFrames(count: number) {
+  if (count <= 1) return screenplaySchema
+  return object({ ...screenplayFields, referenceFrames: { type: "array", minItems: 1, maxItems: Math.min(3, count),
+    items: {type: "integer", minimum: 1, maximum: count} } })
+}
+
+export function referenceInstructions(count: number) {
+  return count > 1
+    ? `For illustrative motion choose the views that best establish character, objects or setting across the film. In referenceFrames select 1–3 distinct scene numbers from commissionedVisual.frames (numbered 1 to ${count}), in priority order. These are proposed stills for the entire film. If an original is required, identify the relevant scene without commissioning a substitute. No choice grants rights or authorizes rendering.`
+    : ""
+}
 
 export const videoTeam = `Work as three equal coauthors from the first idea through the final cut, in collaboration with the channel author. The author owns the intended audience response and accepts the piece for that channel or requests a revision.
 The screenwriter owns story, tension, dialogue, and what the viewer discovers. The director owns the visual and emotional interpretation, staging, camera and production technique. The film editor joins at conception, decides runtime, order, rhythm, opening and ending, cuts, sound and title timing, and can request a missing shot or cut a line. Call on the art director for visual identity, the cinematographer and generation specialist for footage and references, and the sound director for sound design and performance as needed. Resolve differences together. Return one coherent plan. Do not simulate a meeting.
@@ -25,7 +38,10 @@ Choose approved footage, a shoot, generated motion, graphics or a combination as
 
 export const editInstructions = `Choose the running time the idea needs. Each Omni generation uses 1–3 approved reference images and lasts 3–15 whole seconds. A longer film is edited from multiple segments. The current vertical studio accepts up to 60 seconds in total. Use one segment per planned generation, in edit order. A segment may contain several shots. Describe action, sound, continuity and intended cut succinctly. Write only actual spoken words in speech, or an empty string for silence. Joining nonempty speech entries with a single space must reproduce script verbatim. Keep speech natural for each segment. For generated motion only Georgian speech is supported, otherwise use silence. Each onScreenText entry needs one non-overlapping titleTimes interval in seconds from the start of the finished film. Use [] for both when no titles are needed. Keep the full plan compact for handoff. Never put directions in spoken or visible text.`
 
-export function timelineIssues(plan: Screenplay): string[] {
+export function timelineIssues(plan: Screenplay, frameCount?: number): string[] {
+  if (frameCount !== undefined && frameCount > 1 && (!plan.referenceFrames ||
+      !referenceSlots(plan.referenceFrames, frameCount)))
+    return ["Choose one to three distinct one-based references from the supplied scenes."]
   const timing = movieTiming(plan.segments, plan.script)
   if (!timing || !timing.segments.length)
     return ["Give each segment 3–15 whole seconds, at most 60 in total. Join the nonempty spoken lines exactly into script."]

@@ -50,7 +50,14 @@ export function compilePostGenerationContext(run: PlanningRun, post: PostOutline
     }]
   })
   if (audiences.length !== new Set(audienceKeys).size) throw Error("Unknown post audience")
+  // Preserve the growth strategist's actual channel assignment through writing,
+  // revisions and review. Never hand one author a sibling channel's private brief.
+  const week = p.socialStrategy?.payload.proposal?.weeklyBrief
+  const assignedAudience = week && post.channels.length === 1
+    ? week.byChannel?.find(entry => entry.channel === post.channels[0]!.channel)?.audience ?? week.audience
+    : undefined
   return {
+    ...(assignedAudience ? {assignedAudience} : {}),
     contentLanguage: basis.input.language,
     task: { brief: post.brief, format: post.format, channels: post.channels.map((c) => c.channel), frameCount: post.visual.frames.length,
       copyFrameCount: post.format === "carousel" || post.format === "story" ? post.visual.frames.length : 0,
@@ -75,6 +82,6 @@ export function compilePostGenerationContext(run: PlanningRun, post: PostOutline
 }
 
 export function compilePostEditorialContext(run: PlanningRun, post: PostOutline) {
-  const { task, internalGuidance, voice, communication, operatingRules, contentLanguage } = compilePostGenerationContext(run, post, true)
-  return { task, voice, communication, operatingRules, contentLanguage, audience: internalGuidance.audiences, positioning: internalGuidance.positioning, contentDirection: internalGuidance.contentDirection }
+  const { task, internalGuidance, assignedAudience, voice, communication, operatingRules, contentLanguage } = compilePostGenerationContext(run, post, true)
+  return { task, ...(assignedAudience ? {assignedAudience} : {}), voice, communication, operatingRules, contentLanguage, audience: internalGuidance.audiences, positioning: internalGuidance.positioning, contentDirection: internalGuidance.contentDirection }
 }

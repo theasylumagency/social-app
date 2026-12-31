@@ -1,5 +1,5 @@
 import { queueTeamRecheck, runWeeklyEditor } from "../infrastructure/postgres/weekly-editor-store"
-import { advanceEditorial, advanceScreenplay } from "../application/weekly-planning/editorial"
+import { advanceEditorial, advanceScreenplay, holdUnmetObligation } from "../application/weekly-planning/editorial"
 import { priorEditorialIdeas } from "../infrastructure/postgres/weekly-posts-store"
 import { productionForWeek } from "../infrastructure/postgres/weekly-video-store"
 import { advanceTeam, finishTeam, pendingTeamTasks, startTeam } from "../application/weekly-planning/team"
@@ -243,9 +243,7 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
           step = applyPostReview(payload, review)
           // An unmet client obligation is not a writing defect. Keep the drafts
           // inspectable and block approval without a pointless paid rewrite.
-          const unmet = payload.editorial?.confirmation?.unresolved
-          if (step==="ready" && unmet && !review.issues.some(i=>i.message===unmet))
-            review.issues.push({postKey:"p1",severity:"blocking",message:unmet})
+          if (step==="ready") holdUnmetObligation(payload)
         }
         if (step === "ready") delete payload.retainedReview
       }

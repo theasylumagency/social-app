@@ -6,8 +6,7 @@ import type { PostAsset, PostOutline } from "./posts"
 export type VisualSource = "none" | "client_original" | "illustrative"
 export type VisualBrand = Pick<BrandUnderstanding, "summary" | "offers"> | null | undefined
 
-// High-signal markers for legacy weeks and as a second check on the planner.
-// The model also has to classify visual products outside these examples.
+// A sector is only a fallback for legacy briefs without a source decision.
 // Match Georgian stems (including inflections) and English whole words.
 const visualSector = /(?:^|[^\p{L}])(?:მხატვარ|მხატვრ|ფერწერ|ნახატ|ხელოვნებ|დიზაინ|ტანსაცმ|სამოს|შარფ|აბრეშუმ|სამკაულ|კერძებ|საკვებ|რესტორან|საკონდიტრო|საცხობ|სამზარეულო|ფოტოგრაფ|კერამიკ|(?:art|artists?|artworks?|paintings?|photography|sculptures?|design|clothing|apparel|fashion|garments?|scarves|scarf|silk|jewell?ery|food|restaurants?|bakeries|bakery|pastries|cuisine|ceramics?)(?![\p{L}]))/iu
 
@@ -26,13 +25,25 @@ export function imageActivity(text: string) {
 const visibleGame = (p: PostOutline) => [p.title, p.brief?.job, p.brief?.takeaway, ...(p.brief?.points ?? [])]
   .some(t => !!t && imageActivity(t))
 
+// Judge the particular depiction. A bakery may send an illustrated greeting.
+// A picture presented as its own cake, work or result still requires evidence.
+const specificDepiction = /(?:ჩვენ[ის]?\s+(?:ნამუშევ|კოლექცი|ნახატ|კერძ|ტორტ|პროდუქტ)|(?:ნამდვილი|რეალური|ორიგინალი|ზუსტი)\s+(?:ფოტო|პროდუქტ|ნამუშევ|მოდელ|დემონსტრაცი|შედეგ|კადრ)|პორტფოლიო|მანამდე და შემდეგ|\b(?:our|actual|authentic|real|original|exact)\s+(?:cake|product|work|artwork|painting|dish|photograph|photo|result|demonstration|model|footage)|\bportfolio\b|\bbefore\s*(?:and|\/)\s*after\b)/iu
+
 export function needsClientOriginal(post: PostOutline, brand?: VisualBrand): boolean {
   if (post.format === "text") return false
-  if (post.visual.source === "client_original" || visualProductBrand(brand) || visibleGame(post)) return true
-  // A mixed catalog may have a visual line even if the brand summary omits it.
-  // Do not treat "paper art" or "graphic design" in styling notes for an
-  // unrelated scene as the business's product. Check the actual job instead.
-  return [post.title, post.brief?.job, post.brief?.takeaway].some(t => !!t && visualSector.test(t))
+  if (post.visual.source === "client_original" || visibleGame(post)) return true
+  const task = [post.title, post.brief?.job, post.brief?.takeaway]
+  if (post.visual.source !== "illustrative" && (visualProductBrand(brand) ||
+      task.some(t => !!t && visualSector.test(t)))) return true
+  const frames = [post.visual.description, ...(post.visual.frames ?? [])].filter(Boolean)
+  if ([...task, ...frames].some(t => !!t && specificDepiction.test(t))) return true
+  // Match specific model names in the visual description, never an offer category.
+  const normalize = (text: string) => text.normalize("NFKC").toLowerCase().trim().replace(/\s+/gu," ")
+  const scene = frames.map(normalize).join("\n")
+  return (brand?.offers ?? []).some(({ name }) => {
+    const product = normalize(name)
+    return product.length >= 4 && /\p{N}/u.test(product) && /\p{L}/u.test(product) && scene.includes(product)
+  })
 }
 
 export function validateVisualSource(post: PostOutline, brand?: VisualBrand): string[] {

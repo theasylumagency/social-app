@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import assert from "node:assert/strict"
 import test from "node:test"
 import { preparationView, requirePostPreparation } from "../src/application/weekly-planning/preparation"
@@ -53,7 +54,8 @@ test("Unverified facts marked internal or omit remain open editorial obligations
     assert.deepEqual(requests,[])
     assert.equal(tasks[0]!.owner,"editor")
     assert.equal(tasks[0]!.answer,null)
-    assert.match(tasks[0]!.action,disposition==="omit"?/ამოიღეთ/:/შიდა მითითებად/)
+    assert.match(tasks[0]!.action,/ავტორი წყვეტს/)
+    assert.doesNotMatch(tasks[0]!.action,/ამოიღეთ|ნუ მიანიშნებთ|მხოლოდ შიდა მითითებად/)
     assert.ok(tasks[0]!.action.includes(claim.text))
     assert.throws(()=>requirePostPreparation(run,payload,[],"p2"))
   }
@@ -107,4 +109,23 @@ test("Legacy studio plans keep specific business questions and no generic proof 
   const result = read()
   assert.deepEqual(result.requests.map(r=>r.postKeys),[["p1"],["p2"]])
   assert.ok(result.requests.every(r=>r.text.includes("რა ფასი მოქმედებს და რა ვადით? ") && r.text.endsWith(".")))
+})
+
+test("A pre-change receipt stays bound to its actual rendition after optional editorial advice replaces a directive",()=>{
+  const {payload,row,claim,read,decision}=fixture("omit")
+  const [{revision:_,answer:__,needsMedia:___,...task}]=read().tasks as [ReturnType<typeof preparationView>[number]]
+  task.action="ამოიღეთ ტექსტიდან და ვიზუალიდან. ირიბადაც ნუ მიანიშნებთ — „"+claim.text+"“"
+  const posts=task.postKeys.map(k=>({outline:payload.outline!.posts[Number(k.slice(1))-1],copy:payload.copies[k],media:[]}))
+  const old={id:run.id,ownerId:run.ownerId,brandId:run.brandId,version:run.version,week:run.week,task,sources:[row],posts}
+  const text=JSON.stringify(old,(_,v)=> v && typeof v==="object" && !Array.isArray(v)
+    ? Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])) : v)
+  const revision=createHash("sha256").update(text).digest("hex")
+  payload.preparationEvidence={[task.id]:{by:run.ownerId,text:"checked",at,revision}}
+  assert.equal(read().tasks[0]?.answer,"checked")
+  assert.doesNotMatch(read().tasks[0]!.action,/ამოიღეთ/)
+  decision.disposition="internal"
+  assert.equal(read().tasks[0]?.answer,null)
+  decision.disposition="omit"
+  payload.outline!.posts[0]!.title="Changed"
+  assert.equal(read().tasks[0]?.answer,null)
 })

@@ -9,6 +9,18 @@ export type Screenplay = {
   /** Absent on saved orders predating the edit timeline. */
   segments?: MovieSegment[]
   titleTimes?: TitleTime[]
+  /** One-based scene choices, never an asset ID, URL or grant of rights. */
+  referenceFrames?: number[]
+}
+
+/** Before the team could select scenes the studio quoted only the first still.
+ * Keep this default for existing cuts. Invalid choices never add billable work. */
+export function referenceSlots(value: unknown, frameCount: number): number[] | null {
+  const selected = value === undefined ? [1] : value
+  if (!Array.isArray(selected) || !selected.length || selected.length > 3 ||
+      new Set(selected).size !== selected.length || selected.some(n =>
+        !Number.isInteger(n) || n < 1 || n > frameCount)) return null
+  return selected.map(n => n - 1)
 }
 
 // The existing normalized portrait media format accepts films up to one minute.

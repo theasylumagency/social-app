@@ -45,6 +45,14 @@ const row = object({ label: prose, text: prose, refs })
 const block = object({ ...passage, kind: { type: "string", enum: kinds }, text: prose, rows: { type: "array", items: row, minItems: 0 } })
 export const PRESENTATION_SCHEMA = object({ ...passage, lead: prose, blocks: { type: "array", items: block, minItems: 0 } })
 
+// The director chooses which existing questions still change the decision.
+// Keys stay within this model call. Display and confirmation use the same
+// immutable selected questions, leaving the full research record intact.
+type DirectorDraft = PresentationDraft & { questionKeys?: string[] }
+const directorSchema = object({ ...PRESENTATION_SCHEMA.properties, questionKeys: { ...refs, maxItems: 3 } })
+const candidateQuestions = (p: DiscoveryPayload) =>
+  (p.understanding?.openQuestions ?? []).map(({question, whyItMatters}, i) => ({key:"q"+(i+1),question,whyItMatters}))
+
 const priceLabels: Record<PriceRecord["kind"], string> = {
   listed: "მითითებული ფასი", sale: "ფასდაკლებით", regular: "ჩვეულებრივი ფასი",
   from: "საწყისი ფასი", range_low: "დიაპაზონის ქვედა ზღვარი", range_high: "დიაპაზონის ზედა ზღვარი",
@@ -88,7 +96,7 @@ function presentationInput(p: DiscoveryPayload, sources: PresentationSource[]) {
   if (commercial.prices) commercial.prices.items = commercial.prices.items.filter(row => keys.has(row.id))
   const evidence = new Map(p.evidence.map(e => [e.id, e.key]))
   return {
-    understanding: p.understanding, sourceWarnings: p.sourceWarnings,
+    understanding: p.understanding, candidateQuestions: candidateQuestions(p), sourceWarnings: p.sourceWarnings,
     ...commercial, catalog: p.assortment && projectAssortment(p.assortment),
     sources: sources.filter(s => s.kind !== "price").map(s => s.kind === "owner"
       ? { ...s, statement: p.evidence.find(e => e.key === s.key)?.statement }
@@ -140,24 +148,34 @@ export function validatePresentation(value: unknown, sources: PresentationSource
   return errors
 }
 
-function documentFor(p: DiscoveryPayload, revision: number, createdAt: string, origin: PresentationDocument["origin"], draft: PresentationDraft, sources: PresentationSource[]): PresentationDocument {
+function documentFor(p: DiscoveryPayload, revision: number, createdAt: string, origin: PresentationDocument["origin"], draft: DirectorDraft, sources: PresentationSource[]): PresentationDocument {
   if (!p.understanding) throw new Error("Missing business understanding")
   const refs = new Set([...draft.refs, ...draft.blocks.flatMap(b => [...b.refs, ...b.rows.flatMap(r => r.refs)])])
   const index = new Map(sources.map(s => [s.key, s]))
+  const {questionKeys, ...presentation} = draft
+  const questions = candidateQuestions(p)
   return {
-    ...draft, version: 1, revision, createdAt, origin, brand: p.understanding.name,
+    ...presentation, version: 1, revision, createdAt, origin, brand: p.understanding.name,
     sources: [...refs].flatMap(key => index.get(key) ?? []),
-    questions: p.understanding.openQuestions.map(({ question, whyItMatters }) => ({ question, whyItMatters })),
+    questions: questions.filter(q => questionKeys === undefined || questionKeys.includes(q.key))
+      .map(({question, whyItMatters}) => ({question, whyItMatters})),
   }
 }
 
 export async function directPresentation(p: DiscoveryPayload, revision: number, at: string, reason: BrandReasoner, buyerStudy?: StudyBuyers): Promise<PresentationDocument> {
   const sources = researchSources(p)
   if (!sources.length) return sourcePresentation(p, revision, at)
-  const validate = (value: unknown) => validatePresentation(value, sources)
-  const draft = await reason<PresentationDraft>({
-    step: "presentation", version: "director-presentation-v1", input: { ...presentationInput(p, sources), ...(buyerStudy && { buyerStudy, offerKeys: p.understanding?.offers.map((o,i) => ({ key: "o" + (i+1), name: o.name })) }) },
-    schema: PRESENTATION_SCHEMA, prompt: PRESENTATION_PROMPT + (p.paidResearch?.status==="ready" ?
+  const validate = (value: unknown) => {
+    if (!value || typeof value !== "object" || !("questionKeys" in value)) return validatePresentation(value, sources)
+    const issues = validateSchema(value, directorSchema)
+    if (issues.length) return issues
+    const {questionKeys, ...draft} = value as Required<DirectorDraft>
+    return [...validatePresentation(draft, sources),
+      ...validateReferences(questionKeys, candidateQuestions(p).map(q => q.key), "questionKeys")]
+  }
+  const draft = await reason<DirectorDraft>({
+    step: "presentation", version: "director-presentation-v2", input: { ...presentationInput(p, sources), ...(buyerStudy && { buyerStudy, offerKeys: p.understanding?.offers.map((o,i) => ({ key: "o" + (i+1), name: o.name })) }) },
+    schema: directorSchema, prompt: PRESENTATION_PROMPT + (p.paidResearch?.status==="ready" ?
       " Read the three independent channelAssessments. Explain in Georgian how they affect your conclusions about this business and the limits of the evidence. The app attaches all three unabridged assessments; do not copy them, invent citations or claim measured results for unconnected accounts. Separate buyer hypotheses from observed account data." : ""), validate,
   })
   if (validate(draft).length) throw Error("MODEL_CONTRACT: Invalid presentation")

@@ -17,8 +17,13 @@ export function copyTexts(payload: PostsPayload) {
 }
 export function duplicateCopyIssues(payload: PostsPayload, prior: string[] = []) {
   const copies = copyTexts(payload)
-  return copies.flatMap((copy, i) => {
+  return copies.flatMap<{postKey:string;severity:"advisory"|"blocking";message:string}>((copy, i) => {
     const repeated = copies.slice(0, i).some((other) => other.postKey !== copy.postKey && nearVerbatim(copy.text, other.text)) || prior.some((text) => nearVerbatim(copy.text, text))
+    // A lexical match is a useful observation for the channel author. It
+    // cannot infer whether a series, reprise or shared campaign is intentional.
+    if(repeated && payload.editorial && payload.creative?.mode==="directed")
+      return [{postKey:copy.postKey, severity:"advisory" as const,
+        message:"ტექსტი სხვა პოსტს ემთხვევა. ავტორს შეუძლია დატოვოს გამეორება ან შეცვალოს შესაბამისი ნაწილი."}]
     return repeated ? [{ postKey: copy.postKey, severity: "blocking" as const, message: "ტექსტი სხვა პოსტს სიტყვასიტყვით ან თითქმის სიტყვასიტყვით იმეორებს. შეინარჩუნეთ სასარგებლო იდეა და დაწერეთ ახალი ტექსტი." }] : []
   }).filter((issue, i, all) => all.findIndex((x) => x.postKey === issue.postKey) === i)
 }

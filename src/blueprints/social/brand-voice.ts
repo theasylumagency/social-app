@@ -12,7 +12,8 @@ export function compileBrandVoice(voice: BrandUnderstanding["voice"], sources: r
   const verified = (citation: SourceCitation) => {
     const source = sources.find((s) => s.key === citation.sourceKey)
     const quote = normalizeExcerpt(citation.exactExcerpt)
-    return !!source && quote.length >= 12 && normalizeExcerpt(source.text).includes(quote)
+    return !!source && quote.length >= 12 && (normalizeExcerpt(source.text).includes(quote) ||
+      (source.text === "" && !!source.url && source.styleReferences?.includes(quote) === true))
   }
   return {
     primaryTone: voice.traits,

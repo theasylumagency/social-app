@@ -2,8 +2,14 @@ import type { BuyerResearch, PriceRecord } from "./commercial"
 import type { AudienceHypothesis, AudienceLandscape, AudienceCommunicationProfile, CommunicationEnvelope, FounderAudienceStance, FounderProvidedAudience } from "../audience"
 import type { AssortmentMap } from "./assortment"
 import type { VoiceBehavior } from "../brand-voice"
+import { normalizeExcerpt } from "./validation"
+import { publicSourceUrl } from "./public-source-url"
 
-export type DiscoverySource = { key: string; url: string | null; title: string; text: string; capturedAt: string }
+export type DiscoverySource = {
+  key: string; url: string | null; title: string; text: string; capturedAt: string
+  /** Exact public quotations checked before a private planning snapshot drops page text. */
+  styleReferences?: string[]
+}
 export type SourceCitation = { sourceKey: string; exactExcerpt: string }
 export type GroundedSignal = SourceCitation & { statement: string }
 export type BrandUnderstanding = {
@@ -84,7 +90,7 @@ export function publicDiscoveryPayload(payload: DiscoveryPayload): DiscoveryPayl
   void paidResearch // The account fingerprint is internal. The cabinet exposes only safe, current reports.
   // Keep price excerpts and raw source links private, just like page text.
   void prices
-  return { ...visible, sources: payload.sources.map((source) => ({ ...source, text: "" })) }
+  return { ...visible, sources: payload.sources.map(({styleReferences: _style, ...source}) => ({ ...source, text: "" })) }
 }
 
 /** Weekly jobs must retain the normalized amounts referenced by buyer research,
@@ -92,6 +98,23 @@ export function publicDiscoveryPayload(payload: DiscoveryPayload): DiscoveryPayl
 export function planningDiscoveryPayload(payload: DiscoveryPayload): DiscoveryPayload {
   const snapshot = publicDiscoveryPayload(payload)
   delete snapshot.presentation
+  // Save only the citations that survived verification against the actual same-brand page.
+  // Never restore the source corpus or give any quotation authority as factual proof.
+  const voice = payload.understanding?.voice
+  const website = payload.input.website.trim()
+  const site = publicSourceUrl(website && !website.includes("://") ? "https://"+website : website)
+  const host = (url:string) => new URL(url).hostname.replace(/^www\./u,"")
+  if (voice && site) {
+    const citations = [...voice.examples, ...(voice.behaviors ?? [])]
+    for (const [i, page] of payload.sources.entries()) {
+      const href = publicSourceUrl(page.url)
+      if (!href || host(href)!==host(site) || /^(?:owner|founder|correction|notes?|private)$/iu.test(page.key)) continue
+      const text = normalizeExcerpt(page.text)
+      const quotes = citations.filter(c=>c.sourceKey===page.key).map(c=>normalizeExcerpt(c.exactExcerpt))
+        .filter(q=>q.length>=12 && q.length<=700 && text.includes(q))
+      if (quotes.length) snapshot.sources[i]!.styleReferences = [...new Set(quotes)]
+    }
+  }
   if (payload.prices?.length) snapshot.prices = payload.prices.map(({ id, name, sku, amount, currency, kind, capturedAt }) =>
     ({ id, name, ...(sku ? { sku } : {}), amount, currency, kind, capturedAt, evidence: "", url: "" }))
   return snapshot

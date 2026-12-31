@@ -50,7 +50,9 @@ export function claimSources(run: PlanningRun, at: string, claims: string[] = []
   const end = Date.parse(shiftWeek(run.week, 1) + "T00:00:00+04:00")
   if (now >= end) return []
 
-  const wanted = new Set(list(claims).flatMap(c => typeof c === "string" ? terms(c) : []))
+  const queries = [...new Set(list(claims).filter(c => typeof c === "string" && c.trim()))]
+    .map(c => new Set(terms(c))).filter(t => t.size)
+  const wanted = new Set(queries.flatMap(query => [...query]))
   const pages = new Map<string, Page>()
   const seen = new Set<string>()
   for (const source of list(study.sources)) {
@@ -68,13 +70,14 @@ export function claimSources(run: PlanningRun, at: string, claims: string[] = []
       text: compact(source.text), passages })
   }
 
-  const candidates = new Map<string, { item: ClaimSource; score: number; extra: boolean }>()
+  type Candidate = { item: ClaimSource; matches: string[]; extra: boolean }
+  const candidates = new Map<string, Candidate>()
   function add(page: Page | undefined, quote?: string, extra = false) {
     if (!page || typeof quote !== "string" || quote.length > 700) return
     const excerpt = compact(quote)
     if (excerpt.length < 12 || sensitive.test(excerpt) || candidates.has(excerpt)) return
-    const score = wanted.size ? new Set(terms(excerpt).filter(term => wanted.has(term))).size : 0
-    if (extra && !score) return
+    const matches = wanted.size ? [...new Set(terms(excerpt).filter(term => wanted.has(term)))] : []
+    if (extra && !matches.length) return
     const { text, url, capturedAt, validUntil } = page
     const start = text.indexOf(excerpt)
     if (start < 0 || /[\p{L}\p{N}]/u.test(text[start - 1] ?? "") ||
@@ -82,7 +85,7 @@ export function claimSources(run: PlanningRun, at: string, claims: string[] = []
     // References must not change meaning when another capture expires.
     const identity = [run.brandId, basis.sessionId, basis.revision, url, capturedAt, excerpt]
     const ref = "web-" + createHash("sha256").update(JSON.stringify(identity)).digest("hex").slice(0, 16)
-    candidates.set(excerpt, { item: { ref, excerpt, capturedAt, url, validUntil }, score, extra })
+    candidates.set(excerpt, { item: { ref, excerpt, capturedAt, url, validUntil }, matches, extra })
   }
   const u = study.understanding
   for (const citation of [...list(u?.offers), ...list(u?.distinctiveSignals), ...list(u?.audienceSignals), ...list(study.evidence)])
@@ -97,19 +100,43 @@ export function claimSources(run: PlanningRun, at: string, claims: string[] = []
         add(page, citation.excerpt)
   }
 
-  // Stable sorting favors exact citations on a tie. A query can retrieve up
-  // to three additional relevant passages, never the entire page.
+  // A claim with several matching passages should not crowd out all
+  // evidence for a different claim. Keep the same overall context budget.
   const cited = [...candidates.keys()]
   for (const page of pages.values()) for (const passage of page.passages)
     if (!cited.some(quote => quote.includes(compact(passage)))) add(page, passage, true)
   const result: ClaimSource[] = []
   let remaining = 3000, extras = 0
-  for (const { item, extra } of [...candidates.values()].sort((a, b) => b.score - a.score)) {
-    if (item.excerpt.length > remaining || (extra && extras === 3)) continue
+  const extraLimit = Math.min(10, Math.max(3, queries.length))
+  const ranked = [...candidates.values()].sort((a,b) => b.matches.length-a.matches.length)
+  const canFit = ({item,extra}:Candidate) => candidates.has(item.excerpt) &&
+    item.excerpt.length <= remaining && (!extra || extras < extraLimit)
+  const include = ({item,extra}:Candidate) => {
     if (extra) extras++
     result.push(item)
+    candidates.delete(item.excerpt)
     remaining -= item.excerpt.length
+  }
+  // A passage can serve several questions. Allocate their strongest
+  // matches first, with cited passages retaining priority on equal scores.
+  const first = new Set<Candidate>()
+  for (const query of queries) {
+    if (first.size >= 10) break
+    let best:Candidate|undefined
+    let bestScore=0
+    for (const candidate of ranked) {
+      if (candidate.matches.length < bestScore) break
+      const score = candidate.matches.filter(t => query.has(t)).length
+      if (score > bestScore || (score && score===bestScore && best?.extra && !candidate.extra)) {
+        best = candidate
+        bestScore = score
+      }
+    }
+    if (best) first.add(best)
+  }
+  for (const candidate of [...first,...ranked]) {
     if (result.length === 10) break
+    if (canFit(candidate)) include(candidate)
   }
   return result
 }

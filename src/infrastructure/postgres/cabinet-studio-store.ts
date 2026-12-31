@@ -239,7 +239,7 @@ function present(state: State): StudioSnapshot {
       ...(study.payload.presentation ? {presentation:study.payload.presentation}:{}),
       ...(study.payload.ownerResponses ? {ownerResponses:study.payload.ownerResponses}:{}),
       summary:study.payload.understanding?.summary ?? "",
-      questions:study.payload.understanding?.openQuestions.map(q => q.question) ?? [],
+      questions:(study.payload.presentation?.questions ?? study.payload.understanding?.openQuestions ?? []).map(q => q.question),
       prices:study.payload.prices?.length ?? 0, goals:study.payload.goals.map(({id,title})=>({id,title})),
       error:study.status === "failed" ? ("error" in study&&study.error?study.error:unavailable) : null },
     strategy:strategy && { id:strategy.id, revision:strategy.revision, status:strategy.status,

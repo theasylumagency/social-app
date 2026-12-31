@@ -66,7 +66,7 @@ const unsafe = /[\p{Cc}\p{Cf}<>@{}\[\]#*~`]|https?:|www\.|(?:\d[\s().+-]*){8}|�
 const generic = /^(?:გთხოვ|შეგიძლი|შეიძლება|რომ|როგორ|რადგან|რათა|უნდა|არის|იყოს|ამის|ჩვენ|თქვენ|შენი|მოცემულ|აღნიშნულ|მეტი|დამატებით|საჭირო|სწორ|უფრო|კარგ|კონკრეტულ|მნიშვნელოვან|აუცილებელ|ინფორმაცი|დეტალ|მონაცემ|წყარო|ფაქტ|პასუხ|პოსტ|ტექსტ|მასალ|კონტენტ|ჩანაფიქრ)|დასტურ|ზუსტ|ზიარ|მოწმ|მზად|გვჭირდ|დაგვეხმარ|დაგვჭირდ|გვეხმარ|დავწერ|შევადგ/iu
 export function validOwnerQuestion(value: unknown): value is string {
   if (typeof value !== "string" || unsafe.test(value)) return false
-  const parts = /^([^?]{15,190})\? ([^?]{15,210})\.$/u.exec(value)
+  const parts = /^([^?]{4,190})\? ([^?]{6,210})\.$/u.exec(value)
   return !!parts && [parts[1]!,parts[2]!].every(s => s === s.trim() && /[ა-ჰ]{3}/u.test(s) &&
     s.match(/[\p{L}\p{N}]{3,}/gu)?.some(word => !generic.test(word)))
 }
@@ -83,10 +83,15 @@ export function reviewedAssignment(payload: PostsPayload, row: BankIdea, finding
   const decision = matches.length === 1 && matches[0]?.text === claim.text ? matches[0] : undefined
   if (claim.verification === "unverified" && decision?.disposition === "ask" && validOwnerQuestion(decision.question))
     return {owner:"brand",action:decision.question}
-  const instruction = decision?.disposition === "internal" ? "დატოვეთ მხოლოდ შიდა მითითებად. ტექსტსა და ვიზუალში ფაქტად ნუ წარმოაჩენთ"
-    : decision?.disposition === "omit" ? "ამოიღეთ ტექსტიდან და ვიზუალიდან. ირიბადაც ნუ მიანიშნებთ"
-    : "გადაამოწმეთ წყაროთი. დადასტურებამდე ტექსტსა და ვიზუალში ნუ გამოიყენებთ"
-  return {owner:"editor",action:instruction + " — „" + claim.text + "“"}
+  const gap = decision?.advice === "scope" ? "წყარო მხოლოდ ნაწილის თქმის საშუალებას გვაძლევს."
+    : decision?.advice === "conflicting" ? "წყაროებში განსხვავებული ცნობებია."
+    : decision?.advice === "fictional" ? "ეს სცენა შეიძლება გამოგონილი იყოს."
+    : decision?.advice === "incidental" || decision?.disposition === "omit" ? "რედაქტორის აზრით, ამბავი ამ დეტალის გარეშეც შეიძლება გამოვიდეს."
+    : decision?.advice === "clarify" ? "დამკვეთისთვის განკუთვნილ კითხვას დაზუსტება სჭირდება."
+    : decision?.advice === "specialist" ? "დაგვეხმარება დარგის სპეციალისტი."
+    : "ამ ფორმულირებისთვის საკმარისი წყარო ჯერ არ ჩანს."
+  const action = gap + " ავტორი წყვეტს, მოიძიოს წყარო, მიმართოს კოლეგას თუ სხვაგვარად გადმოსცეს იდეა. დაუდასტურებელი რჩება — „" + claim.text + "“"
+  return {owner:"editor",action}
 }
 
 function assignment(row: BankIdea, finding: Finding, payload?: PostsPayload): Assignment {
@@ -100,8 +105,8 @@ function assignment(row: BankIdea, finding: Finding, payload?: PostsPayload): As
     : claim ? "brand" : "editor"
   const note = finding.note.trim()
   const fix = finding.fix?.trim()
-  const check = owner === "specialist" ? "სთხოვეთ შესაბამის სპეციალისტს მტკიცების წყაროთი გადამოწმება" : "გადაამოწმეთ წყაროთი"
-  const action = claim ? check + " ან ამოიღეთ დაუდასტურებელი მტკიცება — „" + claim.text + "“"
+  const check = owner === "specialist" ? "ფაქტად გამოსაყენებლად საჭიროა სპეციალისტის დასკვნა." : "ფაქტად გამოსაყენებლად საჭიროა წყარო."
+  const action = claim ? check + " ავტორი თავად ირჩევს, როგორ განავითაროს ჩანაფიქრი. გასარკვევია — „" + claim.text + "“"
     : fix && fix !== note ? note + " " + fix : note || fix || "გადაამოწმეთ იდეის გამოყენების პირობები."
   return { owner, action }
 }

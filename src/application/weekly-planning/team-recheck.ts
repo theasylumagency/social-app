@@ -234,7 +234,7 @@ export async function recheckTeamPosts(run: PlanningRun, original: PostsPayload,
       const copies = { ...payload.copies }
       delete copies[key]
       copies[key] = copy
-      const collision = duplicateCopyIssues({ ...payload, copies }, run.payload.priorCopy).filter(i => i.postKey === key)
+      const collision = duplicateCopyIssues({ ...payload, copies }, run.payload.priorCopy).filter(i => i.postKey === key && i.severity === "blocking")
       if (collision.length) {
         feedback[key] = { copy, review: { ...checked, issues: [...checked.issues, ...collision] } }
         result.unresolved.push({ key, reason: "შესწორებული ტექსტი სხვა პოსტს იმეორებს. წინა ვერსია შევინახეთ." })

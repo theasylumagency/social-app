@@ -97,8 +97,8 @@ export function MaterialReview({brand,draft,edit,disabled}:Props){
         {preview.findings.map((f,i)=><section key={i} style={{overflowWrap:"anywhere"}}>
           <p><strong>{i+1}. {f.source}</strong></p>
           <p>დაკვირვება · {f.observation}</p>
-          <p>ვარაუდი · {f.hypothesis}</p>
-          <p>დასაზუსტებელი · {f.question}</p>
+          {f.hypothesis.trim() && <p>ვარაუდი · {f.hypothesis}</p>}
+          {f.question.trim() && <p>დასაზუსტებელი · {f.question}</p>}
         </section>)}
         <label>რომელ წყაროს ეხება შენი დაზუსტება?
           <select disabled={locked} value={index} onChange={e=>{choose(Number(e.target.value));write("")}}>

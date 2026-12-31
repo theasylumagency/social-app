@@ -356,9 +356,9 @@ const citation = { sourceKey: text(30), exactExcerpt: { type: "string", minLengt
 export const BUSINESS_UNDERSTANDING_SCHEMA = object({
   name: text(120), summary: text(3600), businessModel: text(3600), positioning: text(3600), valueProposition: text(3600),
   offers: observations(object({ name: text(140), description: text(600), ...citation }), 1),
-  distinctiveSignals: observations(object({ statement: text(500), ...citation }), 1),
+  distinctiveSignals: observations(object({ statement: text(500), ...citation }), 0),
   audienceSignals: observations(object({ statement: text(500), ...citation }), 0),
-  voice: object({ traits: list(text(120), 2, 5), principles: list(text(400), 2, 5), examples: list(object(citation), 0, 3), behaviors: list(object({ dimension: { type: "string", enum: VOICE_DIMENSIONS }, instruction: text(400), ...citation }), 0, 8) }),
+  voice: object({ traits: list(text(120), 0, 5), principles: list(text(400), 0, 5), examples: list(object(citation), 0, 3), behaviors: list(object({ dimension: { type: "string", enum: VOICE_DIMENSIONS }, instruction: text(400), ...citation }), 0, 8) }),
   constraints: list(text(400), 0, 8),
   openQuestions: list(object({ question: text(250), whyItMatters: text(400) }), 0, 3),
 })

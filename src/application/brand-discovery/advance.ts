@@ -103,7 +103,7 @@ export async function advanceDiscovery(session: DiscoverySession, deps: Discover
   if (session.step === "understanding") {
     delete p.buyerResearch
     const categories = p.assortment && projectAssortment(p.assortment, 6000).categories
-    const proposal = await deps.reason<BrandUnderstanding>({ step: "understanding", version: "business-understanding-v5", prompt: BUSINESS_UNDERSTANDING_PROMPT,
+    const proposal = await deps.reason<BrandUnderstanding>({ step: "understanding", version: "business-understanding-v6", prompt: BUSINESS_UNDERSTANDING_PROMPT,
       input: { locale: "ka", sources: p.sources, ...commercialContext(p), ...(categories?.length ? { observedCatalogCategories: categories } : {}) }, schema: BUSINESS_UNDERSTANDING_SCHEMA,
       validate: (value) => validateUnderstanding(anchorUnderstandingCitations(value as BrandUnderstanding, p.sources), p.sources) })
     p.understanding = anchorUnderstandingCitations(proposal, p.sources)

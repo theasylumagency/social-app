@@ -142,3 +142,15 @@ test("cited passages win ties and unrelated raw material never fills the budget"
   assert.deepEqual(claimSources(run, at, ["Leather"]).map(s => s.excerpt), [offer, ...options.slice(0, 3)])
   assert.deepEqual(claimSources(run, at, ["original patina"]).map(s => s.excerpt), [signal, offer])
 })
+
+test("separate claims get a first chance at context before a repeated theme fills all slots", () => {
+  const run = fixture(), p = run.payload.basis.payload
+  const claims = ["Leather bag restoration details", "კონსულტანტის რჩევა"]
+  p.evidence = Array.from({ length: 18 }, (_, i) => evidence(claims[0] + " number " + i + ".", "e"+i))
+  p.sources[0]!.text = [...p.evidence.map(e => e.exactExcerpt),service].join("\n")
+  const found=claimSources(run, at, claims)
+  assert.ok(found.some(s=>s.excerpt===service))
+  assert.equal(found.length,10)
+  assert.equal(new Set(found.map(s=>s.ref)).size,10)
+  assert.ok(found.map(s=>s.excerpt).join("").length<=3000)
+})

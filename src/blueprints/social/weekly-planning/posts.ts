@@ -79,7 +79,7 @@ export type PostsPayload = { studioReview?: boolean;studioPause?:boolean;studioR
   ideaShortlist?: { key: string; reason: string }[]
   pendingFactReview?: boolean
   outlineFacts?: {version:1;reviewedAt:string;decisions:{
-    key:string;ideaId:string;claimId:string;text:string;disposition:"verified"|"internal"|"omit"|"ask";question?:string;ref?:string
+    key:string;ideaId:string;claimId:string;text:string;disposition:"verified"|"internal"|"omit"|"ask";question?:string;ref?:string;advice?:string
   }[]}
   ideaBank?: import("../ideas").BankIdea[]
   ideaQueue?: import("../ideas").IdeaQueue
@@ -131,7 +131,7 @@ const enumeration = (...values: string[]) => ({ type: "string", enum: values })
 export const POST_SCHEDULE_SCHEMA = obj({ summary: str(250), cadenceReason: str(650), channelReason: str(650), posts: { type: "array", minItems: 1, items: obj({
   contrast: PRODUCT_CONTRAST_SCHEMA, directionKey: str(10), dayOffset: { type: "integer", minimum: 0, maximum: 6 }, title: str(130), why: str(500), format: enumeration("text", "image", "carousel", "story", "reel"),
   channels: list(obj({ channel: enumeration(...SOCIAL_CHANNELS), reason: str(350) }), 1, 3),
-  brief: obj({ job: str(400), takeaway: str(400), points: list(str(400), 0, 5), mustNotSay: list(str(350), 1, 6) }),
+  brief: obj({ job: str(400), takeaway: str(400), points: list(str(400), 0, 5), mustNotSay: list(str(350), 0, 6) }),
   visual: obj({ source: enumeration("none", "client_original", "illustrative"), kind: enumeration("none", "graphic", "photo", "slides", "video"), description: str(900), aspectRatio: enumeration("none", "1:1", "4:5", "9:16"), frames: list(str(400), 0, 6) }),
 }) } })
 export const POST_COPY_SCHEMA = obj({ variants: list(obj({ channel: enumeration(...SOCIAL_CHANNELS), caption: str(3000, 0), frames: list(obj({ heading: str(160, 0), body: str(500) }), 0, 6), script: str(1800, 0), onScreenText: list(str(180), 0, 6) }), 1, 3) })
@@ -220,12 +220,18 @@ export function validatePostConsiderations(kept: readonly PostOutline[], additio
   return errors
 }
 
-export function independentPostScheduleSchema(creative?: CreativeExploration | null, hasConditions = false, f1 = false, additions?: number, production?: ProductionCapabilities): JsonSchema {
+export function independentPostScheduleSchema(creative?: CreativeExploration | null, hasConditions = false, f1 = false, additions?: number, production?: ProductionCapabilities, channelAuthor=false): JsonSchema {
   const schema = creative ? creativePostScheduleSchema(creative.directions, creative.mode === "open") : structuredClone(POST_SCHEDULE_SCHEMA)
   const properties = schema.properties as Record<string, JsonSchema>
   const post = properties.posts!.items as { properties: Record<string, JsonSchema>; required: string[] }
   if (f1 || creative?.mode === "directed") {
-    post.properties.consideration = structuredClone(considerationSchema)
+    post.properties.consideration = channelAuthor ? obj({
+      ...considerationSchema.properties as Record<string,JsonSchema>,
+      boost: { ...obj({
+        decision:enumeration("test","observe","skip"), reason:note,
+        study:{...obj({ audience:note,question:note,stopRule:note }),type:["object","null"]},
+      }),type:["object","null"] },
+    }) : structuredClone(considerationSchema)
     post.required.push("consideration")
   }
   if (hasConditions) {

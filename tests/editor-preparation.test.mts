@@ -74,6 +74,8 @@ test("review avoids routine geometry and unrelated advice, while real product cl
   assert.match(DIRECTED_SCHEDULE_PROMPT,/distinctive objects/)
   const result=await checkConcept(async <T,>(call: BrandModelCall) => {
     assert.match(call.prompt,/common-sense spatial relationships/)
+    assert.match(call.prompt,/channel author owns the creative decision/)
+    assert.doesNotMatch(call.prompt,/creative director owns the concept/i)
     assert.match(call.prompt,/safety instruction/)
     const reply={checks:IDEA_CHECKS,claims:[{kind:"explicit",text:"ყველა მოდელს ერგება.",type:"technical",evidenceRef:null}],findings:[]}
     assert.deepEqual(call.validate?.(reply),[])

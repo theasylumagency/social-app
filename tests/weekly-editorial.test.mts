@@ -1,6 +1,7 @@
+import {compilePostGenerationContext,compilePostEditorialContext} from "../src/blueprints/social/weekly-planning/post-context"
 import test from "node:test"
 import assert from "node:assert/strict"
-import {advanceEditorial,advanceScreenplay,editorialFormats,validateChannelDecision,type DeskRole} from "../src/application/weekly-planning/editorial"
+import {advanceEditorial,advanceScreenplay,holdUnmetObligation,editorialFormats,validateChannelDecision,type DeskRole} from "../src/application/weekly-planning/editorial"
 import {advanceTeam,finishTeam,pendingTeamTasks} from "../src/application/weekly-planning/team"
 import {advancePostSchedule,writePost} from "../src/application/weekly-planning/posts"
 import {editorialSummary,type ChannelDecision,type Placement} from "../src/blueprints/social/weekly-planning/editorial"
@@ -22,8 +23,9 @@ const noBudget=(v:unknown)=>{
 }
 const reason=(fn:(call:BrandModelCall)=>unknown):BrandReasoner=>async <T,>(call:BrandModelCall)=>{
   noBudget(call.input)
-  const result=fn(call)
-  assert.deepEqual(validateSchema(result,call.schema),[],call.step)
+  const raw=fn(call)
+  assert.deepEqual(validateSchema(raw,call.schema),[],call.step)
+  const result=call.ground ? call.ground(raw,[]) : raw
   assert.deepEqual(call.validate?.(result)??[],[],call.step)
   return result as T
 }
@@ -107,7 +109,7 @@ test("the editor alone sees client feedback. Only authors see director notes, re
     const input=call.input as {decisions:Record<string,{format:"image"|"reel";producer:string;dayOffset:number}>}
     assert.doesNotMatch(JSON.stringify(input),/მეტი ვიდეო მინდა/)
     const schedule=scheduleFixture()
-    schedule.posts=Object.entries(input.decisions).map(([key,row],i)=>{
+    const posts=Object.entries(input.decisions).map(([key,row],i)=>{
       const post=schedule.posts[i]!,channel:PostChannel=key==="c3"?"instagram":"facebook"
       post.channels=[{channel,reason:"გაცნობა"}]
       post.format=row.format
@@ -117,14 +119,14 @@ test("the editor alone sees client feedback. Only authors see director notes, re
       post.directionKey="d1"
       post.dayOffset=row.dayOffset
       post.videoFallback=null
-      post.consideration={readerInterest:"ფუნქციის გაცნობა",purchaseStep:null,series:null,boost:{decision:"observe",signal:base.signal,study:null,reason:"ინტერესი"}}
-      return post
+      return {...post,consideration:{readerInterest:"ფუნქციის გაცნობა",purchaseStep:null,series:null,boost:null}}
     })
-    return schedule
+    return {...schedule,posts}
   })
   assert.equal(await advancePostSchedule(run,render,state),null)
   state.outline=await advancePostSchedule(run,render,state)
   assert.deepEqual(state.outline!.posts.map(p=>p.dayOffset),[1,3,5])
+  assert.ok(state.outline!.posts.every(p=>p.consideration!.boost.signal===base.signal && p.consideration!.boost.study===null))
   assert.deepEqual(state.outline!.posts.map(p=>p.visual.producer),["illustrator","video","photographer"])
   const screenplay={script:"სიტყვა",onScreenText:[],treatment:"რეალური კადრი",segments:[{action:"ერთი მოძრაობა",seconds:7,speech:"სიტყვა"}],titleTimes:[]}
   assert.ok(await advanceScreenplay(run,state,reason(call=>{assert.equal(call.step,"video_script_p2")
@@ -152,4 +154,71 @@ test("only a binary video pause changes the specialist's choices, with separate 
   }
   assert.ok(validateChannelDecision(answer([{...base,producer:"video"}],"გაცნობა"),null).length)
   assert.ok(validateChannelDecision(answer([base],"გაცნობა"),0).length)
+})
+
+function twinProposals() {
+  const state=emptyPosts()
+  state.editorial={active:["facebook","instagram"],videoPaused:false,briefs:{creative:"",channels:{}},
+    ideas:[{title:"სურათი",concept:"ერთი დეტალი",condition:null}],
+    first:{facebook:answer([base],"FB"),instagram:answer([base],"IG")},
+    opinion:{facebook:null,instagram:null},replies:{}}
+  return state
+}
+const noAssignments={facebook:{mandatory:null,suggestion:null},instagram:{mandatory:null,suggestion:null}}
+
+test("shared inspiration alone never forces an invitation or a second proposal",async()=>{
+  const run=await completePlanningFixture(await planningFixture()), state=twinProposals()
+  await advanceEditorial(run,state,()=>reason(call=>{
+    assert.equal(call.step,"weekly_editor_coordinate")
+    return noAssignments
+  }),async()=>[])
+  assert.deepEqual(state.editorial!.sourceOffers,[])
+  assert.deepEqual(state.editorial!.assignment,noAssignments)
+  await advanceEditorial(run,state,()=>reason(call=>{
+    assert.equal(call.step,"weekly_editor_confirm")
+    return {result:"ორივე არხზე განსხვავებული ფორმით ვმუშაობთ.",comparison:"ორივე ავტორმა დატოვა თავისი არჩევანი.",unresolved:null}
+  }),async()=>[])
+  assert.deepEqual(state.editorial!.replies,{})
+})
+
+test("an author can decline peer advice without rewriting or defending the original",async()=>{
+  const run=await completePlanningFixture(await planningFixture()),state=twinProposals(),work=state.editorial!
+  work.assignment=noAssignments
+  work.opinion={facebook:"შეგვიძლია სხვა კადრით დავიწყოთ.",instagram:null}
+  const before=structuredClone(work.first.facebook)
+  await advanceEditorial(run,state,()=>reason(call=>{
+    assert.equal(call.step,"channel_facebook_reply")
+    return {revision:null}
+  }),async()=>[])
+  assert.deepEqual(work.replies.facebook,before)
+  assert.ok(!work.replies.instagram)
+})
+
+test("a genuine unresolved mandate holds only affected work or the week if unmapped",()=>{
+  for(const scoped of [true,false]) {
+    const state=twinProposals()
+    state.outline=scheduleFixture()
+    state.outline.posts=state.outline.posts.slice(0,2)
+    state.outline.posts[0]!.channels=[{channel:"facebook",reason:"FB"}]
+    state.outline.posts[1]!.channels=[{channel:"instagram",reason:"IG"}]
+    state.review={summary:"შემოწმდა",issues:[]}
+    state.editorial!.confirmation={result:"მზადაა",comparison:"შედარება",unresolved:"შესასრულებელია მოთხოვნა.",affectedChannels:scoped?["instagram"]:[]}
+    holdUnmetObligation(state)
+    holdUnmetObligation(state)
+    assert.deepEqual(state.review.issues.map(i=>i.postKey),[scoped?"p2":"week"])
+  }
+})
+
+test("writer and reviewer receive the correct assigned audience and no other channel assignment",async()=>{
+  const run=await completePlanningFixture(await planningFixture())
+  run.payload.socialStrategy!.payload.proposal!.weeklyBrief={week:run.week,goal:"გაცნობა",audience:"საერთო ჯგუფი",byChannel:[{channel:"instagram",audience:"კონკრეტული ჯგუფი"}]}
+  for(const channel of ["facebook","instagram"] as const) {
+    const post=scheduleFixture().posts[0]!
+    post.channels=[{channel,reason:"არჩევანი"}]
+    for (const compile of [compilePostGenerationContext,compilePostEditorialContext]) {
+      const context=compile(run,post)
+      assert.equal(context.assignedAudience,channel==="instagram"?"კონკრეტული ჯგუფი":"საერთო ჯგუფი")
+      if(channel==="facebook")assert.ok(!JSON.stringify(context).includes("კონკრეტული ჯგუფი"))
+    }
+  }
 })

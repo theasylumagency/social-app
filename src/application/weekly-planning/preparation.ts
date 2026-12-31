@@ -16,6 +16,31 @@ function digest(snapshot: unknown) {
   return createHash("sha256").update(json).digest("hex")
 }
 
+// Reproduce only the exact previous wording for a receipt signed before
+// advisory copy was introduced. Never feed this text to the creative team.
+// The full owner, revision, source, post and asset bindings remain in digest().
+function previousReceiptAction(payload: PostsPayload, task: PreparationTask) {
+  if (task.invalid || !/^p\d+-\d+$/.test(task.id)) return
+  const row = payload.ideaBank?.find(r => r.id === task.ideaIds[0])
+  const finding = row?.verdict.findings[Number(task.id.split("-")[1])-1]
+  if (finding?.reason !== "unverified_claim") return
+  const claim = row?.components.claims.find(c => c.id === finding.claimId)
+  if (!claim || !row) return
+  const facts = payload.outlineFacts
+  if (facts && task.owner === "editor") {
+    const matches = facts.version === 1 && Array.isArray(facts.decisions)
+      ? facts.decisions.filter(d => d.key===row.key && d.ideaId===row.id && d.claimId===claim.id && d.text===claim.text) : []
+    if (matches.length !== 1 || matches[0]?.advice !== undefined) return
+    const old = matches[0]?.disposition === "internal" ? "დატოვეთ მხოლოდ შიდა მითითებად. ტექსტსა და ვიზუალში ფაქტად ნუ წარმოაჩენთ"
+      : matches[0]?.disposition === "omit" ? "ამოიღეთ ტექსტიდან და ვიზუალიდან. ირიბადაც ნუ მიანიშნებთ"
+      : "გადაამოწმეთ წყაროთი. დადასტურებამდე ტექსტსა და ვიზუალში ნუ გამოიყენებთ"
+    return old + " — „" + claim.text + "“"
+  }
+  if (facts && task.owner !== "specialist") return
+  const old = task.owner === "specialist" ? "სთხოვეთ შესაბამის სპეციალისტს მტკიცების წყაროთი გადამოწმება" : "გადაამოწმეთ წყაროთი"
+  return old + " ან ამოიღეთ დაუდასტურებელი მტკიცება — „" + claim.text + "“"
+}
+
 export function preparationView(run: Run, payload: PostsPayload, assets: readonly PostAsset[], at = new Date().toISOString()) {
   const { id, version, week, brandId, ownerId } = run
   // Hash the reviewed deadline exactly as before. Dispatch rechecks the same
@@ -44,8 +69,13 @@ export function preparationView(run: Run, payload: PostsPayload, assets: readonl
       media: assets.filter(a => a.postKey === key).sort((a, b) => a.slot - b.slot).map(a => [a.slot, a.id]),
     }))
     const sources = payload.ideaBank?.filter(row => task.ideaIds.includes(row.id))
-    const revision = digest({ id, version, week, brandId, ownerId, task, sources, posts })
+    const revisionFor = (item: PreparationTask) => digest({ id, version, week, brandId, ownerId, task:item, sources, posts })
+    let revision = revisionFor(task)
     const saved = payload.preparationEvidence?.[task.id]
+    if (saved?.by === ownerId && saved.revision !== revision) {
+      const action = previousReceiptAction(payload,task)
+      if (action && revisionFor({...task,action}) === saved.revision) revision = saved.revision
+    }
     const original = task.id.endsWith("-original")
     const needsMedia = task.owner === "production" && (
       posts.some(({ outline, media }) => ["image", "carousel", "story"].includes(outline.format)

@@ -302,7 +302,7 @@ export async function confirmDiscovery(pool: Pool, ownerId: string, id: string, 
         }
         : undefined
 
-    const questions = p.understanding.openQuestions
+    const questions = p.presentation?.questions ?? p.understanding.openQuestions
     if ((answers.length && answers.length !== questions.length) || typeof correction !== "string" || correction.length>2000)
       throw new DiscoveryConflict("გადაამოწმეთ კვლევის კითხვები.")
     const responses = answers.flatMap((answer, i) => {
