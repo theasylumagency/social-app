@@ -1,0 +1,114 @@
+#!/bin/bash
+""":"
+exec sudo python3 -I -B "$0" "$@"
+":"""
+"""Review the one paused draft. 'c' checks without inference, 'r' applies once."""
+import fcntl
+import importlib.util
+import json
+import os
+from pathlib import Path
+import resource
+import shutil
+import socket
+import subprocess
+import sys
+
+
+def check(ok):
+    if not ok:
+        raise RuntimeError("precondition")
+
+
+def run(mode):
+    check(mode in ("c", "r") and len(sys.argv) <= 2)
+    spec = importlib.util.spec_from_file_location("release", Path(__file__).resolve().with_name("u59.py"))
+    u = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(u)
+    head = u.r.git("rev-parse", "--verify", "HEAD").decode().strip()
+    check(head=="8fe2edee4c13027cf2c6533bb18b036d109da6d2")
+    u.manifest(head)
+    target = u.r.ROOT / head[:12]
+    save = u.r.BACKUPS / ("unda-u59-" + target.name)
+    check(u.r.working(u.r.WEB) == target)
+    u.check_stage(save, head, target, True)
+    u.seal(save, target, head)
+
+    # Run the sealed copy as the application user. No credentials in argv,
+    # console output, temporary files, or the privileged process environment.
+    env = u.r.environment()
+    keep = {"DATABASE_URL", "BILLING_MODE", "OPENAI_POST_PLANNER_MODEL", "OPENAI_PLANNING_MODEL"}
+    check(env.get("OPENAI_API_KEY") and env.get("SOCIAL_STUDIO_ENABLED") != "false")
+    if mode == "r":
+        keep.add("OPENAI_API_KEY")
+    config = {name: env[name] for name in keep if env.get(name)}
+    # Run the pinned helper in memory. Only return condition counts or
+    # classified failures. Never overwrite the deployed TS file.
+    source = u.r.blob(head,"src/experiments/editorial-verification.mts").decode()
+    source = source.replace('from "../','from "./src/')
+    source = source.replace("  requireState(result.rowCount === 1 && currentWeek() === week)", """
+  if (result.rowCount !== 1 || currentWeek() !== week) {
+    report.matched = result.rowCount ?? 0
+    report.dated = Number(currentWeek() === week)
+    if (!lock && stage===1) {
+      const info = await db.query(`SELECT
+        (r.status='ready' AND r.step='ready')::int AS plan,
+        (b.status='queued' AND b.step='writing')::int AS batch,
+        (r.lease_until IS NULL AND b.lease_until IS NULL AND b.lease_token IS NULL AND r.lease_token IS NULL)::int AS leases,
+        (b.approved_at IS NULL AND b.approved_by_user_id IS NULL AND b.error IS NULL AND r.error IS NULL)::int AS clean,
+        (b.payload->'copies'='{}'::jsonb AND b.payload->'studioPause'='true'::jsonb)::int AS pause,
+        jsonb_array_length(b.payload#>'{outline,posts}') AS posts,
+        (NOT EXISTS (SELECT 1 FROM weekly_planning_runs n WHERE n.brand_id=r.brand_id AND n.week_start=r.week_start AND n.version>r.version))::int AS latest,
+        (EXISTS(SELECT 1 FROM social_strategies s WHERE s.brand_id=r.brand_id AND s.owner_user_id=r.owner_user_id AND s.id::text=r.payload#>>'{socialStrategy,id}' AND s.status='approved'))::int AS strategy,
+        (SELECT count(*)::int FROM weekly_planning_events e WHERE e.run_id=r.id AND e.kind IN ('editor-texts','studio-outline','posts-approved','approved')) AS approvals,
+        (SELECT count(*)::int FROM weekly_planning_events f JOIN weekly_planning_runs old ON old.id::text=f.payload#>>'{replanFrom,id}' JOIN weekly_planning_events o ON o.run_id=old.id
+        WHERE f.run_id=r.id AND f.kind='studio-start' AND old.brand_id=r.brand_id AND old.week_start=r.week_start
+        AND old.owner_user_id=r.owner_user_id AND old.version=1 AND o.kind='studio-order' AND o.payload->>'state'='done') AS previous,
+        (${editingAllowed})::int AS editable
+        FROM weekly_planning_runs r JOIN weekly_post_batches b ON r.id=b.run_id WHERE r.id IN (SELECT r.id ${target})`,[week,version])
+      report.count = info.rowCount ?? 0
+      if (info.rowCount===1) Object.assign(report,info.rows[0])
+    }
+    throw Error("Check stopped")
+  }""")
+    source = source.replace("try { await main() } catch {", """try { await main() } catch (e) {
+  const classes=["ECONNREFUSED","ENOTFOUND","28P01","42501","42703","42883","42601","42P01","25006","22P02","08P01","28000","23514","23505","42804","EACCES","Check stopped","TypeError","Error","ReferenceError","SyntaxError","ETIMEDOUT"]
+  report.failure = classes.indexOf(e.code??(e.message==="Check stopped"?e.message:e.name))+1
+  if (/^[0-9]{1,5}$/.test(e.position??"")) report.position=Number(e.position)
+  report.location=Number((e.stack??"").match(/(?:eval1|eval|editorial-verification[^:]*):([0-9]{1,4}):/i)?.[1]??0)
+  if (e.code && /^[0-9]{5}$/.test(e.code)) report.sql=Number(e.code)
+  if (/password/i.test(e.message)) report.auth=1
+  if (/permission denied/i.test(e.message)) report.access=1
+  if (/changed/i.test(e.message)) report.drift=1
+  if (/read.only/i.test(e.message)) report.readonly=1
+""")
+    node = shutil.which("node")
+    transform = subprocess.run([node,"-e","process.stdout.write(require('esbuild').transformSync(require('fs').readFileSync(0,'utf8'),{loader:'ts',format:'esm',target:'es2022'}).code)"],
+        user="unda", group="unda", extra_groups=[], cwd=target,timeout=15,
+        env={"PATH":os.environ["PATH"]},input=source.encode(), capture_output=True, check=True)
+    result = subprocess.run(
+        [node,"--import","tsx","--input-type=module","-e",transform.stdout.decode()],
+        user="unda", group="unda", extra_groups=[], cwd=target, timeout=600,
+        env={"PATH": os.environ["PATH"], "NODE_ENV": "production", "PGUSER":"unda", "UNDA_OUTLINE_CHECK": mode},
+        input=json.dumps(config).encode(), capture_output=True)
+    report = json.loads(result.stdout)
+    check(isinstance(report, dict) and len(report) <= 46)
+    check(all(k.isascii() and k.isalpha() and len(k) <= 32 and type(v) is int and 0 <= v < 1000000
+              for k, v in report.items()))
+    print("Q59", "STOP" if result.returncode else "OK", json.dumps(report, sort_keys=True), flush=True)
+    sys.exit(1 if result.returncode else 0)
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    os.environ["PATH"] = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    try:
+        check(os.geteuid() == 0 and os.environ.get("SUDO_USER") == "ubuntu"
+              and socket.gethostname().split(".")[0] == "unda-prod-01")
+        with open("/run/lock/unda-public.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            run(sys.argv[1] if len(sys.argv) > 1 else "c")
+    except Exception as exc:
+        print("Q59 STOP", type(exc).__name__)
+        sys.exit(1)
