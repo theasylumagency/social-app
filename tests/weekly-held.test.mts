@@ -13,6 +13,7 @@ import { createPostSchedule, postFacts, reviewPosts } from "../src/application/w
 import { channelPlanCadence, executableChannelPlan, POST_CHANNELS } from "../src/blueprints/social/weekly-planning/channel-plan"
 import { emptyPosts, type PostsBatch } from "../src/blueprints/social/weekly-planning/posts"
 import { IDEA_CHECKS } from "../src/blueprints/social/ideas"
+import { effectiveRequest } from "./context-request-fixture"
 import { validateSchema } from "../src/blueprints/social/brand-discovery/validation"
 import { completePlanningFixture, planningFixture } from "./weekly-planning-fixture"
 import { copyFixture, editorialFixture, scheduleFixture } from "./weekly-posts-fixture"
@@ -258,7 +259,7 @@ test("worker checkpoints seven, writes only seven and makes a single final revie
   process.env.OPENAI_API_KEY = "test-only"
   process.env.SOCIAL_CREATIVE_ENABLED = "true"
   t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
-    const body = JSON.parse(String(init.body))
+    const body = effectiveRequest(String(init.body))
     const step = body.text.format.name.slice("brand_".length)
     calls.push(step)
     const input = JSON.parse(body.input)
@@ -272,6 +273,9 @@ test("worker checkpoints seven, writes only seven and makes a single final revie
   const pool = { query: async (sql: string, args: string[]) => {
     const connected=connectedRows(sql)
     if (connected) return connected
+    if (sql.includes("AS remarks FROM social_strategies")) return {rows:[{remarks:[]}]}
+    if (sql.includes("LEFT JOIN team_context_cache")) return {rowCount:1,rows:[{slot:null}]}
+    if (sql.includes("INSERT INTO team_context_cache")) return {rowCount:1}
     if (sql.startsWith("SELECT s.*")) return { rows: [{ paid_at: new Date(0), expires_at: new Date(Date.now() + 86400000) }] }
     if (sql.startsWith("UPDATE weekly_post_batches p SET status='running'") || sql.startsWith("SELECT p.*"))
       return { rows: [structuredClone(batch)] }

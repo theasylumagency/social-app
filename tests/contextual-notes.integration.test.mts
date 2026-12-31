@@ -11,6 +11,7 @@ import { copyFixture, scheduleFixture } from "./weekly-posts-fixture"
 import { currentWeek } from "../src/application/dashboard/model"
 import { applyNote, listNotes, resolveNote, submitNote } from "../src/infrastructure/postgres/contextual-notes-store"
 import { readBrandDossier } from "../src/infrastructure/postgres/brand-discovery-store"
+import { withinFreeStudy } from "../src/infrastructure/postgres/studio-access"
 import { readOwnerInsights, readWeekEvidence, saveOwnerInsights, saveWeekEvidence } from "../src/infrastructure/postgres/social-strategy-store"
 import { targetHash, type Interpretation, type NoteContext } from "../src/application/contextual-notes/model"
 import type { BrandReasoner } from "../src/infrastructure/models/brand-reasoning"
@@ -177,5 +178,102 @@ test("notes persist with tenant isolation, idempotent execution, review, conflic
     assert.equal(inputs.length, 1)
     assert.match(inputs[0]!, /review-visible/)
     assert.doesNotMatch(inputs[0]!, forbidden)
+  })
+
+  await t.test("only confirmed brand guidance is shared across interpretation and post correction", async t => {
+    const owner = "other"
+    const brandId = await strategicBrandFixture(pool, owner)
+    const basis = (await readBrandDossier(pool, owner, brandId))!
+    const p = basis.payload
+    p.sources.push({ key: "s99", title: "private-capture", url: "https://brand.invalid/products", text: "private-body", capturedAt: basis.confirmedAt })
+    p.assortment = { scope: "observed", pagesWithListings: 1, rows: [
+      { name: "private-product", kind: "product", category: "Furniture", sku: "private-SKU", sources: ["https://brand.invalid/products"] },
+    ] }
+    p.prices = [{ id: "private-price", name: "private-product", amount: "527.38", currency: "GEL",
+      kind: "listed", url: "https://brand.invalid/products", evidence: "private-excerpt", capturedAt: basis.confirmedAt }]
+    p.paidResearch = { key: "private-grant", status: "ready", active: ["facebook"], reports: [
+      { channel: "facebook", connected: true, summary: "private-report", evidence: "private-metrics", advice: "private-advice", unknown: "unknown" },
+    ] }
+    p.researchMemo = { channels: { facebook: "private-research-key" } }
+    await pool.query("UPDATE brand_dossiers SET payload=$2::jsonb WHERE brand_id=$1", [brandId, JSON.stringify(p)])
+    const week = currentWeek()
+    const run = await beginWeeklyPlanning(pool, owner, { id: randomUUID(), brandId, week, priority: "private-week-note" })
+    const claim = (await claimPlanningRun(pool, owner, run.id))!
+    const ready = await completePlanningFixture(claim.run)
+    await finishPlanningStep(pool, claim.run, claim.token, ready.payload, "ready")
+    await pool.query("UPDATE weekly_post_batches SET status='ready',step='ready',payload=$2::jsonb WHERE run_id=$1", [run.id, JSON.stringify(payload)])
+    const version = (await readPlanningView(pool, owner, brandId, week)).posts!.updatedAt
+    const selection = { ...context, brandId, runId: run.id, postVersion: version, target: { ...context.target!, version } }
+    const previous = { OPENAI_API_KEY: process.env.OPENAI_API_KEY, OPENAI_CONTEXTUAL_NOTES_MODEL: process.env.OPENAI_CONTEXTUAL_NOTES_MODEL,
+      UNDA_TEAM_CACHE: process.env.UNDA_TEAM_CACHE }
+    t.after(() => {
+      for (const [k,v] of Object.entries(previous)) {
+        if (v === undefined) delete process.env[k]
+        else process.env[k] = v
+      }
+    })
+    process.env.OPENAI_API_KEY = "offline-test"
+    process.env.OPENAI_CONTEXTUAL_NOTES_MODEL = "gpt-6.3-astra"
+    const requests: string[] = []
+    t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+      assert.equal(url, "https://api.openai.com/v1/responses")
+      const raw = String(init.body)
+      requests.push(raw)
+      const body = JSON.parse(raw)
+      const job = JSON.parse(typeof body.input === "string" ? body.input : body.input.at(-1).content)
+      const value = job.current ? newCopy : job.message === input.text ? interpretation : {
+        ...interpretation, action: "none", instruction: "",
+        statements: [{ quote: job.message, meaning: job.message, kind: "question", scope: "screen", actionable: false }],
+      }
+      return Response.json({ status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(value) }] }] })
+    })
+    const cache = async () => (await pool.query("SELECT slot,content FROM team_context_cache WHERE owner_id=$1 AND brand_id=$2", [owner,brandId])).rows
+    const submit = (text: string) => submitNote(pool, owner, { id: randomUUID(), text, source: "text", context: selection })
+    process.env.UNDA_TEAM_CACHE = "off"
+    assert.equal((await submit("რატომ ავირჩიეთ ეს ტექსტი?")).status, "answered")
+    process.env.UNDA_TEAM_CACHE = "on"
+    assert.equal((await withinFreeStudy(owner, brandId, { id: randomUUID(), token: randomUUID() }, () => submit("რა არის მიზანი?"))).status, "answered")
+    assert.deepEqual(await cache(), [])
+    const result = await submit(input.text)
+    assert.equal(result.status, "applied", result.message)
+    assert.equal(requests.length, 4)
+    const [off, free, explanation, correction] = requests.map(r => JSON.parse(r))
+    for (const raw of requests) {
+      assert.doesNotMatch(raw, /private-|527\.38|brand\.invalid|paidResearch|researchMemo|channelStudy|channelResearch|approvedStrategy|exactExcerpt|"tools"/)
+      assert.match(raw, /internal_guidance_only/)
+    }
+    const stored = await cache()
+    assert.deepEqual(stored.map(r => r.slot), ["brand"])
+    const guidance = JSON.parse(stored[0].content)
+    assert.deepEqual(guidance.catalog.categories, ["Furniture"])
+    for (const plain of [off, free]) {
+      assert.equal(plain.prompt_cache_options, undefined)
+      assert.deepEqual(JSON.parse(plain.input).brandKnowledge, guidance)
+    }
+    for (const shared of [explanation, correction]) {
+      assert.equal(shared.prompt_cache_options.mode, "explicit")
+      assert.equal(shared.prompt_cache_key, explanation.prompt_cache_key)
+      assert.equal(shared.input[1].content[0].prompt_cache_breakpoint.mode, "explicit")
+      assert.deepEqual(JSON.parse(shared.input[1].content[0].text), { brandKnowledge: guidance })
+      assert.doesNotMatch(shared.input.at(-1).content, /brandKnowledge|internal_guidance_only/)
+    }
+    const job = JSON.parse(explanation.input.at(-1).content)
+    assert.deepEqual(job.selectedTarget, selection.target)
+    assert.deepEqual(job.selectedPost.copy, payload.copies.p1)
+    assert.deepEqual(job.recentConversation.map((n: {text:string}) => n.text), ["რატომ ავირჩიეთ ეს ტექსტი?", "რა არის მიზანი?"])
+    assert.equal(job.plan.objective.objective, ready.payload.plan!.objective.objective)
+    assert.deepEqual(job.strategy.channels.map((c: {channel:string}) => c.channel), ["facebook"])
+    assert.equal(JSON.parse(correction.input.at(-1).content).instruction, interpretation.instruction)
+    assert.equal((await pool.query("SELECT 1 FROM contextual_note_model_runs WHERE note_id=$1", [result.id])).rowCount, 2)
+
+    const empty = randomUUID()
+    await pool.query("INSERT INTO brands(id,workspace_id,created_at) SELECT $1,id,now() FROM workspaces WHERE owner_user_id=$2", [empty,owner])
+    const withoutDossier = await submitNote(pool, owner, { id: randomUUID(), text: "რა ვიცით?", source: "text",
+      context: { ...brandContext, brandId: empty } })
+    assert.equal(withoutDossier.status, "answered", withoutDossier.message)
+    const plain = JSON.parse(requests.at(-1)!)
+    assert.equal(plain.prompt_cache_options, undefined)
+    assert.equal(JSON.parse(plain.input).brandKnowledge, null)
+    assert.equal((await pool.query("SELECT 1 FROM team_context_cache WHERE brand_id=$1", [empty])).rowCount, 0)
   })
 })

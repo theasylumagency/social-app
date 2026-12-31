@@ -1,5 +1,5 @@
 import { SUBSCRIPTION_PLANS } from "../subscriptions/policy"
-import { usageCost, type UsageCounts } from "./prices"
+import { cacheEconomics, usageCost, validCacheCounts, type UsageCounts } from "./prices"
 
 export const ADMIN_SECTIONS = ["today", "people", "money", "costs", "log"] as const
 export type AdminSection = typeof ADMIN_SECTIONS[number]
@@ -91,7 +91,50 @@ export type UsageRow = UsageCounts & {
   ownerId: string | null; brandId: string | null; stage: Stage
   outcome: "ok" | "rejected" | "failed"
   freeStudy: boolean; metered: boolean; calls: number
+  /** SQL keeps incomplete provider reports out of the cache comparison. */
+  cacheReported?: boolean
+  mediaReview?: boolean
 }
+
+function cacheTotals() {
+  return { calls: 0, measuredCalls: 0, pricedCalls: 0, input: 0, cached: 0, written: 0,
+    baselineUsd: 0, inputUsd: 0, readDiscountUsd: 0, writePremiumUsd: 0, netUsd: 0 }
+}
+
+type CacheTotals = ReturnType<typeof cacheTotals>
+
+/** Compare token charges for text calls only. Local reuse is not a provider
+ * cache hit. Neither skipped calls nor an assumed number of avoided tokens
+ * enter the comparison. Unpriced counts can establish a hit, but no USD. */
+export function summarizePromptCache(rows: readonly UsageRow[]) {
+  const total = cacheTotals(), groups = new Map<string, CacheTotals & { model: string; stage: Stage }>()
+  for (const row of rows) {
+    if (row.mediaReview || row.stage === "images" || row.stage === "voice" || row.stage === "videos") continue
+    const key = row.stage + "/" + row.model
+    const group = groups.get(key) ?? { model: row.model, stage: row.stage, ...cacheTotals() }
+    groups.set(key, group)
+    const measured = row.metered && row.cacheReported !== false && validCacheCounts(row)
+    const charges = measured ? cacheEconomics(row) : null
+    for (const target of [group, total]) {
+      target.calls += row.calls
+      if (!measured) continue
+      target.measuredCalls += row.calls
+      target.input += row.input
+      target.cached += row.cached
+      target.written += row.cacheWrite
+      if (!charges) continue
+      target.pricedCalls += row.calls
+      target.baselineUsd += charges.baselineUsd
+      target.inputUsd += charges.inputUsd
+      target.readDiscountUsd += charges.readDiscountUsd
+      target.writePremiumUsd += charges.writePremiumUsd
+      target.netUsd += charges.netUsd
+    }
+  }
+  return { ...total, byStageModel: [...groups.values()].sort((a,b) => b.input-a.input || a.stage.localeCompare(b.stage) || a.model.localeCompare(b.model)) }
+}
+
+export type PromptCacheSummary = ReturnType<typeof summarizePromptCache>
 
 type Slice = { key: string; usd: number; calls: number; missingCalls: number }
 export type CostSummary = {

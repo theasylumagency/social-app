@@ -1,3 +1,4 @@
+import { effectiveRequest } from "./context-request-fixture"
 import assert from "node:assert/strict"
 import test from "node:test"
 import { randomUUID } from "node:crypto"
@@ -62,7 +63,7 @@ test("subscription, persistent strategy, disagreement, evidence and weekly admis
   const modelInputs: Record<string, unknown>[] = []
   t.mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
     assert.equal(url, "https://api.openai.com/v1/responses")
-    const body = JSON.parse(String(init?.body))
+    const body = effectiveRequest(String(init?.body))
     const input = JSON.parse(body.input); modelInputs.push(input)
     const proposal = strategyProposal()
     assert.deepEqual(input.active,["facebook","instagram"])

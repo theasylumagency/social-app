@@ -89,18 +89,23 @@ export function compileBrandKnowledge(payload: DiscoveryPayload) {
   }
 
   const voice = compileBrandVoice(u.voice, [...pages])
+  // Keep a compact list of lines of business. Make any overflow explicit so
+  // a specialist service late in the source is not mistaken for an absence.
+  const offers = u.offers.flatMap(o => observation(o, "offer", o.name))
+  const offerLimit = 12
   return {
     use: "internal_guidance_only",
+    ...(offers.length > offerLimit ? {additionalOfferCount: offers.length - offerLimit} : {}),
     interpretation: {
       name: stable(u.name, 140), summary: stable(u.summary, 500), businessModel: stable(u.businessModel, 500),
       positioning: stable(u.positioning, 400), valueProposition: stable(u.valueProposition, 400),
     },
     observations: [
-      ...u.offers.flatMap(o => observation(o, "offer", o.name)).slice(0, 5),
+      ...offers.slice(0, offerLimit),
       ...u.distinctiveSignals.flatMap(s => observation(s, "distinction", s.statement)).slice(0, 3),
       ...u.audienceSignals.flatMap(s => observation(s, "audience_signal", s.statement)).slice(0, 2),
     ],
-    constraints: concise(u.constraints, 4),
+    constraints: u.constraints.map(v => stable(v, 400)).filter((v): v is string => !!v).slice(0, 8),
     voice: {
       traits: concise(voice.primaryTone, 3), principles: concise(voice.languageRules, 3),
       behaviors: voice.behaviors.flatMap(b => {

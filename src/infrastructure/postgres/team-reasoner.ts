@@ -19,5 +19,6 @@ export function createTeamReasoner(pool: Pool, owner: string, record: Parameters
     requestTimeoutMs:15000, singleAttempt:true, maxOutputTokens:350,
     ...(options.fetch ? {fetch:options.fetch} : {}), ...(options.apiKey ? {apiKey:options.apiKey} : {}),
   })) : undefined
-  return createBrandReasoner(record, { ...options, assistant, team: enabled ? teamStore(pool,owner) : undefined })
+  const teamContext=freeGrant() || process.env.UNDA_TEAM_CACHE==="off" ? undefined : options.teamContext
+  return createBrandReasoner(record, { ...options, teamContext, assistant, team: enabled ? teamStore(pool,owner) : undefined })
 }

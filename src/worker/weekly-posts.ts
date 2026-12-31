@@ -1,3 +1,4 @@
+import { weeklyContext } from "../infrastructure/postgres/team-context-cache"
 import { weeklyAssistantScope } from "../application/team/shared-assistant"
 import { queueTeamRecheck, runWeeklyEditor } from "../infrastructure/postgres/weekly-editor-store"
 import { advanceEditorial, advanceScreenplay, holdUnmetObligation } from "../application/weekly-planning/editorial"
@@ -47,8 +48,9 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
         if (production) run.payload.production = production
       }
       const scope = grant ? undefined : weeklyAssistantScope(run.payload,async()=>(await confirmedBasis(pool,run)).payload)
+      const teamContext = grant ? undefined : weeklyContext(pool,run)
       const forRole = (options:Parameters<typeof createTeamReasoner>[3]) =>
-        createTeamReasoner(pool, ownerId, r=>recordPlanningModelRun(pool,id,r),options,scope)
+        createTeamReasoner(pool, ownerId, r=>recordPlanningModelRun(pool,id,r),{...options,teamContext},scope)
       const reason = forRole({ model, reasoningEffort: "low" })
       let step = claim.batch.step
       if (payload.f1 && !payload.f1.plannerAudit && !creativeExplorationEnabled()) {

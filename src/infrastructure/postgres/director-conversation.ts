@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 import type { Pool } from "pg"
 import { consultDirector, type DirectorTurn, type DirectorReply } from "../../blueprints/social/strategy/director-dialogue"
 import type { SocialStrategy } from "../../blueprints/social/strategy/model"
+import { contextLoader } from "./team-context-cache"
 import { createTeamReasoner } from "./team-reasoner"
 import { type BrandReasoner } from "../models/brand-reasoning"
 import { DEFAULT_ROLE_MODEL } from "../models/runtime-policy"
@@ -81,6 +82,7 @@ export async function runDirectorTurn(pool:Pool, owner:string, id:string, inject
       await pool.query("INSERT INTO social_strategy_model_runs(id,strategy_id,payload) VALUES($1,$2,$3::jsonb)",
         [run.id,id,JSON.stringify(run)])
     },{model:process.env.OPENAI_PLANNING_MODEL?.trim() || DEFAULT_ROLE_MODEL,
+      teamContext:contextLoader(pool,owner,brand,{basis:s.payload.basis,strategy:s}),
       reasoningEffort:"low",requestTimeoutMs:45_000,maxOutputTokens:3200},{study:s.payload.basis.payload,evidence:weeks})
     const today=new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Tbilisi"})
     const response=await consultDirector(reason,s,s.payload.conversation!.slice(0,-1),last.question,

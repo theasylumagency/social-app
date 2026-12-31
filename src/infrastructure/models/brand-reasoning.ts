@@ -1,3 +1,4 @@
+import { contextAudience, teamMessages, type PreparedContext } from "./team-context"
 import { AssistantLedgerFailure, assistantBoundary, assistantTool, type SharedAssistant } from "../../application/team/shared-assistant"
 import type { TeamStore } from "../../application/team/directory"
 import { boundary, openProfile, type TeamAction } from "../../application/team/optional-profile"
@@ -68,7 +69,7 @@ function writerMessages(model: string, instructions: string, call: BrandModelCal
   }
 }
 
-export function createBrandReasoner(record: (run: BrandModelRun) => Promise<void>, options: { assistant?: SharedAssistant | undefined; team?: TeamStore | undefined; fetch?: typeof fetch; apiKey?: string; model?: string; reasoningEffort?: "none" | "low" | "medium" | undefined; sleep?: (ms: number) => Promise<unknown>; requestTimeoutMs?: number; extendedStudy?:boolean; singleAttempt?: boolean; maxOutputTokens?: number } = {}): BrandReasoner {
+export function createBrandReasoner(record: (run: BrandModelRun) => Promise<void>, options: { teamContext?: PreparedContext | (()=>Promise<PreparedContext>) | undefined; assistant?: SharedAssistant | undefined; team?: TeamStore | undefined; fetch?: typeof fetch; apiKey?: string; model?: string; reasoningEffort?: "none" | "low" | "medium" | undefined; sleep?: (ms: number) => Promise<unknown>; requestTimeoutMs?: number; extendedStudy?:boolean; singleAttempt?: boolean; maxOutputTokens?: number } = {}): BrandReasoner {
   return async <T>(call: BrandModelCall): Promise<T> => {
     const apiKey = options.apiKey ?? process.env.OPENAI_API_KEY
     if (!apiKey) throw new Error("AI_ANALYSIS_UNAVAILABLE")
@@ -92,11 +93,18 @@ export function createBrandReasoner(record: (run: BrandModelRun) => Promise<void
     const requestLimit = options.requestTimeoutMs ?? (extended ? 420_000 : BRAND_REASONING_TIMEOUT_MS)
     const maxOutputTokens = Math.min(options.maxOutputTokens ?? Infinity, call.version === "situation-observer-v1" ? 390 : focused ? 900 : extended ? 16000 : 10000)
     const sharedWriter = writerMessages(model, instructions, call)
-    const messages = focused ? situationMessages(model, instructions, call.input) : sharedWriter
+    let messages = focused ? situationMessages(model, instructions, call.input) : sharedWriter
+    const format = { type:"json_schema", name:sharedWriter ? "brand_post_writer" : "brand_"+call.step, strict:true, schema:call.schema }
+    const source = options.teamContext
+    const prepared = source && contextAudience(call) && /^gpt-(?:5\.[6-9]|6)(?:[.-]|$)/u.test(model)
+      ? (typeof source==="function" ? await source() : source) : undefined
+    let shared = prepared && teamMessages(model,prepared,call,instructions,format)
     const inputText = JSON.stringify(call.input)
     if (call.materialJpeg && (call.step !== "material_review" || call.search || !options.singleAttempt ||
         call.materialJpeg.length > 1024*1024 || call.materialJpeg[0] !== 255 || call.materialJpeg[1] !== 216)) throw Error("INVALID_MATERIAL")
-    const inputHash = createHash("sha256").update(inputText).update(call.materialJpeg ?? "").digest("hex")
+    const digest = createHash("sha256").update(inputText).update(call.materialJpeg ?? "")
+    const originalHash=digest.copy().digest("hex")
+    let inputHash=shared ? digest.update(JSON.stringify(shared.input)).digest("hex") : originalHash
     let ticket = await openProfile(options.team, call)
     let assistant = call.search || call.materialJpeg || call.step==="material_review" ||
       call.step==="shared_assistant" || options.singleAttempt ? undefined : options.assistant
@@ -119,7 +127,13 @@ export function createBrandReasoner(record: (run: BrandModelRun) => Promise<void
       let usage: unknown = {}
       let outputText: string
       let reachedOutputLimit = false
-      const context = call.materialJpeg ? {
+      const context = shared ? {
+        prompt_cache_options:shared.prompt_cache_options,
+        input: attempt===0 ? shared.input : [...shared.input,{role:"user",content:JSON.stringify({
+          invalidProposal:invalid,validationFailures:failures,
+          task:"Repair only these contract violations. Preserve valid reasoning. Do not add authority fields.",
+        })}],
+      } : call.materialJpeg ? {
         instructions, input: [{role:"user",content:[
           {type:"input_text",text:inputText},
           {type:"input_image",image_url:"data:image/jpeg;base64,"+call.materialJpeg.toString("base64")}
@@ -157,16 +171,26 @@ export function createBrandReasoner(record: (run: BrandModelRun) => Promise<void
           method: "POST", signal: AbortSignal.timeout(timeoutMs),
           headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
           body: JSON.stringify({ model, ...context, ...side,
-            text: { ...(freeExploration ? {} : { verbosity: "low" }), format: { type: "json_schema", name: sharedWriter ? "brand_post_writer" : `brand_${call.step}`, strict: true, schema: call.schema } },
+            text: { ...(freeExploration ? {} : { verbosity: "low" }), format: shared?.updatedFormat ? {type:"text"} : format },
             ...(options.reasoningEffort ? { reasoning: { effort: options.reasoningEffort } } : {}),
             // A repair works on the answer we already paid for and never searches again.
             ...(call.search && attempt === 0 ? { max_tool_calls: call.search.maxCalls, include: ["web_search_call.action.sources"] } : {}),
             ...(tools.length ? { tools } : {}),
             ...(tools.length && !call.search ? { parallel_tool_calls:false } : {}),
-            max_output_tokens: maxOutputTokens, store: false, ...(call.step === "material_review" ? {} : {prompt_cache_key: `unda-${call.version}`}) }),
+            max_output_tokens: maxOutputTokens, store: false, ...(call.step === "material_review" ? {} : {prompt_cache_key: shared?.prompt_cache_key ?? `unda-${call.version}`}) }),
         })
-        if ((response.status === 400 || response.status === 422) && (ticket || info ||
-            (assistant && /(?:function|tool)/iu.test((await response.text()).slice(0,2000))))) {
+        const unsupported=response.status===400 || response.status===422
+        const diagnostic=unsupported && (shared || assistant) ? (await response.text()).slice(0,2000) : ""
+        if (shared && unsupported && /configuration[_ ]update|prompt[_ ]cache|cache[_ ]breakpoint/iu.test(diagnostic)) {
+          // A deployment predating format updates still gets the complete
+          // original job with its top-level schema. Never retry a billed answer.
+          shared=undefined
+          messages=undefined
+          inputHash=originalHash
+          attempt--
+          continue
+        }
+        if (unsupported && (ticket || info || (assistant && /(?:function|tool)/iu.test(diagnostic)))) {
           // An endpoint without function support still gets the original job.
           ticket = undefined
           assistant = undefined

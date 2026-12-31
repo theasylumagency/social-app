@@ -1,3 +1,4 @@
+import { effectiveRequest } from "./context-request-fixture"
 import type { StudyBuyers, StudyEdit, StudySample } from "../src/blueprints/social/study/model"
 import { note, understanding } from "./brand-discovery-fixture"
 import { strategyProposal } from "./social-strategy-fixture"
@@ -44,7 +45,7 @@ type Request = { model: string; reasoning?: { effort: string }; tools?: { type: 
 export function provider(requests: Request[], change: Partial<Record<string, (request: Request) => unknown>> = {}): typeof fetch {
   return async (url, init) => {
     if (String(url) !== "https://api.openai.com/v1/responses") throw new TypeError("fetch failed")
-    const request = JSON.parse(String(init?.body)) as Request, step = request.text.format.name.replace(/^brand_/, "")
+    const request = effectiveRequest(String(init?.body)) as Request, step = request.text.format.name.replace(/^brand_/, "")
     requests.push(request)
     const answers: Record<string, () => unknown> = {
       presentation: () => ({ questionKeys: ["q1"], title: "რას ინარჩუნებს სახელოსნო", lead: "აქ ტყავს აღადგენენ.", basis: "interpretation", refs: ["e1"], blocks: [] }),

@@ -149,3 +149,18 @@ test("price, SKU and stock-only changes leave stable knowledge unchanged", () =>
   payload.prices = capturePrices([{ url: website, text: "", prices: [{ name: "Fastener", sku: "T08", amount: "20", currency: "GEL", kind: "listed", evidence: "20 GEL" }] }], now)
   assert.deepEqual(compileBrandKnowledge(payload), stable)
 })
+
+test("a sixth service and late qualifications survive projection and any offer overflow is visible",()=>{
+  const p=emptyDiscovery({website,language:"ka",notes:""})
+  p.sources=[{key:"s1",text,url:website,title:"Company",capturedAt:now}]
+  const rows=Array.from({length:13},(_,i)=>({name:"Service "+(i+1),description:text,sourceKey:"s1",exactExcerpt:text}))
+  const constraints=Array.from({length:8},(_,i)=>"Conditions for delivery "+(i+1))
+  p.understanding={...structuredClone(understanding),offers:rows.slice(0,6),constraints}
+  const k=compileBrandKnowledge(p)!
+  assert.equal(k.observations.filter(o=>o.kind==="offer").length,6)
+  assert.equal(k.observations[5]!.statement,"Service 6")
+  assert.equal(k.additionalOfferCount,undefined)
+  assert.deepEqual(k.constraints,constraints)
+  p.understanding.offers=rows
+  assert.equal(compileBrandKnowledge(p)!.additionalOfferCount,1)
+})

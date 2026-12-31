@@ -260,6 +260,55 @@ function DayChart({ month, costs }: { month: Month; costs: CostSummary }) {
     <ol>{days.map(d => <li key={d.key} tabIndex={d.calls ? 0 : undefined}><i style={{ height: top ? d.usd / top * 100 + "%" : 0 }} />
       <span className="adm-tip">{d.n} {name}: {measuredUsd(d)}, {number(d.calls)} გამოძახება</span><b aria-hidden="true">{d.n === 1 || d.n % 5 === 0 ? d.n : ""}</b></li>)}</ol></figure>
 }
+// Small prompt runs can cost less than a cent. Preserve both the sign
+// and enough precision to see whether reading repaid the write premium.
+function cacheUsd(value: number) {
+  const n = Math.abs(value)
+  return (value < 0 ? "−" : "") + (n > 0 && n < 0.000001 ? "<$0.000001" : "$" + n.toLocaleString("en-US", {
+    minimumFractionDigits: 2, maximumFractionDigits: 6,
+  }))
+}
+
+function PromptCache({ data }: { data: MonthCosts["promptCache"] }) {
+  if (!data.calls) return null
+  const known = data.pricedCalls > 0
+  return <section className="adm-block" id="prompt-cache">
+    <h2>ტექსტის ქეშირება</h2>
+    <dl className="adm-figures">
+      <div><dt>{data.netUsd < 0 ? "დამატებითი ხარჯი" : "სავარაუდო დანაზოგი"}</dt>
+        <dd>{known ? cacheUsd(Math.abs(data.netUsd)) : "უცნობია"}</dd>
+        <small>თანხა დათვლილია {number(data.calls)} მოთხოვნიდან {number(data.pricedCalls)}-ზე</small></div>
+      <div><dt>ქეშიდან წაკითხული წილი</dt><dd>{percent(data.cached, data.input)}</dd>
+        <small>{data.input ? number(data.input) + " ტოკენიდან " + number(data.cached) : "რაოდენობა უცნობია"}</small></div>
+      <div><dt>მიწოდებული ტექსტის ხარჯი</dt><dd>{known ? cacheUsd(data.inputUsd) : "უცნობია"}</dd>
+        <small>{known ? "იგივე ტექსტი ქეშის გარეშე · " + cacheUsd(data.baselineUsd) : "შედარებისთვის მონაცემები არ გვაქვს"}</small></div>
+      <div><dt>ქეშში ჩაწერის დანამატი</dt><dd>{known ? cacheUsd(data.writePremiumUsd) : "უცნობია"}</dd>
+        <small>{data.measuredCalls ? number(data.written) + " ტოკენი" : "რაოდენობა უცნობია"}</small></div>
+    </dl>
+    {data.measuredCalls < data.calls && <p className="adm-quiet">{number(data.calls - data.measuredCalls)} მოთხოვნაზე ქეშის მონაცემები არასრულია. ეს მოთხოვნები შედარებაში არ შედის.</p>}
+    {data.pricedCalls < data.measuredCalls && <p className="adm-quiet">{number(data.measuredCalls - data.pricedCalls)} მოთხოვნაზე ტარიფი უცნობია. მათი ტოკენები მხოლოდ რაოდენობაში შედის.</p>}
+    <details className="adm-offer-create"><summary>ეტაპებისა და მოდელების მიხედვით</summary>
+      <table className="adm-table">
+        <thead><tr><th scope="col">ეტაპი და მოდელი</th>
+          {["ტოკენები", "წაკითხული", "ჩაწერილი", "ქეშის გარეშე", "ქეშით", "დანაზოგი"].map(label =>
+            <th key={label} scope="col" className="num">{label}</th>)}
+        </tr></thead>
+        <tbody>{data.byStageModel.map(row => <tr key={row.stage + "/" + row.model}>
+          <th scope="row">{stageLabels[row.stage]}<small>{row.model}</small>
+            {row.pricedCalls < row.calls && <small>თანხა დათვლილია {row.calls} მოთხოვნიდან {row.pricedCalls}-ზე</small>}</th>
+          <td className="num" data-label="ტოკენები">{row.measuredCalls ? number(row.input) : "—"}</td>
+          <td className="num" data-label="წაკითხული">{row.measuredCalls ? number(row.cached) : "—"}</td>
+          <td className="num" data-label="ჩაწერილი">{row.measuredCalls ? number(row.written) : "—"}</td>
+          <td className="num" data-label="ქეშის გარეშე">{row.pricedCalls ? cacheUsd(row.baselineUsd) : "—"}</td>
+          <td className="num" data-label="ქეშით">{row.pricedCalls ? cacheUsd(row.inputUsd) : "—"}</td>
+          <td className="num" data-label="დანაზოგი" data-bad={row.netUsd < 0 || undefined}>{row.pricedCalls ? cacheUsd(row.netUsd) : "—"}</td>
+        </tr>)}</tbody>
+      </table>
+    </details>
+    <p className="adm-foot">ვითვლით მოდელისთვის მიწოდებული ტექსტის ხარჯს. ქეშიდან წაკითხვით მიღებულ შეღავათს ვაკლებთ ჩაწერის დანამატს. უარყოფითი სხვაობა დამატებით ხარჯს ნიშნავს. პასუხის, ძიებისა და მედიის ღირებულება ამ შედარებაში არ შედის.</p>
+  </section>
+}
+
 export function CostsView({ costs: c, month, current, rate, images, pilot = false }: {
   costs: MonthCosts; month: Month; current: string; rate: Rate; images?: ImageSummary; pilot?: boolean
 }) {
@@ -277,6 +326,7 @@ export function CostsView({ costs: c, month, current, rate, images, pilot = fals
       <div><dt>უარყოფილ პასუხებზე</dt><dd>{usd(s.rejectedUsd)}</dd><small>{percent(s.rejectedUsd, s.usd)} · {number(s.rejectedCalls)} პასუხმა შემოწმება ვერ გაიარა</small></div>
     </dl>
     <Gaps costs={s} />
+    <PromptCache data={c.promptCache} />
     {images && <ImageCosts images={images} pilot={pilot} people={c.people} month={month.key} />}
     {s.calls ? <>
       <DayChart month={month} costs={s} />

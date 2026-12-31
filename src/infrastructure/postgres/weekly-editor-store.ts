@@ -17,6 +17,7 @@ import type { PlanningRun } from "../../blueprints/social/weekly-planning/model"
 import type { PostsBatch } from "../../blueprints/social/weekly-planning/posts"
 import type { EditorDesk, EditorTurn } from "../../lib/brand/weekly-editor"
 import { confirmedBasis } from "./outline-sources"
+import { weeklyContext } from "./team-context-cache"
 import { weeklyAssistantScope } from "../../application/team/shared-assistant"
 import { createTeamReasoner } from "./team-reasoner"
 import { type BrandReasoner } from "../models/brand-reasoning"
@@ -129,10 +130,11 @@ async function finishTeamCheck(pool:Pool,shown:Draft,last:EditorTurn,lease:strin
   const deadline=Date.now()+4*60_000+45_000
   // Use the existing role models and usage ledger, without a new execution or
   // publication grant. Do not start a request too late for the current lease.
+  const teamContext=weeklyContext(pool,run)
   const reason:BrandReasoner=injected??(async call=>{
     if(Date.now()>=deadline)throw Error("Recheck time limit")
     return createTeamReasoner(pool, run.ownerId, log=>recordPlanningModelRun(pool,run.id,log),{
-      model:recheckModel(call.step),requestTimeoutMs:60000,reasoningEffort:"low"
+      teamContext,model:recheckModel(call.step),requestTimeoutMs:60000,reasoningEffort:"low"
     },weeklyAssistantScope(run.payload,async()=>(await confirmedBasis(pool,run)).payload))(call)
   })
   let answer:TeamRecheck|undefined
@@ -374,7 +376,7 @@ export async function runWeeklyEditor(pool:Pool,owner:string,id:string,injected?
   let material:Awaited<ReturnType<typeof materialContext>>|undefined
   try{
     const reason=injected??createTeamReasoner(pool, owner, log=>recordPlanningModelRun(pool,id,log),{
-      model:process.env.OPENAI_PLANNING_MODEL?.trim()||DEFAULT_ROLE_MODEL,reasoningEffort:"low",requestTimeoutMs:65000,maxOutputTokens:10000},weeklyAssistantScope(run.payload,async()=>(await confirmedBasis(pool,run)).payload))
+      teamContext:weeklyContext(pool,run),model:process.env.OPENAI_PLANNING_MODEL?.trim()||DEFAULT_ROLE_MODEL,reasoningEffort:"low",requestTimeoutMs:65000,maxOutputTokens:10000},weeklyAssistantScope(run.payload,async()=>(await confirmedBasis(pool,run)).payload))
     const requests=posts ? editorPreparation(preparationView(run,posts.payload,await listPostAssets(pool,owner,id)),posts,run).requests : []
     if(last.material){
       requireState(posts?.payload.outline)

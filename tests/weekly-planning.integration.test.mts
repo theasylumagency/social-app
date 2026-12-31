@@ -1,3 +1,4 @@
+import { effectiveRequest } from "./context-request-fixture"
 import { connectedFixture } from "./channel-study-fixture"
 import { creativeSituations } from "../src/blueprints/social/creative/model"
 import { preparationFixture } from "./weekly-preparation-fixture"
@@ -257,7 +258,7 @@ test("weekly planning is owner-scoped, durable, revisioned, foundation-bound and
   let explanationDown = false
   t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
     assert.equal(url, "https://api.openai.com/v1/responses")
-    const body = JSON.parse(String(init.body)); const step = body.text.format.name.replace(/^brand_/, "")
+    const body = effectiveRequest(String(init.body)); const step = body.text.format.name.replace(/^brand_/, "")
     requests.push({ step, model: body.model })
     if (providerDown && step === "post_writer_p3") return new Response("temporary provider failure", { status: 503 })
     if (step === "post_schedule" && JSON.parse(body.input).creativeDirections) {

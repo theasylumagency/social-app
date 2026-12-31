@@ -1,8 +1,8 @@
 import type { Pool, PoolClient } from "pg"
 import { effectivePublishResults } from "./social-reconciliation-store"
 import {
-  planName, requestLabels, segmentOf, stageLabels, summarizeCosts, CLIENT_COST_LIMIT_USD, NO_OWNER,
-  type CostSummary, type Month, type Segment, type Stage, type TodayItem, type UsageRow,
+  planName, requestLabels, segmentOf, stageLabels, summarizeCosts, summarizePromptCache, CLIENT_COST_LIMIT_USD, NO_OWNER,
+  type CostSummary, type PromptCacheSummary, type Month, type Segment, type Stage, type TodayItem, type UsageRow,
 } from "../../application/admin-console/model"
 import { LONG_CONTEXT_TOKENS } from "../../application/admin-console/prices"
 
@@ -25,19 +25,27 @@ export async function readUsage(db: Db, scope: { from?: string; to?: string; own
   const { rows } = await db.query<{
     day: string; owner_id: string | null; brand_id: string | null; stage: Stage; model: string
     outcome: UsageRow["outcome"]; free_study: boolean; metered: boolean; long: boolean; calls: number
+    reported: boolean; media_review: boolean; extended: string
     invoice_usd: string | null; input: string; cached: string; written: string; output: string; seconds: string; searches: number
   }>(`SELECT to_char(occurred_at AT TIME ZONE 'Asia/Tbilisi','YYYY-MM-DD') AS day, owner_id, brand_id, stage, model, outcome,
-      free_study, metered, input_tokens>$5 AS long, count(*)::int AS calls, sum(input_tokens) AS input, sum(cached_tokens) AS cached,
-      sum(cache_write_tokens) AS written, sum(output_tokens) AS output, coalesce(sum(audio_seconds),0) AS seconds,
+      free_study, metered, input_tokens>$5 AS long,
+      cache_write_12h_tokens IS NOT NULL AS reported, step='material_review' AS media_review,
+      count(*)::int AS calls, sum(input_tokens) AS input,
+      -- Bound each receipt before aggregation. An excessive write count on
+      -- one call cannot consume ordinary input from another call.
+      sum(least(cached_tokens,greatest(0,input_tokens-cache_write_tokens))) AS cached,
+      sum(least(cache_write_tokens,input_tokens)) AS written,
+      sum(least(coalesce(cache_write_12h_tokens,0),input_tokens)) AS extended, sum(output_tokens) AS output, coalesce(sum(audio_seconds),0) AS seconds,
       sum(search_calls)::int AS searches, sum(invoice_usd) FILTER (WHERE stage='videos' AND metered) AS invoice_usd
     FROM model_usage
     WHERE ($1::timestamptz IS NULL OR occurred_at>=$1) AND ($2::timestamptz IS NULL OR occurred_at<$2)
       AND ($3::text IS NULL OR owner_id=$3) AND ($4::boolean IS NULL OR free_study=$4)
     -- A missing video estimate cannot disappear into a priced group.
-    GROUP BY 1,2,3,4,5,6,7,8,9,(invoice_usd IS NULL)`,
+    GROUP BY 1,2,3,4,5,6,7,8,9,10,11,(invoice_usd IS NULL)`,
   [scope.from ?? null, scope.to ?? null, scope.owner ?? null, scope.freeStudy ?? null, LONG_CONTEXT_TOKENS])
   return rows.map(r => ({
     day: r.day, ownerId: r.owner_id, brandId: r.brand_id, stage: r.stage, model: r.model, outcome: r.outcome,
+    cacheReported: r.reported, mediaReview: r.media_review, cacheWrite12h: Number(r.extended),
     invoiceUsd: r.invoice_usd === null ? null : Number(r.invoice_usd),
     freeStudy: r.free_study, metered: r.metered, long: r.long, calls: r.calls,
     input: Number(r.input), cached: Number(r.cached), cacheWrite: Number(r.written), output: Number(r.output), seconds: Number(r.seconds), searches: r.searches,
@@ -45,7 +53,7 @@ export async function readUsage(db: Db, scope: { from?: string; to?: string; own
 }
 
 export type MonthCosts = {
-  summary: CostSummary; previousUsd: number
+  summary: CostSummary; promptCache: PromptCacheSummary; previousUsd: number
   people: Map<string, { name: string; email: string; plan: string | null; period: string | null }>
   /** Free studies finished this month and everything their models cost, failed attempts included. */
   studies: { finished: number; usd: number }
@@ -69,7 +77,7 @@ export async function readMonthCosts(pool: Pool, month: Month, previous: Month):
   const finished = new Set(studies.rows.map(r => r.owner_id))
   const studyRows = free.filter(row => row.ownerId && finished.has(row.ownerId))
   return {
-    summary: summarizeCosts(rows), previousUsd: summarizeCosts(before).usd,
+    summary: summarizeCosts(rows), promptCache: summarizePromptCache(rows), previousUsd: summarizeCosts(before).usd,
     people: new Map(people.rows.map(p => [p.id, p])),
     studies: { finished: finished.size, usd: summarizeCosts(studyRows).usd },
     converted: people.rows.filter(p => p.converted).length,

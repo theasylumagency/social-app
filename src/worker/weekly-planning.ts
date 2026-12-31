@@ -1,3 +1,4 @@
+import { weeklyContext } from "../infrastructure/postgres/team-context-cache"
 import { confirmedBasis } from "../infrastructure/postgres/outline-sources"
 import { refreshSources } from "../application/weekly-planning/source-refresh"
 import { weeklyAssistantScope } from "../application/team/shared-assistant"
@@ -29,6 +30,7 @@ export async function runWeeklyPlanning(pool: Pool, ownerId: string, id: string,
       const scope = paid ? weeklyAssistantScope(claim.run.payload, async () =>
         (await confirmedBasis(pool,claim.run)).payload) : undefined
       const reason = createTeamReasoner(pool,ownerId,run=>recordPlanningModelRun(pool,id,run),{
+        teamContext:paid ? weeklyContext(pool,claim.run) : undefined,
         model: process.env.OPENAI_PLANNING_MODEL?.trim() || process.env.OPENAI_BRAND_MODEL?.trim() || DEFAULT_ROLE_MODEL,
         ...(claim.run.payload.founderPosts ? { reasoningEffort:"low" } : {}),
       },scope)

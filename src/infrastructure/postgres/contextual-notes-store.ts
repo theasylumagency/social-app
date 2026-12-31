@@ -3,16 +3,20 @@ import { SOCIAL_CHANNEL_NAMES } from "../../core/domain/operating-policy"
 import { createHash, randomUUID } from "node:crypto"
 import type { Pool, PoolClient } from "pg"
 import { currentWeek } from "../../application/dashboard/model"
+import { contextDocuments } from "../../application/team/context-documents"
 import { decideNote, interpretChannelPolicy, interpretOperatingRule, targetHash, INTERPRETATION_SCHEMA, INTERPRETER_PROMPT, type Decision, type Interpretation, type NoteContext, type NoteEntry } from "../../application/contextual-notes/model"
 import { createBrandReasoner, type BrandReasoner } from "../models/brand-reasoning"
+import { contextLoader } from "./team-context-cache"
+import { freeGrant } from "./studio-access"
 import { readBrandDossier, saveDiscoveryDraft } from "./brand-discovery-store"
 import { beginWeeklyPlanning, readPlanningView, revertContextualPlanningRevision } from "./weekly-planning-store"
 import { readStrategyView } from "./social-strategy-store"
 import { hasSubscription } from "./subscription-store"
 import { POST_COPY_SCHEMA, validatePostCopy, type PostCopy, type PostsPayload } from "../../blueprints/social/weekly-planning/posts"
-import { applicablePostOperatingRules, compilePostGenerationContext, validateVariantOperatingRules } from "../../blueprints/social/weekly-planning/post-context"
+import { applicablePostOperatingRules, postJob, validateVariantOperatingRules } from "../../blueprints/social/weekly-planning/post-context"
 import type { PlanningRun, PlanningView } from "../../blueprints/social/weekly-planning/model"
 import type { BrandDossier } from "../../blueprints/social/brand-discovery/model"
+import type { SocialStrategy } from "../../blueprints/social/strategy/model"
 import { PostgresSocialAnalyticsStore } from "./social-analytics-store"
 import { readConnectionAccounts } from "../../application/social-connections/view"
 import { PostgresSocialConnectionsStore } from "./social-connections-store"
@@ -150,6 +154,33 @@ function resolveCanonicalTarget(context: NoteContext, planning: PlanningView, do
   throw Error("არჩეული ობიექტი შეიცვალა. განაახლეთ გვერდი და მიმდინარე ვერსია ხელახლა აირჩიეთ.")
 }
 
+// The interpreter needs the displayed decisions and their rationale. A planning
+// payload also contains past weeks, private instructions and nested dossiers.
+function notePlan({ run, stale }: PlanningView) {
+  const plan = run?.payload.plan
+  if (!run || !plan) return null
+  const audience = (ref: typeof plan.audienceFocus.primary) =>
+    run.payload.basis.payload.landscape?.entries.find(e => e.source === ref.source && e.audience.id === ref.id)?.audience.name ?? null
+  const { primary, secondary, rationale } = plan.audienceFocus
+  return {
+    week: run.week, status: run.status, stale, objective: plan.objective,
+    focus: { primary: audience(primary), secondary: secondary.map(audience), rationale },
+    directions: plan.contentDirections.map(({ direction, purpose, rationale }) => ({ direction, purpose, rationale })),
+    experiment: plan.experimentDecision.experiment?.hypothesis ?? null,
+    progressSignals: run.payload.review?.progressSignals ?? [],
+  }
+}
+
+function noteStrategy(active: SocialStrategy | null, selected: NoteContext["channel"]) {
+  if (active?.status !== "approved" || !active.payload.proposal) return null
+  const { objective, rationale, horizon, plan, channels } = active.payload.proposal
+  return {
+    objective, rationale, horizon, audienceChange: plan.audienceChange, mustNotClaim: plan.mustNotClaim,
+    channels: channels.filter(c => !selected || c.channel === selected)
+      .map(({ channel, action, role, reason }) => ({ channel, action, role, reason })),
+  }
+}
+
 export async function submitNote(pool: Pool, ownerId: string, input: { id: string; text: string; source: NoteEntry["source"]; context: NoteContext }, injectedReasoner?: BrandReasoner): Promise<NoteEntry> {
   const reserved = await transaction(pool, async c => {
     await requireNoteBrand(c, ownerId, input.context.brandId)
@@ -184,9 +215,22 @@ export async function submitNote(pool: Pool, ownerId: string, input: { id: strin
       context = { ...context, target: { ...context.target, version: canonical.version, label: canonical.label, hash: canonicalHash, data: canonical.data } }
       await pool.query("UPDATE contextual_notes SET context=$2::jsonb,updated_at=now() WHERE id=$1 AND status='processing'", [input.id, JSON.stringify(context)])
     }
-    const reason = injectedReasoner ?? createBrandReasoner(async run => { await pool.query("INSERT INTO contextual_note_model_runs(id,note_id,payload) VALUES($1,$2,$3::jsonb)", [run.id, input.id, JSON.stringify(run)]) }, { requestTimeoutMs: 40_000, ...(process.env.OPENAI_CONTEXTUAL_NOTES_MODEL ? { model: process.env.OPENAI_CONTEXTUAL_NOTES_MODEL } : {}) })
+    // Only the confirmed dossier is reusable. A note has no channel study grant.
+    // Keep the same filtered brand projection for uncached jobs and retries.
+    const source = dossier ? { basis: dossier, active: [] } : undefined
+    const teamContext = source && !injectedReasoner && !freeGrant() && process.env.UNDA_TEAM_CACHE !== "off"
+      ? await contextLoader(pool, ownerId, context.brandId, source)() : undefined
+    const cached = teamContext?.parts.find(p => p.slot === "brand")
+    const brandKnowledge = cached ? JSON.parse(cached.content)
+      : source ? contextDocuments(source).find(doc => doc.kind === "brand")?.data ?? null : null
+    const reason = injectedReasoner ?? createBrandReasoner(async run => {
+      await pool.query("INSERT INTO contextual_note_model_runs(id,note_id,payload) VALUES($1,$2,$3::jsonb)", [run.id, input.id, JSON.stringify(run)])
+    }, { teamContext, requestTimeoutMs: 40_000, ...(process.env.OPENAI_CONTEXTUAL_NOTES_MODEL ? { model: process.env.OPENAI_CONTEXTUAL_NOTES_MODEL } : {}) })
     const interpretation = await reason<Interpretation>({ step: "contextual_notes", version: "contextual-notes-v1", prompt: INTERPRETER_PROMPT, schema: INTERPRETATION_SCHEMA,
-      input: { message: input.text, context, screenData, selectedTarget: context.target ?? null, selectedPost: post ? { post, copy, channel: context.channel } : null, plan: planning.run?.payload ?? null, brand: dossier?.payload ?? null, strategy: strategy.active?.payload.proposal ?? null, recentConversation: history.filter(n => n.id !== input.id && n.context.postKey === context.postKey && n.context.channel === context.channel).slice(0, 6).reverse().map(n => ({ text: n.text, response: n.message, status: n.status })) },
+      input: { message: input.text, context, screenData, selectedTarget: context.target ?? null,
+        selectedPost: post ? { post, copy, channel: context.channel } : null,
+        plan: notePlan(planning), brandKnowledge, strategy: noteStrategy(strategy.active, context.channel),
+        recentConversation: history.filter(n => n.id !== input.id && n.context.postKey === context.postKey && n.context.channel === context.channel).slice(0, 6).reverse().map(n => ({ text: n.text, response: n.message, status: n.status })) },
       validate: v => (v as Interpretation).statements.some(s => !input.text.includes(s.quote)) ? ["Every quote must be an exact excerpt of the current user message, not history."] : [],
     })
     let decision = decideNote(interpretation, context)
@@ -216,7 +260,8 @@ export async function submitNote(pool: Pool, ownerId: string, input: { id: strin
         const postRules = applicablePostOperatingRules(activeRules, post!.channels)
         const revised = await reason<PostCopy>({ step: "contextual_post_revision", version: "contextual-post-v1", schema: POST_COPY_SCHEMA,
           prompt: "Revise ONLY the selected channel of this draft according to the current user instruction. Preserve the post's objective, factual boundaries, format and every unselected channel exactly. Obey every context.operatingRules entry only in its exact scope and communication element; address_form requires semantic Georgian phrasing judgment. Do not invent facts. Do not store a brand preference. Return full copy including unchanged variants.",
-          input: { instruction: interpretation.instruction, channel: context.channel, current: copy, context: { ...compilePostGenerationContext(planning.run, post!), operatingRules: postRules.map(rule => ({ kind: rule.kind, effect: rule.effect, parameter: rule.parameter, directive: rule.directive, scope: rule.scope, enforcement: operatingRuleEnforcement(rule) })) } },
+          input: { instruction: interpretation.instruction, channel: context.channel, current: copy, brandKnowledge,
+            context: { ...postJob(planning.run, post!), operatingRules: postRules.map(rule => ({ kind: rule.kind, effect: rule.effect, parameter: rule.parameter, directive: rule.directive, scope: rule.scope, enforcement: operatingRuleEnforcement(rule) })) } },
           validate: v => [...validatePostCopy(v as PostCopy, post!), ...(v as PostCopy).variants.filter(variant => variant.channel === context.channel).flatMap(variant => validateVariantOperatingRules(variant, activeRules)), ...((v as PostCopy).variants.filter(p => p.channel !== context.channel).some(p => hash(p) !== hash(copy!.variants.find(old => old.channel === p.channel))) ? ["Unselected channel must remain byte-for-byte unchanged"] : [])],
         })
         snapshot = { post: { runId: planning.run.id, postKey: context.postKey!, channel: context.channel!, batchUpdatedAt: planning.posts!.updatedAt, before: copy!, after: revised } }
