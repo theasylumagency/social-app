@@ -14,7 +14,7 @@ export function approvedWeeklyFixture(channel: "facebook" | "instagram" = "faceb
       directionKey: "d1", dayOffset: 1, title: "Post", why: "A useful reason", format: "image",
       channels: [{ channel, reason: "This channel fits" }], brief: { job: "Explain", takeaway: "A clear takeaway",
         points: ["First point", "Second point"], mustNotSay: ["Unsupported claim"] },
-      visual: { kind: "photo", description: "A real product image", aspectRatio: "1:1", frames: ["Product"] },
+      visual: { kind: "photo", source: "illustrative", description: "A generic illustrative image", aspectRatio: "1:1", frames: ["Product"] },
     }] }, copies: { p1: { variants: [{ channel, caption: "Approved caption", frames: [], script: "", onScreenText: [] }] } },
     review: { summary: "Approved", issues: [] }, repairs: 0 } } as unknown as PostsBatch
   return { run, posts }

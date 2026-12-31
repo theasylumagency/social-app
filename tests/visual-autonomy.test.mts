@@ -23,6 +23,8 @@ test("the depiction determines authenticity, independent of the brand's sector",
   const older=structuredClone(post)
   delete older.visual.source
   assert.ok(needsClientOriginal(older,brand))
+  older.visual.description="A real product image"
+  assert.ok(needsClientOriginal(older,{summary:"მაღაზია",offers:[]}))
   post.visual.source="client_original"
   assert.ok(needsClientOriginal(post,brand))
   post.visual.source="illustrative"
