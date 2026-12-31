@@ -353,12 +353,17 @@ const object = (properties: Record<string, JsonSchema>) => ({ type: "object", ad
 // Full product listings are captured deterministically outside of the model output.
 const observations = (items: JsonSchema, minItems: number) => ({ type: "array", items, minItems })
 const citation = { sourceKey: text(30), exactExcerpt: { type: "string", minLength: 12, maxLength: 700 } }
+const possibleFeeling = { ...text(220), type: ["string", "null"] }
 export const BUSINESS_UNDERSTANDING_SCHEMA = object({
   name: text(120), summary: text(3600), businessModel: text(3600), positioning: text(3600), valueProposition: text(3600),
   offers: observations(object({ name: text(140), description: text(600), ...citation }), 1),
   catalogOperations: list(object({ statement: text(220), ...citation }), 0, 3),
   distinctiveSignals: observations(object({ statement: text(500), ...citation }), 0),
   audienceSignals: observations(object({ statement: text(500), ...citation }), 0),
+  experience: list(object({ person: text(140), situation: text(320), ...citation,
+    before: possibleFeeling, during: possibleFeeling, after: possibleFeeling, alternative: possibleFeeling,
+  }), 0, 2),
+  proposedVoice: { ...object({ manner: text(400), sample: text(300), transfer: text(300) }), type: ["object", "null"] },
   voice: object({ traits: list(text(120), 0, 5), principles: list(text(400), 0, 5), examples: list(object(citation), 0, 3), behaviors: list(object({ dimension: { type: "string", enum: VOICE_DIMENSIONS }, instruction: text(400), ...citation }), 0, 8) }),
   constraints: list(text(400), 0, 8),
   openQuestions: list(object({ question: text(250), whyItMatters: text(400) }), 0, 3),

@@ -198,3 +198,34 @@ test("a private source edit in the same revision invalidates the cache exactly w
   capture.text="Initial private note"
   assert.deepEqual(ids(input),before)
 })
+
+test("the shared brand carries hypotheses only and the strategy changes independently of the analyst's trial",async()=>{
+  const input=await source()
+  const p=input.basis.payload, u=p.understanding!
+  const exactExcerpt=u.catalogOperations![0]!.exactExcerpt
+  u.experience=[{person:"Technician", situation:"A replacement requires a matching code", sourceKey:"s1",exactExcerpt,
+    before:"Unsure which part to take",during:"The label may help",after:null,alternative:"Missing label could frustrate"}]
+  const a=contextDocuments(input)
+  const key=ids(input)
+  assert.match(JSON.stringify(a[0]),/hypothesis_only/)
+  assert.doesNotMatch(JSON.stringify(a),/exactExcerpt|sourceKey|experienceReferences/)
+  assert.deepEqual(a,contextDocuments({...input,basis:{...input.basis,payload:planningDiscoveryPayload(p)}}))
+  u.proposedVoice={manner:"Trial manner",sample:"Trial sentence",transfer:"Another experiment"}
+  assert.deepEqual(ids(input),key)
+  assert.deepEqual(contextDocuments(input),a)
+  const goal={audience:"A technician",moment:"When deciding which part to buy",desiredFeeling:"Able to choose",
+    reason:"The label identifies a compatible part",voice:"Show what to check",test:"Ask what they remember",
+    reconsiderIf:"People say the label was illegible"}
+  input.strategy.payload.proposal!.brandMemory=goal
+  const b=contextDocuments(input)
+  assert.deepEqual(b[0],a[0])
+  assert.notEqual(b[1]!.version,a[1]!.version)
+  assert.match(JSON.stringify(b[1]),/intended_feeling_only/)
+  assert.doesNotMatch(JSON.stringify(b[0]),/Able to choose|Trial manner/)
+  assert.deepEqual(b.slice(2),a.slice(2))
+  u.experience[0]!.after="May remember how to check the label"
+  assert.notEqual(contextDocuments(input)[0]!.version,a[0]!.version)
+  assert.deepEqual(contextDocuments(input)[1],b[1])
+  p.input.notes="Private. The label may help. Show what to check."
+  assert.doesNotMatch(JSON.stringify(contextDocuments(input)),/The label may help|Show what to check|Able to choose/)
+})

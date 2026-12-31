@@ -12,6 +12,8 @@ import { createHash, randomUUID } from "node:crypto"
 import type { Pool } from "pg"
 import { currentWeek } from "../../application/dashboard/model"
 import { parseDiscoveryInput, type DiscoveryPayload } from "../../blueprints/social/brand-discovery/model"
+import { compileBrandKnowledge } from "../../blueprints/social/brand-discovery/knowledge"
+import type { BrandMemory } from "../../blueprints/social/strategy/model"
 import { publicSourceUrl } from "../../blueprints/social/brand-discovery/public-source-url"
 import { NETWORKS, type ChannelStudy, type Network } from "../../blueprints/social/strategy/channel-study"
 import { creativeExplorationEnabled } from "../models/runtime-policy"
@@ -188,6 +190,13 @@ async function load(pool: Pool, owner: string, brand: string, week: string, pilo
 }
 type State = Awaited<ReturnType<typeof load>>
 
+// Studio shows only the director's choice. Never forward a council draft or raw quotations.
+function memoryExcerpt(memory: BrandMemory | null | undefined) {
+  if (!memory) return {}
+  const { audience, moment, desiredFeeling, reason, voice, test, reconsiderIf } = memory
+  return { brandMemory: { audience, moment, desiredFeeling, reason, voice, test, reconsiderIf } }
+}
+
 function present(state: State): StudioSnapshot {
   const {week, token, study, strategy, run, posts, planning, held}=state
   const canUndo=(!state.editor?.order||state.editor.order.state==="quote")&&(!posts||posts.payload.studioReview)&&(!strategy||strategy.status!=="proposed"||strategy.payload.council)&&!state.preview
@@ -229,9 +238,13 @@ function present(state: State): StudioSnapshot {
   const review=strategy?.payload.council?.clarification
   const note=review?.notes.at(-1)
   const earlier=strategy?.payload.previousProposal
+  const experience=study?.payload.understanding?.experience?.length && ["ready","confirmed"].includes(study.status)
+    ? compileBrandKnowledge(study.payload)?.experience.map(({person,situation,before,during,after,alternative})=>
+        ({person,situation,before,during,after,alternative})) : undefined
   return { week, token, ...previous, ...(state.editor?{editor:state.editor}:{}),channelStudy:state.channelStudy, ...(state.archive.length?{archive:state.archive}:{}), ...(canUndo?{undo:canUndo}:{}),
     ...(state.previous?{previousOrder:state.previous}:{}),...(state.canReplan?{canReplan:true as const}:{}),
     study: study && { id:study.id, revision:study.revision, status:study.status,
+      ...(experience?.length ? {experience} : {}),
       ...(state.stage ? {stage:state.stage}:{}),
       ...(state.tracking ? {progress:{...state.tracking,...(preview?{preview}:{}),
         sources:study.payload.sources.length,comparisons:(study.payload.marketReview?.local.length??0)+(study.payload.marketReview?.international.length??0),
@@ -248,11 +261,13 @@ function present(state: State): StudioSnapshot {
       ...(review && note && earlier ? {clarification:{
         statement:note.statement,receivedAt:note.receivedAt,
         previous:{revision:review.parentRevision, objective:earlier.objective, rationale:earlier.rationale,
+          ...memoryExcerpt(earlier.brandMemory),
           ...(earlier.weeklyBrief?{brief:earlier.weeklyBrief}:{}),
           ...(review.previousDecision?{advice:review.previousDecision}:{})},
       }}:{}),
       ...(strategy.payload.council?.decision ? {advice:strategy.payload.council.decision}:{}),
       ...(strategy.payload.proposal?.weeklyBrief?{brief:strategy.payload.proposal.weeklyBrief}:{}),
+      ...(["proposed","approved"].includes(strategy.status) ? memoryExcerpt(strategy.payload.proposal?.brandMemory) : {}),
       objective:strategy.payload.proposal?.objective ?? "", rationale:strategy.payload.proposal?.rationale ?? "",
       error:strategy.status === "failed" ? unavailable : null },
     plan:run && { id:run.id, version:run.version, status:run.status, objective:plan?.objective.objective ?? "",

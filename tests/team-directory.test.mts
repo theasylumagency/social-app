@@ -133,10 +133,12 @@ test("reader can consult all roles without another edit opportunity",async()=>{
   assert.equal(requests[1]!.tools,undefined)
   assert.equal(events[0]![3],"unchanged")
 })
-test("assistant and analyst can only edit their own card regardless of requested identity",async()=>{
+test("assistant, analyst and strategist can only edit their own card regardless of requested identity",async()=>{
   const jobs = [
     {step:"shared_assistant",version:"shared-assistant-v1",member:"assistant"},
     {step:"understanding",version:"business-understanding-v7",member:"materials"},
+    {step:"understanding",version:"business-understanding-v8",member:"materials"},
+    {step:"brand_strategist",version:"brand-choice-v2",member:"brand"},
   ] as const
   for(const {step,version,member} of jobs) {
     const {reason,requests,events}=mock([[task,edit(profile)]])

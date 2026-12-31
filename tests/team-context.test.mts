@@ -167,3 +167,42 @@ test("a ready week is drafting guidance, combining with voice without a fifth pr
   await reason(call("weekly_strategy"))
   assert.doesNotMatch(JSON.stringify(bodies[1]),/weeklyPlan/)
 })
+
+test("only a matching approved association guides weekly writing, even without provider caching",async()=>{
+  const {postJob}=await import("../src/blueprints/social/weekly-planning/post-context")
+  const {compilePlanningContext}=await import("../src/application/weekly-planning/advance")
+  const {scheduleFixture}=await import("./weekly-posts-fixture")
+  const run=await completePlanningFixture(await planningFixture())
+  const {basis,socialStrategy:strategy}=run.payload
+  const proposal=strategy!.payload.proposal!
+  const memory={audience:"Parts buyer",moment:"Before paying",desiredFeeling:"Quiet confidence",reason:"A code may narrow the choice",
+    voice:"Explain the check",test:"Listen to unaided recall",reconsiderIf:"The buyer remembers a delay instead"}
+  const author=()=>postJob(run,scheduleFixture().posts[0]!)
+  assert.equal(author().brandMemory,undefined)
+  proposal.brandMemory=memory
+  const job=author()
+  assert.equal(job.brandMemory?.use,"intended_feeling_only")
+  assert.deepEqual(job.eligibleProof,[])
+  assert.equal(compilePlanningContext(run).socialStrategy?.brandMemory?.voice,memory.voice)
+  const {reason,bodies}=harness(await prepareContext(run.ownerId,run.brandId,{basis,strategy}))
+  await reason(call("post_writer_p1",job))
+  const blocks=JSON.stringify(bodies[0].input)
+  assert.equal(blocks.split(memory.desiredFeeling).length,2)
+  assert.match(blocks,/intended_feeling_only/)
+  assert.doesNotMatch(JSON.stringify(job.publicFacts),/Quiet confidence/)
+  const original=structuredClone(strategy!)
+  for(const mutate of [
+    ()=>{strategy!.status="proposed"},
+    ()=>{strategy!.ownerId="someone else"},
+    ()=>{strategy!.brandId="another brand"},
+    ()=>{strategy!.payload.approvedAt=null},
+    ()=>{strategy!.payload.basis.revision++},
+    ()=>{strategy!.payload.comment=memory.voice},
+    ()=>{strategy!.payload.proposal!.brandMemory!.reason="Send to me@example.org"},
+  ]) {
+    Object.assign(strategy!,structuredClone(original))
+    mutate()
+    assert.equal(author().brandMemory,undefined)
+    assert.equal(compilePlanningContext(run).socialStrategy?.brandMemory,undefined)
+  }
+})

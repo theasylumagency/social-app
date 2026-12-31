@@ -2,7 +2,7 @@ import { canContinueWithoutSite } from "./source-notes"
 import { analyzeBuyerDecisions } from "./buyer-coverage"
 import { capturePrices, makeBuyerInput } from "../../blueprints/social/brand-discovery/commercial"
 import { groundSwitchPrices, mergeSwitchPrices, PRICE_SWITCH_PROMPT, PRICE_SWITCH_SCHEMA, validateSwitchPrices, type SwitchPrices } from "../../blueprints/social/brand-discovery/price-switch"
-import { catalogGuide, compactCommercial, compileBrandKnowledge } from "../../blueprints/social/brand-discovery/knowledge"
+import { catalogDependentText, catalogGuide, compactCommercial, compileBrandKnowledge } from "../../blueprints/social/brand-discovery/knowledge"
 import { buildAssortment } from "../../blueprints/social/brand-discovery/assortment"
 import type { AudienceHypothesis, AudienceCommunicationProfile, CommunicationEnvelope } from "../../blueprints/social/audience"
 import { resolveAudienceLandscape } from "../../blueprints/social/audience-resolution"
@@ -15,7 +15,7 @@ import { AUDIENCE_COMMUNICATION_PROFILE_SYSTEM_PROMPT } from "../../blueprints/s
 import { COMMUNICATION_ENVELOPE_SYSTEM_PROMPT } from "../../blueprints/social/brand-discovery/prompts/communication-envelope"
 import { BUSINESS_UNDERSTANDING_PROMPT } from "../../blueprints/social/brand-discovery/prompts/understanding"
 import { AUDIENCE_HYPOTHESIS_OUTPUT_SCHEMA, AUDIENCE_COMMUNICATION_PROFILE_OUTPUT_SCHEMA, COMMUNICATION_ENVELOPE_OUTPUT_SCHEMA, BUSINESS_UNDERSTANDING_SCHEMA } from "../../blueprints/social/brand-discovery/schemas"
-import { anchorUnderstandingCitations, validateReferences, validateUnderstanding } from "../../blueprints/social/brand-discovery/validation"
+import { normalizeExcerpt, anchorUnderstandingCitations, validateReferences, validateUnderstanding } from "../../blueprints/social/brand-discovery/validation"
 import type { BrandReasoner } from "../../infrastructure/models/brand-reasoning"
 import type { WebsiteCorpusPage } from "../../infrastructure/web/brand-model-extraction"
 import type { BrandId, IsoDateTime } from "../../core/domain"
@@ -108,7 +108,7 @@ export async function advanceDiscovery(session: DiscoverySession, deps: Discover
     const { categories, ...guide } = catalogGuide(p)
     const websiteCoverage = !p.input.website ? "not_supplied" : p.sources.some(s => s.url) ? "observed_pages" :
       p.assortment?.rows.length ? "listings_only" : "unavailable"
-    const proposal = await deps.reason<BrandUnderstanding>({ step: "understanding", version: "business-understanding-v7", prompt: BUSINESS_UNDERSTANDING_PROMPT,
+    const proposal = await deps.reason<BrandUnderstanding>({ step: "understanding", version: "business-understanding-v8", prompt: BUSINESS_UNDERSTANDING_PROMPT,
       input: {
         locale: "ka", contentLanguage: p.input.language, asOf: now.slice(0, 10), websiteCoverage, sources: p.sources,
         catalogGuide: guide, ...(categories.length ? { observedCatalogCategories: categories } : {}),
@@ -116,6 +116,14 @@ export async function advanceDiscovery(session: DiscoverySession, deps: Discover
       validate: (value) => validateUnderstanding(anchorUnderstandingCitations(value as BrandUnderstanding, p.sources), p.sources) })
     p.understanding = anchorUnderstandingCitations(proposal, p.sources)
     const u = p.understanding
+    // A source verifies the situation only. Neither a feeling nor a proposed
+    // social line may introduce a public claim or an approved voice example.
+    for (const row of u.experience ?? []) row.use = "hypothesis_only"
+    // Keep identifiers in the source ledger. A product-specific operation
+    // should not reappear in a later author's evidence or shared briefing.
+    const specific = new Set(catalogDependentText(p))
+    if (specific.size && u.catalogOperations)
+      u.catalogOperations = u.catalogOperations.filter(row => !specific.has(normalizeExcerpt(row.statement)))
     const signals = [
       ...u.offers.map((offer) => ({ statement: `${offer.name}: ${offer.description}`, sourceKey: offer.sourceKey, exactExcerpt: offer.exactExcerpt })),
       ...u.distinctiveSignals, ...u.audienceSignals,

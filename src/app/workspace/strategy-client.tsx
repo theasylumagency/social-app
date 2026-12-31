@@ -1,4 +1,5 @@
 "use client"
+import { BrandMemoryGoal } from "../brand-experience"
 import { OwnerInsights } from "./owner-insights"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
@@ -13,6 +14,7 @@ export function StrategyReport({ strategy }: { strategy: SocialStrategy }) {
   const p = strategy.payload.proposal
   if (!p) return null
   return <div className="strategy-report"><section className="ws-card strategy-objective"><p className="eyebrow">სოციალური სტრატეგიული მიზანი · ვერსია {strategy.revision}</p><h2>{p.objective}</h2><p>{p.rationale}</p><strong>{strategy.status === "approved" ? "დადასტურებულია" : "რეკომენდაცია — დასადასტურებელია"}</strong><p>სავარაუდო ჰორიზონტი: {p.horizon}</p><small>მიზანი ძალაში რჩება, სანამ ახალი მტკიცებულება ცვლილების საფუძველს არ მოგვცემს. ჰორიზონტი ვადა ან გარანტია არ არის.</small></section>
+    <BrandMemoryGoal choice={p.brandMemory} workspace />
     <section className="ws-card"><h2>საიდან ვიწყებთ</h2><div className="strategy-grid">{p.reconnaissance.map((r) => <article key={r.channel}><h3>{r.channel} · {status[r.status]}</h3><p>{r.observation}</p>{r.sourceUrl ? <a href={r.sourceUrl} target="_blank" rel="noreferrer">შემოწმებული გვერდი ↗</a> : <small>საჯარო გვერდი ვერ დავადგინეთ; ეს მის არარსებობას არ ნიშნავს.</small>}{r.excerpt ? <blockquote>{r.excerpt}</blockquote> : null}</article>)}</div><p className="ws-muted">საჯარო დაკვირვება სრულ ანალიტიკას არ წარმოადგენს.</p></section>
     <section className="ws-card"><h2>სად და რატომ ვიმუშავებთ</h2><div className="strategy-grid">{p.channels.map((c) => <article key={c.channel}><h3>{c.channel} · {actions[c.action]}</h3><strong>{c.role}</strong><p>{c.reason}</p>{!["facebook", "instagram", "linkedin"].includes(c.channel) ? <small>ამ არხის კონტენტის შესრულება ჯერ ცალკე გამართვას საჭიროებს.</small> : null}</article>)}</div></section>
     <section className="ws-card"><h2>სტრატეგიული გეგმა</h2><p>{p.plan.audienceChange}</p><div className="strategy-grid">{[{ title: "მოსახსნელი ბარიერები", values: p.plan.barriers }, { title: "რა მტკიცებულება გვჭირდება", values: p.plan.proofNeeds }, { title: "კონტენტის შესაძლო როლები", values: p.plan.contentRoles }, { title: "რას ვერ დავპირდებით", values: p.plan.mustNotClaim }].map((group) => <article key={group.title}><h3>{group.title}</h3><ul>{group.values.map((v) => <li key={v}>{v}</li>)}</ul></article>)}</div><h3>გაცნობიდან ნდობამდე</h3><p>{p.plan.journey}</p><h3>შეთავაზებასთან კავშირი</h3><p>{p.plan.commercialBridge}</p></section>

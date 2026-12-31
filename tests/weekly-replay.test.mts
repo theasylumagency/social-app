@@ -116,11 +116,11 @@ test("offline strategy through one film quote resumes after interruption without
     consideration:{readerInterest:"დაკვირვება",purchaseStep:null,series:null,boost:{decision:"observe",signal:"კითხვა",study:null,reason:"ინტერესი"}}})
   process.env.OPENAI_API_KEY="offline"
   globalThis.fetch=provider(calls,{
-    brand_strategist:()=>opinion,independent_strategist:()=>opinion,
+    brand_strategist:()=>({...opinion,brandMemory:null}),independent_strategist:()=>opinion,
     growth_strategist:()=>({audience:"მფლობელი",byChannel:[{channel:"facebook",audience:"მფლობელი"}],
       pathway:"გზა",milestones:"კვირა",trialSpend:"უცნობია",goalSpend:"უცნობია",measurement:"კითხვა"}),
     independent_spend_review:()=>({weakPoint:"რისკი",lowerCost:"არჩევანი"}),
-    social_strategy:()=>({...proposal,weeklyGoal:goal,spend:"უცნობია",reviewWhen:"კვირის ბოლოს."}),
+    social_strategy:()=>({...proposal,brandMemory:null,weeklyGoal:goal,spend:"უცნობია",reviewWhen:"კვირის ბოლოს."}),
     weekly_strategy:()=>({focus:{primaryAudienceKey:"a1",secondaryAudienceKeys:[],rationale:"მფლობელს სჭირდება შეფასება."}}),
     creative_director:()=>({ideas:[]}),
     channel_facebook_first:()=>({role:"დაკვირვება",reason:"საჭიროა",posts:[{directionKey:"d1",concept:"ნივთის მოძრაობა ახლოდან.",format:"reel",

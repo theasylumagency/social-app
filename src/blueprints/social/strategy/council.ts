@@ -1,7 +1,11 @@
-import type { BrandReasoner } from "../../../infrastructure/models/brand-reasoning"
-import type { ChannelAudience } from "./model"
+import type { BrandModelCall, BrandReasoner } from "../../../infrastructure/models/brand-reasoning"
+import type { JsonSchema } from "../brand-discovery/schemas"
+import { validateSchema } from "../brand-discovery/validation"
+import { privateNoteIssues } from "../weekly-planning/validation"
+import type { BrandMemory, ChannelAudience } from "./model"
 
 type Opinion = { decision: string; basis: string; tradeoff: string; reversibleTest: string }
+type BrandOpinion = Opinion & { brandMemory?: BrandMemory | null }
 export type GrowthAdvice = {
   audience: string
   byChannel: ChannelAudience[]
@@ -12,7 +16,7 @@ export type GrowthAdvice = {
   measurement: string
 }
 export type StrategyCouncil = {
-  brand?: Opinion
+  brand?: BrandOpinion
   independent?: Opinion
   growth?: GrowthAdvice
   asOf?: string
@@ -32,6 +36,14 @@ const object = (properties: Record<string,unknown>) => ({
   type: "object", additionalProperties: false, properties, required: Object.keys(properties),
 })
 const opinion = object({ decision: text, basis: text, tradeoff: text, reversibleTest: text })
+const memorySchema: JsonSchema = { ...object({
+  audience: {...text, maxLength:200}, moment: {...text, maxLength:240}, desiredFeeling: {...text, maxLength:160},
+  reason: {...text, maxLength:400}, voice: {...text, maxLength:400}, test: {...text, maxLength:400},
+  reconsiderIf: {...text, maxLength:300},
+}), type: ["object", "null"] }
+export function withBrandMemory(schema: Record<string, unknown>) {
+  return object({ ...schema.properties as Record<string, unknown>, brandMemory: memorySchema })
+}
 const growth = (channels: readonly string[]) => object({
   audience: text,
   byChannel: {type: "array", minItems: channels.length, maxItems: channels.length, items: object({
@@ -68,13 +80,17 @@ function businessSentence(sentence:string): string | undefined {
     /(?:მყიდველ|მომხმარებ|ვიხსნებ|გავიხსნ|გახსნ|იხსნებ|ვიწყებ|იწყებ|დაიწყ|განახლ|დავიწყ|გავუშვ|ეშვებ|გაეშვ|გამოვუშვ|გაიხსნ|წყდებ|მთავრდებ|მიწოდებ|\b(?:open|opens|opening|launch|launching|launches|start|starts|deliver)\b|откр[оы]|запуск)/iu.test(part)
   ).join(". ").trim() || undefined
 }
+// Also used for shared model prefixes. Keep proposed language out of blind reviews.
 export function independentFacts(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(independentFacts).filter(v => v !== undefined)
+  return councilFacts(value)
+}
+function councilFacts(value: unknown, include?: "proposedVoice" | "brandMemory"): unknown {
+  if (Array.isArray(value)) return value.map(item => councilFacts(item, include)).filter(v => v !== undefined)
   if (value && typeof value === "object") {
     const clean: Record<string, unknown> = {}
     for (const [key, item] of Object.entries(value)) {
-      if (hidden.test(key)) continue
-      const safe = independentFacts(item)
+      if (hidden.test(key) || (include !== key && /^(?:brandMemory|proposedVoice)$/iu.test(key))) continue
+      const safe = councilFacts(item, include)
       if (safe !== undefined) clean[key] = safe
     }
     return clean
@@ -83,12 +99,46 @@ export function independentFacts(value: unknown): unknown {
   return value.split(/\n|(?<=[.!?])\s+/u).map(businessSentence).filter(Boolean).join(" ").trim() || undefined
 }
 
+export const BRAND_MEMORY_RULES = `What one feeling should the right person associate with this brand when its name comes to mind again?
+Treat experience (before, during, after and its alternative reading) as hypotheses. The analyst's proposedVoice is a trial to challenge, never an established brand voice. Compare it with observed language and behaviour. Never assume what customers feel or invent their words.
+Use brandMemory only when a specific action or practice in the evidence supports the choice. Otherwise return null and explain the missing evidence in your reasoning.
+Describe one audience and the exact moment of choice. In desiredFeeling name a single intended feeling in plain words. In reason name the observed action and explain why that feeling is plausible. In voice give a repeatable way to speak across different offers, including what to avoid. Leave scripts, slogans and executions to the creative team.
+In test describe a small reversible observation with a clear occasion and signal, such as what people recall unaided and why. In reconsiderIf give a specific contrary observation that would favour another reading. Likes and reach do not establish emotion. Missing replies are inconclusive.
+This is a proposal for review. Never promote it to a fact, consumer promise, permission to claim or publish, or an authorized expense. Keep private statements, contact data and IDs out of it.`
+
+export function brandMemoryIssues(memory: BrandMemory | null | undefined, notes: string[]) {
+  if (!memory) return []
+  const invalid = validateSchema(memory, memorySchema, "brandMemory")
+  if (invalid.length) return invalid
+  const statements = notes.flatMap(note => note.split(/\r?\n|(?<=[.!?])\s+/u))
+  const issues = privateNoteIssues(memory, statements.map(note => JSON.stringify(note).slice(1,-1)))
+  if (Object.values(memory).some(s => /https?:\/\/|www\.|@\S+|\d(?:[\s()-]*\d){8,}|\bbearer\s+\S+/iu.test(s) || businessSentence(s) !== s))
+    issues.push("Keep contact data, links, secrets and advertising spend out of brandMemory.")
+  const normalize = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[\s\p{P}]/gu, "")
+  if (normalize(memory.test) === normalize(memory.reconsiderIf))
+    issues.push("Describe a distinct observation that would reverse the choice.")
+  return issues
+}
+
+export function brandStrategistCall(facts: unknown, privateNotes: string[] = [], rules = baseRules): BrandModelCall {
+  return {
+    step: "brand_strategist", version: "brand-choice-v2", schema: withBrandMemory(opinion), input: councilFacts(facts, "proposedVoice"),
+    validate: value => [...completeCouncilProse(value), ...brandMemoryIssues((value as BrandOpinion).brandMemory, privateNotes)],
+    prompt: `${rules}
+You are the brand strategist. What specific decision could this business change for a buyer?
+Choose a defensible advantage using named evidence. Compare the strongest competing association, its merits and the cost of giving it up. Explain the choice or deferral in basis.
+Explain a small reversible test, what result would reverse your choice, and what would remain uncertain.
+${BRAND_MEMORY_RULES}`,
+  }
+}
+
 export async function adviseStrategy(
   reason: BrandReasoner,
   council: StrategyCouncil,
   input: Record<string, unknown>,
   checkpoint: () => Promise<void>,
   channels: readonly string[] = ["facebook","instagram","linkedin"],
+  privateNotes: string[] = [],
 ) {
   if (!channels.length) throw Error("ერთი სოციალური გვერდი მაინც დააკავშირეთ.")
   const rules = baseRules + "\nOnly these networks are connected: " + channels.join(", ") +
@@ -96,20 +146,15 @@ export async function adviseStrategy(
     (council.clarification ? "\n" + CLARIFICATION_RULES : "")
   // The team works from the same dated business facts before the director
   // compares proposals. No previous estimate or owner spending limit is shared.
-  const facts = independentFacts(council.clarification
+  const source = council.clarification
     ? {...input, ownerClarifications:council.clarification.notes,
       ...(council.clarification.directorBrief ? {directorInterpretation:council.clarification.directorBrief} : {})}
-    : input)
+    : input
+  const facts = independentFacts(source)
   // Sequential saves let a retry reuse a completed opinion. No prior opinion,
   // draft recommendation or target budget goes into either independent call.
   if (!council.brand) {
-    council.brand = await reason<Opinion>({
-      step: "brand_strategist", version: "brand-choice-v1", schema: opinion, input: facts, validate:completeCouncilProse,
-      prompt: `${rules}
-You are the brand strategist. What specific decision could this business change for a buyer?
-Choose a defensible advantage using named evidence. Compare the best alternative and the cost in lost opportunity.
-Explain a small reversible test, what result would reverse your choice, and what would remain uncertain.`,
-    })
+    council.brand = await reason<BrandOpinion>(brandStrategistCall(source, privateNotes, rules))
     await checkpoint()
   }
   if (!council.independent) {
@@ -122,7 +167,7 @@ Do not assume consensus or manufacture disagreement.`,
     })
     await checkpoint()
   }
-  const alternatives = independentFacts({ brand: council.brand, independent: council.independent })
+  const alternatives = councilFacts({ brand: council.brand, independent: council.independent }, "brandMemory")
   if (!council.growth) {
     council.growth = await reason<GrowthAdvice>({
       step: "growth_strategist", version: "growth-choice-v2", schema: growth(channels), input: {facts, alternatives},
@@ -176,6 +221,8 @@ export function weeklyGoalIssues(goal: unknown): string[] {
 
 export const DIRECTOR_PROMPT = `You represent UNDA to the owner as strategic director. In clear Georgian, make the final recommendation in complete sentences. Weigh the two independent judgements, growth advice and independent spending review.
 Preserve the business goal's meaning. Name the chosen direction, strongest alternative, concession and evidence that would change your mind.
+${BRAND_MEMORY_RULES}
+Review council.brand.brandMemory against the independent assessment, the audience selected by growth and the evidence. Choose, refine or decline that proposal before the owner's review. Return null if no option was proposed or it does not fit. Explain the decision briefly in rationale. Never adopt it automatically or carry a declined option into the plan, weekly outcome or public claims.
 You are responsible for the strategic recommendation and weekly outcome. Treat colleagues as peers. Consider their challenges on the evidence, including the editor's observations when available. Neither seniority nor consensus decides.
 The growth strategist decides the audience. The editor and creative team develop directions. Each channel specialist chooses execution. Explain each channel's strategic contribution and content roles without assigning topics, formats or deliverables anywhere in the strategy.
 weeklyGoal: ${WEEKLY_GOAL_RULES}
@@ -190,6 +237,6 @@ Reassess the outcome independently. If the old goal prescribed a particular exec
 Review the previous proposal and its spending and review decisions in light of the clarification. Decide which advice is relevant. In revisionSummary, open with a short paragraph in clear Georgian stating what changed, why, and what still stands. If the direction remains sound, explain why. Account for any timing constraints in the affected decisions, milestones, measurement and weekly goal. Attribute new facts to the owner, keeping their applicable dates when given. Keep private information out of public claims and record relevant limitations in mustNotClaim.`
 
 export function directorSchema(schema: Record<string, unknown>, revised=false) {
-  return object({ ...schema.properties as Record<string, unknown>, weeklyGoal: {...text, maxLength:goalLimit}, spend: text, reviewWhen: text,
+  return object({ ...withBrandMemory(schema).properties, weeklyGoal: {...text, maxLength:goalLimit}, spend: text, reviewWhen: text,
     ...(revised ? {revisionSummary:{...text,maxLength:760}} : {}) })
 }

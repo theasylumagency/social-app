@@ -11,6 +11,7 @@ const date = "2026-09-06T10:00:00Z"
 
 function withSources(basis: BrandDossier) {
   const p = basis.payload
+  p.understanding!.proposedVoice = {manner:"private trial", sample:"experimental copy", transfer:"other experimental copy"}
   p.sources.push({ key: "s1", url, text: "raw website content", title: "Products", capturedAt: date, styleReferences: ["private reference"] })
   p.assortment = { scope: "observed", pagesWithListings: 1, rows: [{ kind: "product", name: "Full catalog row", sources: [url] }] }
   p.prices = [{ id: "p1", name: "Canvas", amount: "80", currency: "GEL", kind: "listed", evidence: "raw price evidence", url, capturedAt: date }]
@@ -20,7 +21,7 @@ function withSources(basis: BrandDossier) {
 }
 
 function assertPrivateDataAbsent(value: unknown) {
-  assert.doesNotMatch(JSON.stringify(value), /raw website|private reference|Full catalog row|raw price|private fingerprint|private market|raw social|site difference|"(?:sourceRefresh|prices|assortment|paidResearch|researchMemo|council|conversation|styleReferences)":/u)
+  assert.doesNotMatch(JSON.stringify(value), /private trial|experimental copy|raw website|private reference|Full catalog row|raw price|private fingerprint|private market|raw social|site difference|"(?:sourceRefresh|prices|assortment|paidResearch|researchMemo|council|conversation|styleReferences|experienceReferences|proposedVoice)":/u)
 }
 
 test("workspace, API and weekly reports retain approved fields while excluding raw captures on every branch", async () => {
@@ -53,7 +54,10 @@ test("workspace, API and weekly reports retain approved fields while excluding r
   assert.deepEqual(view.latest?.payload.basis.payload.sources.at(-1), { key: "s1", url, title: "Products", capturedAt: date, text: "" })
   assert.equal(view.active?.payload.sources?.[0]?.url, url)
   assert.equal(view.active?.payload.sources?.[0]?.text, "")
-  assert.deepEqual(plan.payload.basis.payload.understanding, dossier.payload.understanding)
+  const observed = { ...dossier.payload.understanding! }
+  delete observed.proposedVoice
+  assert.deepEqual(plan.payload.basis.payload.understanding, observed)
+  assert.equal(dossier.payload.understanding!.proposedVoice?.manner,"private trial")
   assert.deepEqual(run, before)
 })
 

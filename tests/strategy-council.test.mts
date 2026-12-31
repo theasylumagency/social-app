@@ -98,11 +98,11 @@ test("paid cabinet preserves amendments, retries the missing strategist only, an
   plan.channels.push({channel:"linkedin",action:"doNotUse",role:"prospects",reason:"unknown"})
   plan.reconnaissance.push({channel:"linkedin",status:"unknown",observation:"unknown",sourceUrl:null,excerpt:null})
   const mocks={
-    brand_strategist:()=>opinion,
+    brand_strategist:()=>({...opinion,brandMemory:null}),
     independent_strategist:()=>({...opinion,decision:"independent first choice"}),
     growth_strategist:()=>growth,
     independent_spend_review:()=>({weakPoint:"assumptions",lowerCost:"alternative"}),
-    social_strategy:()=>({...plan,weeklyGoal:"weekly goal",spend:"recommended range",reviewWhen:"review next week"})
+    social_strategy:()=>({...plan,brandMemory:null,weeklyGoal:"weekly goal",spend:"recommended range",reviewWhen:"review next week"})
   }
   // Transition from the saved free preview without fabricating owner approval.
   const basis={sessionId:draft.id,revision:draft.revision,confirmedAt:"",payload:complete.payload}
@@ -115,7 +115,7 @@ test("paid cabinet preserves amendments, retries the missing strategist only, an
   await run()
   const failed=(await readStrategyView(db,"u","a")).latest!
   assert.equal(failed.status,"failed")
-  assert.deepEqual(failed.payload.council?.brand,opinion)
+  assert.deepEqual(failed.payload.council?.brand,mocks.brand_strategist())
   assert.ok(!asks[1]?.input.includes("brand first choice"))
   assert.match(asks[2]!.input,/independent first choice/)
   await withinStudio("u","a",()=>retryStrategy(db,"u","a",job.id))

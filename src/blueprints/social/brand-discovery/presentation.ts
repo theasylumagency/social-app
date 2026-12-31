@@ -3,7 +3,7 @@ import type { StudyBuyers } from "../study/model"
 import type { BrandReasoner } from "../../../infrastructure/models/brand-reasoning"
 import { projectAssortment } from "./assortment"
 import { commercialContext, type PriceRecord } from "./commercial"
-import type { BrandUnderstanding, DiscoveryPayload } from "./model"
+import { observedUnderstanding, type BrandUnderstanding, type DiscoveryPayload } from "./model"
 import { PRESENTATION_PROMPT } from "./prompts/presentation"
 import { normalizeExcerpt, validateReferences, validateSchema } from "./validation"
 
@@ -96,7 +96,7 @@ function presentationInput(p: DiscoveryPayload, sources: PresentationSource[]) {
   if (commercial.prices) commercial.prices.items = commercial.prices.items.filter(row => keys.has(row.id))
   const evidence = new Map(p.evidence.map(e => [e.id, e.key]))
   return {
-    understanding: p.understanding, candidateQuestions: candidateQuestions(p), sourceWarnings: p.sourceWarnings,
+    understanding: observedUnderstanding(p.understanding), candidateQuestions: candidateQuestions(p), sourceWarnings: p.sourceWarnings,
     ...commercial, catalog: p.assortment && projectAssortment(p.assortment),
     sources: sources.filter(s => s.kind !== "price").map(s => s.kind === "owner"
       ? { ...s, statement: p.evidence.find(e => e.key === s.key)?.statement }

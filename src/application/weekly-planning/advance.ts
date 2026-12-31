@@ -1,3 +1,4 @@
+import { draftingRecall } from "../../blueprints/social/shared-reference"
 import { reviewedMeasurements, reviewSummary } from "../team/shared-assistant"
 import { receiveBrief, type DirectorClarifications } from "./weekly-handoff"
 import { productionBrief, PRODUCTION_GUIDANCE } from "./production"
@@ -26,6 +27,10 @@ export function compilePlanningContext(run: PlanningRun, retained?: readonly imp
   const p = run.payload
   const basis = p.basis.payload
   const strategy = currentProposal(p.socialStrategy?.payload.proposal)
+  if (strategy?.brandMemory) {
+    delete strategy.brandMemory
+    Object.assign(strategy, draftingRecall(run))
+  }
   const handoff = strategy?.weeklyBrief
   if (strategy && handoff && handoff.week!==run.week) {
     // A fresh week inherits audience ownership but generates its own goal.

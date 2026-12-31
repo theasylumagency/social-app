@@ -1,3 +1,4 @@
+import { draftingRecall } from "../../blueprints/social/shared-reference"
 import { productionBrief, PRODUCTION_GUIDANCE } from "./production"
 import { ACCOUNT_RULES, modelWeeks, planningModes } from "../../blueprints/social/strategy/small-account"
 import { currentProposal } from "../../blueprints/social/strategy/language"
@@ -22,7 +23,7 @@ export function channelPlanningContext(run: PlanningRun, existing?: PostsPayload
   return {
     ...productionBrief(run.payload.production),
     business: run.payload.basis.payload.understanding!.summary, audiences,
-    strategy: strategy ? { objective: strategy.objective, horizon: strategy.horizon, audienceChange: strategy.plan.audienceChange,
+    strategy: strategy ? { ...draftingRecall(run), objective: strategy.objective, horizon: strategy.horizon, audienceChange: strategy.plan.audienceChange,
       journey: strategy.plan.journey, barriers: strategy.plan.barriers, proofNeeds: strategy.plan.proofNeeds,
       contentRoles: strategy.plan.contentRoles, mustNotClaim: strategy.plan.mustNotClaim, measurement: strategy.measurement } : null,
     weeklyObjective: run.payload.objective?.objective ?? null,

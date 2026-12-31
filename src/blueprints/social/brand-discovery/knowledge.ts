@@ -1,6 +1,6 @@
 import { commercialContext, commercialProjection, type CommercialContext } from "./commercial"
 import { compileBrandVoice } from "../brand-voice"
-import { publicBrandPages, type DiscoveryPayload, type SourceCitation } from "./model"
+import { publicBrandPages, verifiedExperiences, type DiscoveryPayload, type SourceCitation } from "./model"
 import { normalizeExcerpt } from "./validation"
 
 // A projection of one revision. Never persist a second editable copy of the dossier.
@@ -48,6 +48,42 @@ export function compactCommercial(payload: DiscoveryPayload): CommercialContext 
   return context
 }
 
+const catalogKey = (value: string) => normalizeExcerpt(value).toLocaleLowerCase("ka").replace(/[‐‑‒–—―−]/gu, "-")
+
+/** Internal dependency for cache invalidation. Never include the affected prose in a shared document. */
+export function catalogDependentText(payload: DiscoveryPayload): string[] {
+  const u = payload.understanding
+  if (!u || !payload.assortment?.rows.length) return []
+  const candidates = [
+    u.name, u.summary, u.businessModel, u.positioning, u.valueProposition,
+    ...u.offers.map(o => o.name), ...u.distinctiveSignals.map(s => s.statement), ...u.audienceSignals.map(s => s.statement),
+    ...u.constraints, ...u.voice.traits, ...u.voice.principles, ...(u.voice.behaviors ?? []).map(b => b.instruction),
+    ...u.openQuestions.flatMap(q => [q.question, q.whyItMatters]), ...payload.hypotheses.flatMap(h => [h.buyingSituation, ...h.assumptions]),
+    ...catalogGuide(payload).categories, ...(u.catalogOperations ?? []).map(s => s.statement),
+    ...(u.experience ?? []).flatMap(r => [r.person, r.situation, r.before, r.during, r.after, r.alternative]),
+  ].filter((line): line is string => !!line).map(normalizeExcerpt)
+  // Only compare individual lines against codes actually present in this small
+  // reading. Do not serialize or cache the catalogue as part of the dependency.
+  const reading = candidates.map(catalogKey).join("\n")
+  const matches = new Set<string>()
+  for (const row of payload.assortment.rows) {
+    if (!row.sku) continue
+    const code = catalogKey(row.sku)
+    if (code && reading.includes(code)) matches.add(code)
+  }
+  if (!matches.size) return []
+  const codes = [...matches]
+  return [...new Set(candidates)].filter(line => {
+    const value = catalogKey(line)
+    return codes.some(code => {
+      for (let at = value.indexOf(code); at !== -1; at = value.indexOf(code, at + 1)) {
+        if (!/[\p{L}\p{N}]/u.test(value[at - 1] ?? "") && !/[\p{L}\p{N}]/u.test(value[at + code.length] ?? "")) return true
+      }
+      return false
+    })
+  }).sort()
+}
+
 /** Internal planning guidance. Only derived text and local source ordinals cross this boundary. */
 export function compileBrandKnowledge(payload: DiscoveryPayload) {
   const u = payload.understanding
@@ -55,6 +91,8 @@ export function compileBrandKnowledge(payload: DiscoveryPayload) {
   const pages = publicBrandPages(payload)
   const publicKeys = new Set([...pages].map(page => page.key))
   const answers = payload.ownerResponses ?? []
+  const catalogText = new Set(catalogDependentText(payload))
+  const catalog = catalogGuide(payload)
   const stances = payload.feedback.stances
   const privateText = [
     payload.input.notes,
@@ -62,10 +100,11 @@ export function compileBrandKnowledge(payload: DiscoveryPayload) {
     ...payload.evidence.filter(e => !publicKeys.has(e.sourceKey)).map(e => e.exactExcerpt),
     ...answers.map(a => a.answer),
     ...stances.map(s => s.note ?? ""),
+    ...payload.feedback.founderAudiences.map(a => a.notes ?? ""),
   ].flatMap(text => text.split(/\r?\n/u)).map(normalizeExcerpt).filter(Boolean)
   function stable(value: string, limit = 220) {
     const text = label(value, limit)
-    if (!text || privateText.some(note => text === note || (note.length >= 12 && text.includes(note)) ||
+    if (!text || catalogText.has(text) || privateText.some(note => text === note || (note.length >= 12 && text.includes(note)) ||
       (text.length >= 12 && note.includes(text)))) return undefined
     return text
   }
@@ -105,6 +144,17 @@ export function compileBrandKnowledge(payload: DiscoveryPayload) {
       ...u.distinctiveSignals.flatMap(s => observation(s, "distinction", s.statement)).slice(0, 3),
       ...u.audienceSignals.flatMap(s => observation(s, "audience_signal", s.statement)).slice(0, 2),
     ],
+    // Keep untested reactions separate from source-backed observations. Only
+    // same-site anchors survive. No excerpt, source URL or voice trial does.
+    experience: verifiedExperiences(payload, pages).flatMap(row => {
+      const index = payload.sources.findIndex(s => s.key === row.sourceKey)
+      const person = stable(row.person, 140), situation = stable(row.situation, 320)
+      const feeling = (value: string | null) => value ? stable(value) ?? null : null
+      const before = feeling(row.before), during = feeling(row.during), after = feeling(row.after)
+      if (!person || !situation || !(before || during || after)) return []
+      return [{ use: row.use, person, situation, before, during, after, alternative: feeling(row.alternative),
+        sourceOrdinal: index + 1, observedOn: observedDate(payload.sources[index]?.capturedAt) }]
+    }),
     constraints: u.constraints.map(v => stable(v, 400)).filter((v): v is string => !!v).slice(0, 8),
     voice: {
       traits: concise(voice.primaryTone, 3), principles: concise(voice.languageRules, 3),
@@ -130,10 +180,21 @@ export function compileBrandKnowledge(payload: DiscoveryPayload) {
       return question && decision ? [{ question, decision }] : []
     }).slice(0, 3),
     catalog: {
-      ...catalogGuide(payload),
+      ...catalog, categories: catalog.categories.filter(category => !catalogText.has(category)),
       operations: (u.catalogOperations ?? []).flatMap(s => observation(s, "catalog_operation", s.statement)).slice(0, 3),
     },
   } as const
 }
 
 export type BrandKnowledge = NonNullable<ReturnType<typeof compileBrandKnowledge>>
+
+// The council gets the analyst's language trial in its role-specific input.
+// Use only the verified projections in brandKnowledge for reactions and catalog
+// operations. Sending a second raw copy would bypass redaction and duplicate them.
+export function strategyBrand(payload: DiscoveryPayload) {
+  if (!payload.understanding) return null
+  const brand = { ...payload.understanding }
+  delete brand.experience
+  delete brand.catalogOperations
+  return brand
+}

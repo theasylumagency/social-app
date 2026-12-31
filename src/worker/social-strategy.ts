@@ -1,5 +1,8 @@
 import { requireChannelStudy } from "../infrastructure/postgres/channel-study"
-import { CLARIFICATION_RULES, adviseStrategy, completeCouncilProse, DIRECTOR_PROMPT, directorSchema, REVISION_PROMPT, weeklyGoalIssues, type StrategyCouncil } from "../blueprints/social/strategy/council"
+import {
+  adviseStrategy, BRAND_MEMORY_RULES, brandMemoryIssues, CLARIFICATION_RULES, completeCouncilProse,
+  DIRECTOR_PROMPT, directorSchema, REVISION_PROMPT, weeklyGoalIssues, withBrandMemory, type StrategyCouncil,
+} from "../blueprints/social/strategy/council"
 import { hasDraftSubscription, freeGrant } from "../infrastructure/postgres/studio-access"
 import { creativeProduction } from "../blueprints/social/weekly-planning/production"
 import { privateNoteIssues } from "../blueprints/social/weekly-planning/validation"
@@ -7,7 +10,9 @@ import { productionForWeek } from "../infrastructure/postgres/weekly-video-store
 import { currentWeek } from "../application/dashboard/model"
 import { accountModes, modelWeeks } from "../blueprints/social/strategy/small-account"
 import { attachLanguageEvidence, languageEvidence, currentProposal } from "../blueprints/social/strategy/language"
-import { compactCommercial, compileBrandKnowledge } from "../blueprints/social/brand-discovery/knowledge"
+import { compactCommercial, compileBrandKnowledge, strategyBrand } from "../blueprints/social/brand-discovery/knowledge"
+import type { DiscoveryPayload } from "../blueprints/social/brand-discovery/model"
+import { privateBrandText } from "../blueprints/social/shared-reference"
 import type { Pool } from "pg"
 import { claimStrategy, readPrivatePlanningReviews } from "../infrastructure/postgres/social-strategy-store"
 import { inspectSocialPresence } from "../application/social-strategy/reconnaissance"
@@ -16,7 +21,7 @@ import { strategyPrompt } from "../blueprints/social/strategy/prompt"
 import { STUDY_STRATEGY_PROMPT } from "../blueprints/social/study/prompts"
 import { contextLoader } from "../infrastructure/postgres/team-context-cache"
 import { createTeamReasoner } from "../infrastructure/postgres/team-reasoner"
-import { type BrandReasoner } from "../infrastructure/models/brand-reasoning"
+import type { BrandModelCall, BrandReasoner } from "../infrastructure/models/brand-reasoning"
 import { modelFailure, studyModel, OPERATOR_LEASE_MS, DEFAULT_ROLE_MODEL } from "../infrastructure/models/runtime-policy"
 
 type DirectorInput = {
@@ -50,12 +55,12 @@ export async function proposeDirectorRecommendation(reason: BrandReasoner, input
   const schema = active ? operatingStrategySchema(active) : STRATEGY_SCHEMA
   const fresh = council.clarification?.freshAssessment === true
   if (fresh && (input.previousProposal || input.founderComment || input.revisionReason || council.clarification?.directorBrief || council.clarification?.previousDecision)) throw Error("Mixed strategy inputs")
-  const growth = await adviseStrategy(reason, council, context, checkpoint, active)
   const revised = !!council.clarification && !fresh
   const notes = [input.founderComment ?? "", ...(input.ownerStatements ?? []),
     ...(council.clarification?.notes.map(note => note.statement) ?? [])]
+  const growth = await adviseStrategy(reason, council, context, checkpoint, active, notes)
   const proposed = await reason<Recommendation>({
-    step: "social_strategy", version: revised ? "strategic-director-revision-v2" : fresh ? "strategic-director-fresh-v1" : "strategic-director-v2",
+    step: "social_strategy", version: revised ? "strategic-director-revision-v3" : fresh ? "strategic-director-fresh-v2" : "strategic-director-v3",
     prompt: strategyPrompt(active, true) + "\n" + DIRECTOR_PROMPT + (revised ? "\n" + REVISION_PROMPT : fresh ? "\n" + CLARIFICATION_RULES : ""),
     input: { ...context, previousProposal: currentProposal(input.previousProposal),
       revisionReason: input.revisionReason, founderComment: input.founderComment, council },
@@ -64,6 +69,8 @@ export async function proposeDirectorRecommendation(reason: BrandReasoner, input
       const proposal = value as Recommendation
       return [...validateStrategyProposal(proposal, sources, active), ...weeklyGoalIssues(proposal.weeklyGoal),
         ...privateNoteIssues(proposal.weeklyGoal, notes),
+        ...brandMemoryIssues(proposal.brandMemory, notes),
+        ...(proposal.brandMemory && !council.brand?.brandMemory ? ["No reviewed brand option is available. Return null for brandMemory."] : []),
         ...completeCouncilProse([proposal.spend, proposal.reviewWhen])]
     },
   })
@@ -78,6 +85,34 @@ export async function proposeDirectorRecommendation(reason: BrandReasoner, input
 /** The short study brings its own buyers and competitors. It has no weekly plan,
  * communication profiles or envelope, so the paid prompt does not apply to it. */
 export type StudyStrategyInput = { input: Record<string, unknown>; social: readonly string[] }
+
+function ownerStatements(payload: DiscoveryPayload) {
+  return privateBrandText(payload).filter((note): note is string => !!note)
+}
+
+/** A paid job without the council makes the same choice in its existing call.
+ * Keep the short study and legacy dossiers on their original contracts. */
+export function strategyCall(input: Record<string, unknown>, sources: ReconSource[], active: readonly string[] | undefined,
+  study: boolean, payload: DiscoveryPayload, comment: string): BrandModelCall {
+  const assess = !study && !!payload.understanding?.experience?.length
+  const schema = active ? operatingStrategySchema(active) : STRATEGY_SCHEMA
+  return {
+    step: "social_strategy", input,
+    version: study ? "study-strategy-v3" : assess ? "social-strategy-v7" : "social-strategy-v6",
+    prompt: study ? STUDY_STRATEGY_PROMPT : strategyPrompt(active) +
+      "\nWhen motion is available, consider where video advances the objective. Leave individual dates, volume and execution to the channel specialists." +
+      (assess ? "\n" + BRAND_MEMORY_RULES +
+        "\nWeigh the strongest alternative and decide whether to recommend a target for owner review. Explain the choice or deferral in rationale." : ""),
+    schema: assess ? withBrandMemory(schema) : schema,
+    validate: value => {
+      const proposal = value as SocialStrategyProposal
+      const issues = validateStrategyProposal(proposal, sources, active)
+      if (assess) issues.push(...brandMemoryIssues(proposal.brandMemory, [comment, ...ownerStatements(payload)]))
+      return issues
+    },
+  }
+}
+
 export async function runSocialStrategy(pool: Pool, ownerId: string, id: string, study?: StudyStrategyInput) {
   const claim = await claimStrategy(pool, ownerId, id)
   if (!claim) return
@@ -111,7 +146,7 @@ export async function runSocialStrategy(pool: Pool, ownerId: string, id: string,
       ...(state ? { active, channelResearch:state.report.reports.filter(report => report.connected) } : {}),
       ...(p.basis.payload.ownerResponses ? {ownerResponses:p.basis.payload.ownerResponses} : {}),
       ...(p.basis.payload.marketReview ? {marketReview:p.basis.payload.marketReview} : {}),
-      ...compactCommercial(p.basis.payload), brandKnowledge:compileBrandKnowledge(p.basis.payload), brand: p.basis.payload.understanding,
+      ...compactCommercial(p.basis.payload), brandKnowledge:compileBrandKnowledge(p.basis.payload), brand: strategyBrand(p.basis.payload),
       audiences: p.basis.payload.landscape, envelope: p.basis.payload.envelope, socialSources,
       languageEvidence: languages, accountModes: accountModes(weeks, languages, week).filter(row => !active || active.some(channel => channel === row.channel)),
       evidence: modelWeeks(weeks), week,
@@ -131,18 +166,11 @@ export async function runSocialStrategy(pool: Pool, ownerId: string, id: string,
     const council = study ? undefined : p.council
     const proposal = council
       ? await proposeDirectorRecommendation(reason, {context, council, sources:p.sources, active, week, checkpoint,
-          previousProposal:p.previousProposal, revisionReason:p.reason, founderComment:p.comment})
-      : await reason<SocialStrategyProposal>({
-          step: "social_strategy", ...(study ? { version: "study-strategy-v3", prompt: STUDY_STRATEGY_PROMPT } : {
-            version: "social-strategy-v6", prompt: strategyPrompt(active) +
-              "\nWhen motion is available, consider where video advances the objective. Leave individual dates, volume and execution to the channel specialists."
-          }),
-          input: study ? { ...study.input, socialSources: socialSources.map(s => ({ ...s, text: s.text.slice(0, 4000) })) } : {
-            ...context, previousProposal: currentProposal(p.previousProposal), revisionReason: p.reason, founderComment: p.comment,
-          },
-          schema: active ? operatingStrategySchema(active) : STRATEGY_SCHEMA,
-          validate: value => validateStrategyProposal(value as SocialStrategyProposal, p.sources!, active),
-        })
+          ownerStatements:ownerStatements(p.basis.payload), previousProposal:p.previousProposal, revisionReason:p.reason, founderComment:p.comment})
+      : await reason<SocialStrategyProposal>(strategyCall(study
+          ? { ...study.input, socialSources: socialSources.map(s => ({ ...s, text: s.text.slice(0, 4000) })) }
+          : { ...context, previousProposal: currentProposal(p.previousProposal), revisionReason: p.reason, founderComment: p.comment },
+          p.sources, active, !!study, p.basis.payload, p.comment))
     if (state) await requireChannelStudy(pool,ownerId,s.brandId,s)
     p.proposal = attachLanguageEvidence(proposal, languages)
     await pool.query("UPDATE social_strategies SET status='proposed',payload=$3::jsonb,lease_token=NULL,lease_until=NULL,error=NULL,updated_at=now() WHERE id=$1 AND lease_token=$2 AND lease_until>now()", [id, token, JSON.stringify(p)])

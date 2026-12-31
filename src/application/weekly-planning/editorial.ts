@@ -1,3 +1,4 @@
+import { draftingRecall } from "../../blueprints/social/shared-reference"
 import { videoTeam, editInstructions, screenplayForFrames, referenceInstructions, timelineIssues } from "../../blueprints/social/weekly-planning/video-team"
 import { reviewSummary } from "../team/shared-assistant"
 import { compileBrandKnowledge } from "../../blueprints/social/brand-discovery/knowledge"
@@ -198,7 +199,7 @@ export async function advanceEditorial(run:PlanningRun,payload:PostsPayload,mode
   const source=compileCreativeInput(p.basis,active,{week:run.week},undefined,p.production)
   const videoPaused=work?.videoPaused ?? p.production?.videoPaused===true
   const background={...planningSummary(creativeBackground(source)),...(videoPaused?{motion:{brief:"ამ კვირაში ვიდეოს არ ვაკეთებთ."}}:{}),
-    brandKnowledge:compileBrandKnowledge(p.basis.payload),siteReview:reviewSummary(p.basis.payload,p.sourceRefresh),
+    ...draftingRecall(run),brandKnowledge:compileBrandKnowledge(p.basis.payload),siteReview:reviewSummary(p.basis.payload,p.sourceRefresh),
     goal:p.objective?.objective,dates:days(run),
     // A single compatibility key is already present in the output schema.
     ...(p.directions.length>1?{directions:p.directions.map((d,i)=>({directionKey:"d"+(i+1),...d}))}:{}),

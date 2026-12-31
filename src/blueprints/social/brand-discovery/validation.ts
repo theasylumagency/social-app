@@ -34,6 +34,17 @@ export function validateSchema(value: unknown, schema: Schema, path = "output", 
 
 export const normalizeExcerpt = (value: string) => value.normalize("NFKC").replace(/\s+/gu, " ").trim()
 
+// When an owner remark is copied into otherwise shareable prose, omit the
+// whole sentence. Cutting it in the middle could lose an essential qualifier.
+export const comparable = (value: string) => normalizeExcerpt(value).toLocaleLowerCase("ka").replace(/[.!?…]+$/u, "")
+export function copiedRemarks(remarks: readonly (string | undefined)[], fields: readonly string[]) {
+  const notes = [...new Set(remarks.flatMap(value => value?.split(/\r?\n|(?<=[.!?…])\s+/u) ?? [])
+    .map(comparable).filter(Boolean))]
+  const lines = new Set(fields.map(comparable).filter(Boolean))
+  return [...lines].filter(line => notes.some(note => note === line ||
+    (note.length >= 8 && line.includes(note)) || (line.length >= 12 && note.includes(line))))
+}
+
 type CitationEntry = { path: string; citation: SourceCitation }
 function understandingCitations(value: BrandUnderstanding): CitationEntry[] {
   return [
@@ -41,6 +52,7 @@ function understandingCitations(value: BrandUnderstanding): CitationEntry[] {
     ...(value.catalogOperations ?? []).map((citation, i) => ({ path: `catalogOperations[${i}]`, citation })),
     ...value.distinctiveSignals.map((citation, i) => ({ path: `distinctiveSignals[${i}]`, citation })),
     ...value.audienceSignals.map((citation, i) => ({ path: `audienceSignals[${i}]`, citation })),
+    ...(value.experience ?? []).map((citation, i) => ({ path: `experience[${i}]`, citation })),
     ...value.voice.examples.map((citation, i) => ({ path: `voice.examples[${i}]`, citation })),
     ...(value.voice.behaviors ?? []).map((citation, i) => ({ path: `voice.behaviors[${i}]`, citation })),
   ]
@@ -56,11 +68,11 @@ function citationFingerprint(value: string): Fingerprint {
     const end = offset + character.length
     for (const normalized of character.normalize("NFKC").toLocaleLowerCase("und")) {
       if (/\s|\p{Cf}/u.test(normalized)) continue
-      const comparable = /[‘’‚‛`´]/u.test(normalized) ? "'"
+      const symbol = /[‘’‚‛`´]/u.test(normalized) ? "'"
         : /[“”„‟«»]/u.test(normalized) ? '"'
           : /[‐‑‒–—―−]/u.test(normalized) ? "-"
             : normalized
-      text += comparable; starts.push(offset); ends.push(end)
+      text += symbol; starts.push(offset); ends.push(end)
     }
     offset = end
   }
@@ -111,7 +123,11 @@ export function validateUnderstanding(value: BrandUnderstanding, sources: readon
   for (const { path, citation } of understandingCitations(value)) {
     const source = sourceMap.get(citation.sourceKey)
     const quote = normalizeExcerpt(citation.exactExcerpt)
-    if (!source || quote.length < 12 || !source.includes(quote)) errors.push(`Unverifiable source excerpt at ${path}: ${citation.sourceKey}`)
+    if (!source || quote.length < 12 || quote.length > 700 || !source.includes(quote)) errors.push(`Unverifiable source excerpt at ${path}: ${citation.sourceKey}`)
+  }
+  for (const [i, row] of (value.experience ?? []).entries()) {
+    if (![row.before, row.during, row.after].some(value => value?.trim()))
+      errors.push(`experience[${i}]: include a possible feeling for at least one phase or remove this situation`)
   }
   const names = value.offers.map((offer) => offer.name.trim().toLocaleLowerCase())
   if (new Set(names).size !== names.length) errors.push("Duplicate offers")

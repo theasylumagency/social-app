@@ -1,5 +1,5 @@
 import type { BrandReasoner } from "../../../infrastructure/models/brand-reasoning"
-import type { BrandDossier, DiscoverySession } from "../brand-discovery/model"
+import { observedUnderstanding, type BrandDossier, type DiscoverySession } from "../brand-discovery/model"
 import { independentFacts } from "./council"
 
 export const NETWORKS = ["facebook", "instagram", "linkedin"] as const
@@ -25,7 +25,7 @@ export async function studyNetwork(reason: BrandReasoner, basis: BrandDossier | 
   const result = await reason<Assessment>({
     step: "channel_research_" + channel, version: "channel-research-v2", schema,
     input: independentFacts({
-      channel, connected, accounts, understanding, ownerResponses, landscape, buyerResearch, marketReview,
+      channel, connected, accounts, understanding: observedUnderstanding(understanding), ownerResponses, landscape, buyerResearch, marketReview,
       goals: (goals ?? []).filter(g => !feedback.selectedGoalIds || feedback.selectedGoalIds.includes(g.id)),
     }),
     prompt: `You are UNDA's independent ${channel} specialist, presenting research to this business owner in natural Georgian.

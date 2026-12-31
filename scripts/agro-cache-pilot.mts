@@ -1,13 +1,15 @@
 /**
  * node --import tsx scripts/agro-cache-pilot.mts --offline-fixture
- * node --import tsx scripts/agro-cache-pilot.mts --captured pages.json [--analysis v7.json]
- * node --import tsx scripts/agro-cache-pilot.mts --captured pages.json --analysis v7.json --local-pg
+ * node --import tsx scripts/agro-cache-pilot.mts --captured pages.json [--analysis v8.json]
+ * node --import tsx scripts/agro-cache-pilot.mts --captured pages.json --analysis v8.json [--strategy choice.json] --local-pg
  * node --import tsx scripts/agro-cache-pilot.mts --live
  *
  * Standalone and unapproved. No production DB, team writes, tools or publication.
  * --local-pg uses a throwaway schema on the disposable test instance only.
- * Only --live contacts the website and provider. One v7 request and two internal
+ * Only --live contacts the website and provider. One v8 request and two internal
  * readings, no retries. Other modes stop at the provider transport boundary.
+ * With --strategy, also replay an independent answer through the actual
+ * brand strategist contract. No director decision or approval is simulated.
  */
 import { randomUUID } from "node:crypto"
 import { readFile, stat } from "node:fs/promises"
@@ -18,7 +20,9 @@ import { lookupCatalog } from "../src/application/team/shared-assistant"
 import { contextCache } from "../src/infrastructure/postgres/team-context-cache"
 import { advanceDiscovery } from "../src/application/brand-discovery/advance"
 import { sensitive } from "../src/application/weekly-planning/source-refresh"
-import { compileBrandKnowledge } from "../src/blueprints/social/brand-discovery/knowledge"
+import { brandStrategistCall } from "../src/blueprints/social/strategy/council"
+import type { BrandMemory } from "../src/blueprints/social/strategy/model"
+import { compileBrandKnowledge, strategyBrand } from "../src/blueprints/social/brand-discovery/knowledge"
 import { emptyDiscovery, type BrandUnderstanding, type DiscoverySession } from "../src/blueprints/social/brand-discovery/model"
 import { createBrandReasoner, type BrandModelRun } from "../src/infrastructure/models/brand-reasoning"
 import { DEFAULT_ROLE_MODEL } from "../src/infrastructure/models/runtime-policy"
@@ -34,6 +38,8 @@ const owner="isolated-pilot", brand="agro-pilot"
 const live = args[0] === "--live"
 const fixture = args[0] === "--offline-fixture"
 const replay = args[0] === "--captured"
+const strategyFile = replay && args.length === 6 && args[2] === "--analysis" && args[4] === "--strategy" ? args[5] : undefined
+if (strategyFile) args.splice(4)
 const model = live ? process.env.OPENAI_BRAND_MODEL?.trim() || DEFAULT_ROLE_MODEL : DEFAULT_ROLE_MODEL
 const began = Date.now()
 const records: {step:string; cacheEconomics:ReturnType<typeof cacheEconomics>; estimatedUsd:number|null;
@@ -65,6 +71,7 @@ const draft: BrandUnderstanding = {
   offers: [{ name: "ბაღის ტექნიკა", description: "ბაღის სამუშაოსთვის საჭირო მოდელები.", sourceKey: "s1", exactExcerpt: example }],
   catalogOperations: [{ statement: "მოდელის კოდი შეადარეთ დანიშნულებას.", sourceKey: "s1", exactExcerpt: example }],
   distinctiveSignals: [], audienceSignals: [], constraints: [], openQuestions: [],
+  experience: [], proposedVoice: null,
   voice: { traits: [], principles: [], examples: [], behaviors: [] },
 }
 
@@ -140,7 +147,7 @@ const tasks = [
 
 async function pilot(database?: ContextCache) {
   if (!((live || fixture) && args.length === 1 || replay && (args.length === 2 || args.length === 4 && args[2] === "--analysis")))
-    throw Error("Expected --offline-fixture, --captured pages.json [--analysis v7.json], or --live")
+    throw Error("Expected --offline-fixture, --captured pages.json [--analysis v8.json], or --live")
   if (live && !process.env.OPENAI_API_KEY?.trim()) throw Error("OPENAI_API_KEY missing")
   const now = new Date().toISOString()
   const session: DiscoverySession = { id:randomUUID(), ownerId:owner, brandId:brand, revision:1, status:"running",
@@ -157,7 +164,10 @@ async function pilot(database?: ContextCache) {
     sourceMs:Date.now()-began, partial:sourced.payload.partialCatalog===true}
   if (replay && !args[3]) return {...summary,stage:"sources_only"}
   phase = "understanding"
-  const analysis = replay ? await json(args[3]!) : draft
+  const raw = replay ? await json(args[3]!) : draft
+  // Legacy captures lacked both fields. Never infer experiences for a previous run.
+  const legacy = replay && !!raw && typeof raw === "object" && !("experience" in raw) && !("proposedVoice" in raw)
+  const analysis = legacy ? { ...raw, experience: [], proposedVoice: null } : raw
   const transport: typeof fetch = async (url, init) => {
     if (String(url)!=="https://api.openai.com/v1/responses" || typeof init?.body!=="string" ||
         Buffer.byteLength(init.body)>600_000) throw Error("Request outside pilot")
@@ -175,8 +185,10 @@ async function pilot(database?: ContextCache) {
       paidRequests++
       return fetch(url,{...init,redirect:"error"})
     }
+    if (phase==="strategy_replay" && strategyFile)
+      return Response.json({status:"completed",output:[{type:"message",content:[{type:"output_text",text:JSON.stringify(await json(strategyFile))}]}]})
     if (phase!=="understanding") throw preview
-    // The supplied draft still goes through the production v7 schema and
+    // The supplied draft still goes through the production v8 schema and
     // exact citation validators. Never present it as a model-generated answer.
     return Response.json({status:"completed",output:[{type:"message",content:[{type:"output_text",text:JSON.stringify(analysis)}]}]})
   }
@@ -233,7 +245,18 @@ async function pilot(database?: ContextCache) {
   if(codes.some(code=>code.length>=5 && shared.includes(code)))throw Error("Catalog code in shared context")
   const doc=JSON.parse((first[1] as {content:{text:string}[]}).content[0]!.text).brandKnowledge
   if(jobs.some(job=>JSON.parse((job.at(-1) as {content:string}).content).brandKnowledge))throw Error("Repeated brand")
-  return {...summary,cacheBackend:database ? "disposable_postgres" : "memory",stage:live?"live":"prepared_only",sharedPrefixBytes:Buffer.byteLength(shared),
+  if (shared.includes('"proposedVoice"') || shared.includes('"brandMemory"')) throw Error("Unapproved proposal in shared context")
+  let strategyReplay
+  if (strategyFile) {
+    phase="strategy_replay"
+    const teamContext=await prepareContext(owner,brand,{basis},cache)
+    const call=brandStrategistCall({brand:strategyBrand(payload),brandKnowledge})
+    const choice=await createBrandReasoner(meter,{...options,teamContext,maxOutputTokens:5000})<{brandMemory:BrandMemory|null}>(call)
+    if (!teamContext.hits.includes("brand") || !first.slice(0,boundary+1).every(
+      (item,i)=>JSON.stringify(jobs[2]?.[i])===JSON.stringify(item))) throw Error("Strategist did not reuse the shared reference")
+    strategyReplay={version:call.version,validated:true,localBrandHit:true,choice:choice.brandMemory?"proposed":"deferred"}
+  }
+  return {...summary,legacy,strategyReplay,experienceHypotheses:doc.experience?.length ?? 0,cacheBackend:database ? "disposable_postgres" : "memory",stage:live?"live":"prepared_only",sharedPrefixBytes:Buffer.byteLength(shared),
     catalogCheck,sharedConstraints:doc.constraints?.length,sharedCatalogOperations:doc.catalog?.operations?.length,
     evidence:(doc.observations as typeof brandKnowledge.observations).map(({kind,statement,sourceOrdinal})=>
       ({kind,statement:clean(statement),sourceOrdinal})),results}

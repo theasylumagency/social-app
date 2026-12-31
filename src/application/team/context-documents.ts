@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto"
-import { catalogGuide, compileBrandKnowledge } from "../../blueprints/social/brand-discovery/knowledge"
-import { planningDiscoveryPayload, publicBrandPages, type BrandDossier, type DiscoveryPayload } from "../../blueprints/social/brand-discovery/model"
-import { normalizeExcerpt } from "../../blueprints/social/brand-discovery/validation"
+import { catalogDependentText, catalogGuide, compileBrandKnowledge } from "../../blueprints/social/brand-discovery/knowledge"
+import { planningDiscoveryPayload, type ExperienceHypothesis, type BrandDossier, type DiscoveryPayload } from "../../blueprints/social/brand-discovery/model"
+import { approvedRecall, comparable, copiedRemarks, privateBrandText, prose, sensitive } from "../../blueprints/social/shared-reference"
 import { NETWORKS, type ChannelStudy, type Network } from "../../blueprints/social/strategy/channel-study"
 import type { SocialStrategy, SocialStrategyProposal } from "../../blueprints/social/strategy/model"
 import type { PlanningRun } from "../../blueprints/social/weekly-planning/model"
@@ -28,7 +28,6 @@ export type ContextPart = Pick<ContextDocument, "kind" | "channel"> & {
 }
 
 const schema = "context-v2"
-const sensitive = /[<>@\p{Cc}\p{Cf}]|[a-z][a-z0-9+.-]*:\/\/|www\.|\b(?:mailto|tel|data):|bearer\s+\S+|(?:token|api[_-]?key|password|secret|session|signature|პაროლი)\s*[=:]|\bsk-[\w-]{12,}|(?:\d[\s().+-]*){9}/iu
 
 function part(kind: ContextDocument["kind"], revision: unknown, dependencies: unknown,
   project: () => unknown, channel?: Network): ContextPart {
@@ -49,24 +48,9 @@ function part(kind: ContextDocument["kind"], revision: unknown, dependencies: un
   }
 }
 
-// When an owner remark is copied into otherwise shareable prose, omit the
-// whole sentence. Cutting it in the middle could lose an essential qualifier.
-const comparable = (value: string) => normalizeExcerpt(value).toLocaleLowerCase("ka").replace(/[.!?…]+$/u, "")
-function copiedRemarks(remarks: readonly (string | undefined)[], fields: readonly string[]) {
-  const notes = [...new Set(remarks.flatMap(value => value?.split(/\r?\n|(?<=[.!?…])\s+/u) ?? [])
-    .map(comparable).filter(Boolean))]
-  const lines = new Set(fields.map(comparable).filter(Boolean))
-  return [...lines].filter(line => notes.some(note => note === line ||
-    (note.length >= 8 && line.includes(note)) || (line.length >= 12 && note.includes(line))))
-}
-
-function prose(copied: string[]) {
-  const privateText = new Set(copied)
-  return (value: string, limit: number) => {
-    const line = normalizeExcerpt(value)
-    if (!line || line.length > limit || sensitive.test(line) || privateText.has(comparable(line))) return
-    return line
-  }
+function experienceText(row: ExperienceHypothesis) {
+  return [row.person, row.situation, row.before, row.during, row.after, row.alternative]
+    .filter((value): value is string => !!value)
 }
 
 function brandProjection(p: DiscoveryPayload, copied: string[]) {
@@ -80,6 +64,7 @@ function brandProjection(p: DiscoveryPayload, copied: string[]) {
     ...p,
     understanding: {
       ...u,
+      experience: (u.experience ?? []).filter(row => experienceText(row).every(keep)),
       offers: u.offers.filter(o => keep(o.name)),
       distinctiveSignals: u.distinctiveSignals.filter(s => keep(s.statement)),
       audienceSignals: u.audienceSignals.filter(s => keep(s.statement)),
@@ -103,8 +88,10 @@ function brandProjection(p: DiscoveryPayload, copied: string[]) {
   }
 }
 
-type Direction = Pick<SocialStrategyProposal, "objective" | "horizon" | "plan" | "measurement">
-function direction({objective, horizon, plan, measurement}: Direction, text: ReturnType<typeof prose>) {
+type Direction = Pick<SocialStrategyProposal, "objective" | "horizon" | "plan" | "measurement"> & {
+  brandMemory: ReturnType<typeof approvedRecall>
+}
+function direction({objective, horizon, plan, measurement, brandMemory}: Direction, text: ReturnType<typeof prose>) {
   const lines = (values: string[], count: number) =>
     values.map(v => text(v, 240)).filter((v): v is string => !!v).slice(0, count)
   const goal = text(objective, 1200)
@@ -112,7 +99,7 @@ function direction({objective, horizon, plan, measurement}: Direction, text: Ret
   // Do not summarize away a boundary on an approved recommendation.
   if (!goal || mustNotClaim.length !== plan.mustNotClaim.length) return
   return {
-    use: "approved_direction_only", objective: goal, horizon: text(horizon, 180),
+    use: "approved_direction_only", brandMemory, objective: goal, horizon: text(horizon, 180),
     audienceChange: text(plan.audienceChange, 400), barriers: lines(plan.barriers, 3),
     proofNeeds: lines(plan.proofNeeds, 3), contentRoles: lines(plan.contentRoles, 3),
     journey: text(plan.journey, 400), commercialBridge: text(plan.commercialBridge, 400), mustNotClaim,
@@ -139,14 +126,7 @@ export function contextParts({ basis, strategy, channels, active, weekly }: Cont
     original.confirmedAt === basis.confirmedAt
   // Compare against non-public text before any redaction. A weekly copy can
   // also recover private text for comparison from its matching approved basis.
-  const pages = publicBrandPages(raw)
-  const publicKeys = new Set([...pages].map(s => s.key))
-  const ownerText = [p.input.notes, ...(p.ownerResponses ?? []).map(r => r.answer),
-    ...p.feedback.stances.map(s => s.note), ...p.feedback.founderAudiences.map(s => s.notes),
-    ...(p.landscape?.entries ?? []).map(e => e.source === "founder" ? e.audience.notes : undefined),
-    ...p.evidence.filter(e => !publicKeys.has(e.sourceKey)).map(e => e.exactExcerpt),
-    ...raw.sources.filter(s => !pages.has(s)).map(s => s.text || (sameBasis ?
-      original.payload.sources.find(o => o.key === s.key && o.url === s.url && o.capturedAt === s.capturedAt)?.text : undefined))]
+  const ownerText = privateBrandText(raw, sameBasis ? original : undefined)
   const u = raw.understanding, catalog = catalogGuide(p)
   const copied = copiedRemarks(ownerText, [
     u.name, u.summary, u.businessModel, u.positioning, u.valueProposition,
@@ -154,10 +134,11 @@ export function contextParts({ basis, strategy, channels, active, weekly }: Cont
     ...u.constraints, ...u.voice.traits, ...u.voice.principles, ...(u.voice.behaviors ?? []).map(b => b.instruction),
     ...p.hypotheses.flatMap(h => [h.buyingSituation, ...h.assumptions]),
     ...u.openQuestions.flatMap(q => [q.question, q.whyItMatters]),
-    ...catalog.categories, ...(u.catalogOperations ?? []).map(s => s.statement),
+    ...(u.experience ?? []).flatMap(experienceText), ...catalog.categories, ...(u.catalogOperations ?? []).map(s => s.statement),
   ])
   const parts = [part("brand", [basis.sessionId, basis.revision, basis.confirmedAt], {
-    input: p.input, sources: p.sources, evidence: p.evidence, understanding: p.understanding,
+    input: p.input, sources: p.sources, evidence: p.evidence, understanding: { ...p.understanding, proposedVoice: undefined },
+    excludedCatalogText: catalogDependentText(p),
     ownerResponses: p.ownerResponses, hypotheses: p.hypotheses, stances: p.feedback.stances, catalog, copied,
   }, () => brandProjection(p, copied))]
 
@@ -165,7 +146,8 @@ export function contextParts({ basis, strategy, channels, active, weekly }: Cont
   if (sameBasis && strategy?.status === "approved" && approved?.proposal && approved.approvedAt &&
     isIsoDateTime(approved.approvedAt) && Number.isSafeInteger(strategy.revision) && strategy.revision > 0) {
     const { objective, horizon, plan, measurement } = approved.proposal
-    const selected = { objective, horizon, plan, measurement }
+    const brandMemory = approvedRecall(basis, strategy, weekly)
+    const selected = { objective, horizon, plan, measurement, brandMemory }
     const remarks = copiedRemarks([...ownerText, approved.comment, ...(approved.conversation ?? []).map(t => t.question),
       ...(approved.council?.clarification?.notes ?? []).map(n => n.statement)], [
       objective, horizon, plan.audienceChange, ...plan.barriers, ...plan.proofNeeds, ...plan.contentRoles, plan.journey,

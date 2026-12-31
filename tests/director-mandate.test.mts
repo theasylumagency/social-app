@@ -1,8 +1,12 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { WEEKLY_GOAL_RULES, weeklyGoalIssues, type StrategyCouncil } from "../src/blueprints/social/strategy/council"
+import { brandStrategistCall, independentFacts, WEEKLY_GOAL_RULES, weeklyGoalIssues, type StrategyCouncil } from "../src/blueprints/social/strategy/council"
+import type { BrandMemory } from "../src/blueprints/social/strategy/model"
+import { emptyDiscovery } from "../src/blueprints/social/brand-discovery/model"
+import { validateSchema } from "../src/blueprints/social/brand-discovery/validation"
 import { createBrandReasoner, type BrandModelRun } from "../src/infrastructure/models/brand-reasoning"
-import { proposeDirectorRecommendation } from "../src/worker/social-strategy"
+import { proposeDirectorRecommendation, strategyCall } from "../src/worker/social-strategy"
+import { understanding } from "./brand-discovery-fixture"
 import { provider } from "./short-study-fixture"
 import { strategyProposal } from "./social-strategy-fixture"
 
@@ -14,8 +18,18 @@ const weeklyGoal = "ნივთის მფლობელს სჯერო�
 const spend = "private recommendation"
 const reviewWhen = "მომართვების შეფასების შემდეგ."
 const statement = "ახალი მომსახურების შესახებ ჯერ არ ვსაუბრობთ."
+const memory: BrandMemory = {
+  audience, moment:"როცა პატრონი გადაწყვეტს, შეაკეთოს თუ შეცვალოს ჩანთა.", desiredFeeling:"სიმშვიდე არჩევანის წინ.",
+  reason:"წინასწარი შეფასება ფოტოს მიხედვით ადამიანს არჩევანისთვის დროს უტოვებს.",
+  voice:"ჯერ ავხსნათ, რისი დანახვა შეიძლება ფოტოზე. შედეგს წინასწარ ნუ დავპირდებით.",
+  test:"პირველი სამი შეფასების შემდეგ ვკითხოთ, რა დაამახსოვრდათ. ახსენებენ თუ არა თავად არჩევანის სიმშვიდეს?",
+  reconsiderIf:"თუ შეფასებას წინასწარ ვალდებულებად აღიქვამენ.",
+}
+const trial = {manner:"სასინჯი ტონი", sample:"სასინჯი ფრაზა", transfer:"სხვა სიტუაცია"}
+const opinion = {decision:"private opinion", basis:"context", tradeoff:"cost", reversibleTest:"test"}
 
-function fixture(goal = weeklyGoal, revised = false, ownerStatements: readonly string[] = []) {
+function fixture(goal = weeklyGoal, revised = false, ownerStatements: readonly string[] = [],
+  suggested: BrandMemory | null = null, selected: BrandMemory | null = null) {
   const council: StrategyCouncil = revised ? {clarification:{parentRevision:1, notes:[
     {source:"owner", receivedAt:"2026-09-07T09:00:00Z", statement},
   ]}} : {}
@@ -23,19 +37,18 @@ function fixture(goal = weeklyGoal, revised = false, ownerStatements: readonly s
   plan.channels.forEach(row => { row.action = "continue" })
   const calls: Parameters<typeof provider>[0] = []
   const runs: BrandModelRun[] = []
-  const opinion = {decision:"private opinion", basis:"context", tradeoff:"cost", reversibleTest:"test"}
   const reason = createBrandReasoner(async run => { runs.push(run) }, {
     singleAttempt:true, apiKey:"offline", fetch:provider(calls,{
-      brand_strategist:() => opinion,
+      brand_strategist:() => ({...opinion,brandMemory:suggested}),
       independent_strategist:() => ({...opinion,decision:"alternate opinion"}),
       growth_strategist:() => ({audience,byChannel,pathway:"path",milestones:"time",trialSpend:"private trial",
         goalSpend:"private full",measurement:"private metric"}),
       independent_spend_review:() => ({weakPoint:"risk",lowerCost:"alternative"}),
-      social_strategy:() => ({...plan,weeklyGoal:goal,spend,reviewWhen,...(revised ? {revisionSummary:"შეიცვალა ვადა."} : {})}),
+      social_strategy:() => ({...plan,brandMemory:selected,weeklyGoal:goal,spend,reviewWhen,...(revised ? {revisionSummary:"შეიცვალა ვადა."} : {})}),
     }),
   })
   let saves = 0
-  const run = () => proposeDirectorRecommendation(reason, {context:{active,motion:{brief:"private production instructions"}}, active, council, sources:[], week,
+  const run = () => proposeDirectorRecommendation(reason, {context:{active,brand:{proposedVoice:trial},motion:{brief:"private production instructions"}}, active, council, sources:[], week,
     ownerStatements, checkpoint:async () => { saves++ }, ...(revised ? {previousProposal:plan, founderComment:statement} : {})})
   return {run, council, calls, runs, saves:() => saves}
 }
@@ -63,7 +76,7 @@ test("one director decision preserves the growth audience and exposes only the w
 test("revision reassesses the outcome and retains the private synthesis separately", async () => {
   const f = fixture(weeklyGoal,true)
   const proposal = await f.run()
-  assert.equal(f.runs.at(-1)?.promptVersion,"strategic-director-revision-v2")
+  assert.equal(f.runs.at(-1)?.promptVersion,"strategic-director-revision-v3")
   assert.match(f.calls.at(-1)!.instructions,/recover its underlying purpose/)
   assert.equal(f.council.decision?.revisionSummary,"შეიცვალა ვადა.")
   assert.equal(proposal.weeklyBrief?.goal,weeklyGoal)
@@ -83,7 +96,7 @@ test("an invalid handoff never becomes a council decision", async () => {
 test("private quote checks do not introduce a previous proposal or an extra director instruction", async () => {
   const f = fixture(statement,false,[statement])
   await assert.rejects(f.run,/MODEL_CONTRACT/)
-  assert.equal(f.runs.at(-1)?.promptVersion,"strategic-director-v2")
+  assert.equal(f.runs.at(-1)?.promptVersion,"strategic-director-v3")
   for (const call of f.calls) assert.ok(!call.input.includes(statement))
   assert.equal(f.council.decision,undefined)
 })
@@ -94,7 +107,7 @@ test("a fresh assessment preserves dated owner facts without suggesting a previo
     {source:"owner",receivedAt:"2026-09-07T09:00:00Z",statement:"15 იანვარს ვიხსნებით."}
   ]}
   await f.run()
-  assert.equal(f.runs.at(-1)?.promptVersion,"strategic-director-fresh-v1")
+  assert.equal(f.runs.at(-1)?.promptVersion,"strategic-director-fresh-v2")
   assert.match(f.calls[0]!.input,/15 იანვარს/)
   assert.match(f.calls.at(-1)!.input,/15 იანვარს/)
   assert.doesNotMatch(f.calls.at(-1)!.instructions,/Review the previous proposal/)
@@ -103,4 +116,77 @@ test("a fresh assessment preserves dated owner facts without suggesting a previo
   mixed.council.clarification!.freshAssessment=true
   await assert.rejects(mixed.run,/Mixed strategy inputs/)
   assert.equal(mixed.calls.length,0)
+})
+
+test("the independent strategist remains blind while the director can refine or decline a trial", async () => {
+  const refined = {...memory, voice:"ჯერ ავხსნათ, რას ვხედავთ, შემდეგ დავაზუსტოთ, რა რჩება გასარკვევი."}
+  for (const choice of [refined, null]) {
+    const f = fixture(weeklyGoal, false, [], memory, choice)
+    const proposal = await f.run()
+    assert.equal(f.runs[0]?.promptVersion,"brand-choice-v2")
+    assert.deepEqual(JSON.parse(f.calls[0]!.input).brand.proposedVoice,trial)
+    assert.match(f.calls[0]!.instructions,/proposedVoice is a trial/)
+    assert.match(f.calls[0]!.instructions,/Likes and reach do not establish emotion/)
+    assert.doesNotMatch(f.calls[1]!.input,/proposedVoice|brandMemory|სასინჯი ფრაზა/)
+    assert.deepEqual(independentFacts({basis:{brandMemory:memory,proposedVoice:trial}}),{basis:{}})
+    assert.deepEqual(JSON.parse(f.calls.at(-1)!.input).council.brand.brandMemory,memory)
+    assert.deepEqual(f.council.brand?.brandMemory,memory)
+    assert.deepEqual(proposal.brandMemory,choice)
+    assert.deepEqual(proposal.weeklyBrief,{week,goal:weeklyGoal,audience,byChannel})
+    assert.equal(f.calls.length,5)
+  }
+})
+
+test("no invented target, private note, or duplicate counter-signal gets accepted", async () => {
+  const leaked = {...memory,voice:statement}
+  for (const [suggested,selected] of [[null,memory],[leaked,null],[memory,leaked],
+    [memory,{...memory,reconsiderIf:memory.test}]] as const) {
+    const f = fixture(weeklyGoal, false, ["სხვა შენიშვნა. " + statement], suggested, selected)
+    await assert.rejects(f.run,/MODEL_CONTRACT/)
+    assert.equal(f.council.decision,undefined)
+    assert.ok(!JSON.stringify(f.runs).includes(statement))
+    if (suggested === leaked) assert.equal(f.saves(),0)
+  }
+})
+
+test("new choices are explicit, bounded and cannot grant approval", () => {
+  const quote = 'ფასს "მხოლოდ ჩვენ" დავაზუსტებთ.'
+  const {schema,validate,input} = brandStrategistCall({brandMemory:memory,proposedVoice:trial},[quote])
+  assert.deepEqual(input,{proposedVoice:trial})
+  for (const value of [null,memory]) assert.deepEqual(validateSchema({...opinion,brandMemory:value},schema),[])
+  for (const value of [opinion,{...opinion,brandMemory:{...memory,approved:true}},
+    {...opinion,brandMemory:{...memory,desiredFeeling:"ა".repeat(161)}},{...opinion,brandMemory:{...memory,voice:" "}}])
+    assert.ok(validateSchema(value,schema).length)
+  for (const reason of [quote,"სარეკლამო ბიუჯეტი 450 ლარია.","599 33 22 11","@client","https://test.example"])
+    assert.ok(validate?.({...opinion,brandMemory:{...memory,reason}}).length)
+})
+
+test("retry accepts a legacy brand checkpoint without inventing consent or a new association", async () => {
+  const f = fixture()
+  f.council.brand = opinion
+  const proposal = await f.run()
+  assert.equal(f.calls.length,4)
+  assert.equal(proposal.brandMemory,null)
+  assert.deepEqual(f.council.brand,opinion)
+})
+
+test("a paid single call handles experience while old dossiers and the short study keep their contracts", () => {
+  const payload = emptyDiscovery({website:"",language:"ka",notes:statement})
+  payload.understanding = {...understanding}
+  delete payload.understanding.experience
+  const old = strategyCall({},[],undefined,false,payload,"")
+  payload.understanding.experience = [{person:audience,situation:memory.moment,before:null,during:null,after:null,
+    alternative:null,sourceKey:"s",exactExcerpt:"შეფასება ფოტოს მიხედვით."}]
+  const study = strategyCall({},[],undefined,true,payload,"")
+  const paid = strategyCall({},[],undefined,false,payload,"")
+  assert.deepEqual([old.version,study.version,paid.version],["social-strategy-v6","study-strategy-v3","social-strategy-v7"])
+  const proposal = strategyProposal()
+  for (const call of [old,study]) {
+    assert.deepEqual(validateSchema(proposal,call.schema),[])
+    assert.ok(validateSchema({...proposal,brandMemory:null},call.schema).length)
+  }
+  assert.ok(validateSchema(proposal,paid.schema).length)
+  assert.deepEqual(validateSchema({...proposal,brandMemory:memory},paid.schema),[])
+  assert.deepEqual(paid.validate?.({...proposal,brandMemory:null}),[])
+  assert.ok(paid.validate?.({...proposal,brandMemory:{...memory,voice:statement}}).length)
 })

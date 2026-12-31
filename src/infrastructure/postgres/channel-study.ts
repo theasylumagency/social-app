@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto"
 import type { Pool, PoolClient } from "pg"
 import { NETWORKS, studyNetwork, type ChannelStudy, type Network } from "../../blueprints/social/strategy/channel-study"
 import { studyDay, studyKey } from "../../application/brand-discovery/study-reuse"
-import type { DiscoveryPayload, DiscoverySession } from "../../blueprints/social/brand-discovery/model"
+import { observedUnderstanding, type DiscoveryPayload, type DiscoverySession } from "../../blueprints/social/brand-discovery/model"
 import type { SocialStrategy } from "../../blueprints/social/strategy/model"
 import { contextLoader } from "./team-context-cache"
 import { createTeamReasoner } from "./team-reasoner"
@@ -65,7 +65,7 @@ async function assess(pool:Pool, owner:string, brand:string, accounts:Accounts,
     }))
     const p=basis.payload
     const key=studyKey(basis,["channel-research-v2",studyDay(new Date().toISOString()),channel,
-      accountScope(owner,brand,own).key,measurements,p.understanding,p.ownerResponses,p.landscape,
+      accountScope(owner,brand,own).key,measurements,observedUnderstanding(p.understanding),p.ownerResponses,p.landscape,
       p.buyerResearch,p.marketReview,p.goals,p.feedback.selectedGoalIds])
     keys[channel]=key
     const previous=p.researchMemo?.previous?.reports.find(r=>r.channel===channel)

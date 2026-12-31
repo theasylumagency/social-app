@@ -3,8 +3,8 @@ import test from "node:test"
 import { advanceDiscovery, compileBusinessContext, compileLandscapeContext } from "../src/application/brand-discovery/advance"
 import { buildAssortment } from "../src/blueprints/social/brand-discovery/assortment"
 import { capturePrices } from "../src/blueprints/social/brand-discovery/commercial"
-import { catalogGuide, compactCommercial, compileBrandKnowledge } from "../src/blueprints/social/brand-discovery/knowledge"
-import { emptyDiscovery, planningDiscoveryPayload, type DiscoverySession } from "../src/blueprints/social/brand-discovery/model"
+import { catalogDependentText, catalogGuide, compactCommercial, compileBrandKnowledge } from "../src/blueprints/social/brand-discovery/knowledge"
+import { emptyDiscovery, observedUnderstanding, planningDiscoveryPayload, publicDiscoveryPayload, type DiscoverySession } from "../src/blueprints/social/brand-discovery/model"
 import { validateSchema, validateUnderstanding } from "../src/blueprints/social/brand-discovery/validation"
 import type { BrandModelCall } from "../src/infrastructure/models/brand-reasoning"
 import { completeFixture, fixtureReasoner, note, understanding } from "./brand-discovery-fixture"
@@ -37,7 +37,8 @@ test("the materials analyst receives bounded coverage in a single reading and re
     capture: async () => { throw new Error("unexpected recrawl") },
     reason: async <T,>(call: BrandModelCall) => {
       calls.push(call)
-      const result = { ...structuredClone(understanding), catalogOperations: [catalogOperation] }
+      const result = { ...structuredClone(understanding), catalogOperations: [catalogOperation,
+        { ...catalogOperation, statement:"Look up the exact variant H-999." }] }
       assert.deepEqual(validateSchema(result, call.schema), [])
       assert.deepEqual(call.validate?.(result), [])
       const forged = { ...result, catalogOperations: [{ ...catalogOperation, exactExcerpt: "no such reference on this page" }] }
@@ -45,12 +46,14 @@ test("the materials analyst receives bounded coverage in a single reading and re
       return result as T
     },
   })
-  assert.deepEqual(calls.map(c => c.version), ["business-understanding-v7"])
+  assert.deepEqual(calls.map(c => c.version), ["business-understanding-v8"])
   const input = calls[0]!.input as { catalogGuide: {coverage: string}; observedCatalogCategories: string[] }
   assert.equal(input.catalogGuide.coverage, "partial")
   assert.equal(input.observedCatalogCategories.length, 12)
   assert.doesNotMatch(JSON.stringify(input), /private-ledger|sku-name-|H-999|78\.50/)
   assert.equal(next.payload.prices?.length, 1)
+  assert.deepEqual(next.payload.understanding!.catalogOperations, [catalogOperation])
+  assert.doesNotMatch(JSON.stringify(next.payload.evidence), /H-999/)
   const knowledge = compileBrandKnowledge(next.payload)!
   assert.equal(knowledge.catalog.operations[0]!.statement, catalogOperation.statement)
   assert.equal(knowledge.catalog.operations[0]!.origin, "website")
@@ -65,6 +68,138 @@ test("the materials analyst receives bounded coverage in a single reading and re
   assert.equal(catalogGuide(fresh.payload).coverage, "not_observed")
 })
 
+const reaction = {
+  sourceKey: "s1", exactExcerpt: text,
+  person: "ნივთის მფლობელი",
+  situation: "დეტალის შერჩევამდე მფლობელს ეტიკეტზე კოდის შემოწმებას სთავაზობენ.",
+  before: "შეიძლება სწუხდეს, რომ მსგავს დეტალებს ერთმანეთში აურევს.",
+  during: "კოდის დამთხვევამ შეიძლება არჩევანი გაუადვილოს.",
+  after: null,
+  alternative: "თუ წარწერა გაცვეთილია, შემოწმების რჩევამ შეიძლება დააბნიოს.",
+}
+const proposedVoice = {
+  manner: "აჩვენეთ, სად ჩანს განსხვავება.",
+  sample: "ერთი შეხედვით ჰგვანან ერთმანეთს? კოდი ეტიკეტზე მოძებნეთ.",
+  transfer: "სურათში ნაკერი ახლოდან გვაჩვენეთ.",
+}
+
+test("v8 anchors the situation and separates unverified reactions and trial language from facts and observed voice", async () => {
+  const initial = session()
+  const capture = async () => [{ url: website, text }]
+  const sourced = await advanceDiscovery(initial, { capture, now: () => now, reason: fixtureReasoner() })
+  const { payload } = await advanceDiscovery({ ...initial, ...sourced }, {
+    capture, reason: async <T,>(call: BrandModelCall) => {
+      const result = { ...structuredClone(understanding), experience: [{ ...reaction, exactExcerpt: text.toLowerCase() }], proposedVoice }
+      const rows = (...experience: unknown[]) => validateSchema({ ...result, experience }, call.schema)
+      assert.deepEqual(validateSchema(result, call.schema), [])
+      assert.deepEqual(call.validate!(result), [])
+      assert.match(rows(reaction, reaction, reaction).join(" "), /experience: invalid item count/)
+      assert.match(rows({ ...reaction, use: "fact" }).join(" "), /unexpected authority/)
+      assert.match(rows({ ...reaction, after: "x".repeat(221) }).join(" "), /invalid text length/)
+      for (const invalid of [{ sourceKey: "founder" }, { sourceKey: "missing" },
+        { exactExcerpt: "The customer adores this service." }, { before: null, during: null }]) {
+        assert.match(call.validate!({ ...result, experience: [{ ...reaction, ...invalid }] }).join(" "), /experience\[0\]/)
+      }
+      return result as T
+    },
+  })
+  const stored = structuredClone(payload)
+  assert.deepEqual(payload.understanding!.experience, [{ ...reaction, use: "hypothesis_only" }])
+  assert.deepEqual(payload.understanding!.proposedVoice, proposedVoice)
+  const visible = publicDiscoveryPayload(payload)
+  assert.deepEqual(visible.understanding!.experience, payload.understanding!.experience)
+  assert.equal(visible.understanding!.proposedVoice, undefined)
+  const observed = observedUnderstanding(payload.understanding)!
+  assert.ok(!("experience" in observed) && !("proposedVoice" in observed))
+  const factual = JSON.stringify([payload.evidence, compileBusinessContext(payload), observed])
+  for (const value of [text, reaction.before, reaction.during, reaction.alternative, proposedVoice.sample]) {
+    assert.ok(!factual.includes(value))
+  }
+  const snapshot = planningDiscoveryPayload(payload)
+  assert.equal(snapshot.understanding!.proposedVoice, undefined)
+  assert.deepEqual(snapshot.sources[0]!.experienceReferences, [text])
+  assert.equal(snapshot.sources[0]!.text, "")
+  assert.equal(snapshot.sources[0]!.styleReferences, undefined)
+  assert.deepEqual(planningDiscoveryPayload(snapshot), snapshot)
+  const knowledge = compileBrandKnowledge(payload)!
+  assert.deepEqual(knowledge, compileBrandKnowledge(snapshot))
+  assert.deepEqual(knowledge.experience, [{
+    use: "hypothesis_only", sourceOrdinal: 1, observedOn: "2026-12-31",
+    person: reaction.person, situation: reaction.situation, before: reaction.before,
+    during: reaction.during, after: null, alternative: reaction.alternative,
+  }])
+  assert.doesNotMatch(JSON.stringify(knowledge), /proposedVoice|ეტიკეტზე მოძებნეთ|variant code|sourceKey|exactExcerpt|https?:/)
+  assert.deepEqual(payload, stored)
+  snapshot.understanding!.experience![0]!.exactExcerpt = "This sentence was never on the site."
+  assert.deepEqual(compileBrandKnowledge(snapshot)!.experience, [])
+})
+
+test("shared reactions require verifiable same-brand situations and exclude private or transient details", () => {
+  const { payload } = session()
+  payload.sources = [
+    { key: "s1", url: website, title: "Choosing parts", text, capturedAt: now },
+    { key: "founder", url: null, title: "Private", text: note, capturedAt: now },
+  ]
+  const correction = "Keep this correction private."
+  payload.sources.push({ key: "correction", url: null, title: "Private", text: correction, capturedAt: now })
+  const privateAnchor = { ...reaction, sourceKey: "founder", exactExcerpt: note }
+  payload.understanding = { ...structuredClone(understanding), experience: [privateAnchor, {
+    ...reaction, before: "private-founder", after: "30 GEL", alternative: website,
+  }] }
+  const knowledge = compileBrandKnowledge(payload)!
+  assert.equal(knowledge.experience.length, 1)
+  assert.equal(knowledge.experience[0]!.during, reaction.during)
+  assert.doesNotMatch(JSON.stringify(knowledge.experience), /private-founder|30 GEL|https?:|Workshop/)
+  const snapshot = planningDiscoveryPayload(payload)
+  assert.equal(snapshot.understanding!.experience!.length, 1)
+  assert.deepEqual(publicDiscoveryPayload(payload).understanding!.experience, snapshot.understanding!.experience)
+  assert.deepEqual(compileBrandKnowledge(snapshot)!.experience, knowledge.experience)
+  payload.understanding.experience = [{ ...reaction, alternative: correction.toLowerCase() }]
+  assert.equal(planningDiscoveryPayload(payload).understanding!.experience![0]!.alternative, null)
+  assert.equal(compileBrandKnowledge(payload)!.experience[0]!.alternative, null)
+  for (const invalid of [{ situation: text }, { person: "private-founder" }, { before: "30 GEL", during: null }]) {
+    payload.understanding.experience = [{ ...reaction, ...invalid }]
+    assert.deepEqual(compileBrandKnowledge(payload)!.experience, [])
+  }
+  payload.understanding.experience = [reaction]
+  payload.sources[0]!.url = "https://another.example/"
+  assert.deepEqual(compileBrandKnowledge(payload)!.experience, [])
+  payload.sources[0]!.url = website
+  payload.sources[0]!.text = "No such passage."
+  assert.deepEqual(compileBrandKnowledge(planningDiscoveryPayload(payload))!.experience, [])
+})
+
+test("specific catalogue codes stay in source excerpts even when the analyst copies them into prose", () => {
+  const { payload } = session()
+  const exactExcerpt = "Look for the code CF-EU-16C or CF-BP-16 at the end of the listing."
+  const citation = { sourceKey: "s1", exactExcerpt }
+  payload.sources = [{ key: "s1", url: website, title: "Variants", text: exactExcerpt, capturedAt: now }]
+  payload.assortment = buildAssortment([{ url: website, assortment: [
+    { name: "Sprayer", sku: "CF-EU-16C" }, { name: "Sprayer", sku: "CF-BP-16" }, { name: "Other", sku: "Y" },
+  ] }])
+  const keep = "A buyer checks the code at the end of a listing."
+  payload.evidence.push({ ...citation, id: "ref1", key: "e1", statement: keep })
+  const copied = "ამ ვარიანტს აქვს კოდი CF-BP-16."
+  const feeling = "cf‑eu‑16c-ის არჩევისას შეიძლება გაუჩნდეს კითხვა."
+  payload.understanding = {
+    ...structuredClone(understanding),
+    catalogOperations: [{ ...citation, statement: keep }, { ...citation, statement: copied }],
+    experience: [{ ...reaction, ...citation, during: feeling }, { ...reaction, ...citation, situation: copied }],
+  }
+  const frozen = planningDiscoveryPayload(payload)
+  assert.deepEqual(catalogDependentText(payload), [copied, feeling.normalize("NFKC")].sort())
+  assert.deepEqual(catalogDependentText(payload), catalogDependentText(frozen))
+  assert.equal(frozen.understanding!.experience![0]!.exactExcerpt, exactExcerpt)
+  const knowledge = compileBrandKnowledge(payload)!
+  assert.deepEqual(knowledge, compileBrandKnowledge(frozen))
+  assert.deepEqual(knowledge.catalog.operations.map(o => o.statement), [keep])
+  assert.equal(knowledge.experience.length, 1)
+  assert.equal(knowledge.experience[0]!.during, null)
+  assert.doesNotMatch(JSON.stringify(knowledge), /cf[-‐‑](?:eu|bp)/iu)
+  payload.assortment.rows.push({ name: "Unrelated", kind: "product", sku: "H-987", sources: [] })
+  assert.deepEqual(catalogDependentText(payload), catalogDependentText(frozen))
+})
+
 test("legacy notes-only dossiers keep scoped observations separate from hypotheses and owner feedback", async () => {
   const initial = session()
   initial.payload.input.website = ""
@@ -74,6 +209,8 @@ test("legacy notes-only dossiers keep scoped observations separate from hypothes
   assert.equal((calls[0]!.input as {websiteCoverage: string}).websiteCoverage, "not_supplied")
   const u = payload.understanding!
   delete u.catalogOperations
+  delete u.experience
+  delete u.proposedVoice
   assert.deepEqual(validateUnderstanding(u, payload.sources), [])
   const original = structuredClone(payload)
   const knowledge = compileBrandKnowledge(payload)!
@@ -81,6 +218,7 @@ test("legacy notes-only dossiers keep scoped observations separate from hypothes
   assert.equal(knowledge.use, "internal_guidance_only")
   assert.equal(knowledge.catalog.coverage, "not_observed")
   assert.deepEqual(knowledge.catalog.operations, [])
+  assert.deepEqual(knowledge.experience, [])
   assert.equal(knowledge.observations[0]!.origin, "owner_statement")
   assert.equal(knowledge.buyerHypotheses.length, 1)
   assert.equal(knowledge.openQuestions.length, 1)

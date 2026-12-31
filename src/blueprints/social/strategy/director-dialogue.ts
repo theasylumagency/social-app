@@ -31,6 +31,7 @@ const schema = { type: "object", additionalProperties: false, properties, requir
 const instructions = `You represent UNDA as this owner's strategic director. Continue a private conversation about the displayed strategy.
 Address the latest message directly, in natural Georgian. Be concise and specific to this business. Explain your judgement in ordinary language.
 Consider related earlier exchanges, including short replies to your own questions. The displayed proposal takes precedence over earlier versions.
+If brandMemory is present, explain it as a desired association to test. Never attribute it to customers as measured feedback.
 Use the evidence available. Attribute statements to the owner, preserve effective dates, and distinguish corrections, preferences, hypotheses and measured outcomes.
 Do not equate missing data with zero. Only connected channels are available to the team. Distinguish an advertising estimate from authorization.
 
@@ -87,7 +88,7 @@ export async function consultDirector(
       research: channelStudy.reports.map(({channel, connected, summary, evidence, advice, unknown}) =>
         ({channel, connected, summary, evidence, advice, unknown})),
       strategy: {
-        objective, rationale, horizon, weeklyBrief, plan, measurement, recommendation: council?.decision,
+        objective, rationale, horizon, weeklyBrief, plan, measurement, ...(proposal.brandMemory ? {brandMemory:proposal.brandMemory} : {}), recommendation: council?.decision,
         channels: channels.map(({channel, action, role, reason}) => ({channel, action, role, reason})),
       },
       evidence: modelWeeks(evidence),

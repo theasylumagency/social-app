@@ -7,7 +7,19 @@ export type RevisionReason = typeof REVISION_REASONS[number]
 export type SocialPresence = "active" | "infrequent" | "empty" | "notFound" | "unknown"
 export type ReconSource = { publicLanguages?: PublicLanguages; channel: string; url: string | null; capturedAt: string; text: string; availability: "accessible" | "notFound" | "unknown" }
 export type ChannelAudience = { channel: string; audience: string }
+/** An association to test. It carries neither research findings nor claim permission. */
+export type BrandMemory = {
+  audience: string
+  moment: string
+  desiredFeeling: string
+  reason: string
+  voice: string
+  test: string
+  reconsiderIf: string
+}
 export type SocialStrategyProposal = {
+  /** Missing on older recommendations. Null records a deliberate decision to defer. */
+  brandMemory?: BrandMemory | null
   weeklyBrief?: { week: string; goal: string; audience: string; byChannel: ChannelAudience[] }
   objective: string; rationale: string; horizon: string
   reconnaissance: { channel: string; status: SocialPresence; observation: string; sourceUrl: string | null; excerpt: string | null }[]

@@ -1,3 +1,4 @@
+import { draftingRecall } from "../shared-reference"
 import { canGenerateVideo, isVideoFormat } from "./production"
 import { currentProposal } from "../strategy/language"
 import { needsClientOriginal } from "./visual-source"
@@ -62,6 +63,7 @@ export function postJob(run: PlanningRun, post: PostOutline, sharedCommercial = 
     ? week.byChannel?.find(entry => entry.channel === post.channels[0]!.channel)?.audience ?? week.audience
     : undefined
   return {
+    ...draftingRecall(run),
     ...(assignedAudience ? {assignedAudience} : {}),
     contentLanguage: basis.input.language,
     task: { brief: post.brief, format: post.format, channels: post.channels.map((c) => c.channel), frameCount: post.visual.frames.length,
