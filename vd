@@ -1,0 +1,286 @@
+#!/bin/bash
+""":"
+exec sudo python3 -I -B "$0" "$@"
+":"""
+"""Director isolated 3 + 3 pools. Read-only, no web preview. Console display of checked results only."""
+import fcntl
+import importlib.util
+import json
+import os
+from pathlib import Path
+import resource
+import shutil
+import socket
+import subprocess
+import sys
+
+
+def check(ok):
+    if not ok:
+        raise RuntimeError("precondition")
+
+
+def run(mode):
+    check((mode in ("c","r","v","b") or mode.isdigit() and 1<=int(mode)<=60) and len(sys.argv)<=2)
+    spec = importlib.util.spec_from_file_location("release", Path(__file__).resolve().with_name("u61.py"))
+    u = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(u)
+    head = u.r.git("rev-parse", "--verify", "HEAD").decode().strip()
+    check(head=="04629cf265f96f4c77792a4f3e34b25d0fea15ce")
+    u.manifest(head)
+    target = u.r.ROOT / head[:12]
+    save = u.r.BACKUPS / ("unda-u61-" + target.name)
+    check(u.r.working(u.r.WEB) == target)
+    u.check_stage(save, head, target, True)
+    u.seal(save, target, head)
+
+    # Run the sealed copy as the application user. No credentials in argv,
+    # console output, temporary files, or the privileged process environment.
+    env = u.r.environment()
+    keep = {"OPENAI_CREATIVE_DIRECTOR_MODEL","OPENAI_STUDY_HARD_MODEL","OPENAI_POST_WRITER_MODEL","OPENAI_POST_REVIEW_MODEL","OPENAI_EDITOR_SUMMARY_MODEL","UNDA_ACCESS_MODE", "DATABASE_URL", "BILLING_MODE", "OPENAI_POST_PLANNER_MODEL", "OPENAI_PLANNING_MODEL"}
+    check(env.get("OPENAI_API_KEY") and env.get("UNDA_ACCESS_MODE")=="closed-beta" and env.get("SOCIAL_STUDIO_ENABLED") != "false")
+    import pwd,stat
+    from time import time
+    from tempfile import mkstemp
+    account=pwd.getpwnam("unda")
+    folder=Path("/var/lib/unda-weekly-experiment")
+    check(folder.is_dir() and folder.resolve()==folder and folder.stat().st_uid in (account.pw_uid,0))
+    def private(p):
+        st=p.lstat()
+        check(stat.S_ISREG(st.st_mode) and st.st_uid==0 and st.st_size<600000 and st.st_mode & 0o077==0)
+        with os.fdopen(os.open(p,os.O_RDONLY|os.O_NOFOLLOW)) as f:
+            return json.load(f)
+
+
+    report_file=folder/"dir-72-study.json"
+    marker=folder/"dir-72-run.lock"
+    def present(job,which="c"):
+        import hashlib
+        rows=job["rows"]
+        check(len(rows)==6 and all(t["arm"] in ("A","B") for t in rows))
+        labels="KLMNPR"
+        if which=="v":
+            for label,t in zip(labels,rows):
+                print(label,t["arm"],len(t.get("ideas",[])),[sum(u[k] or 0 for u in t["usage"]) for k in ["input","cached","output","usd"]])
+            for arm in ("A","B"):
+                usage=[u for t in rows if t["arm"]==arm for u in t["usage"]]
+                print(arm,"calls",len(usage),"input",sum(u["input"] for u in usage),"cached",sum(u["cached"] for u in usage),"out",sum(u["output"] for u in usage),"usd",round(sum(u["usd"] or 0 for u in usage),6))
+            return
+        ka="აბგდევზთიკლმნოპჟრსტუფქღყშჩცძწჭხჯჰ"
+        en="abgdevzTiklmnopJrstufqRySCcZwWxjh"
+        mapper=dict(zip(ka,en))
+        alphabet=en+"0123456789"+' ~.,!?:-[]"'
+        check(len(alphabet)==len(set(alphabet)) and len(en)==len(ka))
+        doc=[job["goal"]]+[[[i.get(k) or "" for k in ["title","concept","directorNote","condition"]] for i in r.get("ideas",[])] for r in rows]
+        text=json.dumps(doc,ensure_ascii=False,separators=(",",":"))
+        # Reversible Romanization for the Linux console, preserving punctuation and Latin spelling.
+        plain="".join(mapper.get(c,c if c in '0123456789 .,!?:-[]"' else "~%06x"%ord(c)) for c in text)
+        size=93*29
+        pages=[plain[i:i+size] for i in range(0,len(plain),size)]
+        if which not in ("b",) and not which.isdigit():
+            print("D72",job["model"],"same_input",len(set(t["hash"] for t in rows))==1,"matched",job["matched"],"unique",len(set(t["digest"] for t in rows if "ideas" in t)))
+            print("Blind sets",[(k,len(r.get("ideas",[]))) for k,r in zip(labels,rows)],"pages",len(pages))
+            return
+        for n,page in enumerate(pages,1):
+            if which.isdigit() and int(which)!=n:continue
+            q=page.ljust(size)
+            print(alphabet+"!")
+            for j in range(0,len(q),93):print(":"+q[j:j+93]+":")
+            print("p%02d-%02d-%04d-%s!"%(n,len(pages),len(page),hashlib.sha256(page.encode()).hexdigest()[:12]))
+            if which=="b":
+                if input("Enter for next page, q to leave: ").strip():return
+    if os.path.lexists(report_file):
+        present(private(report_file),mode)
+        return
+    check(mode in ("c","r"))
+    if mode=="r":
+        keep.add("OPENAI_API_KEY")
+    config = {name: env[name] for name in keep if env.get(name)}
+    node = shutil.which("node")
+    source = r'''// Independent director calls from one weekly goal. Access is read-only. No post edits, media queue, credits,
+// approval or publishing. A separate private experiment report is owner-gated.
+import {readFileSync,existsSync} from "node:fs"
+import {createHash} from "node:crypto"
+import {Pool} from "pg"
+import {studioProfile,withinStudio} from "./src/infrastructure/postgres/studio-access"
+import {readPlanningRun} from "./src/infrastructure/postgres/weekly-planning-store"
+import {readWeeklyPosts,priorEditorialIdeas} from "./src/infrastructure/postgres/weekly-posts-store"
+import {advanceEditorial} from "./src/application/weekly-planning/editorial"
+import {DIRECTOR_IDEAS,VISUAL_OPTIONS} from "./src/blueprints/social/weekly-planning/editorial"
+import {privateNoteIssues} from "./src/blueprints/social/weekly-planning/validation"
+import {createBrandReasoner,type BrandModelCall,type BrandModelRun} from "./src/infrastructure/models/brand-reasoning"
+import {validateSchema} from "./src/blueprints/social/brand-discovery/validation"
+import {teamModel} from "./src/infrastructure/models/runtime-policy"
+import {LONG_CONTEXT_TOKENS,usageCost} from "./src/application/admin-console/prices"
+const week='2026-12-28', mode=process.env.VINEYARD_MODE
+const stat:Record<string,number>={step:0}
+function check(ok:unknown):asserts ok{if(!ok)throw Error("stop")}
+const sha=(v:unknown)=>createHash("sha256").update(JSON.stringify(v)).digest("hex")
+const obj=(properties:Record<string,unknown>)=>({type:"object",properties,required:Object.keys(properties),additionalProperties:false})
+const str=(n=860,min=1)=>({type:"string",minLength:min,maxLength:n})
+const opt=(...v:string[])=>({type:"string",enum:v})
+const problems=(v:unknown)=>/@|https?:|(?:[0-9][\s()-]*){9}|\b(?:key|secret|password|token|credential|session|bearer)\b|[A-Za-z0-9_-]{38,}/iu.test(JSON.stringify(v))
+const out:Record<string,unknown>={}
+
+type Input={ideas:{ideaKey:string;title:string;concept:string;condition?:string|null;directorNote?:string|null}[];brief?:string;channel:string;formats:string[];requestedCount:number|null;[k:string]:unknown}
+const config=JSON.parse(readFileSync(0,"utf8"))
+async function main(){
+ check(mode==="c"||mode==="r")
+ for(const k of ["DATABASE_URL","BILLING_MODE","UNDA_ACCESS_MODE","OPENAI_API_KEY","OPENAI_POST_WRITER_MODEL","OPENAI_PLANNING_MODEL"]) if(typeof config[k]==='string')process.env[k]=config[k]
+ check(config.UNDA_ACCESS_MODE==="closed-beta" && config.DATABASE_URL && process.getuid?.()!==0)
+ const db=new Pool({connectionString:config.DATABASE_URL,max:2,connectionTimeoutMillis:9500,options:"-c statement_timeout=15000 -c default_transaction_read_only=on"})
+ try {
+ stat.step=1
+ const {rows}=await db.query(`SELECT r.id,r.owner_user_id AS owner,r.brand_id AS brand
+ FROM weekly_planning_runs r JOIN brand_profiles p ON p.brand_id=r.brand_id AND NOT p.archived
+ JOIN social_strategies s ON s.id::text=r.payload#>>'{socialStrategy,id}' AND s.status='approved' AND s.revision=4
+ AND s.owner_user_id=r.owner_user_id AND s.brand_id=r.brand_id
+ WHERE lower(p.website) IN ('https://rodo.ge/','https://rodo.ge','rodo.ge') AND r.week_start=$1::date AND r.version=3
+ AND r.status IN ('ready','approved') AND EXISTS(SELECT 1 FROM weekly_planning_events e
+ WHERE e.run_id=r.id AND e.kind='studio-order' AND e.payload->>'state'='done') LIMIT 2`,[week])
+ check(rows.length===1)
+ const {id,owner,brand}=rows[0]
+ await withinStudio(owner,brand,async()=>{
+ stat.step=2
+ check(await studioProfile(db,owner,brand))
+ const run=await readPlanningRun(db,owner,id)
+ const posts=await readWeeklyPosts(db,owner,id)
+ check(run && posts && run.brandId===brand && run.ownerId===owner && run.week===week && run.version===3 && posts.payload.studioReview)
+ const p=posts.payload
+
+ const w=p.editorial
+ check(w && w.ideas && w.active.length===2 && w.active.includes("facebook") && w.active.includes("instagram"))
+ stat.step=3
+ const prev=await db.query(`SELECT input_hash,model FROM weekly_planning_model_runs WHERE run_id=$1 AND step='creative_director'
+ AND prompt_version='director-pool-v6' AND validation_errors='[]'::jsonb`, [id])
+ check(prev.rowCount)
+ let base:BrandModelCall|undefined
+ const stop={}
+ const bank=await priorEditorialIdeas(db,owner,brand,id)
+ let exact=false
+ outer:for(const includeBank of (bank.length?[false,true]:[false])){
+  for(const [a,b] of [[-1,-1],[1,1],[1,0],[0,0],[0,1]]){
+   const trial=structuredClone(run)
+   if(a!==-1 && trial.payload.production) Object.assign(trial.payload.production,{aiVideo:!!a,instagramVideoStory:!!b})
+   const got:BrandModelCall[]=[]
+   const editor={active:w.active,videoPaused:w.videoPaused,briefs:{creative:w.briefs.creative,channels:{}},first:{},replies:{}}
+   try{await advanceEditorial(trial,{...p,editorial:editor},role=>async call=>{check(role==="director");got.push(call);throw stop},async()=>includeBank?bank:[])}catch(err){if(err!==stop)throw err}
+   const call=got[0]
+   check(call?.step==="creative_director" && call.version==="director-pool-v6")
+   if(prev.rows.some(x=>x.input_hash===sha(call.input))){
+       exact=!includeBank
+       base={...call,input:{...call.input as object,unusedIdeas:[]}}
+       break outer
+   }
+  }
+ }
+ stat.matched=Number(!!base)
+ stat.exact=Number(exact)
+ stat.bank=bank.length
+ check(base)
+ const original=base
+ const raw=original.input as {unusedIdeas:unknown[],goal:string,motion?:{aiVideo?:boolean}}
+ check(raw.unusedIdeas.length===0 && !("ideas" in raw) && !!raw.goal && !w.ideas.some(i=>i.concept && JSON.stringify(raw).includes(i.concept)))
+ const {model,reasoningEffort}=teamModel("director",config)
+ stat.model=Number(prev.rows.some(r=>r.model===model))
+ check(stat.model && model==="gpt-6.3-astra")
+ stat.paused=Number(!!w.videoPaused)
+ stat.video=Number(!!raw.motion?.aiVideo)
+ stat.motion=Number(!!raw.motion)
+ stat.brief=w.briefs.creative?.length??0
+ check(original.prompt.startsWith(DIRECTOR_IDEAS) && (w.videoPaused || original.prompt.includes(VISUAL_OPTIONS)))
+ const detail=[
+ "Studio capabilities. The photographer can create photorealistic scenes with imagined places, characters, periods, weather, scale, lighting and viewpoints. A single composition can include different circumstances. The illustrator can create original images in a range of media, styles, invented settings, proportions and visual perspectives, from precise representation to abstraction. The two specialists can work independently or together, combining photographic and drawn elements in one scene. Channel authors have text, individual images, sequences, carousels and Stories where the channel supports them.",
+ ...(!stat.paused?["Where video is enabled, the screenwriter, director and film editor can develop a film from a premise. They can use approved footage, generated scenes, animation, graphics or combinations, fictional settings and characters, camera movement, Georgian dialogue or silence, sound, timed titles and cuts between shots. Multiple 3–15 second generated clips can be edited into a single vertical film of up to 60 seconds. Reels and regular video posts are available."]:[])
+ ].join("\n")
+ const expanded=original.prompt+"\n"+detail
+ const hash=sha(raw)
+ check(expanded.slice(0,-detail.length-1)===original.prompt && !original.materialJpeg && !original.search)
+ stat.step=4
+ if(mode==="c")return
+ check(config.OPENAI_API_KEY)
+ type Idea={title:string;concept:string;condition:string|null;directorNote:string|null}
+ const doOne=async (arm:"A"|"B")=>{
+ const usage:Array<Record<string,number|string|null|boolean>>=[]
+ const record=async(r:BrandModelRun)=>{
+  const u=r.usage as {input_tokens?:number;output_tokens?:number;input_tokens_details?:{cached_tokens?:number}}
+  const input=u?.input_tokens??0,output=u?.output_tokens??0,cached=u?.input_tokens_details?.cached_tokens??0
+  const usd=input||output?usageCost({model:r.model,day:week,long:input>LONG_CONTEXT_TOKENS,input,output,cached,cacheWrite:0,seconds:0}):null
+  usage.push({step:r.step,model:r.model,input,output,cached,usd,valid:!r.validationErrors.length})
+  stat.calls=(stat.calls??0)+1
+  check(r.inputHash===hash && r.model===model)
+ }
+
+ const instance=createBrandReasoner(record,{model,reasoningEffort,requestTimeoutMs:175000,singleAttempt:true})
+ try{
+   const request={...original,input:structuredClone(raw),prompt:arm==="A"?original.prompt:expanded}
+   const result=await instance<{ideas:Idea[]}>(request)
+   check(usage.length===1 && !validateSchema(result,request.schema).length && !request.validate?.(result).length)
+   return {arm,usage,hash,ideas:result.ideas,digest:sha(result)}
+ }catch{ return {arm,usage,hash} }
+ }
+ const results:Awaited<ReturnType<typeof doOne>>[]=[]
+ for (let i=0;i<3;i++){
+   results.push(...await Promise.all(i%2?[doOne("B"),doOne("A")]:[doOne("A"),doOne("B")]))
+   console.error("D72 pairs",i+1,"accepted",results.filter(r=>r.ideas).length)
+ }
+ out.capture={rows:results,model,matched:true,exact,goal:raw.goal}
+ stat.step=5
+ })
+ }finally{await db.end()}
+}
+main().catch((err:any)=>{stat.error=1;stat.line=Number(err.stack?.split("\n").find((l:string)=>l.includes("[eval]")&&!l.includes("at check "))?.match(/:(\d+):\d+/)?.[1]??0);stat.guard=Number(err.message==="stop");if(/^\d{5}$/.test(err.code??""))stat.sql=Number(err.code);process.exitCode=1}).finally(()=>process.stdout.write(JSON.stringify({stat,...out})))
+'''
+    transform = subprocess.run([node,"-e","process.stdout.write(require('esbuild').transformSync(require('fs').readFileSync(0,'utf8'),{loader:'ts',format:'cjs',target:'es2022'}).code)"],
+        user="unda",group="unda",extra_groups=[],cwd=target,timeout=15,env={"PATH":os.environ["PATH"]},
+        input=source.encode(),capture_output=True,check=True)
+
+    if mode=="r":
+        with open(marker,"x") as f: f.write("D72 started")
+    proc=subprocess.Popen([node,"--import","tsx","-e",transform.stdout.decode()],
+        user="unda", group="unda", extra_groups=[], cwd=target, stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+        env={"PATH":os.environ["PATH"],"PGUSER":"unda","NODE_ENV":"production","VINEYARD_MODE":mode})
+    import re,threading
+    def progress():
+        for line in proc.stderr:
+            if re.fullmatch(b"D72 pairs [1-6] accepted [0-9]{1,2}\n",line):print(line.decode().strip(),flush=True)
+    thr=threading.Thread(target=progress,daemon=True)
+    thr.start()
+    proc.stdin.write(json.dumps(config).encode())
+    proc.stdin.close()
+    def stop():
+        if proc.poll() is None:proc.kill()
+    timer=threading.Timer(760,stop)
+    timer.daemon=True
+    timer.start()
+    try:
+        data=json.loads(proc.stdout.read())
+        proc.wait(timeout=20)
+    finally:
+        timer.cancel()
+    thr.join(timeout=4)
+    report=data["stat"]
+    check(isinstance(report,dict) and len(report)<=24)
+    check(all(k.isascii() and k.isalpha() and len(k)<=32 and type(v) is int and 0<=v<1000000 for k,v in report.items()))
+    print("D72","STOP" if proc.returncode else "OK",json.dumps(report,sort_keys=True),flush=True)
+    if not proc.returncode and mode=="r":
+        item=data["capture"]
+        check(len(item["rows"])==6 and item["matched"] and item["model"]=="gpt-6.3-astra")
+        import secrets
+        secrets.SystemRandom().shuffle(item["rows"])
+        with open(report_file,"x") as f: json.dump(item,f,ensure_ascii=False)
+        present(item)
+    sys.exit(1 if proc.returncode else 0)
+if __name__ == "__main__":
+    os.umask(0o077)
+    os.environ["PATH"] = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    try:
+        check(os.geteuid() == 0 and os.environ.get("SUDO_USER") == "ubuntu"
+              and socket.gethostname().split(".")[0] == "unda-prod-01")
+        with open("/run/lock/unda-vine67.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            run(sys.argv[1] if len(sys.argv) > 1 else "c")
+    except Exception as exc:
+        import traceback;print("D72 STOP",type(exc).__name__,traceback.extract_tb(exc.__traceback__)[-2].lineno)
+        sys.exit(1)
