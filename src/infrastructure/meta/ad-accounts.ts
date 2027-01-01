@@ -72,12 +72,59 @@ async function payload(response: Response) {
 /** Lists only the user's visible accounts. A missing portfolio never proves ownership. */
 export async function listAdAccounts(config: Pick<MetaConfig, "appSecret" | "version">, token: string,
   signal: AbortSignal, fetchImpl: typeof fetch = fetch): Promise<AdAccount[]> {
+  return inventory(config, token, signal, fetchImpl)
+}
+
+/** The only caller-supplied identifier comes from the server's connected Page.
+ * Ownership on this edge is implicit. An explicit contradiction invalidates the list. */
+export function listOwnedAdAccounts(config: Pick<MetaConfig, "appSecret" | "version">, token: string,
+  businessId: string, signal: AbortSignal, fetchImpl: typeof fetch = fetch): Promise<AdAccount[]> {
+  if (typeof businessId !== "string" || !/^[1-9]\d{0,31}$/.test(businessId))
+    return Promise.reject(new MetaGraphError("input"))
+  return inventory(config, token, signal, fetchImpl, businessId)
+}
+
+// Graph code 100 can mean an unavailable object, missing access, or an
+// unsupported edge. None of those is a successful empty portfolio response.
+export class PortfolioLookupUnavailable extends MetaGraphError {
+  constructor() { super("unavailable") }
+}
+
+/** Verify this particular ad grant before interpreting an empty list. Never
+ * infer it from a previous Page or Instagram authorization. */
+export async function verifyAdsRead(config: Pick<MetaConfig, "appSecret" | "version">,
+  token: string, signal: AbortSignal, fetchImpl: typeof fetch = fetch): Promise<void> {
+  if (!opaque(config.appSecret) || !/^v[1-9]\d\.0$/.test(config.version)) throw new MetaGraphError("configuration")
+  if (!opaque(token)) throw new MetaGraphError("input")
+  const url = new URL("https://graph.facebook.com/" + config.version + "/me/permissions")
+  url.searchParams.set("fields", "permission,status")
+  url.searchParams.set("limit", "100")
+  url.searchParams.set("appsecret_proof", createHmac("sha256", config.appSecret).update(token).digest("hex"))
+  try {
+    signal.throwIfAborted()
+    const response = await fetchImpl(url, { method: "GET", cache: "no-store", redirect: "manual", credentials: "omit",
+      headers: { Accept: "application/json", Authorization: "Bearer " + token }, signal })
+    const body = await payload(response)
+    if (response.status === 401 || response.status === 403) throw new MetaGraphError("permissions")
+    if (response.status !== 200 || "error" in body || !Array.isArray(body.data) || body.data.length > 100 ||
+        (body.paging != null && record(body.paging).next != null)) throw new MetaGraphError("response")
+    const grants = body.data.map(record).filter(row => row.permission === "ads_read")
+    if (grants.length !== 1 || grants[0]?.status !== "granted") throw new MetaGraphError("permissions")
+  } catch (error) {
+    if (error instanceof MetaGraphError) throw error
+    throw new MetaGraphError("unavailable")
+  }
+}
+
+async function inventory(config: Pick<MetaConfig, "appSecret" | "version">, token: string,
+  signal: AbortSignal, fetchImpl: typeof fetch, businessId?: string): Promise<AdAccount[]> {
   if (!opaque(config.appSecret) || !/^v[1-9]\d\.0$/.test(config.version)) throw new MetaGraphError("configuration")
   if (!opaque(token)) throw new MetaGraphError("input")
   const proof = createHmac("sha256", config.appSecret).update(token).digest("hex")
-  let withBusiness = true
+  let withBusiness = !businessId
+  const edge = businessId ? businessId + "/owned_ad_accounts" : "me/adaccounts"
   async function read(after?: string): Promise<Record<string, unknown>> {
-    const url = new URL("https://graph.facebook.com/" + config.version + "/me/adaccounts")
+    const url = new URL("https://graph.facebook.com/" + config.version + "/" + edge)
     url.searchParams.set("fields", withBusiness ? fields + ",business{id,name}" : fields)
     url.searchParams.set("limit", String(pageSize))
     url.searchParams.set("appsecret_proof", proof)
@@ -100,7 +147,9 @@ export async function listAdAccounts(config: Pick<MetaConfig, "appSecret" | "ver
         }
         throw new MetaGraphError("permissions")
       }
-      throw new MetaGraphError("denied")
+      if (businessId && !after && [100, 12, 803].some(code => code === error.code))
+        throw new PortfolioLookupUnavailable()
+      throw new MetaGraphError("unavailable")
     } catch (error) {
       if (error instanceof MetaGraphError) throw error
       throw new MetaGraphError("unavailable")
@@ -116,7 +165,8 @@ export async function listAdAccounts(config: Pick<MetaConfig, "appSecret" | "ver
     for (const item of result.data) {
       const row = account(item)
       if (accounts.has(row.id)) throw new MetaGraphError("response")
-      accounts.set(row.id, row)
+      if (businessId && row.businessId && row.businessId !== businessId) throw new MetaGraphError("mismatch")
+      accounts.set(row.id, businessId ? { ...row, businessId } : row)
     }
     // Graph's next URL can contain credentials. Only use the opaque cursor.
     const paging = result.paging == null ? null : record(result.paging)

@@ -4,8 +4,9 @@ import {createConnectionContextCipher} from "../zernio/connection-context"
 
 export const adCookie="__Host-unda-ads-check"
 type Sample={name:string;last:string;currency:string;timezone:string;active:boolean}
-export type AdCheck={kind:"cancelled"|"failed"|"permissions"|"empty"|"unknown"|"different"}
-  |{kind:"matched";count:number;sample:Sample[]}
+export type AdCheck={kind:"cancelled"|"failed"|"permissions"|"empty"|"unknown"|"different"|
+  "portfolioEmpty"|"portfolioAccess"|"portfolioUnavailable"}
+  |{kind:"matched";count:number;sample:Sample[];partial?:true}
 
 // The credential and identities of unrelated accounts never leave the request.
 // A short-lived, encrypted result lets us redirect away from the callback URL.

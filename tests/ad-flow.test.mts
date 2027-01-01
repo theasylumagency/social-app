@@ -70,6 +70,9 @@ function fixture(...results: unknown[]) {
 }
 const receipt = (cookie: string) => cookie.split(";")[0]!.slice(adCookie.length + 1)
 const token = { access_token: "test-token" }
+const owned = "GET /v27.0/" + business + "/owned_ad_accounts"
+const grants = { data: [{ permission: "ads_read", status: "granted" }] }
+const unsupported = () => Response.json({ error: { code: 100, error_subcode: 33 } }, { status: 400 })
 
 test("only connected Pages in either of the two pilot portfolios get an ad grant", () => {
   for (const businessId of [business, other]) {
@@ -141,28 +144,60 @@ test("cancellation and invalid responses consume state without contacting Graph"
   }
 })
 
-test("the receipt counts only owned accounts and shows three masked previews at most", async () => {
+test("a complete owned inventory needs no profile lookup and never trusts a conflicting owner", async () => {
+  const { finish, calls } = fixture(token, { data: [{ ...first, business: undefined }] })
+  assert.deepEqual(await finish(), {kind:"matched",count:1,sample:[
+    {name:first.name,last:"0993",active:true,currency:"GEL",timezone:"Asia/Tbilisi"},
+  ]})
+  assert.deepEqual(calls, ["start","consume","POST /v27.0/oauth/access_token",owned])
+  assert.deepEqual(await fixture(token,{data:[first,unrelated]}).finish(),{kind:"failed"})
+})
+
+test("an empty portfolio requires a complete read and a confirmed ads grant",async()=>{
+  const {finish,calls}=fixture(token,{data:[]},grants)
+  assert.deepEqual(await finish(),{kind:"portfolioEmpty"})
+  assert.deepEqual(calls,["start","consume","POST /v27.0/oauth/access_token",owned,"GET /v27.0/me/permissions"])
+  for(const permissions of [{data:[]},{data:[{permission:"ads_read",status:"declined"}]},
+    {data:[{permission:"business_management",status:"granted"}]}]){
+    assert.deepEqual(await fixture(token,{data:[]},permissions).finish(),{kind:"portfolioAccess"})
+  }
+  for(const response of [{},{...grants,paging:{next:"https://foreign.invalid"}},new Error("test-token")]){
+    assert.deepEqual(await fixture(token,{data:[]},response).finish(),{kind:"failed"})
+  }
+})
+
+test("a permission error or partial read is never treated as an empty portfolio, no profile retry",async()=>{
+  for(const code of [10,200]){
+    const {finish,calls}=fixture(token,Response.json({error:{code}},{status:400}))
+    assert.deepEqual(await finish(),{kind:"portfolioAccess"})
+    assert.equal(calls.length,4)
+  }
+  const {finish,calls}=fixture(token,{data:[],paging:{next:"https://foreign.invalid",cursors:{after:"cursor"}}},unsupported())
+  assert.deepEqual(await finish(),{kind:"failed"})
+  assert.deepEqual(calls.slice(-2),[owned,owned])
+})
+
+test("if the portfolio edge is unavailable only verified profile matches are shown as partial", async () => {
   const long = "🍀".repeat(80)
-  const { finish, calls } = fixture(token, { data: [unrelated, unknown, first,
+  const { finish, calls } = fixture(token, unsupported(), { data: [unrelated, unknown, first,
     { ...first, id: "act_100002", name: long, account_status: 2 },
     { ...first, id: "act_100003" }, { ...first, id: "act_100004" }] })
   const sample = { name: first.name, last: "0993", active: true, currency: "GEL", timezone: "Asia/Tbilisi" }
-  assert.deepEqual(await finish(), { kind: "matched", count: 4, sample: [
+  assert.deepEqual(await finish(), { kind: "matched", partial:true, count: 4, sample: [
     sample, { ...sample, name: "🍀".repeat(60), last: "0002", active: false }, { ...sample, last: "0003" },
   ] })
-  assert.deepEqual(calls, ["start", "consume", "POST /v27.0/oauth/access_token", "GET /v27.0/me/adaccounts"])
+  assert.deepEqual(calls, ["start", "consume", "POST /v27.0/oauth/access_token", owned, "GET /v27.0/me/adaccounts"])
 })
 
 test("empty, unrelated and unverified inventories disclose no other account details", async () => {
-  for (const [data, kind] of [[[], "empty"], [[unrelated], "different"], [[unknown], "unknown"],
-    [[unrelated, unknown], "unknown"]] as const) {
-    assert.deepEqual(await fixture(token, { data }).finish(), { kind })
+  for (const data of [[], [unrelated], [unknown], [unrelated, unknown]]) {
+    assert.deepEqual(await fixture(token, unsupported(), { data }).finish(), {kind:"portfolioUnavailable"})
   }
 })
 
 test("permissions, exchange, transport and malformed responses are never reported as empty", async () => {
   const denied = () => Response.json({ error: { code: 10, message: "ads_read test-secret" } }, { status: 403 })
-  for (const [results, kind] of [[[denied()], "permissions"], [[token, denied()], "permissions"],
+  for (const [results, kind] of [[[denied()], "permissions"], [[token, denied()], "portfolioAccess"],
     [[{}], "failed"], [[new Error("test-secret")], "failed"], [[token, { data: [null] }], "failed"],
     [[token, new Response(null, { status: 503 })], "failed"]] as const) {
     assert.deepEqual(await fixture(...results).finish(), { kind })
@@ -187,7 +222,7 @@ test("the cabinet distinguishes missing access, another business, cancellation a
   const {createElement}=await import("react")
   const {renderToStaticMarkup}=await import("react-dom/server")
   const {AdAccountCheck}=await import("../src/app/workspace/connections-client")
-  function render(kind:"empty"|"permissions"|"different"|"cancelled"|"unknown"|null){
+  function render(kind:"empty"|"permissions"|"different"|"cancelled"|"unknown"|"portfolioEmpty"|"portfolioAccess"|"portfolioUnavailable"|null){
     return renderToStaticMarkup(createElement(AdAccountCheck,{panel:{...grant,check:kind?{kind}:null},
       page:"A & B",disabled:false,busy:false,start(){throw Error("unexpected automatic check")}}))
   }
@@ -199,7 +234,10 @@ test("the cabinet distinguishes missing access, another business, cancellation a
   assert.match(render("cancelled"),/ისევ დაკავშირებულია/)
   assert.match(render("different"),/სხვა ბიზნესს/)
   assert.match(render("unknown"),/მფლობელი არ გვაჩვენა/)
-  for(const kind of ["permissions","different","unknown","cancelled"] as const){
+  assert.match(render("portfolioEmpty"),/ხელმისაწვდომი სარეკლამო ანგარიში ვერ ვიპოვეთ/)
+  assert.match(render("portfolioAccess"),/ნახვის უფლება არ მოგვცა/)
+  assert.match(render("portfolioUnavailable"),/სია ვერ მოგვაწოდა/)
+  for(const kind of ["permissions","different","unknown","cancelled","portfolioAccess","portfolioUnavailable"] as const){
     assert.doesNotMatch(render(kind),/ახალი ანგარიშის შექმნაც|ads_management|access_token/)
   }
 })

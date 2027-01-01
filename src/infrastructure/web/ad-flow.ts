@@ -1,5 +1,5 @@
 import {adConfigId,adGrant} from "../meta/ad-config"
-import {listAdAccounts} from "../meta/ad-accounts"
+import {listAdAccounts,listOwnedAdAccounts,PortfolioLookupUnavailable,verifyAdsRead} from "../meta/ad-accounts"
 import {createMetaClient,MetaGraphError} from "../meta/graph"
 import {callbackPath,metaOrigin,trialPath,type Pilot} from "../meta/pilot"
 import {matchesStudioProof} from "../meta/studio-meta"
@@ -55,8 +55,22 @@ export async function adFlow(request:Request,pilot:Pilot,sessionId:string,
   if(q.getAll("code").length!==1||!q.get("code"))return done({kind:"failed"})
   try{
     const token=await client.exchange(q.get("code")!)
-    const accounts=await listAdAccounts(graph,token,AbortSignal.timeout(15000),fetchImpl)
-    return done(summarizeAds(accounts,business))
+    const signal=AbortSignal.timeout(15000)
+    try{
+      const accounts=await listOwnedAdAccounts(graph,token,business,signal,fetchImpl)
+      if(accounts.length)return done(summarizeAds(accounts,business))
+      await verifyAdsRead(graph,token,signal,fetchImpl)
+      return done({kind:"portfolioEmpty"})
+    }catch(error){
+      if(error instanceof PortfolioLookupUnavailable){
+        // Keep the original discovery path for positive matches only. A profile
+        // inventory cannot establish that the portfolio is empty.
+        const result=summarizeAds(await listAdAccounts(graph,token,signal,fetchImpl),business)
+        return done(result.kind==="matched"?{...result,partial:true}:{kind:"portfolioUnavailable"})
+      }
+      if(error instanceof MetaGraphError&&error.code==="permissions")return done({kind:"portfolioAccess"})
+      throw error
+    }
   }catch(error){
     return done({kind:error instanceof MetaGraphError&&["denied","permissions"].includes(error.code)?"permissions":"failed"})
   }

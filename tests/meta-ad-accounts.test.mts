@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { createHmac } from "node:crypto"
 import test from "node:test"
-import { listAdAccounts } from "../src/infrastructure/meta/ad-accounts"
+import { listAdAccounts, listOwnedAdAccounts } from "../src/infrastructure/meta/ad-accounts"
 import { MetaGraphError } from "../src/infrastructure/meta/graph"
 
 const config = { appSecret: "private-fixture-secret", version: "v27.0" }
@@ -27,7 +27,8 @@ function fixture(...results: unknown[]) {
     return result instanceof Response ? result : Response.json(result ?? {})
   }
   const list = () => listAdAccounts(config, token, AbortSignal.timeout(10_000), transport)
-  return { requests, list, transport }
+  const owned = (businessId: string) => listOwnedAdAccounts(config, token, businessId, AbortSignal.timeout(10_000), transport)
+  return { requests, list, owned, transport }
 }
 
 test("ads reads only me/adaccounts, uses bearer and proof, preserves exact IDs and ignores Graph next URLs", async () => {
@@ -120,4 +121,77 @@ test("an invalid version, missing credentials or cancellation do not send a requ
   await assert.rejects(listAdAccounts(config, token + "\n", signal, transport), expected("input"))
   await assert.rejects(listAdAccounts(config, token, AbortSignal.abort(new Error(token)), transport), expected("unavailable"))
   assert.equal(requests.length, 0)
+})
+
+test("owned accounts stay on the selected portfolio across cursors, without fetching personal accounts", async () => {
+  const portfolio = "9007199254740995"
+  const { requests, owned } = fixture({ data: [{ ...first, business: undefined }], paging: cursor("a+b/c==") }, { data: [second] })
+  assert.deepEqual(await owned(portfolio), [
+    { id: "9007199254740993", name: first.name, currency: "GEL", timezone: "Asia/Tbilisi",
+      status: 1, businessId: portfolio, businessName: null },
+    { id: "8", name: second.name, currency: "GEL", timezone: "Asia/Tbilisi",
+      status: 2, businessId: portfolio, businessName: null },
+  ])
+  assert.equal(requests.length, 2)
+  for (const [i, req] of requests.entries()) {
+    const url = new URL(req.url)
+    assert.equal(url.origin + url.pathname, "https://graph.facebook.com/v27.0/" + portfolio + "/owned_ad_accounts")
+    assert.equal(req.method, "GET")
+    assert.equal(req.redirect, "manual")
+    assert.equal(req.cache, "no-store")
+    assert.equal(req.credentials, "omit")
+    assert.equal(req.headers.get("accept"), "application/json")
+    assert.equal(req.headers.get("authorization"), "Bearer " + token)
+    assert.deepEqual(Object.fromEntries(url.searchParams), {
+      fields: "id,name,currency,timezone_name,account_status", limit: "100",
+      appsecret_proof: createHmac("sha256", config.appSecret).update(token).digest("hex"),
+      ...(i ? { after: "a+b/c==" } : {}),
+    })
+    assert.doesNotMatch(req.url, /private-fixture|access_token|redacted/)
+  }
+})
+
+test("invalid portfolio IDs never reach Graph and contradicting owners reject the entire list", async () => {
+  const invalid = fixture()
+  for (const id of ["", "0", "09", "-4", "1.0", " 92", "92\n", "9".repeat(33), "me", "act_92", "22/../me", "92?fields=id"]) {
+    await assert.rejects(invalid.owned(id), expected("input"))
+  }
+  assert.equal(invalid.requests.length, 0)
+  const conflicting = fixture({ data: [second], paging: cursor("ok") }, { data: [first] })
+  await assert.rejects(conflicting.owned("91"), expected("mismatch"))
+  assert.equal(conflicting.requests.length, 2)
+  const same = fixture({ data: [first] })
+  assert.equal((await same.owned("92"))[0]?.businessId, "92")
+})
+
+test("an empty portfolio, missing permissions, expired token and failed reads remain distinct without fallback", async () => {
+  const empty = fixture({ data: [] }, { data: [first] })
+  assert.deepEqual(await empty.owned("92"), [])
+  assert.equal(empty.requests.length, 1)
+  for (const [result, code] of [
+    [error(10, "Read business denied " + token), "permissions"],
+    [error(200, "Missing business_management permission " + token), "permissions"],
+    [error(190, "Expired " + token), "denied"],
+    [new Error(token), "unavailable"],
+    [new Response(token, { status: 500 }), "unavailable"],
+    [Response.redirect("https://foreign.invalid/" + token), "unavailable"],
+    [new Response(token), "response"],
+    [{ data: [{ ...second, currency: "invalid" }] }, "response"],
+  ] as const) {
+    const f = fixture(result, { data: [first] })
+    await assert.rejects(f.owned("92"), expected(code))
+    assert.equal(f.requests.length, 1)
+    assert.equal(new URL(f.requests[0]!.url).pathname, "/v27.0/92/owned_ad_accounts")
+  }
+})
+
+test("owned account lists reject missing or repeated cursors, duplicate accounts and excessive pagination", async () => {
+  for (const responses of [
+    [{ data: [], paging: { next: "https://foreign.invalid" } }],
+    [{ data: [first], paging: cursor("x") }, { data: [second], paging: cursor("x") }],
+    [{ data: [first], paging: cursor("x") }, { data: [first] }],
+  ]) await assert.rejects(fixture(...responses).owned("92"), expected("response"))
+  const many = fixture(...Array.from({ length: 10 }, (_, i) => ({ data: [], paging: cursor("c" + i) })))
+  await assert.rejects(many.owned("92"), expected("limit"))
+  assert.equal(many.requests.length, 10)
 })
