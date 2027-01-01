@@ -81,6 +81,10 @@ class RetentionTest(unittest.TestCase):
         backup = self.backup(version)
         release.mkdir(mode=0o700)
         backup.mkdir(mode=0o700)
+        # mkdir(parents=True) would create intermediate directories with
+        # the login user's umask. Match the private release fixture instead.
+        for artifact in GENERATED:
+            (release / artifact).mkdir(mode=0o700)
         build = f"build-id-{version}"
         package = '{"name":"fixture","version":"1.0.0"}'
         for name in ("package.json", "package-lock.json", "node_modules/next/package.json"):
@@ -128,6 +132,12 @@ class RetentionTest(unittest.TestCase):
 
     def test_busy_release_is_skipped(self):
         self.busy.add(key(42))
+        before = snapshot(self.base)
+        self.cycle(True)
+        self.assert_pruned_only(before, {40, 41, 43})
+
+    def test_group_writable_artifact_protects_the_whole_release(self):
+        (self.release(42) / "node_modules").chmod(0o770)
         before = snapshot(self.base)
         self.cycle(True)
         self.assert_pruned_only(before, {40, 41, 43})
