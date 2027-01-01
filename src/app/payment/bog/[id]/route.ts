@@ -1,6 +1,7 @@
 import { currentSession } from "../../../_server/auth"
 import { getDatabasePool } from "../../../_server/database"
 import { entry, go, validId } from "../../../offer/[code]/paths"
+import { creditReturn } from "../../../../lib/billing/live-credits"
 import { getPayment } from "../../../../lib/billing/offers"
 import { studioReturnCookie } from "../../../../lib/billing/studio-receipt"
 
@@ -21,6 +22,8 @@ export async function GET(_request: Request, { params }: Context) {
   if (!session?.user.emailVerified) return go(entry("/payment/bog/" + id))
   try {
     const pool = getDatabasePool()
+    const credit = await creditReturn(pool,session.user.id,id)
+    if (credit) return go(credit)
     const offer = await getPayment(pool, id, session.user.id)
     if (offer?.catalog) {
       const receipt = await studioReturnCookie(pool, session.user.id, id, offer)

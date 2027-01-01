@@ -1,3 +1,4 @@
+import { checkoutDestination } from "../../../lib/billing/payments"
 import { authOrigin } from "../../../lib/auth/environment"
 
 export function validId(value: string) {
@@ -30,12 +31,7 @@ export function checkoutResponse(destination: string, plan = false) {
   const local = /^\/(?:offer|payment\/bog)\/([^/]+)$/.exec(destination)
   if (local && validId(local[1]!)) return go(destination)
 
-  const url = new URL(destination)
-  if (!destination.startsWith("https://payment.bog.ge/") || url.origin !== "https://payment.bog.ge" ||
-      url.username || url.password || url.hash || url.searchParams.getAll("order_id").length !== 1 ||
-      !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(url.searchParams.get("order_id")!)) {
-    throw new Error("Unexpected checkout destination")
-  }
+  const url = checkoutDestination(destination)
   const href = url.href.replaceAll("&", "&amp;").replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
   return new Response(`<!doctype html>

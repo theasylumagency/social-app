@@ -18,6 +18,15 @@ tcBuHV4f7qsynQT+f2UYbESX/TLHwT5qFWZDHZ0YUOUIvb8n7JujVSGZO9/+ll/g
 PwIDAQAB
 -----END PUBLIC KEY-----`)
 
+// Stored URLs and fresh responses pass the same allowlist, even after
+// another provider is chosen for new payments.
+export function acceptsDestination(destination) {
+  if (typeof destination !== 'string' || !destination.startsWith('https://payment.bog.ge/') || !URL.canParse(destination)) return false
+  const url = new URL(destination)
+  return url.origin === 'https://payment.bog.ge' && !url.username && !url.password && !url.hash &&
+    url.searchParams.getAll('order_id').length === 1 && isUuid(url.searchParams.get('order_id'))
+}
+
 export function configured() {
   return Boolean(process.env.BOG_CLIENT_ID?.trim() && process.env.BOG_CLIENT_SECRET?.trim())
 }
@@ -104,12 +113,9 @@ export async function checkout({ id, amount, description }) {
   })
   const orderId = data?.id
   const href = data?._links?.redirect?.href
-  if (!isUuid(orderId) || typeof href !== 'string' || !URL.canParse(href)) throw Error('BOG invalid checkout')
+  if (!isUuid(orderId) || !acceptsDestination(href)) throw Error('BOG invalid checkout')
   const url = new URL(href)
-  if (url.origin !== 'https://payment.bog.ge' || url.username || url.password ||
-      url.searchParams.getAll('order_id').length !== 1 || url.searchParams.get('order_id') !== orderId) {
-    throw Error('BOG invalid checkout')
-  }
+  if (url.searchParams.get('order_id') !== orderId) throw Error('BOG invalid checkout')
   return { orderId, url: url.href }
 }
 

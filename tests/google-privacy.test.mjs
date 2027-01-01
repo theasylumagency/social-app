@@ -14,7 +14,7 @@ test("Google notice explains access, tag check, temporary data, reports and remo
   assert.match(providers,/Google-ს გადავცემთ ვიდეოს დავალებასა და იმავე ბრენდის თქვენ მიერ შერჩეულ 1–3 გამოსახულებას/)
   assert.match(providers,/სცენართან შედარებას ცალკე მოითხოვთ/)
   assert.equal(pages.privacy.sections.length,11)
-  assert.equal(pages.privacy.updated,"განახლებულია 2026 წლის 28 დეკემბერს.")
+  assert.equal(pages.privacy.updated,"განახლებულია 2027 წლის 1 იანვარს.")
 })
 test("reject missing, duplicate or different sections and refuse a second application",()=>{
   const prefix = '<a href="#part-9">GA4</a>'

@@ -109,6 +109,31 @@ test("only recognized event names and approved plan data reach vendors", async t
   assert.doesNotMatch(outbound(w), /unknown_event|private|confidential/)
 })
 
+test("public plan links measure one selection for cabinet and legacy URLs, never billing details", async t => {
+  const w=await page(t,{url:"https://unda.pro/social/",choice:"10"})
+  triggerTags(w)
+  const a=w.document.createElement("a")
+  w.document.body.append(a)
+  a.addEventListener("click",e=>e.preventDefault())
+  for(const url of [
+    "https://app.unda.pro/cabinet?tab=subscription&plan=studio&period=year&extra=4&amount=123456",
+    "https://app.unda.pro/sandbox/start?plan=solo&period=month",
+    "https://app.unda.pro/login?next="+encodeURIComponent("/cabinet?tab=subscription&plan=solo&period=year&extra=1"),
+    "https://app.unda.pro/login?next="+encodeURIComponent("https://other.example/cabinet?tab=subscription&plan=agency"),
+    "https://app.unda.pro/cabinet?tab=subscription",
+    "https://app.unda.pro/cabinet?tab=brand&plan=agency",
+    "https://other.example/cabinet?tab=subscription&plan=agency"
+  ]){
+    a.href=url
+    a.click()
+  }
+  const selected=JSON.stringify(events(w,"select_plan"))
+  assert.equal(events(w,"select_plan").length,3)
+  assert.match(selected,/studio/)
+  assert.match(selected,/solo/)
+  assert.doesNotMatch(selected,/agency|period|extra|123456|amount|sandbox|cabinet/)
+})
+
 test("password reset pages cannot initialize tags or forward the token", async t => {
   const w = await page(t, { url: "https://app.unda.pro/reset-password?token=secret", choice: "11" })
   triggerTags(w)

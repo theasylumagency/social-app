@@ -5,19 +5,21 @@ export type Options = { enabled:boolean; threshold:number; quantity:number; limi
 const endpoint="/sandbox/manage?section=credits"
 const gel=(amount:number)=>(amount/100).toFixed(2)+" ₾"
 const integer=(s:string,minimum:number,max:number)=>/^\d{1,6}$/.test(s)&&+s>=minimum&&+s<=max
-export function BuyCredits({requestId,unit,max,canSave,local=false}:{local?:boolean;requestId:string;unit:number;max:number;canSave:boolean}){
+export function BuyCredits({requestId,unit,max,canSave,local=false,liveActor=""}:{liveActor?:string;local?:boolean;requestId:string;unit:number;max:number;canSave:boolean}){
   const [quantity,set]=useState("20")
   const valid=integer(quantity,1,max)
   return <form method="post" action={endpoint} className="vc-stack">
+    {liveActor&&<><input type="hidden" name="mode" value="live"/><input type="hidden" name="actor" value={liveActor}/></>}
     <input type="hidden" name="action" value="buy"/><input type="hidden" name="requestId" value={requestId}/>
     <input type="hidden" name="amount" value={valid?unit*Number(quantity):0}/>
     <div className="vc-cols">
       <label>კრედიტების რაოდენობა<input name="quantity" type="number" min="1" max={max} step="1" required inputMode="numeric" value={quantity} onChange={e=>set(e.target.value)}/></label>
-      <div aria-live="polite"><span className="cab-tag">ჯამი · სატესტო</span><h3>{valid?gel(unit*Number(quantity)):"მიუთითე დადებითი მთელი რიცხვი"}</h3></div>
+      <div aria-live="polite"><span className="cab-tag">{liveActor?"გადასახდელი":"ჯამი · სატესტო"}</span><h3>{valid?gel(unit*Number(quantity)):"მიუთითე დადებითი მთელი რიცხვი"}</h3></div>
     </div>
-    {canSave&&<label className="vc-check"><input type="checkbox" name="save" value="yes"/>შევინახოთ სატესტო ბარათი კრედიტების ავტომატური შევსებისთვის. ფუნქციას ცალკე ჩართავ.</label>}
-    {!local&&<p className="cab-help">გამოიყენე მხოლოდ სატესტო ბარათი. რეალური თანხა არ ჩამოგეჭრება. ცალკე შეძენილ კრედიტებზე 30-დღიანი გარანტია არ ვრცელდება.</p>}
-    <div><button className="cab-button" disabled={!valid}>{local?"სატესტო კრედიტების დამატება":"სატესტო გადახდაზე გადასვლა →"}</button></div>
+    {!liveActor&&canSave&&<label className="vc-check"><input type="checkbox" name="save" value="yes"/>შევინახოთ სატესტო ბარათი კრედიტების ავტომატური შევსებისთვის. ფუნქციას ცალკე ჩართავ.</label>}
+    {liveActor?<p className="cab-help">გადახდა ერთჯერადია. ბარათს არ ვინახავთ. შეძენილი კრედიტები მომდევნო თვეში გადადის. მათზე 30-დღიანი გარანტია არ ვრცელდება.</p>:
+    !local&&<p className="cab-help">გამოიყენე მხოლოდ სატესტო ბარათი. რეალური თანხა არ ჩამოგეჭრება. ცალკე შეძენილ კრედიტებზე 30-დღიანი გარანტია არ ვრცელდება.</p>}
+    <div><button className="cab-button" disabled={!valid}>{liveActor?"გადახდა →":local?"სატესტო კრედიტების დამატება":"სატესტო გადახდაზე გადასვლა →"}</button></div>
   </form>
 }
 

@@ -14,6 +14,7 @@ export type PlanOption = {
 }
 type Props = {
   actor: string
+  available?: boolean
   choices: PlanOption[]
   brand: string
   period: string
@@ -53,7 +54,7 @@ function Payment({children, label}: {children: ReactNode; label: string}) {
   </form>
 }
 
-function Picker({actor, choices, period, extra, plan, active, discount}: Props) {
+function Picker({actor, choices, period, extra, plan, active, discount, available:canPay=true}: Props) {
   const [pick, setPick] = useState({period, plan: plan || (extra ? "studio" : "solo"), extra})
   const options = choices.filter(c => c.period === pick.period)
   const available = options.length ? options : choices
@@ -123,7 +124,7 @@ function Picker({actor, choices, period, extra, plan, active, discount}: Props) 
           <div className="bp-row bp-total"><span>გადასახდელი</span><strong>{gel(q.amount)}</strong></div>
         </div>
         <small>თანხა ბარათიდან ერთჯერადად ჩამოგეჭრება. ავტომატური განახლება გამორთულია.</small>
-        <Payment label="გადახდა">
+        {canPay?<Payment label="გადახდა">
           <input type="hidden" name="kind" value="bank" />
           <input type="hidden" name="actor" value={actor} />
           <input type="hidden" name="plan" value={q.plan} />
@@ -131,7 +132,7 @@ function Picker({actor, choices, period, extra, plan, active, discount}: Props) 
           <input type="hidden" name="extra" value={q.extra} />
           <input type="hidden" name="amount" value={q.amount} />
           <input type="hidden" name="current" value={q.current} />
-        </Payment>
+        </Payment>:<p role="status">გადახდა დროებით მიუწვდომელია. სცადე მოგვიანებით.</p>}
       </section>
     </div>
     <details className="bp-help">

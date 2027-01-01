@@ -10,6 +10,8 @@ import "./original-videos.css"
 import { ReelDirector } from "./reel-director"
 import "./usage.css"
 import "./reel.css"
+import { PaymentHistory } from "./payment-history"
+import { isTest,liveGateway } from "../../lib/billing/payments"
 import { bankPlans, liveAccount } from "../../lib/billing/plan-checkout"
 import { BogPlans } from "./bog-plans"
 import "./bog-plans.css"
@@ -105,7 +107,9 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
   }
   const [{readAt,current:m,pending,last},all,jar]=await Promise.all([store.account(user.id),profiles(pool,user.id),cookies()])
   const offer=tab==="subscription"||tab==="overview"?await myOffer(pool,user.id):null
-  const live=await liveAccount(pool,user.id)
+  const cardlessPilot=m?.merchant_id==="pilot"
+  const live=cardlessPilot?null:await liveAccount(pool,user.id)
+  const testing=isTest()
   const personalOffer=live&&offer?.catalog?null:offer
   const study=(!m||tab==="brand"||tab==="overview")?await getFreeStudy(pool,user.id):null
   const freeSection=!m&&(tab==="brand"||tab==="strategy"||tab==="week")?tab:null
@@ -140,7 +144,7 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
   const heading=<div><span className="cab-tag">UNDA Social{headingName?" · "+headingName:""}</span><h1>{choosingPage?"ანგარიშის არჩევა":tab==="week"&&sample?"პოსტი და იდეები":titles[tab]}</h1></div>
   const select=(!freeSection||!study)&&list.length>1&&<div className="cab-actions" aria-label="აქტიური ბრენდი">{list.map(b=>b.id===brand?.id?<b key={b.id}>{b.name}</b>:
     <Command key={b.id} id={b.id} action="select" label={b.name} next={tab}/>)}</div>
-  const subscribe=live?<section className="cab-panel"><h2>აირჩიე პაკეტი</h2>
+  const subscribe=!testing?<section className="cab-panel"><h2>აირჩიე პაკეტი</h2>
     <Link className="cab-button" href={manage+choice}>ტარიფების ნახვა →</Link></section>:<section className="cab-panel"><h2>{pending?"გადახდა არ დასრულებულა":pick?pick.name+" · "+pick.price+" ₾ "+(pick.period==="month"?"თვეში":"წელიწადში"):"აირჩიე ტარიფი"}</h2>
     <p>ფასიანი ტარიფით შეძლებ პოსტების მომზადებას, სოციალური ანგარიშების დაკავშირებას და შედეგების ნახვას.</p>
     <div className="cab-actions">{(pending||pick)&&<Link href={pending?"/sandbox?result=1":checkout(pick!)} prefetch={false} className="cab-button">{pending?"შეკვეთის ნახვა":"გადახდაზე გადასვლა"} →</Link>}
@@ -202,9 +206,11 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
     {tab==="usage"?<Usage userId={user.id} pool={pool} credit={typeof query.credit==="string"?query.credit:""}/>:
      tab==="subscription"?bank?<BogPlans key={bankPlan+":"+bankExtra+":"+query.period} actor={user.id}
        brand={brand?.name||study?.name||""} plan={bankPlan} period={bank.activePeriod??(query.period==="year"?"year":"month")}
-       extra={bankExtra} choices={bank.choices} discount={bank.discount} pending={bank.pending} active={bank.active}
+       available={!!liveGateway()} extra={bankExtra} choices={bank.choices} discount={bank.discount} pending={bank.pending} active={bank.active}
        issue={typeof query.issue==="string"?query.issue:""}/>:
-       personalOffer?null:live?<section className="cab-panel"><p role="status">გადახდის სტატუსს ვამოწმებთ. ახალი შეკვეთა არ შეიქმნება.</p>
+       personalOffer?null:!testing&&!cardlessPilot?<section className="cab-panel"><p role="status">{m&&!personal(m)?
+         "სატესტო პაკეტი მოქმედებს "+m.cycle_end.toLocaleDateString("ka-GE",{timeZone:"Asia/Tbilisi"})+"-მდე. თანხა არ ჩამოგეჭრება. ვადის გასვლის შემდეგ შეძლებ ფასიანი პაკეტის შეძენას.":
+         !live?"გადახდა დროებით მიუწვდომელია.":"გადახდის სტატუსს ვამოწმებთ. ახალი შეკვეთა არ შეიქმნება."}</p>
        <a href={manage}>სტატუსის შემოწმება</a></section>:<Subscription pilotActor={isPilotUser(user.email)?user.id:""} hasStudy={!!study} canStartStudy={eligible} readAt={readAt} current={m} last={last} pending={pending} first={await store.first(user.id)} count={list.length} query={query} pick={pick}/>:
      dashboard?<Overview gaHost={ga.link?.host??""} key={[brand?.id,tab,range.from,range.to].join("/")} brandId={brand?.id??""} brandName={brand?.name??""}
        accounts={[...activeNetworks]} last={lastDay} initial={range} details={tab==="results"}>
@@ -297,6 +303,7 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
         {personalOffer.amount>0&&personalOffer.startsAt&&<a href="/refunds">თანხის დაბრუნების წესები</a>}</div>
         {personalOffer.amount>0&&personalOffer.startsAt&&<p>დაბრუნების მოთხოვნა გამოგვიგზავნე შენი ანგარიშის ელფოსტიდან <a href="mailto:hello@unda.pro">hello@unda.pro</a>-ზე.</p>}
       </section>}
+    {tab==="subscription"&&<PaymentHistory owner={user.id} pool={pool}/>}
     {m&&brand&&["strategy","week"].includes(tab)&&<PrintReport/>}
   </Frame>
 }

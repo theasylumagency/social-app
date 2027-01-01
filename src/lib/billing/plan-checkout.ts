@@ -2,21 +2,12 @@ import {randomUUID} from "node:crypto"
 import type {Pool,PoolClient} from "pg"
 import {brandCount,serialized} from "./orders"
 import {payOffer} from "./offers"
-import * as bog from "./bog.mjs"
-import {bankSelection,planOptions,product,type PaidTerm,type PriceRule} from "./plan-prices"
+import {liveGateway,liveAccount,type PlanAccess as Access} from "./payments"
+export {liveAccount} from "./payments"
+import {bankSelection,planOptions,product,type PaidTerm} from "./plan-prices"
 
 type Db = Pool | PoolClient
-type Access = {workspace:string; email:string; divisor:PriceRule}
 type Pending = {id:string; code:string; plan:string; period:string; extra:number; amount:number}
-const ruleSQL=`SELECT w.id AS workspace,lower(u.email) AS email,a.divisor
-  FROM bog_plan_access a JOIN workspaces w ON w.id=a.workspace_id AND w.owner_user_id=a.owner_id
-  JOIN auth_user u ON u.id=w.owner_user_id WHERE a.enabled AND a.owner_id=$1 AND u."emailVerified"`
-
-export async function liveAccount(db:Db,user:string,lock=false): Promise<Access|null> {
-  const found=(await db.query<Access>(ruleSQL+(lock?" FOR SHARE OF a,u":""),[user])).rows[0]
-  return found && (found.divisor===1 || found.divisor===100) ? found : null
-}
-
 // Match the same projection as brand access. An existing invitation, pilot
 // or settlement in doubt may not be replaced with a new purchase.
 async function context(db:Db,access:Access){
@@ -34,10 +25,9 @@ async function context(db:Db,access:Access){
       AND o.claimed_email=$2`,[ws,access.email])).rows[0]??null
   const blocked=await db.query(`SELECT 1 FROM sandbox_checkouts WHERE workspace_id=$1 AND
     (state IN ('created','processing') OR (state='approved' AND demo_expired_at IS NULL
-      AND demo_refund_at IS NULL AND (demo_renew OR cycle_end>now())))
+      AND demo_refund_at IS NULL AND ((demo_renew AND merchant_id='pilot') OR cycle_end>now())))
     UNION ALL SELECT 1 FROM personal_offers WHERE workspace_id=$1 AND
-      (status IN ('review','refund_pending') OR (catalog_amount IS NULL AND (status='processing'
-       OR (status='active' AND ends_at>now()) OR (status IN ('claimed','approved') AND expires_at>now()))))`,[ws])
+      (status IN ('review','refund_pending','processing') OR (catalog_amount IS NULL AND ((status='active' AND ends_at>now()) OR (status IN ('claimed','approved') AND expires_at>now()))))`,[ws])
   return {pending,active:active[0]??null,blocked:!!blocked.rowCount || active.length>1 || !!active[0]?.blocked}
 }
 
@@ -55,7 +45,8 @@ export async function bankPlans(pool:Pool,access:Access,count:number,now:number)
 
 export async function beginBankPlan(pool:Pool,owner:string,data:FormData) {
   const access=await liveAccount(pool,owner)
-  if (!access || !bog.configured() || data.get("actor")!==owner) return null
+  const bank=liveGateway()
+  if (!access || data.get("actor")!==owner) return null
   const selected=bankSelection(data,owner)
   const resume=data.get("kind")==="resume" && Array.from(data.keys()).length===3 && typeof data.get("id")==="string"
   if(!selected&&!resume)return null
@@ -66,7 +57,7 @@ export async function beginBankPlan(pool:Pool,owner:string,data:FormData) {
     if (!locked || locked.workspace!==access.workspace) return null
     const {pending,active,blocked}=await context(db,locked)
     if (pending) return resume && pending.id===data.get("id") ? pending : null
-    if (blocked || !selected) return null
+    if (blocked || !selected || !bank) return null
     const choices=planOptions(locked.divisor,await brandCount(db,locked.workspace),active,Date.now())
     const q=choices.find(o=>!o.disabled && o.plan===selected.plan && o.period===selected.period &&
         o.extra===selected.extra && o.current===selected.current && o.amount===selected.amount)
@@ -83,7 +74,7 @@ export async function beginBankPlan(pool:Pool,owner:string,data:FormData) {
        [offer,code,owner,locked.workspace,locked.email,q.plan,q.amount,q.period==="year"?12:1,
         active?.end??null,q.full,q.extra,active?.id??null,
         (active?"პაკეტის გაფართოება":"პაკეტის შეძენა")+" · "+q.seats+" ადგილი · "+q.credits+" კრედიტი თვეში"])
-    await db.query("INSERT INTO offer_payments(id,offer_id) VALUES($1,$2)",[id,offer])
+    await db.query("INSERT INTO offer_payments(id,offer_id,provider) VALUES($1,$2,$3)",[id,offer,bank.provider])
     await db.query("INSERT INTO offer_events(offer_id,actor,event) VALUES($1,$2,'plan_reserved')",[offer,owner])
     return {code,id}
   })

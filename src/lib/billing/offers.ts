@@ -6,7 +6,7 @@ import { brandCount, capacity, serialized } from "./orders"
 import { isInternalAdminEmail } from "../auth/internal-admin"
 import { createEmailSender } from "../auth/email"
 import { renderEmail } from "../auth/email-layout"
-import * as bog from "./bog.mjs"
+import {gatewayFor,isLive,liveAccount,liveGateway} from "./payments"
 
 type Db = Pool | PoolClient
 type Status = "open"|"claimed"|"approved"|"processing"|"active"|"rejected"|"revoked"|"expired"|"refund_pending"|"refunded"|"review"|"ended"
@@ -20,7 +20,7 @@ export type AdminOffer = Omit<OfferView,"paymentId"|"ready"> & {
 }
 type Row = AdminOffer & {
   catalogAmount:number|null; parentId:string|null; workspace:string|null; owner:string|null; verified:boolean; claimedEmail:string|null
-  paymentId:string|null; orderId:string|null; url:string|null; checkedAt:Date|null; sentAt:Date|null
+  provider:string|null; paymentId:string|null; orderId:string|null; url:string|null; checkedAt:Date|null; sentAt:Date|null
 }
 type Action = "approve"|"reject"|"revoke"|"refund"|"refresh"|"retryRefund"
 type Input = Terms & {email?:string; note?:string; expiryDays:number}
@@ -35,7 +35,7 @@ const columns = `o.id,o.code,o.plan,o.catalog_amount IS NOT NULL AS catalog,o.ma
   u.name AS "customerName",${currentStatus} AS status`
 const from = `FROM personal_offers o LEFT JOIN workspaces w ON w.id=o.workspace_id LEFT JOIN auth_user u ON u.id=w.owner_user_id`
 const detail = `SELECT ${columns},o.catalog_amount AS "catalogAmount",o.parent_plan_id AS "parentId",o.workspace_id AS workspace,w.owner_user_id AS owner,
-  u."emailVerified" AND lower(u.email)=o.claimed_email AS verified,p.id AS "paymentId",p.order_id AS "orderId",
+  u."emailVerified" AND lower(u.email)=o.claimed_email AS verified,p.provider,p.id AS "paymentId",p.order_id AS "orderId",
   p.checkout_url AS url,p.checked_at AS "checkedAt",p.refund_sent_at AS "sentAt"
   ${from} LEFT JOIN LATERAL (SELECT * FROM offer_payments WHERE offer_id=o.id ORDER BY created_at DESC LIMIT 1) p ON true`
 async function read(db:Db, field:"id"|"code", value:string,lock=false) {
@@ -95,7 +95,7 @@ function view(r:Row):OfferView {
   return {id,code,plan,amount,unit,duration,expiresAt,status,startsAt,endsAt,
     ...(r.catalog?{catalog:true,extra:r.extra??0}:{}),
     paymentId:status==="processing"||status==="refund_pending"?paymentId:null,
-    ready:!amount||bog.configured()&&(status!=="processing"||expiresAt.getTime()>Date.now()&&(!r.orderId||!!r.url))}
+    ready:!amount||isLive()&&(status==="processing"&&r.provider?gatewayFor(r.provider).configured():!!liveGateway())&&(status!=="processing"||expiresAt.getTime()>Date.now()&&(!r.orderId||!!r.url))}
 }
 export async function getOffer(pool:Pool,code:string,userId?:string):Promise<OfferView|null>{
   const r=await read(pool,"code",code)
@@ -119,8 +119,9 @@ export async function claimOffer(pool:Pool,code:string,userId:string){
 }
 async function available(db:PoolClient,r:Row) {
   requireState(r.workspace&&r.verified)
-  const pilot=await db.query(`SELECT 1 FROM sandbox_checkouts WHERE workspace_id=$1 AND merchant_id='pilot'
-    AND state='approved' AND demo_refund_at IS NULL AND demo_expired_at IS NULL AND (cycle_end>now() OR demo_renew)`,[r.workspace])
+  const pilot=await db.query(`SELECT 1 FROM sandbox_checkouts WHERE workspace_id=$1 AND
+    (state IN ('created','processing') OR (state='approved' AND demo_refund_at IS NULL
+     AND demo_expired_at IS NULL AND (cycle_end>now() OR (merchant_id='pilot' AND demo_renew))))`,[r.workspace])
   requireState(!pilot.rowCount)
   const other=await db.query(`SELECT 1 FROM personal_offers WHERE workspace_id=$1 AND id<>$2 AND
     (status IN ('processing','review','refund_pending') OR (status='active' AND ends_at>now()))`,[r.workspace,r.id])
@@ -188,9 +189,9 @@ function bankOrder(r:Row){
 }
 async function sync(pool:Pool,r:Row) {
   const order=bankOrder(r)
-  const state=await bog.details(order)
+  const state=await gatewayFor(r.provider!).details(order)
   return locked(pool,r,async(db,row)=>{
-    if(row.paymentId!==order.id||row.orderId!==order.orderId||row.status==="refunded")return
+    if(row.provider!==r.provider||row.amount!==order.amount||row.paymentId!==order.id||row.orderId!==order.orderId||row.status==="refunded")return
     await db.query("UPDATE offer_payments SET checked_at=now() WHERE id=$1",[order.id])
     if(state==="pending")return
     if(state==="approved" && row.startsAt)return
@@ -217,7 +218,7 @@ export async function payOffer(pool:Pool,code:string,userId:string,reservation?:
     if(found.status!=="processing")return "/payment/bog/"+reservation
   }else requireState(!reservation)
   if(found.status==="active")return "/offer/"+code
-  requireState(bog.configured())
+  requireState(isLive())
   if(found.status==="processing" && found.orderId) {
     await sync(pool,found)
     const fresh=await read(pool,"code",code)
@@ -229,12 +230,13 @@ export async function payOffer(pool:Pool,code:string,userId:string,reservation?:
   const id=await locked(pool,found,async(db,row)=>{
     requireState(row.owner===userId && row.verified && row.amount>0 && row.expiresAt.getTime()>Date.now())
     if(row.status==="processing" && row.paymentId)return row.paymentId
-    requireState(!row.catalog && row.status==="approved")
+    const bank=liveGateway()
+    requireState(bank && !row.catalog && row.status==="approved")
     await available(db,row)
     const recent=await db.query(`SELECT 1 FROM offer_payments WHERE offer_id=$1 AND created_at>now()-interval '1 hour' LIMIT 8`,[row.id])
     requireState(recent.rowCount!==8)
     const id=randomUUID()
-    await db.query("INSERT INTO offer_payments(id,offer_id) VALUES($1,$2)",[id,row.id])
+    await db.query("INSERT INTO offer_payments(id,offer_id,provider) VALUES($1,$2,$3)",[id,row.id,bank.provider])
     await db.query("UPDATE personal_offers SET status='processing' WHERE id=$1",[row.id])
     await event(db,row.id,userId,"reserved")
     return id
@@ -243,12 +245,12 @@ export async function payOffer(pool:Pool,code:string,userId:string,reservation?:
     if(row.status!=="processing"||row.paymentId!==id||row.orderId)return "/payment/bog/"+id
     requireState(row.verified&&row.owner===userId&&row.expiresAt.getTime()>Date.now())
     if(row.catalog){
-      const scope=await db.query(`SELECT 1 FROM bog_plan_access
-        WHERE workspace_id=$1 AND owner_id=$2 AND enabled AND round($3::numeric/divisor)=$4 FOR SHARE`,
-        [row.workspace,userId,row.catalogAmount,row.amount])
-      requireState(scope.rowCount===1)
+      const scope=await liveAccount(db,userId,true)
+      requireState(scope && scope.workspace===row.workspace && row.catalogAmount &&
+        Math.round(row.catalogAmount/scope.divisor)===row.amount)
     }
-    const checkout=await bog.checkout({id,amount:row.amount,description:row.catalog?
+    requireState(row.provider)
+    const checkout=await gatewayFor(row.provider).checkout({id,amount:row.amount,description:row.catalog?
       "UNDA Social · "+name(row.plan)+" · "+capacity(row.plan,row.extra)+" ადგილი · "+(row.parentId?"დამატება":row.duration+" თვე"):
       "UNDA Social · "+name(row.plan)+" · "+row.duration+(row.unit==="months"?" თვე":" დღე")})
     await db.query("UPDATE offer_payments SET order_id=$2,checkout_url=$3 WHERE id=$1",[id,checkout.orderId,checkout.url])
@@ -275,7 +277,7 @@ export async function getPayment(pool:Pool,id:string,userId:string):Promise<Offe
 export async function receiveBogEvent(pool:Pool,ids:{orderId:string;externalId:string}){
   const {orderId,externalId}=ids
   const r=await payment(pool,externalId)
-  if(!r)return false
+  if(!r||r.provider!=="bog")return false
   // A delayed notification about a previous attempt cannot replace a newer one.
   if(r.paymentId!==externalId)return true
   if(!r.orderId)throw Error("Checkout not persisted yet")
@@ -287,7 +289,7 @@ export async function receiveBogEvent(pool:Pool,ids:{orderId:string;externalId:s
 async function sendRefund(pool:Pool,r:Row) {
   if(r.status!=="refund_pending")return
   if(!r.sentAt){
-    await bog.refund(bankOrder(r))
+    await gatewayFor(r.provider!).refund(bankOrder(r))
     await pool.query("UPDATE offer_payments SET refund_sent_at=now() WHERE id=$1",[r.paymentId])
   }
   await sync(pool,r)
@@ -327,7 +329,7 @@ export async function actOnOffer(pool:Pool,adminId:string,id:string,action:Actio
       await event(db,id,adminId,"approved")
       if(!row.amount)await activate(db,row)
     }else if(action==="refund"){
-      requireState(row.amount>0 && row.orderId && ["active","ended"].includes(row.status) && bog.configured())
+      requireState(row.amount>0 && row.orderId && ["active","ended"].includes(row.status) && row.provider && gatewayFor(row.provider).configured())
       if(row.catalog)requireState(!(await db.query(`SELECT 1 FROM personal_offers
         WHERE parent_plan_id=$1 AND status IN ('active','processing','review','refund_pending')`,[row.id])).rowCount)
       await db.query("UPDATE personal_offers SET status='refund_pending',refund_requested_at=now() WHERE id=$1",[id])

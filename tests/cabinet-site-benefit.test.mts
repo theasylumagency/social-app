@@ -65,7 +65,8 @@ test("checkout describes the selected offer without triggering site work or addi
       assert.match(info.textContent!,/ერთ საინფორმაციო ვებსაიტს/)
       assert.match(info.textContent!,/დომენის საფასურს ცალკე იხდი/)
       assert.match(info.textContent!,/საიტი შენ გეკუთვნის/)
-      assert.match(info.textContent!,/სატესტო გადახდა/)
+      assert.match(info.textContent!,/გამოქვეყნებამდე შენს თანხმობას დაველოდებით/)
+      assert.doesNotMatch(info.textContent!,/სატესტო გადახდა/)
     }else assert.doesNotMatch(info.textContent!,/უფასოდ/)
   }
 })

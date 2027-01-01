@@ -197,7 +197,10 @@
     if(!a || !started)return
     const u=new URL(a.href,location.origin)
     if(u.origin!=="https://app.unda.pro")return
-    if(u.pathname==="/sandbox/start")record("select_plan",u.searchParams.get("plan"))
+    const next=u.pathname==="/login" && u.searchParams.get("next")
+    const target=next && next.startsWith("/cabinet?") ? new URL(next,u.origin) : u
+    if(target.pathname==="/sandbox/start" || (target.pathname==="/cabinet" && target.searchParams.get("tab")==="subscription"))
+      record("select_plan",target.searchParams.get("plan"))
     if(u.pathname==="/research" && a.id==="choose-free")record("select_plan","free")
   },true)
   function revoke(next) {

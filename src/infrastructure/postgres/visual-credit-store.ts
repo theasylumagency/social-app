@@ -3,6 +3,7 @@ import type { Pool, PoolClient } from "pg"
 import { VisualError, type VisualPolicy } from "../../application/visuals/policy"
 import type { VisualBalance, VisualCreditReason } from "../../application/visuals/types"
 import { creditMonth, type VisualCreditPeriod } from "../../application/visuals/credit-period"
+import { isLive, isTest } from "../../lib/billing/payments"
 import type { WorkspaceAccess } from "./workspace-store"
 
 type Db = Pool | PoolClient
@@ -29,7 +30,7 @@ async function transaction<T>(pool: Pool, access: WorkspaceAccess, work: (c: Poo
 export async function visualCreditPeriod(db: Db, access: WorkspaceAccess): Promise<(VisualCreditPeriod & { sandboxOrder: boolean; continues: boolean }) | null> {
   const sandbox = process.env.BILLING_MODE === "flitt-sandbox"
   const { rows: [r] } = await db.query<{ plan: string; start: Date; finish: Date; today: Date; sandbox_order:boolean; old_start?:Date|null; manager_extra?:number }>(
-    sandbox ? `SELECT c.access_plan AS plan,c.cycle_start AS start,c.cycle_end AS finish,now() AS today,c.merchant_id<>'bog' AS sandbox_order,a.old_start,
+    sandbox ? `SELECT c.access_plan AS plan,c.cycle_start AS start,c.cycle_end AS finish,now() AS today,c.merchant_id NOT IN ('bog','grant') AS sandbox_order,a.old_start,
         coalesce(c.manager_extra,0)::int AS manager_extra
       FROM workspaces w JOIN billing_access c ON c.workspace_id=w.id
       LEFT JOIN sandbox_pilot_annual a ON c.merchant_id='pilot' AND a.checkout_id=c.id AND a.starts_at=c.cycle_start
@@ -113,7 +114,12 @@ export async function lockedVisualWallet(c: PoolClient, access: WorkspaceAccess)
       else rows.push({ fund:"allowance", allowance_start:period.start, remaining:delta, reserved:0, issued:delta })
     }
   }
-  const usable = rows.filter(b => !expired.includes(b) && (sandbox || b.fund !== "sandbox"))
+  // Historical pilot and Flitt balances stay in their original fund. A live
+  // term cannot spend a test grant, even during the mixed-mode rollout.
+  const showSandbox = sandbox && (period?.sandboxOrder ?? isTest())
+  const protectPurchases = showSandbox && isLive()
+  const usable = rows.filter(b => !expired.includes(b) && (showSandbox || b.fund !== "sandbox") &&
+    (!protectPurchases || b.fund !== "purchase"))
   const includedCredits = usable.filter(isPlan).reduce((n,b) => n + unused(b),0)
   const purchasedCredits = usable.filter(b => !isPlan(b)).reduce((n,b) => n + unused(b),0)
   const availableCredits = includedCredits + purchasedCredits
@@ -122,7 +128,7 @@ export async function lockedVisualWallet(c: PoolClient, access: WorkspaceAccess)
   const settled = usable.reduce((n,b) => n + b.remaining,0)
   const spendable = (["allowance", "demo", "sandbox", "purchase"] as const).flatMap(fund =>
     usable.filter(b => b.fund === fund && unused(b) > 0).map(b => ({ ...b, available: unused(b) })))
-  return { includedCredits, purchasedCredits, availableCredits, reservedCredits, remainingCredits, period,
+  return { showSandbox, includedCredits, purchasedCredits, availableCredits, reservedCredits, remainingCredits, period,
     next: spendable[0], settled, spendable }
 }
 
@@ -133,7 +139,7 @@ export async function getVisualCreditBalance(db: Db, access: WorkspaceAccess): P
 
 export async function readVisualWallet(pool: Pool, access: WorkspaceAccess) {
   return transaction(pool, access, async c => {
-    const {remainingCredits,reservedCredits,availableCredits,includedCredits,purchasedCredits,period} = await lockedVisualWallet(c,access)
+    const {showSandbox,remainingCredits,reservedCredits,availableCredits,includedCredits,purchasedCredits,period} = await lockedVisualWallet(c,access)
     // A video can span monthly and purchased credits. Show one transaction.
     const history = (await c.query<Item>(`SELECT coalesce(l.video_job_id,l.id) AS id,sum(l.delta)::int AS delta,
        l.created_at AS "createdAt",p.name AS brand,
@@ -143,10 +149,11 @@ export async function readVisualWallet(pool: Pool, access: WorkspaceAccess) {
        LEFT JOIN reel_jobs j ON j.id=l.video_job_id
        LEFT JOIN brand_profiles p ON p.brand_id=coalesce(g.brand_id,j.brand_id)
        WHERE l.workspace_id=$1 AND ($2::boolean OR l.fund<>'sandbox')
+       AND (NOT $3::boolean OR l.fund<>'purchase')
        AND (l.grant_key IS NULL OR l.grant_key NOT LIKE 'wallet:legacy-adjust:%')
        GROUP BY coalesce(l.video_job_id,l.id),l.created_at,p.name,l.reason
        ORDER BY l.created_at DESC,id DESC LIMIT 60`,
-       [access.workspaceId,process.env.BILLING_MODE === "flitt-sandbox"])).rows
+       [access.workspaceId,showSandbox,showSandbox&&isLive()])).rows
     return {remainingCredits,reservedCredits,availableCredits,includedCredits,purchasedCredits,period,history}
   })
 }
@@ -180,4 +187,18 @@ export async function grantVisualPurchase(c: PoolClient, access: WorkspaceAccess
 
 export async function addVisualCredits(pool: Pool, access: WorkspaceAccess, input: Grant & { reason: GrantReason }) {
   return transaction(pool,access,c => grant(c,access,input))
+}
+
+// Called only after a provider verifies a full refund. A partially spent or
+// reserved purchase is left for review instead of overdrawing the wallet.
+export async function reverseVisualPurchase(c: PoolClient, access: WorkspaceAccess, key: string, quantity: number) {
+  await lockVisualWorkspace(c, access)
+  if (!key.startsWith("live-credit:") || !Number.isSafeInteger(quantity) || quantity < 1) throw Error("Invalid credit reversal")
+  const source = await c.query(`SELECT 1 FROM visual_credit_ledger WHERE workspace_id=$1 AND grant_key=$2
+    AND reason='credit_purchase' AND delta=$3 AND fund='purchase'`, [access.workspaceId,key,quantity])
+  if (!source.rowCount) throw Error("Missing credit purchase")
+  const balance = (await buckets(c,access.workspaceId)).find(b => b.fund==="purchase")
+  if (!balance || unused(balance) < quantity) return false
+  await grant(c,access,{ delta:-quantity,grantKey:"refund:"+key,reason:"manual_adjustment",note:"კრედიტების საფასურის დაბრუნება" })
+  return true
 }

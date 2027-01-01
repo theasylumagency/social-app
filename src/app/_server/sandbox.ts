@@ -5,7 +5,10 @@ import { sandboxStore } from "../../lib/billing/orders"
 import { currentSession } from "./auth"
 import { authOrigin } from "../../lib/auth/environment"
 
-export const testingPayments = () => process.env.BILLING_MODE === "flitt-sandbox"
+// Legacy application generation flag. The server payment policy controls
+// actual mode and bank independently, including when this cabinet is live.
+export const cabinetEnabled = () => process.env.BILLING_MODE === "flitt-sandbox"
+export const testingPayments = cabinetEnabled
 export function orders() {
   if (!testingPayments()) notFound()
   return sandboxStore(getDatabasePool())

@@ -119,3 +119,8 @@
   .cab .bp-plans .bp-quantity .bp-option {min-height:44px;border-radius:8px}
   .cab .bp-plans .bp-invoice {gap:13px}
 }
+.cab .pay-history summary {font-weight:590;cursor:pointer}
+.cab .pay-record {display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 16px;border-top:1px solid var(--line);padding-block:13px}
+.cab .pay-record:first-of-type {margin-top:14px}
+.cab .pay-record small {display:block;margin-top:4px}
+.cab .pay-record div:last-child {margin-inline-start:auto;text-align:end}

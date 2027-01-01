@@ -1,7 +1,7 @@
 import Link from "next/link"
 import { planName } from "../../application/admin-console/model"
 import { authOrigin } from "../../lib/auth/environment"
-import { configured } from "../../lib/billing/bog.mjs"
+import { liveGateway } from "../../lib/billing/payments"
 import type { AdminOffer } from "../../lib/billing/offers"
 import { CopyOffer, OfferCreator } from "./offer-controls"
 import { offerPrice } from "./offer-input"
@@ -92,7 +92,7 @@ export function OffersView({ offers, email, show, issue, saved }: { offers: Admi
     <header className="adm-head"><h1>პერსონალური შეთავაზებები</h1>
       <p>შექმენი ბმული ერთი ადამიანისთვის. როცა ის შეთავაზების მიღებას მოითხოვს, აქ გადაამოწმებ მის ვინაობას.</p>
     </header>
-    {!configured() && <p className="adm-test">საქართველოს ბანკით გადახდა ჯერ გამორთულია. ბმულის შექმნა და უფასო წვდომის მინიჭება უკვე შეგიძლია.</p>}
+    {!liveGateway() && <p className="adm-test">საქართველოს ბანკით გადახდა ჯერ გამორთულია. ბმულის შექმნა და უფასო წვდომის მინიჭება უკვე შეგიძლია.</p>}
     {issue && <p className="cab-alert" role="alert">{issue === "form" ? "შეამოწმე შევსებული ველები და დადასტურების მონიშვნა." :
       "ცვლილება ვერ დავადასტურეთ. გადაამოწმე მიმდინარე მდგომარეობა, სანამ ხელახლა სცდი."}</p>}
     {saved && <p className="cab-notice" role="status">{saved === "create" ? "ბმული მზადაა. დააკოპირე და პირადად გაუგზავნე ადრესატს." :

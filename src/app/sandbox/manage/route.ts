@@ -1,11 +1,11 @@
 import { authenticateAccountRequest } from "../../_server/auth"
-import { orders,back,testingPayments } from "../../_server/sandbox"
+import { orders,back,cabinetEnabled } from "../../_server/sandbox"
 import { getDatabasePool } from "../../_server/database"
 import { startPilot, convertPilotAnnual, addPilotSlots, selection } from "../../../lib/billing/orders"
 import { POST as manageCredits } from "../credits/route"
 export async function POST(request:Request){
   if(new URL(request.url).searchParams.get("section")==="credits")return manageCredits(request)
-  if(!testingPayments())return new Response(null,{status:404})
+  if(!cabinetEnabled())return new Response(null,{status:404})
   const access=await authenticateAccountRequest(request)
   if(access.error)return access.error
   const data=await request.formData()

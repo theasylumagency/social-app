@@ -6,6 +6,9 @@ import {renderToStaticMarkup} from "react-dom/server"
 import {JSDOM} from "jsdom"
 
 test("cabinet entry continues the intended task and scopes work to the selected brand",async t=>{
+  const previous={...process.env}
+  process.env.UNDA_PAYMENT_MODE="test"
+  t.after(()=>{process.env=previous})
   const require=createRequire(import.meta.url)
   const css=require.extensions[".css"]
   require.extensions[".css"]=()=>{}
@@ -38,6 +41,7 @@ test("cabinet entry continues the intended task and scopes work to the selected 
   replace("../src/app/cabinet/research-studio",{ResearchStudio:()=>null})
   replace("../src/lib/brand/free-study",{canStartStudy:()=>true,getFreeStudy:()=>study})
   replace("../src/application/social-connections/view",{readConnectionAccounts:()=>[]})
+  replace("../src/app/cabinet/payment-history",{PaymentHistory:()=>null})
   replace("../src/app/cabinet/frame",{Frame:shell})
   replace("../src/app/cabinet/theme",{CabinetDock:()=>null})
   replace("../src/app/cabinet/overview",{Overview:shell})
@@ -65,6 +69,16 @@ test("cabinet entry continues the intended task and scopes work to the selected 
     pending=true
     assert.ok((await render()).querySelector('a[href="/sandbox?result=1"]'))
     pending=false
+  })
+  await t.test("live links go to cabinet and never display a sandbox form if checkout is unavailable",async()=>{
+    process.env.UNDA_PAYMENT_MODE="live"
+    try{
+      const home=await render({tab:"overview",plan:"studio",period:"year",extra:"2"})
+      assert.ok(home.querySelector('a[href="/cabinet?tab=subscription&plan=studio&period=year&extra=2"]'))
+      const page=await render({tab:"subscription",plan:"studio",period:"year",extra:"2"})
+      assert.equal(page.querySelector('a[href*="/sandbox"],form[action*="/sandbox"]'),null)
+      assert.match(page.textContent!,/დროებით მიუწვდომელია/)
+    }finally{process.env.UNDA_PAYMENT_MODE="test"}
   })
   await t.test("free sections render the saved work without a subscription gate",async()=>{
     study=ready

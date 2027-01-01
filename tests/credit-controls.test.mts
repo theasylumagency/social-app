@@ -128,3 +128,17 @@ test("editing quantities and thresholds recalculates quotes, validates forms and
     await act(async () => root.unmount())
   }
 })
+
+test("live credit forms disclose one payment, bind the actor and never request a card token", () => {
+  const form = JSDOM.fragment(renderToStaticMarkup(createElement(BuyCredits, {
+    ...common, requestId, liveActor: "buyer",
+  }))).querySelector("form")!
+  assert.equal(form.method, "post")
+  assert.equal(form.querySelector<HTMLInputElement>('[name="mode"]')!.value, "live")
+  assert.equal(form.querySelector<HTMLInputElement>('[name="actor"]')!.value, "buyer")
+  assert.equal(form.querySelector<HTMLInputElement>('[name="amount"]')!.value, "400")
+  assert.equal(form.querySelector('[name="save"],[name="renew"],[name="enabled"]'), null)
+  assert.match(form.textContent, /4\.00 ₾/)
+  assert.match(form.textContent, /ერთჯერადია/)
+  assert.doesNotMatch(form.textContent, /სატესტო|Flitt/)
+})

@@ -17,10 +17,10 @@ function buy(extra=1,amount=899,current="",actor="mgr"){
   return data
 }
 
-test("one live account, exact amount, one settlement, full seats and credits, term-preserving upgrade",
+test("one discounted account, exact amount, one settlement, full seats and credits, term-preserving upgrade",
   {skip: !process.env.DATABASE_URL},async t=>{
   const old={...process.env}
-  Object.assign(process.env,{BOG_CLIENT_ID:"fixture",BOG_CLIENT_SECRET:"fixture",BILLING_MODE:"flitt-sandbox",
+  Object.assign(process.env,{UNDA_PAYMENT_MODE:"live",BOG_CLIENT_ID:"fixture",BOG_CLIENT_SECRET:"fixture",BILLING_MODE:"flitt-sandbox",
     AUTH_EMAIL_MODE:"disabled",SMTP_HOST:"",SMTP_FROM:"",RESEND_API_KEY:"",UNDA_VISUAL_PILOT_EMAILS:""})
   t.after(()=>{process.env=old})
   let requests=0, price=8.99, amount=8.99, status="completed"
@@ -57,9 +57,9 @@ test("one live account, exact amount, one settlement, full seats and credits, te
   }
   const owner=await ensurePersonalWorkspace(pool,"mgr")
   await ensurePersonalWorkspace(pool,"other")
-  assert.equal(await liveAccount(pool,"mgr"),null)
+  assert.equal((await liveAccount(pool,"mgr"))?.divisor,1)
   await pool.query("INSERT INTO bog_plan_access(owner_id,workspace_id) VALUES('mgr',$1)",[owner.workspaceId])
-  assert.equal(await liveAccount(pool,"other"),null)
+  assert.equal((await liveAccount(pool,"other"))?.divisor,1)
   const menu=async()=>bankPlans(pool,(await liveAccount(pool,"mgr"))!,1,Date.now())
   const options=(await menu())!.choices
   assert.equal(options.length,18)

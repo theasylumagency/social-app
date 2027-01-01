@@ -3,9 +3,11 @@ import type { Pool, PoolClient } from "pg"
 import { ensurePersonalWorkspace } from "../../infrastructure/postgres/workspace-store"
 import { SUBSCRIPTION_PLANS } from "../../application/subscriptions/policy"
 import { internalAdminEmails, isInternalAdminEmail } from "../auth/internal-admin"
+import { isTest } from "./payments"
+import { product } from "./plan-prices"
 import * as flitt from "./flitt.mjs"
 
-import { MANAGER_EXTRA_MONTHLY_GEL, MANAGER_EXTRA_ANNUAL_GEL, MANAGER_EXTRA_CREDITS } from "../../application/subscriptions/catalog.mjs"
+import { MANAGER_EXTRA_MONTHLY_GEL, MANAGER_EXTRA_ANNUAL_GEL } from "../../application/subscriptions/catalog.mjs"
 
 export type Choice = { plan: string; period: string; extra?:number }
 export type Order = Choice & {
@@ -28,13 +30,13 @@ export function selection(plan:unknown,period:unknown,raw?:unknown) {
   if(raw!=null && typeof raw!=="number" && (typeof raw!=="string"||!/^[0-6]$/.test(raw)))return null
   const extra=Number(raw??0)
   if(!Number.isInteger(extra)||extra<0||extra>6||(extra!==0&&plan!=="studio"))return null
-  const q=flitt.quote(plan,period)
+  const q=product(plan,period,extra)
   if(!q)return null
   const details=SUBSCRIPTION_PLANS[plan as keyof typeof SUBSCRIPTION_PLANS]
-  const price=Number(q.price)+extra*(period==="year"?MANAGER_EXTRA_ANNUAL_GEL:MANAGER_EXTRA_MONTHLY_GEL)
-  return {plan,period,extra,name:String(q.name),brands:extra?(3+extra)+" ბრენდამდე":String(q.brands),
+  const price=q.list/100
+  return {plan,period,extra,name:String(q.name),brands:q.seats===1?"1 ბრენდი":q.seats+" ბრენდამდე",
     amount:price*100,price,base:plan==="studio"?Number(details.monthlyPriceGel):null,
-    credits:details.visualCredits+extra*MANAGER_EXTRA_CREDITS}
+    credits:q.credits}
 }
 const previousMonthly={solo:249,studio:599,agency:1590} as const
 export function contractSelection(order:Order|null|undefined,plan:unknown,period:unknown,raw?:unknown){
@@ -169,6 +171,7 @@ export async function convertPilotAnnual(pool:Pool,owner:string,expected:AnnualC
 // Explicit local opt-in only. Do not inspect a pending gateway order, even
 // when the merchant is unreachable. The user must resolve that order first.
 export async function startPilot(pool:Pool,userId:string,plan:string,period:string,renew=false,extra:unknown=0):Promise<boolean>{
+  if(!isTest())return false
   const q=selection(plan,period,extra)
   if(!q||typeof renew!=="boolean"||process.env.BILLING_MODE!=="flitt-sandbox")return false
   const {workspaceId}=await ensurePersonalWorkspace(pool,userId)
@@ -206,7 +209,7 @@ export async function membership(c:PoolClient,workspace:string):Promise<Membersh
   if(!m) return null
   if(m.merchant_id==="pilot" && process.env.BILLING_MODE!=="flitt-sandbox")return null
   if(m.cycle_end.getTime()>Date.now()) return m
-  if(!m.demo_renew){
+  if(!m.demo_renew || (m.merchant_id!=="pilot" && !isTest())){
     await c.query("UPDATE sandbox_checkouts SET demo_expired_at=now(),token_box=NULL WHERE id=$1",[m.id])
     return null
   }
@@ -276,7 +279,7 @@ export function sandboxStore(pool: Pool, api: Gateway = flitt) {
       }
       const legacy=last.merchant_id===flitt.legacyId
       const saved=last?.renewal_of||!last.replaces||current?.id===last.replaces?token??(last.renewal_of?last.token_box:null):null
-      const renew=state==="approved"&&(legacy?false:!!(last.save_card&&saved))
+      const renew=isTest()&&state==="approved"&&(legacy?false:!!(last.save_card&&saved))
       last=(await c.query<Order>(`UPDATE sandbox_checkouts SET state=$1,checked_at=now(),url=CASE WHEN $1 IN ('created','processing') THEN url END,
         cycle_start=CASE WHEN $1='approved' THEN coalesce($3::timestamptz,now()) END,
         cycle_end=CASE WHEN $1='approved' THEN coalesce($4::timestamptz,now()+CASE WHEN period='year' THEN interval '1 year' ELSE interval '1 month' END) END,
@@ -313,6 +316,7 @@ export function sandboxStore(pool: Pool, api: Gateway = flitt) {
       return serialized(pool,workspaceId,async c=>{
         const {current,pending}=await inspect(c,workspaceId,false)
         if(!current||personal(current)||pending||current.refund_requested_at)return false
+        if(!isTest() && current.merchant_id!=="pilot" && !["stop","refund"].includes(action))return false
         if(current.merchant_id!==flitt.legacyId&&current.merchant_id!=="pilot"&&["renew","schedule"].includes(action)
           &&(!current.token_box||!await renewalReady(c)))return false
         if(action==="refund"){
@@ -376,7 +380,7 @@ export function sandboxStore(pool: Pool, api: Gateway = flitt) {
       return false
     },
     async renewDue(workspace:string){
-      if(!api.recur||!await renewalReady())return false
+      if(!isTest()||!api.recur||!await renewalReady())return false
       const task=await serialized(pool,workspace,async c=>{
         const {rows:[source]}=await c.query<Order>(`SELECT * FROM sandbox_checkouts WHERE workspace_id=$1 AND state='approved'
           AND merchant_id=$2 AND demo_renew AND cycle_end<=now() AND demo_expired_at IS NULL AND demo_refund_at IS NULL
@@ -407,6 +411,7 @@ export function sandboxStore(pool: Pool, api: Gateway = flitt) {
       if(found)await serialized(pool,found.workspace_id,c=>inspect(c,found.workspace_id,true))
     },
     async begin(owner:string,choice:Choice,expected?:{id:string;amount:number;save?:boolean}){
+      if(!isTest())return null
       if(!selection(choice.plan,choice.period,choice.extra))throw Error("Invalid plan")
       const {workspaceId}=await ensurePersonalWorkspace(pool,owner)
       return serialized(pool,workspaceId,async c=>{

@@ -2,8 +2,10 @@ import { randomUUID } from "node:crypto"
 import type { Pool, PoolClient } from "pg"
 import { assertWorkspaceAccess, type WorkspaceAccess } from "../../infrastructure/postgres/workspace-store"
 import { grantVisualPurchase, visualCreditPeriod } from "../../infrastructure/postgres/visual-credit-store"
-import { membership, sandboxStore, serialized, type Membership } from "./orders"
+import { membership, personal, sandboxStore, serialized, type Membership } from "./orders"
 import { budget, continuous, recordPilotCredits, settings, CREDIT_LIMIT, CREDIT_UNIT_TETRI, type Refill } from "./credit-queue"
+import { isLive, isTest } from "./payments"
+import { liveCreditAction, readLiveCredits } from "./live-credits"
 import * as flitt from "./flitt.mjs"
 
 type CreditOrder = {
@@ -87,7 +89,9 @@ async function disable(c: PoolClient, workspace: string) {
 export async function creditAction(pool: Pool, access: WorkspaceAccess, data: FormData): Promise<Result> {
   const workspace = access.workspaceId, action = key(data.get("action"))
   if (process.env.BILLING_MODE !== "flitt-sandbox") return { status: "unavailable" }
-  if (action === "buy" || action === "resume") await syncOpenOrder(pool, workspace)
+  // A saved test form cannot turn into a real purchase, or vice versa.
+  if (data.has("mode")) return liveCreditAction(pool, access, data)
+  if (isTest() && (action === "buy" || action === "resume")) await syncOpenOrder(pool, workspace)
   return serialized<Result>(pool, workspace, async c => {
     await assertWorkspaceAccess(c, access)
     if (action === "disable") {
@@ -96,6 +100,7 @@ export async function creditAction(pool: Pool, access: WorkspaceAccess, data: Fo
     }
     const m = await membership(c, workspace)
     const local = m?.merchant_id === "pilot"
+    if (!local && (!isTest() || personal(m))) return { status: "unavailable" }
     const mid = local ? "pilot" : midOrNull()
     const period = await visualCreditPeriod(c, access)
     if (!mid || !m || m.refund_requested_at || !period) return { status: "unavailable" }
@@ -196,7 +201,7 @@ async function dispatch(pool: Pool, item: CreditOrder) {
       await c.query("UPDATE sandbox_credit_settings SET issue=$2 WHERE workspace_id=$1 AND revision=$3", [workspace, reason, item.revision])
       return null
     }
-    if (!m || m.merchant_id === "pilot" || m.refund_requested_at || !cfg?.enabled || cfg.revision !== order.revision ||
+    if (!isTest() || !m || m.merchant_id === "pilot" || personal(m) || m.refund_requested_at || !cfg?.enabled || cfg.revision !== order.revision ||
       !await continuous(c, m, cfg.membership_id)) return stop("inactive")
     if (order.period_end.getTime() <= Date.now()) return stop("period")
     if (cfg.unit_price !== CREDIT_UNIT_TETRI || order.unit_price !== cfg.unit_price || order.quantity !== cfg.quantity) return stop("price")
@@ -243,7 +248,14 @@ export async function processCreditPayments(pool: Pool) {
 export async function readCreditPayments(pool: Pool, access: WorkspaceAccess, force = false) {
   const workspace = access.workspaceId
   let serviceIssue: string | null = null
-  if (force && process.env.BILLING_MODE === "flitt-sandbox") {
+  if (isLive()) {
+    const pilot = await serialized(pool, workspace, async c => {
+      await assertWorkspaceAccess(c, access)
+      return (await membership(c, workspace))?.merchant_id === "pilot"
+    })
+    if (!pilot) return readLiveCredits(pool, access, force)
+  }
+  if (force && isTest() && process.env.BILLING_MODE === "flitt-sandbox") {
     try { await syncOpenOrder(pool, workspace) } catch { serviceIssue = "gateway" }
   }
   return serialized(pool, workspace, async c => {
@@ -252,7 +264,7 @@ export async function readCreditPayments(pool: Pool, access: WorkspaceAccess, fo
     const local = m?.merchant_id === "pilot"
     const mid = local ? "pilot" : midOrNull()
     const period = mid && m ? await visualCreditPeriod(c, access) : null
-    const ready = !!(mid && m && !m.refund_requested_at && period)
+    const ready = !!(mid && m && !m.refund_requested_at && period && (local || (isTest() && period.sandboxOrder)))
     const canSave = !local && ready && await sandboxStore(pool).renewalReady(c)
     const cfg = mid ? await settings(c, workspace, mid) : null
     const hasCard = !!(!local && mid && ready && m && await source(c, m, mid, cfg))
@@ -264,7 +276,7 @@ export async function readCreditPayments(pool: Pool, access: WorkspaceAccess, fo
     const { rows } = await c.query<CreditOrder>(`SELECT * FROM sandbox_credit_orders
       WHERE workspace_id=$1 AND merchant_id=$2 ORDER BY created_at DESC LIMIT 15`, [workspace, mid])
     return {
-      ready, local, canSave, hasCard,
+      live: false, ready, local, canSave, hasCard,
       settings: { enabled: active && samePrice && (local || (hasCard && canSave)), threshold: cfg?.threshold ?? 10, quantity: cfg?.quantity ?? defaultQuantity,
         limit: cfg?.monthly_limit ?? 2 * defaultQuantity * CREDIT_UNIT_TETRI, ...spend },
       orders: rows.map(o => ({ id: o.id, quantity: o.quantity, amount: o.amount, automatic: o.automatic,

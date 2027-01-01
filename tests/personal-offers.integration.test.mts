@@ -13,7 +13,7 @@ async function fixture(t:TestContext) {
   const {pool}=await socialDeliveryFixture(t)
   await pool.query(`INSERT INTO auth_user(id,name,email,"emailVerified") VALUES
    ('admin','Admin','admin@example.test',true),('other','Other','other@example.test',true),('new','New','new@example.test',false)`)
-  Object.assign(process.env,{BOG_CLIENT_ID:"fixture",BOG_CLIENT_SECRET:"test",BILLING_MODE:"flitt-sandbox",
+  Object.assign(process.env,{UNDA_PAYMENT_MODE:"live",BOG_CLIENT_ID:"fixture",BOG_CLIENT_SECRET:"test",BILLING_MODE:"flitt-sandbox",
     UNDA_ADMIN_EMAILS:"admin@example.test",AUTH_EMAIL_MODE:"disabled",SMTP_HOST:"",SMTP_FROM:"",RESEND_API_KEY:""})
   const orders=new Map<string,string>()
   const state={key:"created",amount:1,refund:0,requests:0,timeout:false}

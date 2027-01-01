@@ -1,5 +1,6 @@
 import { getDatabasePool } from "../../../../_server/database"
-import { verifyCallback } from "../../../../../lib/billing/bog.mjs"
+import { gatewayFor } from "../../../../../lib/billing/payments"
+import { receiveCreditEvent } from "../../../../../lib/billing/live-credits"
 import { receiveBogEvent } from "../../../../../lib/billing/offers"
 
 export async function POST(request: Request) {
@@ -8,10 +9,12 @@ export async function POST(request: Request) {
   if (Number(request.headers.get("content-length")) > 65536) return new Response(null,{status:413})
   const raw = await request.text()
   if(raw.length>65536)return new Response(null,{status:413})
-  const ids = verifyCallback(raw,signature)
+  const ids = gatewayFor("bog").verifyCallback(raw,signature)
   if(!ids)return new Response(null,{status:401})
   try{
-    return new Response(null,{status:await receiveBogEvent(getDatabasePool(),ids)?200:404})
+    const pool=getDatabasePool()
+    const credit=await receiveCreditEvent(pool,ids,"bog")
+    return new Response(null,{status:credit ?? (await receiveBogEvent(pool,ids)?200:404)})
   }catch{
     return new Response(null,{status:503})
   }

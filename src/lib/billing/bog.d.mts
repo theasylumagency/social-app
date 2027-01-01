@@ -9,3 +9,5 @@ export function verifyCallback(raw: string, signature: string): { orderId: strin
 export function details(order: BankOrder): Promise<PaymentState>
 /** Requests a full refund. Confirm completion with details(). */
 export function refund(order: BankOrder): Promise<void>
+
+export function acceptsDestination(destination: string): boolean

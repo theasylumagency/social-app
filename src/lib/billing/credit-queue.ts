@@ -3,7 +3,8 @@ import type { PoolClient } from "pg"
 import { CREDIT_UNIT_TETRI } from "../../application/subscriptions/catalog.mjs"
 import type { WorkspaceAccess } from "../../infrastructure/postgres/workspace-store"
 import { grantVisualPurchase } from "../../infrastructure/postgres/visual-credit-store"
-import { membership, type Membership } from "./orders"
+import { membership, personal, type Membership } from "./orders"
+import { isTest } from "./payments"
 import { merchantId } from "./flitt.mjs"
 
 export { CREDIT_UNIT_TETRI }
@@ -70,7 +71,7 @@ export async function queueCreditTopUp(c: PoolClient, access: WorkspaceAccess, e
   const local = m.merchant_id === "pilot"
   let mid: string
   try { mid = local ? "pilot" : merchantId() } catch { return }
-  if (cfg.merchant_id !== mid) return
+  if (cfg.merchant_id !== mid || (!local && (!isTest() || personal(m)))) return
   const amount = cfg.quantity * CREDIT_UNIT_TETRI
   const { spent, pending } = await budget(c, workspace, e.periodStart, e.periodEnd, local)
   let issue: string | null = null

@@ -1,7 +1,6 @@
 import Link from "next/link"
 import { redirect } from "next/navigation"
-import { liveAccount } from "../../lib/billing/plan-checkout"
-import { getDatabasePool } from "../_server/database"
+import { isTest } from "../../lib/billing/payments"
 import { orders,verified } from "../_server/sandbox"
 import { checkoutIntent } from "../../lib/auth/entry"
 import { selection,contractSelection,upgradeAmount,personal,isPilotUser } from "../../lib/billing/orders"
@@ -18,7 +17,7 @@ export default async function Checkout({searchParams}:{searchParams:Promise<Reco
   const intent=result?null:checkoutIntent(args.plan,args.period,args.extra)
   if(!result&&!intent&&(args.plan!==undefined||args.period!==undefined||args.extra!==undefined))redirect(plans)
   const user=await verified(intent?"/sandbox?"+intent.query:result?"/sandbox?result=1":"/cabinet",!!intent)
-  if(await liveAccount(getDatabasePool(),user.id))redirect(plans+(intent?"&"+intent.query:"")+"#plans")
+  if(!isTest())redirect(plans+(intent?"&"+intent.query:"")+"#plans")
   const {current,pending:open,last:order,readAt}=await orders().account(user.id,result)
   if(personal(current)||current?.refund_requested_at)redirect(plans)
   const chosen=intent&&contractSelection(current,intent.plan,intent.period,intent.extra)

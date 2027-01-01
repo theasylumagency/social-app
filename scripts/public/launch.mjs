@@ -130,7 +130,7 @@ export function refreshPolicy(html, slug) {
       throw Error("Unexpected section " + slug + "/" + id)
     html = once(html, block, next)
   }
-  const dated = html.match(/<br>განახლებულია 2026 წლის \d{1,2} დეკემბერს\.<\/p>/g)
+  const dated = html.match(/<br>განახლებულია (?:2026 წლის \d{1,2} დეკემბერს|2027 წლის 1 იანვარს)\.<\/p>/g)
   if (dated?.length !== 1) throw Error("Unexpected policy date: " + slug)
   html = once(html, dated[0], "<br>" + page.updated + "</p>")
   return slug === "privacy" ? addDisclosure(html) : html
