@@ -1,0 +1,4 @@
+src/app/cabinet/studio-path.tsx
+src/app/workspace/connections-client.tsx
+src/infrastructure/web/facebook-view.ts
+tests/facebook-view.test.mts

@@ -103,7 +103,7 @@ export function Connect({ctx,active,accountNames,disabled=false,extra=false,sele
      const linked=active.includes(key)
      const can=key==="linkedin"?ctx.linkedin:key==="instagram"?hasFB&&meta?.instagram:meta?.facebook
      const info=linked?accountNames?.[key]||(key==="facebook"?meta?.page:key==="instagram"&&meta?.username?"@"+meta.username:""):
-       key==="facebook"?"აირჩიე ამ გვერდის მფლობელი ბიზნესი და გვერდი.":key==="linkedin"?"აირჩიე პირადი პროფილი ან კომპანიის გვერდი.":
+       key==="facebook"?"აირჩიე ბრენდის გვერდი და მისი ბიზნესპორტფელი. სხვა ბრენდებისთვის საჭირო გვერდები, ანგარიშები და ბიზნესპორტფელები მონიშნული დატოვე.":key==="linkedin"?"აირჩიე პირადი პროფილი ან კომპანიის გვერდი.":
        hasFB?"აირჩიე პროფესიული ანგარიში, რომელიც მიბმულია გვერდზე „"+meta?.page+"“.":"ჯერ დააკავშირე შესაბამისი Facebook-გვერდი."
      return <li key={key} className={linked?"rs-connected":""}>
        <Mark channel={key}/><div className="sp-account"><strong>{names[key]}</strong>{info&&<p>{info}</p>}</div>

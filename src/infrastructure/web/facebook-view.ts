@@ -92,6 +92,9 @@ section,article{padding:1.4rem 0;border-top:1px solid var(--line)}
 :focus-visible{outline:3px solid var(--mint);outline-offset:4px}
 .account{gap:.5rem 1rem;margin:.4rem 0 1.25rem}
 .account bdi{font-size:1.125rem}.account small{display:block}
+.page-choice{padding:.85rem 0}.page-choice+.page-choice{border-top:1px solid var(--line)}
+.page-choice small{display:block}.page-choice form{max-width:100%}
+.page-choice button span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .dot{display:inline-block;height:.48rem;width:.48rem;border-radius:50%;background:currentColor;vertical-align:middle;margin-right:.55rem}
 label{display:block;font-weight:540}
 textarea,input[type=file]{display:block;width:100%;font:inherit;color:inherit;margin:.6rem 0}
@@ -231,9 +234,10 @@ export function facebookHtml(view: FBScreen,studio=false): string {
   const privacy = t("კონფიდენციალურობა", "Privacy")
   const saveNote = review
     ? "Use your own test business and Page. This workspace is isolated from customer accounts."
-    : view.brandRoute
-      ? "აირჩიე მხოლოდ ამ ბრენდის Facebook-გვერდი და მისი მფლობელი ბიზნესპორტფელი. პირდაპირი კავშირის დამყარება არსებულ კავშირებს არ ცვლის."
-      : "აირჩიე მხოლოდ The asylum Agency და UNDA-ს გვერდი. პირდაპირი კავშირის დამყარება არსებულ კავშირებს არ ცვლის."
+    : (view.brandRoute
+      ? "Facebook-ზე მონიშნე ამ ბრენდის გვერდი და მისი ბიზნესპორტფელი."
+      : "Facebook-ზე მონიშნე UNDA-ს გვერდი და The asylum Agency.") +
+      " თუ სხვა ბრენდებსაც მართავ, მათთვის საჭირო გვერდები, ანგარიშები და ბიზნესპორტფელები მონიშნული დატოვე."
   const details = [
     t("ბიზნესის მართვის ნებართვით მხოლოდ პორტფელსა და მის გვერდებს ვკითხულობთ. პოსტების მართვის ნებართვა მოიცავს შექმნას, რედაქტირებასა და წაშლას. UNDA მხოლოდ შენი დადასტურებით აქვეყნებს ახალ პოსტს.",
       "Business management permission allows changes. UNDA uses it only to read your portfolio and its Pages. Post permissions allow creation, editing and deletion. UNDA only creates posts you explicitly approve."),
@@ -471,27 +475,53 @@ ${esc(body)}</textarea>
       case "login": {
         const login = authorizationLink(view.loginUrl)
         if (!login) return [t("Facebook-ზე გადასვლა ვერ მოხერხდა", "Facebook login unavailable"), link("connections", tabs.connections, "secondary")]
-        return [t("აირჩიე ბიზნესი და გვერდი", "Choose your business and Page"),
-          `<p>${saveNote}</p><p>${t("Facebook-ზე მონიშნე მხოლოდ მიმდინარე ბიზნესი და მისი გვერდი. გადაამოწმე ნებართვები და დაბრუნდი UNDA-ში.",
+        return [t("Facebook-ზე შესვლა", "Choose your business and Page"),
+          `<p>${saveNote}</p><p>${t("გადაამოწმე ნებართვები Facebook-ზე. დაბრუნებისას UNDA-ში დაადასტურებ, რომელ გვერდს აკავშირებ.",
             "Choose a current business and a Page it owns. Check the requested permissions and return to UNDA.")}</p>
           ${details}<div class="buttons"><a class="primary" href="${login}" rel="noreferrer noopener">${t("Facebook-ზე გადასვლა", "Continue to Facebook")} <span aria-hidden="true">↗</span></a>
           ${link("connections", t("უკან", "Back"))}</div>`]
       }
       case "select": {
-        if (!view.key || !view.pages?.length) return [t("გვერდი ვერ ვიპოვეთ", "No eligible Page found"), expired]
-        const choices = view.pages.map(p =>
-          `<section>${account(p)}${submit("select", studio?"გვერდის დაკავშირება და კვლევაზე დაბრუნება":t("ამ გვერდის დაკავშირება", "Connect this Page"), hidden("key", view.key!) + hidden("pageId",p.id) + (view.pageProof ? hidden("pageProof",view.pageProof(p)) : ""))}</section>`).join("")
-        return [t("რომელი გვერდი დავაკავშიროთ?", "Which Page do you want to connect?"),
+        const { key, pages } = view
+        if (!key || !pages?.length) return [t("გვერდი ვერ ვიპოვეთ", "No eligible Page found"), expired]
+        const single = pages.length === 1
+        const label = studio ? "გვერდის დაკავშირება და კვლევაზე დაბრუნება" : t("ამ გვერდის დაკავშირება", "Connect this Page")
+        const choose = (p: FacebookPage, suffix = "") => submit("select", label + suffix,
+          hidden("key",key) + hidden("pageId",p.id) + (view.pageProof ? hidden("pageProof",view.pageProof(p)) : ""))
+        let choices: string
+        if (single || review) {
+          choices = pages.map(p => `<section>${account(p)}${choose(p)}</section>`).join("")
+        } else {
+          // Only order the already eligible Pages. A name is never proof of identity.
+          const normalize = (name: string) => name.trim().normalize("NFC").toLowerCase()
+          const brandName = normalize(view.brandName ?? "")
+          const matches = pages.filter(p => brandName && normalize(p.name) === brandName)
+          const ranked = matches.length === 1 ? [...matches, ...pages.filter(p => p !== matches[0])] : pages
+          const portfolios = new Map<string, FacebookPage[]>()
+          for (const p of ranked) {
+            const group = portfolios.get(p.businessId)
+            if (group) group.push(p)
+            else portfolios.set(p.businessId, [p])
+          }
+          choices = Array.from(portfolios.values(), group => `<section>
+            <small>ბიზნესპორტფელი</small><h2><bdi>${esc(group[0]!.businessName)}</bdi></h2>
+            ${group.map(p => `<div class="row page-choice">
+              <div><bdi>${esc(p.name)}</bdi><small>ID ${esc(p.id)}</small></div>
+              ${choose(p, `<span> · ${esc(p.name)} · ID ${esc(p.id)}</span>`)}
+            </div>`).join("")}</section>`).join("")
+        }
+        return [t(single ? "დაადასტურე გვერდის დაკავშირება" : "რომელი გვერდი დავაკავშიროთ?", "Which Page do you want to connect?"),
           `<p>${t("დაკავშირებისას UNDA შეინახავს გვერდზე წვდომის მონაცემებს დაშიფრულად. არაფერი გამოქვეყნდება.",
             "UNDA will store encrypted Page credentials when you connect. Nothing will be published.")}</p>
-          ${choices}${submit("cancel",studio?"დაკავშირების გაუქმება და კვლევაზე დაბრუნება":t("გაუქმება","Cancel"),hidden("key",view.key),"")}`]
+          ${choices}${submit("cancel",studio?"დაკავშირების გაუქმება და კვლევაზე დაბრუნება":t("გაუქმება","Cancel"),hidden("key",key),"")}`]
       }
       case "disconnect":
         if (!page) return [tabs.connections,expired]
         return [t("გავთიშოთ გვერდი?", "Disconnect this Page?"),
-          `${account(page)}<p>${t("UNDA-ში პირდაპირი კავშირი შეწყდება. გამოქვეყნებული პოსტები Facebook-ზე დარჩება. თავად ნებართვის გაუქმება Facebook-ის პარამეტრებში შეგიძლია.",
+          `${account(page)}<p>${t("UNDA ამ გვერდთან კავშირს გაწყვეტს. გამოქვეყნებული პოსტები Facebook-ზე დარჩება. Meta-ში მინიჭებული ნებართვები არ გაუქმდება.",
             "This removes the direct connection in UNDA. Published posts will remain on Facebook. To revoke permissions, remove UNDA in Facebook’s Business integrations.")}</p>
-          ${review ? "" : scheduleWarning}
+          ${review ? "" : `<p class="warn">თუ ამ გვერდით Instagram-იც დააკავშირე, ისიც გაითიშება. ამ ბრენდის Facebook-სა და Instagram-ზე UNDA-ში დაგეგმილი ვიდეოები, რომლებიც ჯერ არ გაგვიგზავნია, ხელახლა უნდა დაგეგმო.</p>
+          <p>Facebook-ზე უკვე დაგეგმილი პოსტები განრიგში დარჩება. მათ შესაცვლელად ან გასაუქმებლად გამოიყენე Meta Business Suite.</p>`}
           <div class="buttons">${link("connections",t("გაუქმება","Cancel"),"secondary")}
           ${submit("disconnect",t("დიახ, გათიშე", "Confirm disconnect"),hidden("pageId",page.id),"remove")}</div>`]
       case "posts":
@@ -526,7 +556,7 @@ ${esc(body)}</textarea>
     <meta name="referrer" content="same-origin"><meta name="robots" content="noindex,nofollow">
     <title>${title} · UNDA Social</title><style>${css}</style></head>
     <body${studio?' class="research"':""}><header>${brand}${headerAction}</header>
-    <main><div class="tag">Facebook${!review&&view.brandName?" · "+esc(view.brandName):""}</div>${studio?"":`<nav aria-label="${t("Facebook-ის მართვა","Facebook workspace")}">${nav}</nav>`}
+    <main><div class="tag">Facebook${!review&&view.brandName?(tab==="select"?" · ბრენდი ":" · ")+"<bdi>"+esc(view.brandName)+"</bdi>":""}</div>${studio?"":`<nav aria-label="${t("Facebook-ის მართვა","Facebook workspace")}">${nav}</nav>`}
     <h1>${title}</h1>
     ${view.notice ? `<aside role="status" class="good">${esc(view.notice)}</aside>` : ""}
     ${view.error ? `<aside role="alert" class="bad">${esc(view.error)}</aside>` : ""}

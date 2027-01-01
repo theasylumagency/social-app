@@ -46,7 +46,7 @@ function render(tab:FBScreen["tab"], overrides:Partial<FBScreen> = {}) {
       assert.ok(overrides.review)
       continue
     }
-    assert.equal(form.getAttribute("action"),path)
+    assert.equal(form.getAttribute("action"),path + (overrides.brandRoute ? "?brand=" + encodeURIComponent(overrides.brandRoute) : ""))
     assert.equal(form.querySelector<HTMLInputElement>("input[name=csrf]")?.value,csrf)
     assert.equal(form.querySelectorAll("[name=action]").length,1)
   }
@@ -110,6 +110,56 @@ test("selection requires an explicit scoped POST and escapes Page names",()=>{
   assert.equal(doc.querySelector<HTMLInputElement>("form input[name=key]")?.value,key)
   assert.ok(doc.querySelector("button[value=cancel]"))
   assert.equal(doc.querySelector("button[value=publish]"),null)
+})
+
+test("one eligible Page asks for scoped confirmation once and keeps its proof and the cancel path",()=>{
+  const choice={page:null,pages:[page],key:"one",brandRoute:"brand-42",brandName:"Bookshop <shop>",
+    pageProof:(p:typeof page)=>"proof-"+p.id}
+  const doc=render("select",choice)
+  assert.equal(doc.querySelector("h1")?.textContent,"დაადასტურე გვერდის დაკავშირება")
+  assert.equal(doc.querySelector(".tag bdi")?.textContent,choice.brandName)
+  assert.deepEqual(Array.from(doc.querySelectorAll(".account bdi"),n=>n.textContent),[page.name,page.businessName])
+  assert.equal(doc.querySelectorAll("button[value=select]").length,1)
+  assert.equal(doc.querySelector("input[name=pageProof]")?.getAttribute("value"),"proof-412")
+  assert.equal(doc.querySelector("input[name=pageId]")?.getAttribute("value"),page.id)
+  assert.ok(doc.querySelector("button[value=cancel]"))
+  assert.equal(doc.querySelector("[autofocus], [checked], button[value=publish]"),null)
+  assert.equal(render("select",{...choice,key:""}).querySelector("[value=select]"),null)
+  assert.equal(render("select",{...choice,csrf:""}).querySelector("[value=select]"),null)
+  const review=render("select",{page:null,pages:[page],key:"two",review:true})
+  assert.equal(review.querySelector("[value=select]")?.textContent,"Connect this Page")
+  assert.doesNotMatch(review.body.textContent,/[ა-ჰ]/)
+})
+
+test("member choices group by portfolio ID, rank only one exact brand match and preserve distinct grants",()=>{
+  const second={...page,id:"55",name:"Valiko AI store",businessId:"82",businessName:"Agro & Co"}
+  const matched={...second,id:"56",name:"Valiko AI"}
+  const pages=[page,second,matched]
+  const options={page:null,pages,key:"many",brandName:"  VALIKO AI  ",pageProof:(p:typeof page)=>p.businessId+"-"+p.id}
+  const doc=render("select",options)
+  assert.deepEqual(Array.from(doc.querySelectorAll("section h2 bdi"),e=>e.textContent),[second.businessName,page.businessName])
+  const forms=Array.from(doc.querySelectorAll("section form"))
+  assert.deepEqual(forms.map(f=>Array.from(f.querySelectorAll<HTMLInputElement>("input"),i=>i.value)),[
+    [csrf,"many","56","82-56"],[csrf,"many","55","82-55"],[csrf,"many","412","563-412"],
+  ])
+  assert.equal(doc.querySelector("[autofocus], [checked], button[value=publish]"),null)
+  assert.deepEqual(pages.map(p=>p.id),["412","55","56"])
+  const duplicate=render("select",{...options,pages:[...pages,{...page,id:"77",name:matched.name}]})
+  assert.equal(duplicate.querySelector("input[name=pageId]")?.getAttribute("value"),"412")
+  assert.equal(duplicate.querySelectorAll("button[value=select]").length,4)
+})
+
+test("membership login preserves other grants and disconnect distinguishes local jobs from Facebook schedules",()=>{
+  for(const tab of ["login","connections"] as const){
+    const doc=render(tab,{page:null,loginUrl,brandRoute:"another"})
+    assert.match(doc.body.textContent,/მონიშნული დატოვე/)
+    assert.doesNotMatch(doc.body.textContent,/მონიშნე მხოლოდ|The asylum Agency/)
+  }
+  const warning=render("disconnect").body.textContent
+  assert.match(warning,/Instagram-იც დააკავშირე/)
+  assert.match(warning,/ხელახლა უნდა დაგეგმო/)
+  assert.match(warning,/Facebook-ზე უკვე დაგეგმილი პოსტები განრიგში დარჩება/)
+  assert.match(warning,/ნებართვები არ გაუქმდება/)
 })
 
 test("draft creation, edit and explicit approval stay separate; credentials and editable content never travel with approval",()=>{

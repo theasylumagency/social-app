@@ -35,7 +35,7 @@ export function ConnectionChoices({ directFacebook:fb, directInstagram:ig, accou
     {(!legacy("facebook")||fb?.name)&&<section className="social-card social-start">
       <header><NetworkIcon channel="facebook"/><h2>Facebook გვერდი</h2></header>
       {fb?.name?<><strong>{fb.name}</strong><span className="social-success">დაკავშირებულია</span></>:
-        <p>შედი Facebook-ზე იმ პროფილით, რომლითაც გვერდს მართავ. აირჩიე ბიზნესპორტფელი და დაადასტურე ბრენდის გვერდი.</p>}
+        <p>შედი Facebook-ზე იმ პროფილით, რომლითაც გვერდს მართავ. აირჩიე ბიზნესპორტფელი და დაადასტურე ბრენდის გვერდი. სხვა ბრენდებისთვის საჭირო გვერდები, ანგარიშები და ბიზნესპორტფელები მონიშნული დატოვე.</p>}
       {fb?<a className="social-primary" href={fb.href}>{fb.name?"Facebook-ის კავშირის მართვა":"Facebook-ის დაკავშირება"} →</a>:
         <p role="status">Facebook-ის პირდაპირი კავშირი ამ ბრენდისთვის ჯერ მიუწვდომელია.</p>}
     </section>}
