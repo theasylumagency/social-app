@@ -48,7 +48,7 @@ export async function readDossierHistory(pool: Pool, ownerId: string, brandId: s
   return result.rows.map((r) => ({ sessionId: r.session_id, confirmedAt: r.confirmed_at.toISOString(), summary: r.summary, offers: r.offers.map((o) => o.name), goals: r.goals.filter((g) => r.selected.includes(g.id)).map((g) => g.title) }))
 }
 
-async function reserveAnalysisRequest(client: PoolClient, ownerId: string) {
+export async function reserveAnalysisRequest(client: PoolClient, ownerId: string) {
   await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`brand-discovery:${ownerId}`])
   const rate = await client.query<{ count: number }>("SELECT count(*)::int AS count FROM brand_discovery_events e JOIN brand_discovery_sessions s ON s.id=e.session_id WHERE s.owner_user_id=$1 AND e.kind IN ('started','before-revision','retry') AND e.created_at>now()-interval '1 hour'", [ownerId])
   if (rate.rows[0]!.count >= 12) throw new Error("ბოლო საათში ბევრი ანალიზი დაიწყეთ. ცოტა მოგვიანებით სცადეთ; თქვენი ინფორმაცია შენახულია.")

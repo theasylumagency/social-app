@@ -18,7 +18,7 @@ import type { StrategyExcerpt, StudioSnapshot } from "../../lib/brand/studio-mod
 type Props = StudioContext & { video?:boolean; inline?: boolean; tab: "brand" | "strategy" | "week" | "content"; enabled: boolean }
 type Command = "editor-texts" | "write" | "approve" | "read" | "start" | "confirm" | "strategy" | "accept" | "talk" | "week" | "posts" | "retry" | "retry-held"
 type Change = Exclude<Command, "read" | "talk">
-type ActionName = Command | "restore" | "undo" | "replan" | EditorCommand
+type ActionName = Command | "restore" | "undo" | "replan" | "fresh" | EditorCommand
 const titles = {
   brand: "ბრენდის სიღრმისეული კვლევა",
   strategy: "კვლევაზე დაფუძნებული სტრატეგია",
@@ -513,6 +513,32 @@ function Session(ctx: Props) {
     } : null}>
       <StepResults view={view} tab={tab} ctx={ctx} disabled={blocked}/>
     </EditorContext.Provider>}
+    {tab==="brand" && enabled && view?.canStartFresh && !working &&
+      <details className="rs-check" key={view.token+"fresh"} data-fresh="">
+        <summary>RODO-ს ახალი კვლევა</summary>
+        <p>გუნდი თავიდან შეისწავლის საიტს, ბრენდის მასალებს და დაკავშირებულ გვერდებს. წინა კვლევა, სტრატეგია და კვირის პოსტები არქივში დარჩება. ახალ გუნდს მათ არ გადავცემთ.</p>
+        <p>კავშირები, გამოწერა და კრედიტების ბალანსი უცვლელი დარჩება. ახალი კვლევის დაწყებით არაფერი გამოქვეყნდება და რეკლამა არ გაეშვება.</p>
+        <form onSubmit={event=>{
+          event.preventDefault()
+          const fields=new FormData(event.currentTarget)
+          if(fields.get("archive")!=="yes")return
+          fields.set("expected",view.token)
+          void request("fresh",fields)
+        }}>
+          <label><input type="checkbox" name="archive" value="yes" required disabled={blocked}/> წინა სამუშაო არქივში გადავიტანოთ და RODO-ს კვლევა თავიდან დავიწყოთ</label>
+          <button className="cab-button" type="submit" disabled={blocked}>ახალი კვლევის დაწყება</button>
+        </form>
+      </details>}
+    {tab==="brand" && view?.earlierCycle && <details className="rs-check" data-earlier-cycle="">
+      <summary>RODO-ს წინა სამუშაო · {weekLabel(view.earlierCycle.week)}</summary>
+      <p>არქივი მხოლოდ სანახავადაა. ეს მასალები ახალ კვლევაში არ გამოგვიყენებია.</p>
+      {view.earlierCycle.document && <details><summary>წინა კვლევა</summary>
+        <Presentation document={view.earlierCycle.document}/></details>}
+      <details><summary>სტრატეგია და კვირის მიზანი</summary>
+        <p>{view.earlierCycle.strategy.objective}</p><p>{view.earlierCycle.strategy.rationale}</p>
+        <p>{view.earlierCycle.weeklyGoal}</p></details>
+      <WeeklyPrevious order={view.earlierCycle.order}/>
+    </details>}
     {tab==="week" && enabled && view?.canReplan && view.editor?.order?.state==="done" &&
       <details className="rs-check" key={view.token+"replan"} data-replan="">
         <summary>ამავე კვირის ახალი გეგმა</summary>

@@ -199,7 +199,7 @@ export async function beginWeeklyPlanning(pool: Pool, ownerId: string, input: Be
     // must never be resumed as this strategy's weekly work.
     const fresh = !input.parentId && previous && previous.payload.socialStrategy?.id !== strategy.id
     if (!input.parentId && previous && !fresh) return previous
-    const reviewed = (await readPrivatePlanningReviews(c, ownerId, input.brandId)).filter((e) => e.week <= input.week)
+    const reviewed = (await readPrivatePlanningReviews(c, ownerId, input.brandId, strategy.payload.basis.sessionId)).filter((e) => e.week <= input.week)
     const { socialStrategy, evidence, accountModes: modes } = planningEvidenceSnapshot(strategy, reviewed, new Date().toISOString(), input.week)
     const accountModes = modes.filter(row => grant || strategy.payload.channelStudy?.active.some(channel => channel === row.channel))
     const foundation = grant ? {...strategy.payload.basis, payload:planningDiscoveryPayload(strategy.payload.basis.payload)}
@@ -219,7 +219,10 @@ export async function beginWeeklyPlanning(pool: Pool, ownerId: string, input: Be
     }
     // Execution history is not evidence of exposure or performance.
     // One current usable version per recent week; failed/rejected/superseded plans are not exposure.
-    const prior = input.replan ? { rows: [] } : await c.query<Row & { posts_payload: PostsPayload | null }>(`SELECT DISTINCT ON (r.week_start) ${fields},p.payload AS posts_payload FROM weekly_planning_runs r LEFT JOIN weekly_post_batches p ON p.run_id=r.id WHERE r.brand_id=$1 AND r.owner_user_id=$3 AND r.week_start<$2::date AND r.week_start>=$2::date-28 AND r.status IN ('ready','approved') ORDER BY r.week_start DESC,r.version DESC LIMIT 3`, [input.brandId, input.week, ownerId])
+    const prior = input.replan ? { rows: [] } : await c.query<Row & { posts_payload: PostsPayload | null }>(`SELECT DISTINCT ON (r.week_start) ${fields},p.payload AS posts_payload FROM weekly_planning_runs r LEFT JOIN weekly_post_batches p ON p.run_id=r.id WHERE r.brand_id=$1 AND r.owner_user_id=$3 AND r.week_start<$2::date AND r.week_start>=$2::date-28 AND r.status IN ('ready','approved')
+        AND NOT EXISTS(SELECT 1 FROM brand_discovery_events e WHERE e.session_id=$4 AND e.kind='studio-fresh'
+          AND r.created_at<e.created_at)
+        ORDER BY r.week_start DESC,r.version DESC LIMIT 3`, [input.brandId, input.week, ownerId,strategy.payload.basis.sessionId])
     const payload: PlanningPayload = {
       ...(!grant && previous && sameKnowledgeWeek(previous,ownerId,input.brandId,input.week,foundation)
         && previous.payload.sourceRefresh ? {sourceRefresh:previous.payload.sourceRefresh} : {}),

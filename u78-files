@@ -1,0 +1,15 @@
+src/app/cabinet/research-studio.tsx
+src/infrastructure/postgres/brand-discovery-store.ts
+src/infrastructure/postgres/cabinet-studio-store.ts
+src/infrastructure/postgres/social-strategy-store.ts
+src/infrastructure/postgres/studio-fresh.ts
+src/infrastructure/postgres/studio-previous.ts
+src/infrastructure/postgres/studio-publishing-guard.ts
+src/infrastructure/postgres/weekly-planning-store.ts
+src/infrastructure/postgres/weekly-posts-store.ts
+src/lib/brand/studio-model.ts
+src/worker/brand-discovery.ts
+src/worker/social-strategy.ts
+tests/studio-fresh-ui.test.mts
+tests/studio-fresh.integration.test.mts
+tests/studio-publishing-guard.integration.test.mts

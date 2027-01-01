@@ -153,8 +153,11 @@ export async function readWeekEvidence(pool: Pool | PoolClient, ownerId: string,
 }
 
 // For server-side aggregation only. Never forward these rows to a model or a view.
-export async function readPrivatePlanningReviews(pool: Pool | PoolClient, ownerId: string, brandId: string): Promise<WeekEvidence[]> {
-  const r = await pool.query<{ payload: WeekEvidence }>("SELECT r.payload FROM social_week_reviews r JOIN brands b ON b.id=r.brand_id JOIN workspaces w ON w.id=b.workspace_id WHERE w.owner_user_id=$1 AND b.id=$2 ORDER BY r.week_start DESC LIMIT 8", [ownerId, brandId])
+export async function readPrivatePlanningReviews(pool: Pool | PoolClient, ownerId: string, brandId: string, sessionId?:string): Promise<WeekEvidence[]> {
+  const r = await pool.query<{ payload: WeekEvidence }>(`SELECT r.payload FROM social_week_reviews r JOIN brands b ON b.id=r.brand_id
+    JOIN workspaces w ON w.id=b.workspace_id WHERE w.owner_user_id=$1 AND b.id=$2
+      AND NOT EXISTS (SELECT 1 FROM brand_discovery_events e WHERE e.session_id=$3 AND e.kind='studio-fresh'
+        AND r.reviewed_at<e.created_at) ORDER BY r.week_start DESC LIMIT 8`, [ownerId,brandId,sessionId??null])
   return r.rows.map(({ payload }) => projectReview(payload))
 }
 // Keep owner-only evidence in the review table. Neither raw snapshots nor

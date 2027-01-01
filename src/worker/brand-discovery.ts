@@ -85,10 +85,14 @@ export async function runBrandDiscovery(pool: Pool, ownerId: string, id: string,
             }
           },
           market: async (payload,at)=>{
+          // A new paid cycle starts with the owner's sources, not the
+          // competitor suggestions generated during an earlier free trial.
           const prior=await pool.query<{leads:StudyCompetitor[] | null; hint:unknown}>(`
             SELECT coalesce(result->'competitors',result#>'{short,competitors}') AS leads,
                    input->'ownerComparisons' AS hint
-            FROM free_studies WHERE owner_id=$1 AND brand_id=$2 AND status='ready'`,[ownerId,session.brandId])
+            FROM free_studies WHERE owner_id=$1 AND brand_id=$2 AND status='ready'
+              AND NOT EXISTS (SELECT 1 FROM brand_discovery_events WHERE session_id=$3 AND kind='studio-fresh')`,
+            [ownerId,session.brandId,session.id])
           const {leads,hint}=prior.rows[0]??{}
           const analyst=createTeamReasoner(pool, ownerId, run=>recordDiscoveryModelRun(pool,session,run),{model:process.env.OPENAI_BRAND_MODEL?.trim()||DEFAULT_ROLE_MODEL,reasoningEffort:"low"},{study:session.payload})
           return currentMarket(session,payload,analyst,Array.isArray(leads)?leads:[],at,hint).catch(e=>{

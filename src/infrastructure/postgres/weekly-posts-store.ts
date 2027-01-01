@@ -146,6 +146,9 @@ export async function priorBank(pool: Pool, ownerId: string, brandId: string, ru
       FROM jsonb_array_elements(p.payload#>'{outline,posts}') post WHERE post->>'creativeDirectionKey' IS NOT NULL) selected
     FROM weekly_planning_runs r JOIN weekly_post_batches p ON p.run_id=r.id
     JOIN weekly_planning_runs cur ON cur.id=$3 AND cur.brand_id=r.brand_id AND cur.owner_user_id=r.owner_user_id
+      AND NOT EXISTS (SELECT 1 FROM brand_discovery_events e
+        WHERE e.session_id::text=cur.payload#>>'{basis,sessionId}' AND e.kind='studio-fresh'
+          AND r.created_at<e.created_at)
     WHERE ${access} AND r.brand_id=$2 AND (r.week_start,r.version)<(cur.week_start,cur.version)
     AND (NOT $4::boolean OR (r.week_start<cur.week_start AND r.status IN ('approved','ready') AND p.status='ready'))
     AND jsonb_typeof(p.payload->'ideaBank')='array'
@@ -163,6 +166,9 @@ export async function priorEditorialIdeas(pool:Pool,ownerId:string,brandId:strin
       r.week_start::text AS week, p.payload#>'{editorial,reserve}' AS ideas
     FROM weekly_planning_runs r JOIN weekly_post_batches p ON p.run_id=r.id
     JOIN weekly_planning_runs cur ON cur.id=$3 AND cur.brand_id=r.brand_id AND cur.owner_user_id=r.owner_user_id
+      AND NOT EXISTS (SELECT 1 FROM brand_discovery_events e
+        WHERE e.session_id::text=cur.payload#>>'{basis,sessionId}' AND e.kind='studio-fresh'
+          AND r.created_at<e.created_at)
     WHERE ${access} AND r.brand_id=$2 AND r.week_start<cur.week_start
       AND r.status IN ('ready','approved') AND p.status='ready'
       AND jsonb_typeof(p.payload#>'{editorial,reserve}')='array'

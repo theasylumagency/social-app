@@ -154,7 +154,7 @@ export async function runSocialStrategy(pool: Pool, ownerId: string, id: string,
       const saved = await pool.query("UPDATE social_strategies SET payload=$3::jsonb WHERE id=$1 AND lease_token=$2 AND lease_until>now()", [id, token, JSON.stringify(p)])
       if (!saved.rowCount) return
     }
-    const weeks = await readPrivatePlanningReviews(pool, ownerId, s.brandId)
+    const weeks = await readPrivatePlanningReviews(pool, ownerId, s.brandId, p.basis.sessionId)
     const record = async (run:BrandModelRun) => {
       try {
         await pool.query("INSERT INTO social_strategy_model_runs(id,strategy_id,payload) VALUES($1,$2,$3::jsonb)", [run.id,id,JSON.stringify(run)])

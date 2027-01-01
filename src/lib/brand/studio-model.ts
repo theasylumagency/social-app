@@ -37,6 +37,14 @@ export type StrategyExcerpt = {
 export type StudioSnapshot = {
   editor?:import("./weekly-editor").EditorDesk
   canReplan?:true
+  canStartFresh?:true
+  earlierCycle?: {
+    week:string
+    document?:PresentationDocument
+    strategy:StrategyExcerpt
+    weeklyGoal:string
+    order?:import("./studio-previous").PreviousOrder
+  }
   previousOrder?:import("./studio-previous").PreviousOrder
   week: string
   token: string

@@ -1,5 +1,6 @@
 import { orderView } from "./studio-order"
-import { previousOrder } from "./studio-previous"
+import { freshBrand, hasFreshCycle, startFresh } from "./studio-fresh"
+import { earlierCycle, previousOrder } from "./studio-previous"
 import { completeDesk } from "./editor-signoff"
 import { PhotoInputError } from "./editor-photos"
 import type { EditorDesk } from "../../lib/brand/weekly-editor"
@@ -175,6 +176,11 @@ async function load(pool: Pool, owner: string, brand: string, week: string, pilo
     }
   }
   const previous=await previousOrder(pool,run)
+  const freshEligible=brand===freshBrand && pilot && writable && !intake && study?.status==="confirmed" &&
+    strategy?.status==="approved" && run?.status==="ready" && posts?.status==="ready" &&
+    editor?.order?.state==="done" && !editor.turns.some(t=>t.status==="pending"||t.action==="apply")
+  const canStartFresh=freshEligible && !await hasFreshCycle(pool,owner,brand)
+  const earlier=study && !canStartFresh && brand===freshBrand ? await earlierCycle(pool,owner,brand,study.id) : undefined
   const canReplan=pilot && !previous && writable && !intake && study?.status==="confirmed" &&
     strategy?.status==="approved" && !!strategy.payload.proposal?.weeklyBrief && run?.status==="ready" &&
     posts?.status==="ready" && editor?.order?.state==="done" && !editor.turns.some(t=>t.status==="pending")
@@ -186,7 +192,7 @@ async function load(pool: Pool, owner: string, brand: string, week: string, pilo
   const held = heldDrafts(posts, studioEnabled() && creativeExplorationEnabled() && !planning.stale &&
     study?.status === "confirmed" && strategy?.status === "approved" && !!run && run.id === posts?.runId &&
     ["ready","approved"].includes(run.status) && !run.payload.review?.concerns.some(c => c.severity === "blocking"))
-  return { week, token, scope, intake, study, stage, tracking, archive, previousResearch, channelStudy, actionable, strategy, run, posts, planning, held, preview, editor, previous, canReplan }
+  return { week, token, scope, intake, study, stage, tracking, archive, previousResearch, channelStudy, actionable, strategy, run, posts, planning, held, preview, editor, previous, canReplan, canStartFresh, earlier }
 }
 type State = Awaited<ReturnType<typeof load>>
 
@@ -227,7 +233,8 @@ function present(state: State): StudioSnapshot {
     }))
   }) ?? []
   if (outline && !state.editor) notes.push(...(posts?.payload.review?.issues.map(i => i.message) ?? []))
-  const previous=state.previousResearch?{previousResearch:state.previousResearch}:{}
+  const previous={...(state.previousResearch?{previousResearch:state.previousResearch}:{}),
+    ...(state.earlier?{earlierCycle:state.earlier}:{}),...(state.canStartFresh?{canStartFresh:true as const}:{})}
   if(state.intake) return {
     ...previous,
     week,token,intake:state.intake,channelStudy:null,study:study?.status==="draft"?{
@@ -342,15 +349,23 @@ export async function cabinetStudio(pool: Pool, owner: string, form: FormData, d
       if (!studioEnabled()) return error(503, "კვლევის მომზადება დროებით მიუწვდომელია.")
       if (form.get("expected") !== state.token || strategy?.payload.conversation?.at(-1)?.status==="pending") return stale()
       if(state.editor?.turns.some(t=>t.status==="pending"))return stale()
+      const fresh=action==="studio.fresh" && state.canStartFresh
       const replan=action==="studio.replan" && state.canReplan
-      if(state.editor?.order && state.editor.order.state!=="quote" && action!=="studio.editor" && !replan)return stale()
+      if(state.editor?.order && state.editor.order.state!=="quote" && action!=="studio.editor" && !replan && !fresh)return stale()
       if(state.editor?.order && action==="studio.approve")return stale()
       const editorAction=["studio.produce","studio.reopen","studio.editor-recheck","studio.editor-material","studio.editor-texts","studio.editor","studio.editor-apply","studio.editor-dismiss","studio.editor-restore"].includes(action)
       if(!editorAction && state.editor?.turns.some(t=>t.action==="apply"))return stale()
       if (state.intake && action!=="studio.start" && action!=="studio.restore") return stale()
       if (!state.intake && [study,state.channelStudy,strategy,run,...(posts?.payload.studioPause?[]:[posts])].some(row => busy(row?.status))) return stale()
       try {
-        if(editorAction && run && state.editor && !planning.stale && state.actionable){
+        if(fresh && study && strategy && run && posts && state.channelStudy && !planning.stale){
+          const required=["id","expected","action","archive"]
+          if(form.get("archive")!=="yes" || required.some(k=>form.getAll(k).length!==1) ||
+              [...form.keys()].some(k=>!required.includes(k)))return stale()
+          await startFresh(pool,owner,brand,{studyId:study.id,strategyId:strategy.id,runId:run.id,week,
+            channelKey:state.channelStudy.key,updatedAt:run.updatedAt,strategyUpdatedAt:strategy.updatedAt,
+            postsUpdatedAt:posts.updatedAt})
+        } else if(editorAction && run && state.editor && !planning.stale && state.actionable){
           await editWeek(pool,{run,posts},state.editor,action,form)
         } else if(action==="studio.restore" && study?.status==="draft" && !strategy && !run) {
           const revision=Number(form.get("revision"))
