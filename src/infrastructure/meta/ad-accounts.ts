@@ -124,7 +124,7 @@ export async function verifyAdsRead(config: Pick<MetaConfig, "appSecret" | "vers
 }
 
 export type AdManagementCheck = "verified" | "permission" | "account" | "task" | "inconclusive" |
-  "inspection" | "invalid" | "scope" | "asset" | "accountAccess" | "owner" | "tasks"
+  "inspection" | "invalid" | "scope" | "asset" | "accountAccess" | "accountObject" | "accountFeature" | "owner" | "tasks"
 
 type BusinessConfig = Pick<MetaConfig, "appId" | "appSecret" | "version">
 export type InspectionTransport = (url: URL, options: {
@@ -213,29 +213,50 @@ export async function verifyAdManagement(config: BusinessConfig, token: string, 
   } catch {
     return signal.aborted ? "inconclusive" : "inspection"
   }
-  try {
-    const target = "act_" + accountId
+  // Some business grants cannot expand the related Business object. Read
+  // account fields directly, always pinning the same exact numeric account.
+  // A failed stage can never authorize a later one.
+  const target = "act_" + accountId
+  const proof = createHmac("sha256", config.appSecret).update(token).digest("hex")
+  async function read(field: "account_status" | "user_tasks" | "owner"): Promise<
+    { row: Record<string, unknown> } | { failure: Exclude<AdManagementCheck, "verified"> }
+  > {
+    signal.throwIfAborted()
     const url = new URL("https://graph.facebook.com/" + config.version + "/" + target)
-    url.searchParams.set("fields", "id,account_status,business{id},user_tasks")
-    url.searchParams.set("appsecret_proof", createHmac("sha256", config.appSecret).update(token).digest("hex"))
+    url.searchParams.set("fields", "id," + field)
+    url.searchParams.set("appsecret_proof", proof)
     const response = await fetchImpl(url, { method: "GET", cache: "no-store", redirect: "manual", credentials: "omit",
       headers: { Accept: "application/json", Authorization: "Bearer " + token }, signal })
     const row = await payload(response)
     signal.throwIfAborted()
     const code = row.error == null ? undefined : record(row.error).code
-    if (response.status === 401 || code === 190 || code === 102) return "invalid"
-    if (response.status === 403 || code === 10 || code === 100 || code === 200) return "accountAccess"
-    if (response.status !== 200 || "error" in row || "paging" in row) return "inconclusive"
-    const { id, account_status: status, user_tasks: tasks } = row
-    if (typeof id !== "string" || !/^act_[1-9]\d{0,31}$/.test(id) ||
-        typeof status !== "number" || !Number.isSafeInteger(status) || status < 0) return "inconclusive"
-    if (id !== target || (row.account_id !== undefined && row.account_id !== accountId) || status !== 1) return "account"
-    const owner = row.business == null ? null : record(row.business).id
-    if (!numericId(owner)) return "owner"
-    if (owner !== businessId) return "account"
+    if (response.status === 401 || code === 190 || code === 102) return { failure: "invalid" }
+    if (response.status === 403 || code === 10 || code === 100 || code === 200) {
+      if (field === "owner") return { failure: "owner" }
+      if (field === "user_tasks") return { failure: "tasks" }
+      return { failure: code === 100 ? "accountObject" : code === 10 ? "accountFeature" : "accountAccess" }
+    }
+    if (response.status !== 200 || "error" in row || "paging" in row || !("id" in row)) return { failure: "inconclusive" }
+    if (row.id !== target || (row.account_id !== undefined && row.account_id !== accountId) ||
+        (row.business != null && record(row.business).id !== businessId) ||
+        (row.owner != null && row.owner !== businessId) ||
+        (row.account_status !== undefined && row.account_status !== 1)) return { failure: "account" }
+    return { row }
+  }
+  try {
+    const status = await read("account_status")
+    if ("failure" in status) return status.failure
+    if (status.row.account_status !== 1) return "inconclusive"
+    const roles = await read("user_tasks")
+    if ("failure" in roles) return roles.failure
+    const tasks = roles.row.user_tasks
     if (!Array.isArray(tasks) || tasks.length > 64 ||
         !tasks.every(task => typeof task === "string" && /^[A-Z0-9_]{1,80}$/.test(task))) return "tasks"
-    return tasks.includes("ADVERTISE") || tasks.includes("MANAGE") ? "verified" : "task"
+    if (!tasks.includes("ADVERTISE") && !tasks.includes("MANAGE")) return "task"
+    const ownership = await read("owner")
+    if ("failure" in ownership) return ownership.failure
+    if (!numericId(ownership.row.owner)) return "owner"
+    return ownership.row.owner === businessId ? "verified" : "account"
   } catch {
     return "inconclusive"
   }

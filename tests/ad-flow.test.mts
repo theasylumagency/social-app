@@ -408,7 +408,17 @@ const activeAd: AdConnection = {id:"9007199254740993",name:"Example",currency:"U
   status:1,businessId:business,revision:"a4766527-1056-492c-a977-000000000001",connectedAt:"2027-01-01T15:00:00Z"}
 const agroAd: AdConnection = {...activeAd,id:"9007199254740995",businessId:other,name:"Agro Trade"}
 const allowed = {data:{is_valid:true,app_id:unda.graph.appId,expires_at:Math.floor(Date.now()/1000)+600,scopes:["ads_management"]}}
-const ownTasks = {id:"act_"+activeAd.id,account_status:1,business:{id:business},user_tasks:["ADVERTISE","DRAFT","ANALYZE"]}
+function accountReads(account:AdConnection){
+  const id="act_"+account.id
+  return [{id,account_status:1},{id,user_tasks:["ADVERTISE","DRAFT","ANALYZE"]},{id,owner:account.businessId}] as const
+}
+const [ownStatus,ownTasks,ownOwner]=accountReads(activeAd)
+function managementLog(account:AdConnection,count=5){
+  const get="GET /v27.0/act_"+account.id+"?fields=id,"
+  const calls=["POST /v27.0/oauth/access_token","GET /v27.0/debug_token",
+    get+"account_status",get+"user_tasks",get+"owner"]
+  return ["begin","consume",...calls.slice(0,count),"finish"]
+}
 
 function manageFlow(...results:unknown[]){
   return managePage(unda,activeAd,...results)
@@ -445,7 +455,9 @@ function managePage(brand:Pilot,linked:AdConnection,...results:unknown[]){
     }
   }
   const transport:typeof fetch=async(url,init)=>{
-    log.push(init?.method+" "+new URL(String(url)).pathname)
+    const target=new URL(String(url))
+    const fields=target.searchParams.get("fields")
+    log.push(init?.method+" "+target.pathname+(fields?"?fields="+fields:""))
     const response=results.shift()
     if(response instanceof Error)throw response
     return Response.json(response??{})
@@ -480,9 +492,8 @@ test("management requires an exact connected Page and portfolio pair, even when 
 })
 
 test("Valiko checks only its saved Agro Trade account and never accepts another brand's proof or receipt",async()=>{
-  const tasks={...ownTasks,id:"act_"+agroAd.id,business:{id:other}}
   const scoped={data:{...allowed.data,granular_scopes:[{scope:"ads_management",target_ids:[agroAd.id]}]}}
-  const m=managePage(valiko,agroAd,token,scoped,tasks)
+  const m=managePage(valiko,agroAd,token,scoped,...accountReads(agroAd))
   const before=await m.view()
   assert.ok(before.management)
   const form=await m.start()
@@ -505,8 +516,7 @@ test("Valiko checks only its saved Agro Trade account and never accepts another 
   assert.deepEqual(panel.linked,before.linked)
   const value=receipt(response.headers.get("set-cookie")!)
   assert.equal((await m.view(value,sibling)).management?.outcome,null)
-  assert.deepEqual(m.log,["begin","consume","POST /v27.0/oauth/access_token",
-    "GET /v27.0/debug_token","GET /v27.0/act_"+agroAd.id,"finish"])
+  assert.deepEqual(m.log,managementLog(agroAd))
 })
 
 test("UNDA requires its own signed active selection to open the separate business login",async()=>{
@@ -547,7 +557,7 @@ test("UNDA requires its own signed active selection to open the separate busines
 })
 
 test("one management check reads only the exact saved account and returns a short-lived, revision-bound result",async t=>{
-  const m=manageFlow(token,allowed,ownTasks)
+  const m=manageFlow(token,allowed,ownStatus,ownTasks,ownOwner)
   const before=await m.view()
   await m.run(post(await m.start()))
   for(const invalid of [m.finish("code=x&state="+amState),m.finish("code=x&brand=other"),m.finish("code=x&panel=ads"),
@@ -561,8 +571,7 @@ test("one management check reads only the exact saved account and returns a shor
   assert.deepEqual(panel.choices,[])
   assert.equal(panel.notice,null)
   assert.equal((await m.finish()).status,403)
-  assert.deepEqual(m.log,["begin","consume","POST /v27.0/oauth/access_token",
-    "GET /v27.0/debug_token","GET /v27.0/act_"+activeAd.id,"finish"])
+  assert.deepEqual(m.log,managementLog(activeAd))
   assert.doesNotMatch(JSON.stringify(panel),/9007199254740993|test-token|secret-code|test-secret|ADVERTISE|a4766527/)
   const value=receipt(res.headers.get("set-cookie")!)
   assert.equal((await m.view()).management?.outcome,null)
@@ -583,11 +592,19 @@ test("cancel, denied scope or task, incomplete reads and a changed account canno
     ["code=x",[token,grants],"inspection",2],
     ["code=x",[token,{data:{...allowed.data,scopes:["ads_read"]}}],"scope",2],
     ["code=x",[token,{data:{...allowed.data,is_valid:false}}],"invalid",2],
-    ["code=x",[token,allowed,{...ownTasks,business:null}],"owner",3],
-    ["code=x",[token,allowed,{...ownTasks,user_tasks:null}],"tasks",3],
     ["code=x",[token,allowed,{error:{code:200,message:"test-token"}}],"accountAccess",3],
-    ["code=x",[token,allowed,{...ownTasks,user_tasks:["ANALYZE"]}],"task",3],
-    ["code=x",[token,allowed,{...ownTasks,business:{id:other}}],"account",3],
+    ["code=x",[token,allowed,{error:{code:100}}],"accountObject",3],
+    ["code=x",[token,allowed,{error:{code:10}}],"accountFeature",3],
+    ["code=x",[token,allowed,{...ownStatus,id:"act_"+agroAd.id}],"account",3],
+    ["code=x",[token,allowed,ownStatus,{...ownTasks,id:"act_"+agroAd.id}],"account",4],
+    ["code=x",[token,allowed,ownStatus,ownTasks,{...ownOwner,id:"act_"+agroAd.id}],"account",5],
+    ["code=x",[token,allowed,ownStatus,{...ownTasks,user_tasks:null}],"tasks",4],
+    ["code=x",[token,allowed,ownStatus,{error:{code:200}}],"tasks",4],
+    ["code=x",[token,allowed,ownStatus,{...ownTasks,user_tasks:["ANALYZE"]}],"task",4],
+    ["code=x",[token,allowed,ownStatus,ownTasks,{id:ownOwner.id}],"owner",5],
+    ["code=x",[token,allowed,ownStatus,ownTasks,{error:{code:200}}],"owner",5],
+    ["code=x",[token,allowed,ownStatus,ownTasks,{...ownOwner,owner:Number(business)}],"account",5],
+    ["code=x",[token,allowed,ownStatus,ownTasks,{...ownOwner,owner:other}],"account",5],
     ["code=x",[token,allowed,{}],"inconclusive",3]
   ] as const){
     const m=manageFlow(...inputs)
@@ -596,11 +613,10 @@ test("cancel, denied scope or task, incomplete reads and a changed account canno
     const result=await m.result(await m.finish(params))
     assert.equal(result.management?.outcome,outcome)
     assert.deepEqual(result.linked,previous)
-    assert.equal(m.log.length,3+count)
-    assert.equal(m.log.at(-1),"finish")
+    assert.deepEqual(m.log,managementLog(activeAd,count))
     assert.equal((await m.finish()).status,403)
   }
-  const m=manageFlow(token,allowed,ownTasks)
+  const m=manageFlow(token,allowed,ownStatus,ownTasks,ownOwner)
   await m.run(post(await m.start()))
   m.replace({...activeAd,revision:"replacement"})
   assert.equal((await m.finish()).status,403)

@@ -199,16 +199,18 @@ test("owned account lists reject missing or repeated cursors, duplicate accounts
 const saved = first.id.slice(4)
 const grant = { is_valid: true, app_id: config.appId, expires_at: Math.floor(Date.now()/1000) + 3600, scopes: ["ads_management"] }
 const granted = { data: grant }
-const permitted = { id: first.id, account_status: 1, business: { id: "92" }, user_tasks: ["ADVERTISE"] }
+const permitted = { id: first.id, account_status: 1 }
+const adRole = { id: first.id, user_tasks: ["ADVERTISE"] }
+const adOwner = { id: first.id, owner: "92" }
 const check = (transport: typeof fetch) => verifyAdManagement(config, token, "92", saved, AbortSignal.timeout(5000), transport, transport)
 
 test("the business probe uses separate credentials for app inspection and the exact saved account", async () => {
   const proof = createHmac("sha256", config.appSecret).update(token).digest("hex")
   for (const user_tasks of [["ADVERTISE"], ["ANALYZE", "MANAGE"]]) {
-    const { transport, requests } = fixture(granted, { ...permitted, user_tasks, access_token: token })
+    const { transport, requests } = fixture(granted, permitted, { ...adRole, user_tasks, access_token: token }, adOwner)
     assert.equal(await check(transport), "verified")
-    assert.equal(requests.length, 2)
-    const inspect = requests[0]!, account = requests[1]!
+    assert.equal(requests.length, 4)
+    const inspect = requests[0]!
     for (const request of requests) {
       assert.equal(new URL(request.url).origin, "https://graph.facebook.com")
       assert.equal(request.method, "GET")
@@ -221,14 +223,17 @@ test("the business probe uses separate credentials for app inspection and the ex
     assert.deepEqual(Object.fromEntries(url.searchParams), { input_token: token })
     assert.equal(inspect.headers.get("authorization"), "Bearer " + config.appId + "|" + config.appSecret)
     assert.equal(inspect.headers.get("cache-control"), "no-store")
-    assert.doesNotMatch(account.url, /private-fixture|input_token/)
-    assert.equal(new URL(account.url).pathname, "/v27.0/" + first.id)
-    assert.equal(account.cache, "no-store")
-    assert.equal(account.credentials, "omit")
-    assert.equal(account.redirect, "manual")
-    assert.equal(account.headers.get("authorization"), "Bearer " + token)
-    assert.deepEqual(Object.fromEntries(new URL(account.url).searchParams), {
-      fields: "id,account_status,business{id},user_tasks", appsecret_proof: proof })
+    const fields = ["id,account_status", "id,user_tasks", "id,owner"]
+    for (const [index, account] of requests.slice(1).entries()) {
+      assert.doesNotMatch(account.url, /private-fixture|input_token|business/)
+      assert.equal(new URL(account.url).pathname, "/v27.0/" + first.id)
+      assert.equal(account.cache, "no-store")
+      assert.equal(account.credentials, "omit")
+      assert.equal(account.redirect, "manual")
+      assert.equal(account.headers.get("authorization"), "Bearer " + token)
+      assert.deepEqual(Object.fromEntries(new URL(account.url).searchParams), {
+        fields: fields[index], appsecret_proof: proof })
+    }
   }
 })
 
@@ -260,11 +265,11 @@ test("only an active same-app business grant with explicit ad management advance
 test("explicit granular targets must identify just the saved ad account without rounding", async () => {
   for (const target_ids of [[saved], ["act_"+saved], [], ["other"], [saved,"1"], [Number(saved)], [null], saved]) {
     const granular_scopes = [{ scope: "ads_management", target_ids }]
-    const { transport, requests } = fixture({data:{...grant,granular_scopes}}, permitted)
+    const { transport, requests } = fixture({data:{...grant,granular_scopes}}, permitted, adRole, adOwner)
     const valid = Array.isArray(target_ids) && target_ids.length === 1 && typeof target_ids[0] === "string" &&
       (target_ids[0] === saved || target_ids[0] === "act_"+saved)
     assert.equal(await check(transport), valid ? "verified" : "asset")
-    assert.equal(requests.length, valid ? 2 : 1)
+    assert.equal(requests.length, valid ? 4 : 1)
   }
 })
 
@@ -276,31 +281,51 @@ test("a mismatched or inactive account and a read-only task set never authorize 
     assert.equal(requests.length, 2)
   }
   for (const user_tasks of [[], ["ANALYZE"], ["DRAFT", "AA_ANALYZE"], ["ADVERTISE_ONLY"]]) {
-    assert.equal(await check(fixture(granted, { ...permitted, user_tasks }).transport), "task")
+    assert.equal(await check(fixture(granted, permitted, { ...adRole, user_tasks }).transport), "task")
   }
 })
 
-test("missing ownership, incomplete tasks, denial and transport errors never trigger fallback or leak upstream data", async () => {
-  for (const business of [null, undefined, {}, { id: 92 }]) {
-    assert.equal(await check(fixture(granted, { ...permitted, business }).transport), "owner")
+test("the management grant cannot mask missing ownership or an unreadable task list", async () => {
+  for (const owner of [null, undefined]) {
+    assert.equal(await check(fixture(granted, permitted, adRole, { ...adOwner, owner }).transport), "owner")
+  }
+  for (const owner of ["93", 92, "092", "92 ", "92x", ""]) {
+    assert.equal(await check(fixture(granted, permitted, adRole, { ...adOwner, owner }).transport), "account")
   }
   for (const user_tasks of [null, "MANAGE", ["ADVERTISE", false], ["MANAGE", "invalid"], Array(65).fill("ADVERTISE")]) {
-    assert.equal(await check(fixture(granted, { ...permitted, user_tasks }).transport), "tasks")
+    assert.equal(await check(fixture(granted, permitted, { ...adRole, user_tasks }).transport), "tasks")
   }
-  for (const code of [200,100,10]) {
-    const {transport,requests}=fixture(granted,error(code,token),permitted)
-    assert.equal(await check(transport), "accountAccess")
-    assert.equal(requests.length,2)
+})
+
+test("each status, role and ownership response must concern the same pinned account", async () => {
+  for (const [stage, original] of [permitted, adRole, adOwner].entries()) {
+    for (const changes of [{ id:"act_9" }, { account_id:"7" }, { account_status:2 }, { business:{id:"OTHER"} }]) {
+      const sequence = [permitted, adRole, adOwner].slice(0,stage)
+      const {transport,requests}=fixture(granted,...sequence,{...original,...changes},adOwner)
+      assert.equal(await check(transport),"account")
+      assert.equal(requests.length,stage+2)
+    }
   }
-  const partials = [{ id: saved }, { account_status: "1" }, { paging: cursor("secret") },
-    { error: { message: token } }, { extra: "x".repeat(256 * 1024) }]
-  for (const result of [...partials.map(p => ({ ...permitted, ...p })), new Error(token), new Response(token, { status: 502 }), Response.redirect("https://foreign.invalid/" + token),
+})
+
+test("field errors stop at their own stage and never disclose Graph messages or broaden access", async () => {
+  for (const [code, expected] of [[200,"accountAccess"],[100,"accountObject"],[10,"accountFeature"]] as const) {
+    for (const [stage, outcome] of [expected,"tasks","owner"].entries()) {
+      const sequence = [permitted, adRole].slice(0,stage)
+      const {transport,requests}=fixture(granted,...sequence,error(code,token),adOwner)
+      assert.equal(await check(transport),outcome)
+      assert.equal(requests.length,stage+2)
+      assert.equal(await check(fixture(granted,...sequence,error(190, token)).transport), "invalid")
+    }
+  }
+  const partials = [{ paging: cursor("secret") }, { error: { message: token } }, { extra: "x".repeat(256 * 1024) }]
+  for (const result of [...partials.map(p => ({ ...permitted, ...p })), {}, { id:first.id }, new Error(token),
+    new Response(token, { status: 502 }), Response.redirect("https://foreign.invalid/" + token),
     Response.json(permitted, { headers: { "content-length": "999999" } })]) {
-    const { transport, requests } = fixture(granted, result, permitted)
+    const { transport, requests } = fixture(granted, result, adRole, adOwner)
     assert.equal(await check(transport), "inconclusive")
     assert.equal(requests.length, 2)
   }
-  assert.equal(await check(fixture(granted, error(190, token)).transport), "invalid")
 })
 
 test("management validates both IDs before any request and stops on cancellation", async () => {
