@@ -2,7 +2,7 @@ import { POSITION_RULE } from "../brand-discovery/market-position"
 import type { BrandModelCall, BrandReasoner } from "../../../infrastructure/models/brand-reasoning"
 import type { JsonSchema } from "../brand-discovery/schemas"
 import { validateSchema } from "../brand-discovery/validation"
-import { privateNoteIssues } from "../weekly-planning/validation"
+import { privateNoteIssues, validatePlanningProse } from "../weekly-planning/validation"
 import type { BrandMemory, ChannelAudience } from "./model"
 
 type Opinion = { decision: string; basis: string; tradeoff: string; reversibleTest: string }
@@ -16,13 +16,21 @@ export type GrowthAdvice = {
   goalSpend: string
   measurement: string
 }
+export type MarketPriority = {
+  /** A null key means compare the alternatives before preferring one. */
+  marketKey: string | null
+  reason: string
+  test: string
+  reconsiderIf: string
+  ownerQuestion: string | null
+}
 export type StrategyCouncil = {
   brand?: BrandOpinion
   independent?: Opinion
   growth?: GrowthAdvice
   asOf?: string
   challenges?: { weakPoint: string; lowerCost: string }
-  decision?: { spend: string; reviewWhen: string; revisionSummary?: string }
+  decision?: { spend: string; reviewWhen: string; revisionSummary?: string; marketPriority?: MarketPriority }
   clarification?: {
     /** Carry only the owner’s dated statements into a fresh assessment. */
     freshAssessment?: true
@@ -108,18 +116,22 @@ Describe one audience and the exact moment of choice. In desiredFeeling name a s
 In test describe a small reversible observation with a clear occasion and signal, such as what people recall unaided and why. In reconsiderIf give a specific contrary observation that would favour another reading. Likes and reach do not establish emotion. Missing replies are inconclusive.
 This is a proposal for review. Never promote it to a fact, consumer promise, permission to claim or publish, or an authorized expense. Keep private statements, contact data and IDs out of it.`
 
+function recommendationIssues(choice: BrandMemory | MarketPriority, notes: string[], field: "brandMemory" | "marketPriority",
+  relatedProse: readonly string[] = []) {
+  const statements = notes.flatMap(note => note.split(/\r?\n|(?<=[.!?])\s+/u))
+  const issues = privateNoteIssues([choice, ...relatedProse], statements.map(note => JSON.stringify(note).slice(1,-1)))
+  if (Object.values(choice).some(s => s && (/https?:\/\/|www\.|@\S+|\d(?:[\s()-]*\d){8,}|\bbearer\s+\S+/iu.test(s) || businessSentence(s) !== s)))
+    issues.push(`Keep contact data, links, secrets and advertising spend out of ${field}.`)
+  const normalize = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[\s\p{P}]/gu, "")
+  if (normalize(choice.test) === normalize(choice.reconsiderIf))
+    issues.push("Describe a distinct observation that would reverse the choice.")
+  return issues
+}
+
 export function brandMemoryIssues(memory: BrandMemory | null | undefined, notes: string[]) {
   if (!memory) return []
   const invalid = validateSchema(memory, memorySchema, "brandMemory")
-  if (invalid.length) return invalid
-  const statements = notes.flatMap(note => note.split(/\r?\n|(?<=[.!?])\s+/u))
-  const issues = privateNoteIssues(memory, statements.map(note => JSON.stringify(note).slice(1,-1)))
-  if (Object.values(memory).some(s => /https?:\/\/|www\.|@\S+|\d(?:[\s()-]*\d){8,}|\bbearer\s+\S+/iu.test(s) || businessSentence(s) !== s))
-    issues.push("Keep contact data, links, secrets and advertising spend out of brandMemory.")
-  const normalize = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[\s\p{P}]/gu, "")
-  if (normalize(memory.test) === normalize(memory.reconsiderIf))
-    issues.push("Describe a distinct observation that would reverse the choice.")
-  return issues
+  return invalid.length ? invalid : recommendationIssues(memory, notes, "brandMemory")
 }
 
 export function brandStrategistCall(facts: unknown, privateNotes: string[] = [], rules = baseRules): BrandModelCall {
@@ -241,7 +253,38 @@ export const REVISION_PROMPT = CLARIFICATION_RULES + `
 Reassess the outcome independently. If the old goal prescribed a particular execution, recover its underlying purpose and leave the creative choice open. Preserve sound decisions when only execution changes.
 Review the previous proposal and its spending and review decisions in light of the clarification. Decide which advice is relevant. In revisionSummary, open with a short paragraph in clear Georgian stating what changed, why, and what still stands. If the direction remains sound, explain why. Account for any timing constraints in the affected decisions, milestones, measurement and weekly goal. Attribute new facts to the owner, keeping their applicable dates when given. Keep private information out of public claims and record relevant limitations in mustNotClaim.`
 
-export function directorSchema(schema: Record<string, unknown>, revised=false) {
+/** Legacy reviews, including ambiguous keys, stay on their original contract. */
+export function directorMarketKeys(review: unknown): string[] {
+  if (!review || typeof review !== "object" || !("markets" in review) || !Array.isArray(review.markets)) return []
+  const keys = new Set<string>()
+  for (const row of review.markets) {
+    if (typeof row?.key !== "string" || !/^m[1-9]\d{0,14}$/u.test(row.key) || keys.has(row.key) ||
+      typeof row.name !== "string" || !row.name.trim()) return []
+    keys.add(row.key)
+  }
+  return [...keys]
+}
+
+function prioritySchema(keys: readonly string[]): JsonSchema {
+  return object({
+    marketKey: {type: ["string", "null"], enum: [...keys, null]},
+    reason: {...text, maxLength: 550},
+    test: {...text, maxLength: 320},
+    reconsiderIf: {...text, maxLength: 300},
+    ownerQuestion: {...text, type: ["string", "null"], maxLength: 220},
+  })
+}
+
+export function marketPriorityIssues(priority: MarketPriority | undefined, keys: string[], notes: string[], relatedProse: string[]) {
+  if (!keys.length) return []
+  const invalid = validateSchema(priority, prioritySchema(keys), "marketPriority")
+  if (!priority || invalid.length) return invalid
+  return [...recommendationIssues(priority, notes, "marketPriority", relatedProse),
+    ...validatePlanningProse([priority, ...relatedProse], keys)]
+}
+
+export function directorSchema(schema: Record<string, unknown>, revised=false, marketKeys: readonly string[] = []) {
   return object({ ...withBrandMemory(schema).properties, weeklyGoal: {...text, maxLength:goalLimit}, spend: text, reviewWhen: text,
+    ...(marketKeys.length ? {marketPriority:prioritySchema(marketKeys)} : {}),
     ...(revised ? {revisionSummary:{...text,maxLength:760}} : {}) })
 }

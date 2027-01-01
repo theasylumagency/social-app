@@ -1,7 +1,8 @@
 import { requireChannelStudy } from "../infrastructure/postgres/channel-study"
 import {
   adviseStrategy, BRAND_MEMORY_RULES, brandMemoryIssues, CLARIFICATION_RULES, completeCouncilProse,
-  DIRECTOR_PROMPT, directorSchema, REVISION_PROMPT, weeklyGoalIssues, withBrandMemory, type StrategyCouncil,
+  DIRECTOR_PROMPT, directorMarketKeys, directorSchema, marketPriorityIssues, REVISION_PROMPT, weeklyGoalIssues,
+  withBrandMemory, type MarketPriority, type StrategyCouncil,
 } from "../blueprints/social/strategy/council"
 import { hasDraftSubscription, freeGrant } from "../infrastructure/postgres/studio-access"
 import { creativeProduction } from "../blueprints/social/weekly-planning/production"
@@ -43,6 +44,7 @@ type Recommendation = SocialStrategyProposal & {
   spend: string
   reviewWhen: string
   revisionSummary?: string
+  marketPriority?: MarketPriority
 }
 
 /** The worker and an isolated replay use the same council and director.
@@ -56,26 +58,33 @@ export async function proposeDirectorRecommendation(reason: BrandReasoner, input
   const fresh = council.clarification?.freshAssessment === true
   if (fresh && (input.previousProposal || input.founderComment || input.revisionReason || council.clarification?.directorBrief || council.clarification?.previousDecision)) throw Error("Mixed strategy inputs")
   const revised = !!council.clarification && !fresh
+  const marketKeys = directorMarketKeys(context.marketReview)
+  const version = marketKeys.length
+    ? revised ? "strategic-director-revision-v5" : fresh ? "strategic-director-fresh-v4" : "strategic-director-v5"
+    : revised ? "strategic-director-revision-v4" : fresh ? "strategic-director-fresh-v3" : "strategic-director-v4"
   const notes = [input.founderComment ?? "", ...(input.ownerStatements ?? []),
     ...(council.clarification?.notes.map(note => note.statement) ?? [])]
   const growth = await adviseStrategy(reason, council, context, checkpoint, active, notes)
   const proposed = await reason<Recommendation>({
-    step: "social_strategy", version: revised ? "strategic-director-revision-v4" : fresh ? "strategic-director-fresh-v3" : "strategic-director-v4",
-    prompt: strategyPrompt(active, true) + "\n" + DIRECTOR_PROMPT + (revised ? "\n" + REVISION_PROMPT : fresh ? "\n" + CLARIFICATION_RULES : ""),
+    step: "social_strategy", version,
+    prompt: strategyPrompt(active, true, !!marketKeys.length) + "\n" + DIRECTOR_PROMPT + (revised ? "\n" + REVISION_PROMPT : fresh ? "\n" + CLARIFICATION_RULES : ""),
     input: { ...context, previousProposal: currentProposal(input.previousProposal),
       revisionReason: input.revisionReason, founderComment: input.founderComment, council },
-    schema: directorSchema(schema, revised),
+    schema: directorSchema(schema, revised, marketKeys),
     validate: value => {
       const proposal = value as Recommendation
       return [...validateStrategyProposal(proposal, sources, active), ...weeklyGoalIssues(proposal.weeklyGoal),
         ...privateNoteIssues(proposal.weeklyGoal, notes),
         ...brandMemoryIssues(proposal.brandMemory, notes),
+        ...marketPriorityIssues(proposal.marketPriority, marketKeys, notes,
+          [proposal.rationale, proposal.weeklyGoal, proposal.revisionSummary ?? ""]),
         ...(proposal.brandMemory && !council.brand?.brandMemory ? ["No reviewed brand option is available. Return null for brandMemory."] : []),
         ...completeCouncilProse([proposal.spend, proposal.reviewWhen])]
     },
   })
-  const {weeklyGoal, spend, reviewWhen, revisionSummary, ...proposal} = proposed
-  council.decision = {spend, reviewWhen, ...(revisionSummary ? {revisionSummary} : {})}
+  const {weeklyGoal, spend, reviewWhen, revisionSummary, marketPriority, ...proposal} = proposed
+  council.decision = {spend, reviewWhen, ...(revisionSummary ? {revisionSummary} : {}),
+    ...(marketKeys.length && marketPriority ? {marketPriority} : {})}
   // Only the outcome and growth's original audience selections travel onward.
   proposal.weeklyBrief = {week, goal:weeklyGoal, audience:growth.audience,
     byChannel:growth.byChannel.map(({channel, audience}) => ({channel, audience}))}

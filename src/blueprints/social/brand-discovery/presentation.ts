@@ -1,4 +1,5 @@
 import { companyLabel, marketTitle } from "./market-position"
+import { coverageNames, depthNames } from "./market-depth"
 import { positionLabels } from "./markets"
 import { publicSourceUrl } from "./public-source-url"
 import type { StudyBuyers } from "../study/model"
@@ -20,7 +21,7 @@ export type PresentationBlock = Passage & {
 export type PresentationDraft = Passage & { lead: string; blocks: PresentationBlock[] }
 export type PresentationSource = {
   key: string
-  kind: "page" | "owner" | "local" | "international" | "price" | "company"
+  kind: "page" | "owner" | "local" | "international" | "price" | "company" | "trend"
   title: string
   statement: string
   excerpt?: string
@@ -77,6 +78,12 @@ function researchSources(p: DiscoveryPayload): PresentationSource[] {
   }
   const review = p.marketReview
   if (review) {
+    for (const m of review.markets ?? []) {
+      const detail = m.investigation, url = publicSourceUrl(detail?.trendUrl ?? null)
+      if (detail && url) sources.push({
+        key:m.key + "Trend", kind:"trend", title:m.name, statement:detail.trend, url, capturedAt:review.checkedAt,
+      })
+    }
     for (const kind of ["local", "international"] as const) {
       for (const [i, peer] of review[kind].entries()) {
         const url = publicSourceUrl(peer.url)
@@ -185,8 +192,11 @@ export async function directPresentation(p: DiscoveryPayload, revision: number, 
     return [...validatePresentation(draft, sources),
       ...validateReferences(questionKeys, candidateQuestions(p).map(q => q.key), "questionKeys")]
   }
+  const offerKeys = buyerStudy || p.marketReview?.markets?.length
+    ? p.understanding?.offers.map((o,i) => ({ key:"o" + (i+1), name:o.name })) : undefined
   const draft = await reason<DirectorDraft>({
-    step: "presentation", version: "director-presentation-v2", input: { ...presentationInput(p, sources), ...(buyerStudy && { buyerStudy, offerKeys: p.understanding?.offers.map((o,i) => ({ key: "o" + (i+1), name: o.name })) }) },
+    step: "presentation", version: "director-presentation-v3",
+    input: { ...presentationInput(p, sources), ...(buyerStudy && {buyerStudy}), ...(offerKeys && {offerKeys}) },
     schema: directorSchema, prompt: PRESENTATION_PROMPT + (p.paidResearch?.status==="ready" ?
       " Read the three independent channelAssessments. Explain in Georgian how they affect your conclusions about this business and the limits of the evidence. The app attaches all three unabridged assessments; do not copy them, invent citations or claim measured results for unconnected accounts. Separate buyer hypotheses from observed account data." : ""), validate,
   })
@@ -213,6 +223,16 @@ export function sourcePresentation(p: DiscoveryPayload, revision: number, at: st
       return { label: s.title, text: [s.statement, owner?.statement].filter(Boolean).join(" · "),
         refs: owner ? [s.key, owner.key] : [s.key] }
     }) })
+  const markets = p.marketReview?.markets
+  if (markets?.length && refs.length) blocks.push({
+    kind: "detail", basis: "interpretation", title: "რა შევისწავლეთ",
+    text: "კვლევის სიღრმე გვიჩვენებს, რა მასალა მოვიძიეთ. გაყიდვებისა და მოთხოვნის შეფასებას დამატებითი მონაცემები სჭირდება.",
+    refs, rows: markets.map(m => ({
+      label: m.name, text: [m.need, depthNames[m.depth], coverageNames[m.coverage]].join(" · "),
+      refs: [...m.evidence.filter(ref => peers.some(peer => peer.key === ref)),
+        ...sources.filter(s => s.kind === "trend" && s.key === m.key + "Trend").map(s => s.key)],
+    })),
+  })
   for (const pair of p.marketReview?.comparisons ?? []) {
     const a = peers.find(s => s.key === pair.first), b = peers.find(s => s.key === pair.second)
     if (!a || !b) continue

@@ -2,7 +2,7 @@ import type { PresentationBlock, PresentationDocument, PresentationSource } from
 import { publicSourceUrl } from "../../blueprints/social/brand-discovery/public-source-url"
 
 const statusText = { observation: "დაკვირვება", interpretation: "შეფასება", hypothesis: "ვარაუდი", recommendation: "რეკომენდაცია" }
-const sourceText = { company: "კომპანიის როლი", page: "ვებსაიტი", owner: "დამკვეთი", local: "ადგილობრივი ბაზარი", international: "საერთაშორისო ბაზარი", price: "ფასი კვლევის დღეს" }
+const sourceText = { trend: "ბაზრის ტენდენცია", company: "კომპანიის როლი", page: "ვებსაიტი", owner: "დამკვეთი", local: "ადგილობრივი ბაზარი", international: "საერთაშორისო ბაზარი", price: "ფასი კვლევის დღეს" }
 type SourceIndex = ReadonlyMap<string, PresentationSource>
 
 function DateStamp({ value }: { value: string }) {

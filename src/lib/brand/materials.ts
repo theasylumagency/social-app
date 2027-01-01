@@ -1,4 +1,5 @@
 import { companyLabel, marketTitle } from "../../blueprints/social/brand-discovery/market-position"
+import { coverageNames, depthNames, factorNames } from "../../blueprints/social/brand-discovery/market-depth"
 import { positionLabels } from "../../blueprints/social/brand-discovery/markets"
 import { publicSourceUrl } from "../../blueprints/social/brand-discovery/public-source-url"
 import type { DiscoveryPayload } from "../../blueprints/social/brand-discovery/model"
@@ -78,6 +79,7 @@ export function materialDocument(m:Materials):string {
           const lines = [[clean(title),clean(peer.offer),clean(peer.price??"ფასი არ ჩანს"),clean(peer.contrast),link(peer.url)].join(" · ")]
           const company = id && companyLabel(id)
           if (company && proof) lines.push(clean(company) + " · " + link(proof))
+          else if (id && market.markets?.length) lines.push("ამ წყაროებით საიტის მფლობელი და მიმწოდებელი ვერ დავადგინეთ.")
           if (position?.audience) lines.push("სავარაუდო აუდიტორია — " + clean(position.audience))
           if (position?.appeal) lines.push("მიმართვა — " + clean(position.appeal))
           if (position?.acquisition) lines.push("როგორ პოულობენ შეთავაზებას — " + clean(position.acquisition))
@@ -91,6 +93,30 @@ export function materialDocument(m:Materials):string {
         return ["- " + a + " / " + b + " — " + positionLabels[pair.assessment] + ". " + clean(pair.reason) + " " + clean(pair.nextCheck)]
       })
       if (pairs.length) parts.push("## მყიდველის არჩევანი · შესამოწმებელი ვარაუდები", pairs.join("\n"))
+      const markets = market.markets ?? []
+      if (markets.length) {
+        parts.push("## ბაზრები და კვლევის სიღრმე", "შეფასებები სამუშაო ვარაუდებია. კვლევის სიღრმე გაყიდვების მოცულობას ან ბიზნესის პრიორიტეტს არ განსაზღვრავს.")
+        const offers = new Map(u.offers.map((o,i) => ["o" + (i+1),clean(o.name)]))
+        const titles = new Map(markets.map(m => [m.key,clean(m.name)]))
+        const list = (keys:string[], index:Map<string,string>) => keys.flatMap(k => index.get(k) ?? []).join(", ")
+        for (const m of markets) {
+          const lines = [
+            "შეთავაზებები — " + list(m.offers,offers),
+            m.supports.length && "თანმხლები პირობები — " + list(m.supports,offers),
+            m.affects.length && "შესაძლო გავლენა სხვა არჩევანზე — " + list(m.affects,titles),
+            "დაგეგმილი კვლევა — " + depthNames[m.plannedDepth] + ". " + clean(m.why),
+            "ჩატარებული კვლევა — " + depthNames[m.depth] + ". " + coverageNames[m.coverage] + ".",
+            m.evidence.length && "შედარების საფუძველი — " + list(m.evidence,names),
+            ...Object.entries(factorNames).map(([key,label]) => label + " — " + clean(m.factors[key as keyof typeof factorNames] ?? "უცნობია")),
+          ]
+          const d = m.investigation, url = publicSourceUrl(d?.trendUrl ?? null)
+          if (d && url) lines.push("ტენდენცია — " + clean(d.trend) + " " + link(url),
+            "შესაძლო დაუკმაყოფილებელი საჭიროება — " + clean(d.unmetNeed),
+            "ვარაუდი — " + clean(d.hypothesis), "რა უარყოფდა ვარაუდს — " + clean(d.counterEvidence))
+          lines.push("შემდეგი შემოწმება — " + clean(m.nextCheck))
+          parts.push("### " + clean(m.name), clean(m.need), lines.filter(Boolean).map(line => "- " + line).join("\n"))
+        }
+      }
     }
     const issues=[...study.payload.sourceWarnings,...u.openQuestions.map(q=>q.question+" "+q.whyItMatters)]
     if(issues.length)parts.push("## ღია საკითხები",issues.map(line=>"- "+clean(line)).join("\n"))
@@ -109,6 +135,12 @@ export function growthDocument(name:string, council:StrategyCouncil | null, stat
     "## მიზანი და შუალედური შედეგები",clean(g.pathway),clean(g.milestones),clean(g.measurement),
     "## საწყისი შეფასება", "ცდისთვის — "+clean(g.trialSpend),"მთლიანი მიზნისთვის — "+clean(g.goalSpend)]
   if(council.challenges)body.push("## დამოუკიდებელი შეფასება",clean(council.challenges.weakPoint),clean(council.challenges.lowerCost))
+  const choice = council.decision.marketPriority
+  if (choice) {
+    body.push(choice.marketKey ? "## რომელ მიმართულებას ვანიჭებთ უპირატესობას" : "## რომელი მიმართულებები უნდა შევადაროთ",
+      clean(choice.reason), "როგორ შევამოწმებთ — " + clean(choice.test), "როდის შევცვლით არჩევანს — " + clean(choice.reconsiderIf))
+    if (choice.ownerQuestion) body.push("დასაზუსტებელი საკითხი — " + clean(choice.ownerQuestion))
+  }
   body.push("## დირექტორის რეკომენდაცია",clean(council.decision.spend),clean(council.decision.reviewWhen))
   return body.join("\n\n")+"\n"
 }

@@ -73,16 +73,25 @@ test("free research also retains buyer options and requires the specific listing
 test("owner hint is not a verified competitor, never copied from previous text or used as proof", async () => {
   for (const value of [{}, 5, "\n ", "a\nb", "a".repeat(501)]) assert.equal(ownerHint(value), "")
   const reason: BrandReasoner = async <T,>(call: BrandModelCall) => {
-    assert.equal(call.version, "paid-markets-v3")
+    assert.equal(call.version, "paid-markets-v4")
     assert.deepEqual(call.search, {maxCalls:10,country:"GE"})
     assert.equal((call.input as { ownerComparisons:string }).ownerComparisons, "ტან ტანი")
     assert.deepEqual((call.input as {previousLeads:unknown[]}).previousLeads, [{name:a.name,url:a.url}])
-    assert.deepEqual(validateSchema(draft, call.schema), [])
-    assert.ok(validateSchema({...draft,local:[{...a,identity:null}]}, call.schema).length)
-    return call.ground!(draft, []) as T
+    const mapped = { ...draft, markets:[{
+      key:"m1", name:"Repair", need:"Reuse a bag", offers:["o1"], supports:[], affects:[], plannedDepth:"comparison",
+      factors:{commercial:null, strategic:null, potential:null, timing:null, errorRisk:null},
+      why:"Repair or replace", nextCheck:"Compare quotes", evidence:["local1","local2"],
+    }], investigations:[] }
+    assert.deepEqual(validateSchema(mapped, call.schema), [])
+    assert.ok(validateSchema({...mapped,local:[{...a,identity:null}]}, call.schema).length)
+    const grounded = call.ground!(mapped, [])
+    assert.deepEqual(call.validate!(grounded), [])
+    return grounded as T
   }
   const out = await compareMarkets(study(),reason,[a],at,"  ტან ტანი  ")
-  assert.deepEqual(out, {checkedAt:at, local:[], international:[], comparisons:[]})
+  assert.equal(out.markets?.[0]?.coverage, "unverified")
+  assert.deepEqual(out.markets?.[0]?.evidence, [])
+  assert.deepEqual({...out,markets:undefined}, {checkedAt:at, local:[], international:[], comparisons:[],markets:undefined})
 })
 
 test("same-day reuse respects a normalized owner hint, and a name alone reaches the paid researcher", async () => {
