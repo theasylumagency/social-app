@@ -8,11 +8,17 @@ import type { PageChoice } from "../../application/social-connections/connection
 import { connectionNotice } from "../../application/social-connections/connection-notice"
 import { Icon } from "./icons"
 
-import type {AdCheck} from "../../infrastructure/web/ad-view"
+import type {AdCheck,AdNotice} from "../../infrastructure/web/ad-view"
 
 type Channel = ConnectionAccountView["channel"]
 const networkTitle = { facebook: "Facebook გვერდი", instagram: "Instagram ანგარიში", linkedin: "LinkedIn პროფილი ან გვერდი" }
-type AdPanel={href:string;csrf:string;settings:string;check:AdCheck|{kind:"expired"}|null}
+type AdSummary=Extract<AdCheck,{kind:"matched"}>["sample"][number]
+type AdPanel={
+  href:string;csrf:string;settings:string;check:AdCheck|{kind:"expired"}|null
+  linked?:(AdSummary & {unlink:string;verifiedAt:string})|null
+  choices?:(AdSummary & {proof:string})[]
+  notice?:AdNotice|null
+}
 type Props = {
   ads?:AdPanel|null
   directFacebook?: {name:string;href:string;csrf?:string}|null
@@ -126,23 +132,110 @@ const adMessages={
   unknown:"Meta-მ ანგარიშის მფლობელი არ გვაჩვენა. გადაამოწმე, რომელ ბიზნესს ეკუთვნის ანგარიში.",
   different:"ხელმისაწვდომი ანგარიშები სხვა ბიზნესს ეკუთვნის. ამ გვერდის მფლობელთან წვდომა გადაამოწმე."
 }
+const adNotices={
+  stale:"არჩევის დრო ამოიწურა ან კავშირი შეიცვალა. ხელახლა შეამოწმე ანგარიშები.",
+  removed:"ამ ბრენდს სარეკლამო ანგარიში გავუთიშეთ. Facebook-ის გვერდი ისევ დაკავშირებულია.",
+  saved:"ამ ბრენდისთვის სარეკლამო ანგარიში შევინახეთ.",
+  verified:"Meta-მ დაადასტურა, რომ არჩეული ანგარიში აქტიურია.",
+  changed:"არჩეული ანგარიში აქტიურ ანგარიშებს შორის აღარ ჩანს. არჩევანი შენახულია. გადაამოწმე სტატუსი და წვდომა Meta-ში.",
+  unavailable:"მოქმედება ვერ დავადასტურეთ. შეამოწმე კავშირის სტატუსი და სცადე ხელახლა."
+}
+
+function AdIdentity({item}:{item:AdSummary}){
+  return <><strong><bdi>{item.name}</bdi> · …{item.last}</strong><p>{item.currency} · {item.timezone}</p></>
+}
+
+function adCheckTime(value:string){
+  return new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Tbilisi",dateStyle:"short",timeStyle:"short"}).format(new Date(value))
+}
+
 export function AdAccountCheck({panel,page,disabled,busy,start}:{panel:AdPanel;page:string;disabled:boolean;busy:boolean;start:()=>void}){
-  const result=panel.check
-  return <section id="meta-ads" className="social-card" aria-labelledby="ads-heading">
-    <h2 id="ads-heading">სარეკლამო ანგარიში</h2>
-    <p>Facebook-ის გვერდი · <strong>{page}</strong></p>
-    {result?.kind==="matched"?<div role="status">
-      {result.partial&&<p>პორტფელის სრული სია ვერ მივიღეთ. აქ ჩანს მხოლოდ ის ანგარიშები, რომელთა მფლობელიც დავადასტურეთ.</p>}
-      <strong>გვერდის მფლობელის ხელმისაწვდომი ანგარიშები · {result.count}</strong>
-      <ul>{result.sample.map((item,i)=><li key={i}><bdi>{item.name}</bdi> · …{item.last} · {item.currency} · {item.timezone} · {item.active?"აქტიურია":"სტატუსი გადაამოწმე Meta-ში"}</li>)}</ul>
-      {result.count>result.sample.length&&<p>აქ პირველი სამი ანგარიში ჩანს.</p>}
-      <p>ანგარიში ჯერ არ დაგვიკავშირებია.</p>
-    </div>:result?<p role="status">{adMessages[result.kind]}</p>:null}
-    {!result&&<p>შევამოწმებთ ამ გვერდის ბიზნესპორტფელის სარეკლამო ანგარიშებს. Meta-ში დაადასტურე მონაცემების ნახვის უფლება. რეკლამა არ გაეშვება და თანხა არ დაიხარჯება.</p>}
-    <div><button className="social-primary" type="button" onClick={start} disabled={disabled} aria-busy={busy}>
-      {busy?"გადაგიყვანთ…":result?"ხელახლა შემოწმება ↗":"სარეკლამო ანგარიშების შემოწმება ↗"}
-    </button></div>
-    {result&&result.kind!=="cancelled"&&<a href={panel.settings} target="_blank" rel="noopener noreferrer">სარეკლამო ანგარიშები Meta-ში ↗</a>}
+  const {check:result,linked,choices,notice}=panel
+  const dialog=useRef<HTMLDialogElement>(null)
+  const saving=useRef(false)
+  const [pending,setPending]=useState(false)
+  const locked=disabled||busy||pending
+  useEffect(()=>{
+    const resume=(event:PageTransitionEvent)=>{
+      if(event.persisted){saving.current=false;setPending(false);dialog.current?.close()}
+    }
+    window.addEventListener("pageshow",resume)
+    return ()=>window.removeEventListener("pageshow",resume)
+  },[])
+  function submit(event:React.FormEvent<HTMLFormElement>){
+    if(locked||saving.current){event.preventDefault();return}
+    saving.current=true
+    setPending(true)
+  }
+  const fields=(action:"ads_link"|"ads_unlink",proof:string)=><>
+    <input type="hidden" name="action" value={action}/>
+    <input type="hidden" name="csrf" value={panel.csrf}/>
+    <input type="hidden" name="proof" value={proof}/>
+  </>
+  const canChoose=!linked&&!notice&&result?.kind==="matched"&&!!choices?.some(c=>c.active&&c.proof)
+  const feedback=notice?adNotices[notice]:null
+  const needsCheck=notice==="changed"||notice==="unavailable"||notice==="stale"||!!(result&&result.kind!=="matched")
+  return <section id="meta-ads" className="social-card social-active" aria-labelledby="ads-heading">
+    <header><h2 id="ads-heading">სარეკლამო ანგარიში</h2>
+      {linked&&(needsCheck||!linked.active?<span>არჩევანი შენახულია</span>:
+        <span className="social-success"><Icon name="check"/>დაკავშირებულია</span>)}
+    </header>
+    <p>Facebook-ის გვერდი · <strong><bdi>{page}</bdi></strong></p>
+    {feedback&&<p role="status" className={needsCheck?"social-alert":undefined}>{feedback}</p>}
+    {linked&&<div>
+      <AdIdentity item={linked}/>
+      <p className="social-kicker">ბოლო დადასტურება · <time dateTime={linked.verifiedAt}>{adCheckTime(linked.verifiedAt)}</time> (თბილისი)</p>
+      {!linked.active&&notice!=="changed"&&<p role="status">ანგარიშის სტატუსი გადაამოწმე Meta-ში.</p>}
+    </div>}
+    {!linked&&result?.kind==="matched"&&<>
+      <div role="status">
+        {result.partial&&<p>პორტფელის სრული სია ვერ მივიღეთ. აქ ჩანს მხოლოდ ის ანგარიშები, რომელთა მფლობელიც დავადასტურეთ.</p>}
+        <strong>გვერდის მფლობელის ხელმისაწვდომი ანგარიშები · {result.count}</strong>
+        {canChoose&&<p>UNDA ამ ბრენდისთვის შენს არჩევანს შეინახავს. წვდომა მხოლოდ მონაცემების ნახვას მოიცავს. რეკლამა არ გაეშვება და თანხა არ დაიხარჯება.</p>}
+      </div>
+      {choices?.length?<>
+        {choices.map((item,i)=><div className="social-settings" key={i}>
+          <div><AdIdentity item={item}/></div>
+          {canChoose&&item.active&&item.proof?<form method="post" action={panel.href} onSubmit={submit}>
+            {fields("ads_link",item.proof)}
+            <button className="social-primary" type="submit" disabled={locked}
+              aria-label={choices.length>1?"ამ ანგარიშის დაკავშირება · "+item.name+" · …"+item.last:undefined}>
+              ამ ანგარიშის დაკავშირება
+            </button>
+          </form>:<p>სტატუსი გადაამოწმე Meta-ში.</p>}
+        </div>)}
+        {result.count>choices.length&&<p>ნაჩვენებია {choices.length} ანგარიში. სრული სია ნახე Meta-ში.</p>}
+      </>:<div>
+        <ul>{result.sample.map((item,i)=><li key={i}><bdi>{item.name}</bdi> · …{item.last} · {item.currency} · {item.timezone} · {item.active?"აქტიურია":"სტატუსი გადაამოწმე Meta-ში"}</li>)}</ul>
+        {result.count>result.sample.length&&<p>აქ პირველი სამი ანგარიში ჩანს.</p>}
+        <p>{result.sample.some(item=>item.active)?"ანგარიში ჯერ არ დაგვიკავშირებია. დასაკავშირებლად ხელახლა შეამოწმე ანგარიშები.":"ნაჩვენები ანგარიშებიდან არცერთი არ არის აქტიური. სტატუსი Meta-ში გადაამოწმე."}</p>
+      </div>}
+    </>}
+    {result&&result.kind!=="matched"&&!feedback&&<p role="status">{adMessages[result.kind]}</p>}
+    {!linked&&!result&&<p>შევამოწმებთ ამ გვერდის ბიზნესპორტფელის სარეკლამო ანგარიშებს. Meta-ში დაადასტურე მონაცემების ნახვის უფლება. რეკლამა არ გაეშვება და თანხა არ დაიხარჯება.</p>}
+    {linked&&<p>გადახდის მეთოდს Meta-ში მართავ. ეს კავშირი UNDA-ს რეკლამის გაშვების ან თანხის ხარჯვის უფლებას არ აძლევს.</p>}
+    <div className="social-actions">
+      <button className={canChoose?"cab-tool":"social-primary"} type="button" onClick={start} disabled={locked} aria-busy={busy}>
+        {busy?"გადაგიყვანთ…":result||linked?"ხელახლა შემოწმება ↗":"სარეკლამო ანგარიშების შემოწმება ↗"}
+      </button>
+      {(linked||(result&&result.kind!=="cancelled"))&&<a href={panel.settings} target="_blank" rel="noopener noreferrer">სარეკლამო ანგარიშები Meta-ში ↗</a>}
+    </div>
+    {linked&&linked.unlink&&<>
+      <details className="social-manage">
+        <summary>სარეკლამო ანგარიშის მართვა</summary>
+        <div className="social-settings"><button className="social-danger" type="button" disabled={locked}
+          onClick={()=>dialog.current?.showModal()}>სარეკლამო ანგარიშის გათიშვა</button></div>
+      </details>
+      <dialog ref={dialog} className="social-dialog" aria-labelledby="ads-unlink-title" aria-describedby="ads-unlink-copy">
+        <h3 id="ads-unlink-title">გავთიშოთ „<bdi>{linked.name}</bdi>“ · …{linked.last}?</h3>
+        <p id="ads-unlink-copy">UNDA მხოლოდ ამ ბრენდის სარეკლამო ანგარიშს გათიშავს. Facebook-ის გვერდი დაკავშირებული დარჩება. Meta-ში ანგარიში და რეკლამები უცვლელი დარჩება.</p>
+        <form className="social-actions" method="post" action={panel.href} onSubmit={submit}>
+          {fields("ads_unlink",linked.unlink)}
+          <button type="button" className="social-primary" onClick={()=>dialog.current?.close()}>კავშირის დატოვება</button>
+          <button type="submit" className="social-danger" disabled={locked}>{pending?"ითიშება…":"დიახ, გათიშე"}</button>
+        </form>
+      </dialog>
+    </>}
   </section>
 }
 

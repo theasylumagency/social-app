@@ -2,9 +2,9 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { adConfigId, adGrant } from "../src/infrastructure/meta/ad-config"
 import { callbackPath, metaOrigin, type Pilot } from "../src/infrastructure/meta/pilot"
-import type { AdAttempts } from "../src/infrastructure/postgres/ad-attempts"
+import type { AdAttempts, AdConnection } from "../src/infrastructure/postgres/ad-attempts"
 import { adFlow, adReturn } from "../src/infrastructure/web/ad-flow"
-import { adCookie, adResultCookie, readAdResult } from "../src/infrastructure/web/ad-view"
+import { adCookie, adPanel, adResultCookie, readAdResult, selectedAd } from "../src/infrastructure/web/ad-view"
 
 const session = "test-session"
 const business = "4568349533377368"
@@ -31,10 +31,44 @@ function fixture(...results: unknown[]) {
   let pending = false
   const expected = { ownerId: pilot.ownerId, brandId: pilot.brandId, sessionId: session, review: false }
   const calls: string[] = []
-  const attempts: Pick<AdAttempts, "start" | "consume"> = {
+  let linked: AdConnection | null = null
+  let current = "", serial = 0
+  const checkScope = (...args: unknown[]) => assert.deepEqual(args.slice(0,3), [expected, pilot.pageId, business])
+  const attempts: Pick<AdAttempts, "start" | "consume" | "connection" | "offer" | "bind" | "recheck" | "disconnect"> = {
+    async connection(...args) { checkScope(...args); return linked },
+    async offer(...args) {
+      checkScope(...args)
+      assert.equal(args[3], state)
+      current = String(++serial).padStart(43, "z")
+      return current
+    },
+    async bind(...args) {
+      checkScope(...args)
+      const [,,, nonce, account] = args
+      if (!nonce || current !== nonce || linked || account.businessId !== business || account.status !== 1) return false
+      current = ""
+      linked = { ...account, businessId: business, status: 1, revision: "revision-" + serial, connectedAt: new Date().toISOString() }
+      return true
+    },
+    async recheck(...args) {
+      checkScope(...args)
+      const [,,,nonce,revision,account] = args
+      if (!linked || !nonce || current !== nonce || revision !== linked.revision || account.id !== linked.id) return false
+      current = ""
+      linked = { ...linked, name: account.name }
+      return true
+    },
+    async disconnect(...args) {
+      checkScope(...args)
+      if (!linked || args[3] !== linked.revision) return false
+      current = ""
+      linked = null
+      return true
+    },
     async start(...args) {
       assert.deepEqual(args, [expected, pilot.pageId, business])
       calls.push("start")
+      current = ""
       pending = true
       return state
     },
@@ -66,7 +100,23 @@ function fixture(...results: unknown[]) {
     assert.doesNotMatch(cookie, /test-token|test-code|test-secret|foreign-account|unknown-account/)
     return readAdResult(pilot, session, receipt(cookie))
   }
-  return { run, calls, finish }
+  const panel = async (value?: string) => (await adPanel(attempts, pilot, session, value))!
+  const inspect = async (params?: string) => {
+    assert.equal((await run(post())).status, 200)
+    const response = await run(callback(params))
+    assert.equal(response.status, 303)
+    const value = receipt(response.headers.get("set-cookie")!)
+    return { value, view: await panel(value) }
+  }
+  const submit = async (proof: string, value = "", action = "ads_link") => {
+    const request = post(new URLSearchParams({action, proof, csrf: grant.csrf}).toString())
+    if (value) request.headers.set("cookie", adCookie + "=" + value)
+    const res = await run(request)
+    assert.equal(res.status, 303)
+    assert.equal(res.headers.get("location"), adReturn)
+    return panel(receipt(res.headers.get("set-cookie")!))
+  }
+  return { run, calls, finish, inspect, panel, submit, saved: () => linked }
 }
 const receipt = (cookie: string) => cookie.split(";")[0]!.slice(adCookie.length + 1)
 const token = { access_token: "test-token" }
@@ -240,4 +290,85 @@ test("the cabinet distinguishes missing access, another business, cancellation a
   for(const kind of ["permissions","different","unknown","cancelled","portfolioAccess","portfolioUnavailable"] as const){
     assert.doesNotMatch(render(kind),/ახალი ანგარიშის შექმნაც|ads_management|access_token/)
   }
+})
+
+test("only an explicit, current, signed choice can save a matched active account, even after an inactive one",async()=>{
+  const second={...first,id:"act_200002",name:"Second"}
+  const {run,inspect,panel,submit,saved,calls}=fixture(token,unsupported(),{data:[unrelated,unknown,
+    {...first,id:"act_100001",account_status:2},first,second]})
+  const {value,view}=await inspect()
+  assert.equal(view.linked,null)
+  assert.equal(saved(),null)
+  assert.equal(view.choices.length,3)
+  assert.equal(view.choices[0]!.proof,"")
+  const proof=view.choices[2]!.proof
+  assert.equal(proof.length,43)
+  assert.doesNotMatch(JSON.stringify(view),/9007199254740993|200002|test-token|test-secret|foreign-account|unknown-account/)
+  assert.equal(selectedAd(pilot,"other",value,proof),null)
+  assert.equal(selectedAd({...pilot,brandId:"other"},session,value,proof),null)
+  assert.equal(selectedAd({...pilot,pageId:"41"},session,value,proof),null)
+  const body=new URLSearchParams({action:"ads_link",csrf:grant.csrf,proof}).toString()
+  for(const request of [post(body+"&id=200002"),post(body.replace(grant.csrf,"a".repeat(43))),
+    post(body,"https://untrusted.invalid"),post(body+"&proof="+proof),post(body.replace(proof,"200002"))]){
+    request.headers.set("cookie",adCookie+"="+value)
+    assert.equal((await run(request)).status,403)
+  }
+  for(const result of [await submit(proof),await submit("x".repeat(43),value),
+    await submit(proof,value+"; "+adCookie+"="+value),await submit(proof,"!"+value)]){
+    assert.equal(result.notice,"stale")
+    assert.equal(result.linked,null)
+  }
+  const count=calls.length
+  const savedView=await submit(proof,value)
+  assert.equal(savedView.notice,"saved")
+  assert.equal(savedView.linked?.last,"0002")
+  assert.deepEqual(savedView.choices,[])
+  assert.equal(calls.length,count)
+  assert.equal(saved()?.id,"200002")
+  assert.doesNotMatch(JSON.stringify(saved()),/token|secret|code|authorization|nonce/i)
+  assert.deepEqual((await panel()).linked,savedView.linked)
+  assert.equal((await submit(proof,value)).notice,"stale")
+  assert.equal((await submit(view.choices[1]!.proof,value)).notice,"stale")
+  assert.equal((await submit(proof,"","ads_unlink")).notice,"stale")
+  const unlink=savedView.linked!.unlink
+  assert.equal((await submit(unlink,"","ads_unlink")).notice,"removed")
+  assert.equal((await panel()).linked,null)
+  assert.equal((await submit(proof,value)).notice,"stale")
+  assert.equal((await submit(unlink,"","ads_unlink")).notice,"stale")
+})
+
+test("cancel, missing account, inactive account and permissions errors never replace a saved account",async()=>{
+  const replacement={...first,id:"act_200002"}
+  const {inspect,submit,saved,panel}=fixture(token,{data:[first]}, token,{data:[replacement]},
+    token,{data:[{...first,account_status:2}]},token,{data:[replacement,{...first,name:"Renamed"}]},
+    token,unsupported(),{data:[replacement]},token,Response.json({error:{code:10}},{status:400}))
+  const {view,value}=await inspect()
+  await submit(view.choices[0]!.proof,value)
+  const initial=saved()
+  assert.equal((await inspect("error=access_denied")).view.check?.kind,"cancelled")
+  for(let i=0;i<2;i++){
+    const changed=(await inspect()).view
+    assert.equal(changed.notice,"changed")
+    assert.deepEqual(changed.choices,[])
+    assert.deepEqual(saved(),initial)
+  }
+  const verified=(await inspect()).view
+  assert.equal(verified.notice,"verified")
+  assert.equal(verified.linked?.name,"Renamed")
+  assert.equal((await inspect()).view.check?.kind,"portfolioUnavailable")
+  assert.equal((await inspect()).view.check?.kind,"portfolioAccess")
+  assert.equal((await panel()).linked?.name,"Renamed")
+  assert.equal(saved()?.id,initial?.id)
+})
+
+test("expired, superseded and inactive choices have no authority to create a connection",async t=>{
+  const {inspect,submit,saved}=fixture(token,{data:[{...first,account_status:2}]},token,{data:[first]},token,{data:[first]})
+  assert.deepEqual((await inspect()).view.choices,[])
+  const old=await inspect(),fresh=await inspect()
+  assert.equal((await submit(old.view.choices[0]!.proof,old.value)).notice,"stale")
+  assert.equal((await submit(old.view.choices[0]!.proof,fresh.value)).notice,"stale")
+  const now=Date.now()
+  t.mock.method(Date,"now",()=>now+181000)
+  assert.equal((await submit(fresh.view.choices[0]!.proof,fresh.value)).notice,"stale")
+  assert.equal(saved(),null)
 })

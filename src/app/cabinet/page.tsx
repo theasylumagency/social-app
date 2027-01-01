@@ -56,8 +56,8 @@ import { socialConnectionsAvailable } from "../_server/social-connections"
 import { PostgresSocialConnectionsStore } from "../../infrastructure/postgres/social-connections-store"
 import { readConnectionAccounts } from "../../application/social-connections/view"
 import { currentWeek } from "../../application/dashboard/model"
-import { adGrant } from "../../infrastructure/meta/ad-config"
-import { adCookie,readAdResult } from "../../infrastructure/web/ad-view"
+import { AdAttempts } from "../../infrastructure/postgres/ad-attempts"
+import { adCookie,adPanel } from "../../infrastructure/web/ad-view"
 import { metaPilot } from "../../infrastructure/meta/pilot"
 import { instagramConfig, memberPilot } from "../../infrastructure/meta/channel-config"
 import { ChannelStore } from "../../infrastructure/postgres/channel-store"
@@ -168,9 +168,8 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
     ...(tab==="connections"&&sessionId&&!pilot.connectedPage&&!choosingPage?{
       csrf:studioProof({ownerId:user.id,brandId:pilot.brandId,sessionId,review:false},pilot.key,"facebook",pilot.pageId,"connections")
     }:{})}:null
-  const grant=direct&&pilot&&sessionId&&tab==="connections"&&!choosingPage?adGrant(pilot,sessionId):null
-  const ads=grant&&pilot&&sessionId?{...grant,check:query.adcheck==="expired"?{kind:"expired" as const}:
-    readAdResult(pilot,sessionId,jar.get(adCookie)?.value)}:null
+  const ads=direct&&pilot&&sessionId&&tab==="connections"&&!choosingPage?
+    await adPanel(new AdAttempts(pool),pilot,sessionId,jar.get(adCookie)?.value,query.adcheck==="expired"):null
   const studioGrant=tab==="brand"&&direct&&pilot&&sessionId&&editing?.id===pilot.brandId?studioMeta(pilot,sessionId):null
   const receipt=tab==="brand"&&query.from==="payment"&&m&&editing?await studioReceipt(pool,user.id,editing.id,m,jar.get(STUDIO_RECEIPT_COOKIE)?.value):null
   const directIg=igPilot&&sessionId?await new ChannelStore(pool,igPilot.key,{

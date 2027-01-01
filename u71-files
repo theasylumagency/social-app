@@ -1,0 +1,10 @@
+db/migrations/0069_ad_connections.sql
+src/app/cabinet/page.tsx
+src/app/workspace/connections-client.tsx
+src/infrastructure/postgres/ad-attempts.ts
+src/infrastructure/web/ad-flow.ts
+src/infrastructure/web/ad-view.ts
+src/infrastructure/web/facebook-view.ts
+tests/ad-attempts.integration.test.mts
+tests/ad-connection-ui.test.mts
+tests/ad-flow.test.mts

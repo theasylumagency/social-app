@@ -574,7 +574,7 @@ ${esc(body)}</textarea>
         return [t("გავთიშოთ გვერდი?", "Disconnect this Page?"),
           `${account(page)}<p>${t("UNDA ამ გვერდთან კავშირს გაწყვეტს. გამოქვეყნებული პოსტები Facebook-ზე დარჩება. Meta-ში მინიჭებული ნებართვები არ გაუქმდება.",
             "This removes the direct connection in UNDA. Published posts will remain on Facebook. To revoke permissions, remove UNDA in Facebook’s Business integrations.")}</p>
-          ${review ? "" : `<p class="warn">თუ ამ გვერდით Instagram-იც დააკავშირე, ისიც გაითიშება. ამ ბრენდის Facebook-სა და Instagram-ზე UNDA-ში დაგეგმილი ვიდეოები, რომლებიც ჯერ არ გაგვიგზავნია, ხელახლა უნდა დაგეგმო.</p>
+          ${review ? "" : `<p class="warn">თუ ამ გვერდით Instagram-იც დააკავშირე, ისიც გაითიშება. ამ გვერდის სარეკლამო ანგარიშიც გაითიშება UNDA-დან. Meta-ში რეკლამები არ შეჩერდება. ამ ბრენდის Facebook-სა და Instagram-ზე UNDA-ში დაგეგმილი ვიდეოები, რომლებიც ჯერ არ გაგვიგზავნია, ხელახლა უნდა დაგეგმო.</p>
           <p>Facebook-ზე უკვე დაგეგმილი პოსტები განრიგში დარჩება. მათ შესაცვლელად ან გასაუქმებლად გამოიყენე Meta Business Suite.</p>`}
           <div class="buttons">${link("connections",t("გაუქმება","Cancel"),"secondary")}
           ${submit("disconnect",t("დიახ, გათიშე", "Confirm disconnect"),hidden("pageId",page.id),"remove")}</div>`]
