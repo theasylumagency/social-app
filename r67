@@ -1,0 +1,40 @@
+#!/bin/bash
+# Default is inspection only. Install only on explicit operator request.
+set -euo pipefail
+cd -- "$(dirname -- "$0")"
+case "${1:-inspect}" in
+  inspect) exec sudo /usr/bin/python3 -I -B retention.py inspect ;;
+  status)
+    sudo systemctl is-enabled unda-build-retention.timer
+    sudo systemctl is-active unda-build-retention.timer
+    sudo systemctl list-timers unda-build-retention.timer --no-pager
+    sudo journalctl -u unda-build-retention.service -n 8 --no-pager -o cat
+    df -h .
+    exit ;;
+  install) ;;
+  *) exit 2 ;;
+esac
+[[ "$(hostname -s)" = unda-prod-01 && "$(id -un)" = ubuntu ]]
+/usr/bin/python3 -I -B test_retention.py
+sudo /usr/bin/python3 -I -B retention.py inspect | tee /dev/stderr | grep -q 'DRY_RUN_ONLY'
+sudo /usr/bin/bash -eu -o pipefail <<'ROOT'
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+dest=/usr/local/lib/unda-build-retention
+units=/etc/systemd/system
+unit=unda-build-retention
+for p in "$dest" "$units/$unit.service" "$units/$unit.timer"; do
+    if [[ -e "$p" || -L "$p" ]]; then echo 'STOP already installed' >&2; exit 1; fi
+done
+install -d -m 0755 -o root -g root "$dest"
+install -m 0644 -o root -g root retention.py "$dest/"
+systemd-analyze verify "./$unit.service" "./$unit.timer"
+install -m 0644 -o root -g root "$unit.service" "$unit.timer" "$units/"
+systemctl daemon-reload
+systemctl start "$unit.service"
+journalctl -u "$unit.service" --no-pager -o cat -n 7
+journalctl -u "$unit.service" --no-pager -o cat -n 7 | grep 'RETENTION HEALTH_OK'
+systemctl enable --now "$unit.timer"
+systemctl is-active "$unit.timer"
+systemctl list-timers "$unit.timer" --no-pager
+df -h .
+ROOT

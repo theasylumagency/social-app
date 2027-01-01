@@ -1,0 +1,11 @@
+# UNDA build retention
+
+Operate from the reviewed maintenance checkout on unda-prod-01. Deployment does not invoke the maintenance installer. The default command `bash r67` only inspects the live system. The deployment mutex prevents overlapping work. A busy lock skips the run.
+
+The script follows the running web service’s numbered release receipts and checks the full commit, previous path, build ID, ownership and package manifests. It protects the running build, the previous four rollback targets and one more baseline needed for verification. The count follows the running build, so an unactivated or unrelated build is never a candidate. Older releases with changed manifests, missing evidence, unsafe paths or detected usage are also excluded. A mismatched chain aborts the operation.
+
+With operator approval, `bash r67 install` runs tests, inspects, installs root-owned copies, runs one cleanup and enables the six-hour timer after a successful run. Use `bash r67 status` for the last run, timer and free disk space. To suspend automatic cleanup, run `sudo systemctl disable --now unda-build-retention.timer`. Let an in-progress service finish. Inspect the service journal for failures or a LOW_SPACE report below 15 GiB. There is no external notification channel.
+
+Only the two generated directories .next and node_modules of eligible builds are removed. Their code, host-specific files and manifests remain. Older builds require a fresh build and verification before use. Rebuild in an isolated staging directory from the retained server source and package lock, using the same runtime and build procedure as the original release. Review schema compatibility separately. Do not switch services directly to a retired checkout. A partial cleanup leaves an incomplete release outside the eligible set for manual review.
+
+All of /var/backups is preserved. The current release's latest deployment dump is decoded by pg_restore with no database target, and the table of contents is checked. This establishes archive readability. Schedule a separate restore rehearsal in an isolated database to validate recovery. Check whether off-host copies exist before considering any database retention changes. Keep older deployment receipts because public website and rollback checks can consult them.

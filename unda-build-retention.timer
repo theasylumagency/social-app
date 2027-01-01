@@ -1,0 +1,11 @@
+[Unit]
+Description=Check UNDA release storage every six hours
+
+[Timer]
+OnCalendar=*-*-* 03,09,15,21:25:00 Asia/Tbilisi
+Persistent=true
+RandomizedDelaySec=180
+Unit=unda-build-retention.service
+
+[Install]
+WantedBy=timers.target

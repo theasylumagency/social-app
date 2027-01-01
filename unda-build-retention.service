@@ -1,0 +1,15 @@
+[Unit]
+Description=Retire verified old UNDA build output
+After=unda-accounts.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/unda-build-retention/retention.py apply
+UMask=0077
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=30min
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/unda/releases /run/lock
+ReadOnlyPaths=/var/backups
