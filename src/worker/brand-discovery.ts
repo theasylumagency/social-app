@@ -85,11 +85,13 @@ export async function runBrandDiscovery(pool: Pool, ownerId: string, id: string,
             }
           },
           market: async (payload,at)=>{
-          const prior=await pool.query<{leads:StudyCompetitor[]}>(`SELECT coalesce(result->'competitors',result#>'{short,competitors}') AS leads FROM free_studies
-            WHERE owner_id=$1 AND brand_id=$2 AND status='ready'`,[ownerId,session.brandId])
-          const leads=prior.rows[0]?.leads
+          const prior=await pool.query<{leads:StudyCompetitor[] | null; hint:unknown}>(`
+            SELECT coalesce(result->'competitors',result#>'{short,competitors}') AS leads,
+                   input->'ownerComparisons' AS hint
+            FROM free_studies WHERE owner_id=$1 AND brand_id=$2 AND status='ready'`,[ownerId,session.brandId])
+          const {leads,hint}=prior.rows[0]??{}
           const analyst=createTeamReasoner(pool, ownerId, run=>recordDiscoveryModelRun(pool,session,run),{model:process.env.OPENAI_BRAND_MODEL?.trim()||DEFAULT_ROLE_MODEL,reasoningEffort:"low"},{study:session.payload})
-          return currentMarket(session,payload,analyst,Array.isArray(leads)?leads:[],at).catch(e=>{
+          return currentMarket(session,payload,analyst,Array.isArray(leads)?leads:[],at,hint).catch(e=>{
             // A missing lookup cannot authorize unsupported comparisons. A ledger
             // failure is not a lookup failure and must stay visible to the worker.
             if(modelFailure(e).kind==="unknown")throw e

@@ -17,6 +17,8 @@ test("the responsible editor coordinates planning, revisions and rechecks under 
     ["understanding", "business-understanding-v6", "business"],
     ["market_review", "paid-markets-v1", "market"],
     ["market_review", "paid-markets-v2", "market"],
+    ["market_review", "paid-markets-v3", "market"],
+    ["study_market", "study-market-v6", "market"],
     ["buyer_decision", "buyer-decision-v1", "buyer"],
     ["buyer_decision", "buyer-decision-v2", "buyer"],
     ["buyer_decision", "buyer-coverage-v3", "buyer"],

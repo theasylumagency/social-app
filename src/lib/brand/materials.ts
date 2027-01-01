@@ -1,3 +1,6 @@
+import { companyLabel, marketTitle } from "../../blueprints/social/brand-discovery/market-position"
+import { positionLabels } from "../../blueprints/social/brand-discovery/markets"
+import { publicSourceUrl } from "../../blueprints/social/brand-discovery/public-source-url"
 import type { DiscoveryPayload } from "../../blueprints/social/brand-discovery/model"
 import type { StrategyCouncil } from "../../blueprints/social/strategy/council"
 import type { Snapshot } from "../preview/website"
@@ -64,9 +67,30 @@ export function materialDocument(m:Materials):string {
     if(rows.length)parts.push("## მიგნებები და პირველწყაროები",rows.join("\n"))
     if(u.voice?.principles.length)parts.push("## გუნდის დასკვნა მეტყველებაზე",u.voice.principles.map(line=>"- "+clean(line)).join("\n"))
     const market=study.payload.marketReview
-    if(market)for(const [label,peers] of [["ადგილობრივი ალტერნატივები",market.local],["საერთაშორისო მაგალითები",market.international]] as const){
-      if(peers.length)parts.push("## "+label+" · "+date(market.checkedAt),peers.map(peer=>
-        "- "+[clean(peer.name),clean(peer.offer),clean(peer.price??"ფასი არ ჩანს"),clean(peer.contrast),link(peer.url)].join(" · ")).join("\n"))
+    if (market) {
+      const names = new Map<string, string>()
+      for (const [kind, label] of [["local","ადგილობრივი ალტერნატივები"],["international","საერთაშორისო მაგალითები"]] as const) {
+        const rows = market[kind].map((peer, i) => {
+          const id = peer.identity, position = peer.position
+          const title = marketTitle(peer)
+          names.set(kind + (i+1), clean(title))
+          const proof = publicSourceUrl(id?.companyUrl ?? null)
+          const lines = [[clean(title),clean(peer.offer),clean(peer.price??"ფასი არ ჩანს"),clean(peer.contrast),link(peer.url)].join(" · ")]
+          const company = id && companyLabel(id)
+          if (company && proof) lines.push(clean(company) + " · " + link(proof))
+          if (position?.audience) lines.push("სავარაუდო აუდიტორია — " + clean(position.audience))
+          if (position?.appeal) lines.push("მიმართვა — " + clean(position.appeal))
+          if (position?.acquisition) lines.push("როგორ პოულობენ შეთავაზებას — " + clean(position.acquisition))
+          return "- " + lines.join("\n  - ")
+        })
+        if (rows.length) parts.push("## " + label + " · " + date(market.checkedAt), rows.join("\n"))
+      }
+      const pairs = (market.comparisons ?? []).flatMap(pair => {
+        const a = names.get(pair.first), b = names.get(pair.second)
+        if (!a || !b) return []
+        return ["- " + a + " / " + b + " — " + positionLabels[pair.assessment] + ". " + clean(pair.reason) + " " + clean(pair.nextCheck)]
+      })
+      if (pairs.length) parts.push("## მყიდველის არჩევანი · შესამოწმებელი ვარაუდები", pairs.join("\n"))
     }
     const issues=[...study.payload.sourceWarnings,...u.openQuestions.map(q=>q.question+" "+q.whyItMatters)]
     if(issues.length)parts.push("## ღია საკითხები",issues.map(line=>"- "+clean(line)).join("\n"))

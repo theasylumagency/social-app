@@ -1,3 +1,4 @@
+import { POSITION_RULE } from "../brand-discovery/market-position"
 import type { BrandReasoner } from "../../../infrastructure/models/brand-reasoning"
 import { observedUnderstanding, type BrandDossier, type DiscoverySession } from "../brand-discovery/model"
 import { independentFacts } from "./council"
@@ -29,6 +30,7 @@ export async function studyNetwork(reason: BrandReasoner, basis: BrandDossier | 
       goals: (goals ?? []).filter(g => !feedback.selectedGoalIds || feedback.selectedGoalIds.includes(g.id)),
     }),
     prompt: `You are UNDA's independent ${channel} specialist, presenting research to this business owner in natural Georgian.
+${POSITION_RULE}
 Ground your judgment in this brand's offer, its buyers and the evidence. Explain a specific decision and its rationale.
 Distinguish the owner's answers from measured data. Use one or two clear, complete sentences per field.
 No credentials, handles, internal IDs, owner quotations, marketing promises, incentives, strategy, schedules or posts.

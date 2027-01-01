@@ -1,3 +1,4 @@
+import { ownerHint } from "../../blueprints/social/brand-discovery/market-position"
 import { shift } from "../analytics/brand-overview"
 import { localDate } from "../../lib/brand/week"
 import { currentWeek } from "../dashboard/model"
@@ -53,12 +54,13 @@ function sources(p: DiscoveryPayload, budget = 14000) {
 
 export async function researchMarket(p: DiscoveryPayload, reason: BrandReasoner, now: Date, ownerComparisons?: string): Promise<StudyMarket> {
   const u = known(p), own = p.input.website, conditions = conditionsOf(p)
+  const hint = ownerHint(ownerComparisons)
   const found = await reason<Parameters<typeof groundMarket>[0]>({
-    step: "study_market", version: "study-market-v5", prompt: MARKET_PROMPT, schema: MARKET_SCHEMA,
+    step: "study_market", version: "study-market-v6", prompt: MARKET_PROMPT, schema: MARKET_SCHEMA,
     search: { maxCalls: 4, country: "GE" },
     ground: (value, visited) => groundMarket(value as Parameters<typeof groundMarket>[0], visited, own),
     input: { ...evidenceOf(p), today: localDate(now), business: { name: u.name, website: own, summary: u.summary, positioning: u.positioning },
-      ...(ownerComparisons?.trim() ? { ownerComparisons: ownerComparisons.trim() } : {}),
+      ...(hint ? { ownerComparisons: hint } : {}),
       offers: offers(p).map(({ name, description }) => ({ name, description })), ...priceList(p), ...(conditions.length ? { conditions } : {}), notes: p.input.notes },
     advise: value => adviseMarket(value as Pick<StudyMarket, "competitors">),
   })

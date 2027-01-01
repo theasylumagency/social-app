@@ -1,9 +1,10 @@
+import { identitySchema, marketFilter, type MarketIdentity } from "../brand-discovery/market-position"
 import type { JsonSchema } from "../brand-discovery/schemas"
 import type { PriceRecord } from "../brand-discovery/commercial"
 
 /** The free study. Everything here is shown to the owner, so a stage that has
  * nothing to say stays silent. No weekly plan is made before a subscription. */
-export type StudyCompetitor = { name: string; url: string; offer: string; price: string | null; contrast: string }
+export type StudyCompetitor = { name: string; url: string; offer: string; price: string | null; contrast: string; identity?: MarketIdentity }
 export type StudyMarket = { competitors: StudyCompetitor[]; social: string[]; patterns: string[]; searchedAt: string }
 export type StudyBuyerDraft = {
   name: string; moment: string; question: string; alternatives: string[]
@@ -43,7 +44,7 @@ const list = (items: JsonSchema, minItems: number, maxItems: number): JsonSchema
 
 export const MARKET_SCHEMA = object({
   competitors: list(object({
-    name: text(90), url: text(300), offer: text(180), price: { type: ["string", "null"], maxLength: 90 }, contrast: text(200),
+    name: text(90), url: text(300), offer: text(180), price: { type: ["string", "null"], maxLength: 90 }, contrast: text(200), identity: identitySchema,
   }), 0, 4),
   social: list(text(300), 0, 4),
   patterns: list(object({ fact: text(200), url: text(300) }), 0, 3),
@@ -167,18 +168,13 @@ export function applyEdit(buyers: StudyBuyers, sample: StudySample, edit: StudyE
 const host = (url: string) => { try { return new URL(url).hostname.toLowerCase().replace(/^www\./, "") } catch { return "" } }
 type MarketDraft = Omit<StudyMarket, "patterns" | "searchedAt"> & { patterns: { fact: string; url: string }[] }
 
-/** A company, a price or a habit counts only when the search itself visited its site. */
+/** Listings must match the actual page in the search trace. */
 export function groundMarket(value: MarketDraft, visited: readonly string[], own: string): MarketDraft {
-  const seen = new Set(visited.map(host).filter(Boolean)), self = host(own)
+  const seen = new Set(visited.map(host).filter(Boolean))
   const known = (url: string) => /^https?:\/\//i.test(url) && seen.has(host(url))
-  const names = new Set<string>()
+  const keep = marketFilter(visited, own)
   return {
-    competitors: value.competitors.filter(c => {
-      const name = c.name.trim().toLowerCase()
-      if (!known(c.url) || host(c.url) === self || names.has(name)) return false
-      names.add(name)
-      return true
-    }),
+    competitors: value.competitors.flatMap(row => keep(row) ?? []),
     social: value.social.filter(url => /(^|\.)(facebook|instagram|linkedin)\.com$/.test(host(url)) && known(url)),
     patterns: value.patterns.filter(p => known(p.url)),
   }

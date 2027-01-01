@@ -1,3 +1,5 @@
+import { companyLabel, marketTitle } from "./market-position"
+import { positionLabels } from "./markets"
 import { publicSourceUrl } from "./public-source-url"
 import type { StudyBuyers } from "../study/model"
 import type { BrandReasoner } from "../../../infrastructure/models/brand-reasoning"
@@ -18,7 +20,7 @@ export type PresentationBlock = Passage & {
 export type PresentationDraft = Passage & { lead: string; blocks: PresentationBlock[] }
 export type PresentationSource = {
   key: string
-  kind: "page" | "owner" | "local" | "international" | "price"
+  kind: "page" | "owner" | "local" | "international" | "price" | "company"
   title: string
   statement: string
   excerpt?: string
@@ -78,7 +80,17 @@ function researchSources(p: DiscoveryPayload): PresentationSource[] {
     for (const kind of ["local", "international"] as const) {
       for (const [i, peer] of review[kind].entries()) {
         const url = publicSourceUrl(peer.url)
-        if (url) sources.push({ key: kind + (i + 1), kind, title: peer.name, statement: [peer.offer, peer.price].filter(Boolean).join(" · "), url, capturedAt: review.checkedAt })
+        if (!url) continue
+        const key = kind + (i + 1)
+        const id = peer.identity
+        const title = marketTitle(peer)
+        sources.push({ key, kind, title, statement: [peer.offer, peer.price].filter(Boolean).join(" · "), url, capturedAt: review.checkedAt })
+        const proof = publicSourceUrl(id?.companyUrl ?? null)
+        const company = id && companyLabel(id)
+        if (id && company && proof) sources.push({
+          key: key + "Company", kind: "company", title: id.channel, statement: company,
+          url: proof, capturedAt: review.checkedAt,
+        })
       }
     }
   }
@@ -196,6 +208,16 @@ export function sourcePresentation(p: DiscoveryPayload, revision: number, at: st
   ]
   if (peers.length >= 2) blocks.push({ kind: "comparison", basis: "observation", title: "სხვა შეთავაზებები",
     text: "შედარება ასახავს კვლევის დროს გამოქვეყნებულ პირობებს.", refs: [],
-    rows: peers.map(s => ({ label: s.title, text: s.statement, refs: [s.key] })) })
+    rows: peers.map(s => {
+      const owner = sources.find(other => other.key === s.key + "Company")
+      return { label: s.title, text: [s.statement, owner?.statement].filter(Boolean).join(" · "),
+        refs: owner ? [s.key, owner.key] : [s.key] }
+    }) })
+  for (const pair of p.marketReview?.comparisons ?? []) {
+    const a = peers.find(s => s.key === pair.first), b = peers.find(s => s.key === pair.second)
+    if (!a || !b) continue
+    blocks.push({ kind: "finding", basis: "hypothesis", title: positionLabels[pair.assessment],
+      text: a.title + " / " + b.title + " — " + pair.reason + " " + pair.nextCheck, refs: [a.key, b.key], rows: [] })
+  }
   return documentFor(p, revision, at, "research", { title: u.name, lead: u.summary, basis: "interpretation", refs, blocks }, sources)
 }
