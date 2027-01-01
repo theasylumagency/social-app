@@ -2,7 +2,7 @@ import { requireChannelStudy } from "../infrastructure/postgres/channel-study"
 import {
   adviseStrategy, BRAND_MEMORY_RULES, brandMemoryIssues, CLARIFICATION_RULES, completeCouncilProse,
   DIRECTOR_PROMPT, directorMarketKeys, directorSchema, marketPriorityIssues, REVISION_PROMPT, weeklyGoalIssues,
-  withBrandMemory, type MarketPriority, type StrategyCouncil,
+  withBrandMemory, type StrategyCouncil,
 } from "../blueprints/social/strategy/council"
 import { hasDraftSubscription, freeGrant } from "../infrastructure/postgres/studio-access"
 import { creativeProduction } from "../blueprints/social/weekly-planning/production"
@@ -18,11 +18,12 @@ import type { Pool } from "pg"
 import { claimStrategy, readPrivatePlanningReviews } from "../infrastructure/postgres/social-strategy-store"
 import { inspectSocialPresence } from "../application/social-strategy/reconnaissance"
 import { operatingStrategySchema, STRATEGY_SCHEMA, validateStrategyProposal, type ReconSource, type SocialStrategyProposal } from "../blueprints/social/strategy/model"
-import { strategyPrompt } from "../blueprints/social/strategy/prompt"
+import { withMarketInquiry, type Recommendation, type ResearchReturn } from "../blueprints/social/strategy/follow-up"
+import { INQUIRY_OPTION, INQUIRY_RETURN, strategyPrompt } from "../blueprints/social/strategy/prompt"
 import { STUDY_STRATEGY_PROMPT } from "../blueprints/social/study/prompts"
 import { contextLoader } from "../infrastructure/postgres/team-context-cache"
 import { createTeamReasoner } from "../infrastructure/postgres/team-reasoner"
-import type { BrandModelCall, BrandReasoner } from "../infrastructure/models/brand-reasoning"
+import { createBrandReasoner, type BrandModelCall, type BrandModelRun, type BrandReasoner } from "../infrastructure/models/brand-reasoning"
 import { modelFailure, studyModel, OPERATOR_LEASE_MS, DEFAULT_ROLE_MODEL } from "../infrastructure/models/runtime-policy"
 
 type DirectorInput = {
@@ -37,14 +38,7 @@ type DirectorInput = {
   founderComment?: string | null
   /** Additional private statements for quote checks only, never prompt input. */
   ownerStatements?: readonly string[]
-}
-
-type Recommendation = SocialStrategyProposal & {
-  weeklyGoal: string
-  spend: string
-  reviewWhen: string
-  revisionSummary?: string
-  marketPriority?: MarketPriority
+  publicReason?: BrandReasoner
 }
 
 /** The worker and an isolated replay use the same council and director.
@@ -60,17 +54,22 @@ export async function proposeDirectorRecommendation(reason: BrandReasoner, input
   const revised = !!council.clarification && !fresh
   const marketKeys = directorMarketKeys(context.marketReview)
   const version = marketKeys.length
-    ? revised ? "strategic-director-revision-v5" : fresh ? "strategic-director-fresh-v4" : "strategic-director-v5"
+    ? revised ? "strategic-director-revision-v6" : fresh ? "strategic-director-fresh-v5" : "strategic-director-v6"
     : revised ? "strategic-director-revision-v4" : fresh ? "strategic-director-fresh-v3" : "strategic-director-v4"
   const notes = [input.founderComment ?? "", ...(input.ownerStatements ?? []),
     ...(council.clarification?.notes.map(note => note.statement) ?? [])]
   const growth = await adviseStrategy(reason, council, context, checkpoint, active, notes)
-  const proposed = await reason<Recommendation>({
-    step: "social_strategy", version,
-    prompt: strategyPrompt(active, true, !!marketKeys.length) + "\n" + DIRECTOR_PROMPT + (revised ? "\n" + REVISION_PROMPT : fresh ? "\n" + CLARIFICATION_RULES : ""),
+  const advice = {...council}
+  delete advice.investigation
+  const decide = (followUp?:ResearchReturn) => reason<Recommendation>({
+    step: "social_strategy", version: followUp ? "strategic-director-inquiry-v1" : version,
+    prompt: [strategyPrompt(active, true, !!marketKeys.length), DIRECTOR_PROMPT,
+      revised ? REVISION_PROMPT : fresh ? CLARIFICATION_RULES : "",
+      followUp ? INQUIRY_RETURN : marketKeys.length ? INQUIRY_OPTION : ""].filter(Boolean).join("\n"),
     input: { ...context, previousProposal: currentProposal(input.previousProposal),
-      revisionReason: input.revisionReason, founderComment: input.founderComment, council },
-    schema: directorSchema(schema, revised, marketKeys),
+      revisionReason: input.revisionReason, founderComment: input.founderComment, council:advice,
+      ...(followUp ? {followUp} : {}) },
+    schema: directorSchema(schema, revised, marketKeys, !followUp),
     validate: value => {
       const proposal = value as Recommendation
       return [...validateStrategyProposal(proposal, sources, active), ...weeklyGoalIssues(proposal.weeklyGoal),
@@ -82,7 +81,11 @@ export async function proposeDirectorRecommendation(reason: BrandReasoner, input
         ...completeCouncilProse([proposal.spend, proposal.reviewWhen])]
     },
   })
+  const proposed = await withMarketInquiry({council,checkpoint,decide,notes,keys:marketKeys,
+    publicReason:input.publicReason ?? reason,
+    hasInitiative:!!(context.marketReview as DiscoveryPayload["marketReview"])?.initiative})
   const {weeklyGoal, spend, reviewWhen, revisionSummary, marketPriority, ...proposal} = proposed
+  delete proposal.inquiry
   council.decision = {spend, reviewWhen, ...(revisionSummary ? {revisionSummary} : {}),
     ...(marketKeys.length && marketPriority ? {marketPriority} : {})}
   // Only the outcome and growth's original audience selections travel onward.
@@ -142,7 +145,15 @@ export async function runSocialStrategy(pool: Pool, ownerId: string, id: string,
       if (!saved.rowCount) return
     }
     const weeks = await readPrivatePlanningReviews(pool, ownerId, s.brandId)
-    const reason = createTeamReasoner(pool, ownerId, async (run) => { await pool.query("INSERT INTO social_strategy_model_runs(id,strategy_id,payload) VALUES($1,$2,$3::jsonb)", [run.id, id, JSON.stringify(run)]) }, study ? studyModel("strategy") : {
+    const record = async (run:BrandModelRun) => {
+      try {
+        await pool.query("INSERT INTO social_strategy_model_runs(id,strategy_id,payload) VALUES($1,$2,$3::jsonb)", [run.id,id,JSON.stringify(run)])
+      } catch (cause) {
+        // A ledger failure is never an optional provider outage.
+        throw Error("Strategy usage write failed", {cause})
+      }
+    }
+    const reason = createTeamReasoner(pool, ownerId, record, study ? studyModel("strategy") : {
       model: process.env.OPENAI_PLANNING_MODEL?.trim() || DEFAULT_ROLE_MODEL, reasoningEffort: "low",
       teamContext: contextLoader(pool,ownerId,s.brandId,{basis:p.basis,channels:state?.report,active}),
     }, {study:p.basis.payload,evidence:weeks})
@@ -175,6 +186,10 @@ export async function runSocialStrategy(pool: Pool, ownerId: string, id: string,
     const council = study ? undefined : p.council
     const proposal = council
       ? await proposeDirectorRecommendation(reason, {context, council, sources:p.sources, active, week, checkpoint,
+          // A single independent lookup, with the same ledger and no directory,
+          // assistant, private cache prefix or automatic paid retry.
+          publicReason:createBrandReasoner(record,{model:process.env.OPENAI_BRAND_MODEL?.trim() || DEFAULT_ROLE_MODEL,
+            reasoningEffort:"low", singleAttempt:true}),
           ownerStatements:ownerStatements(p.basis.payload), previousProposal:p.previousProposal, revisionReason:p.reason, founderComment:p.comment})
       : await reason<SocialStrategyProposal>(strategyCall(study
           ? { ...study.input, socialSources: socialSources.map(s => ({ ...s, text: s.text.slice(0, 4000) })) }

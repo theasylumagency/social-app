@@ -3,6 +3,7 @@ import type { BrandModelCall, BrandReasoner } from "../../../infrastructure/mode
 import type { JsonSchema } from "../brand-discovery/schemas"
 import { validateSchema } from "../brand-discovery/validation"
 import { privateNoteIssues, validatePlanningProse } from "../weekly-planning/validation"
+import type { MarketFollowUp } from "./follow-up"
 import type { BrandMemory, ChannelAudience } from "./model"
 
 type Opinion = { decision: string; basis: string; tradeoff: string; reversibleTest: string }
@@ -17,7 +18,7 @@ export type GrowthAdvice = {
   measurement: string
 }
 export type MarketPriority = {
-  /** A null key means compare the alternatives before preferring one. */
+  /** A null key also permits a cross-market recommendation or an emerging opportunity. */
   marketKey: string | null
   reason: string
   test: string
@@ -30,6 +31,7 @@ export type StrategyCouncil = {
   growth?: GrowthAdvice
   asOf?: string
   challenges?: { weakPoint: string; lowerCost: string }
+  investigation?: MarketFollowUp
   decision?: { spend: string; reviewWhen: string; revisionSummary?: string; marketPriority?: MarketPriority }
   clarification?: {
     /** Carry only the owner’s dated statements into a fresh assessment. */
@@ -237,7 +239,7 @@ export function weeklyGoalIssues(goal: unknown): string[] {
 }
 
 export const DIRECTOR_PROMPT = `You represent UNDA to the owner as strategic director. In clear Georgian, make the final recommendation in complete sentences. Weigh the two independent judgements, growth advice and independent spending review.
-Preserve the business goal's meaning. Name the chosen direction, strongest alternative, concession and evidence that would change your mind.
+Preserve the business goal's meaning. Explain the direction you choose and what could change it. Consider genuine alternatives, tradeoffs or objections on their merits. Do not invent an opposing view, a sacrifice or a need to wait.
 ${BRAND_MEMORY_RULES}
 Review council.brand.brandMemory against the independent assessment, the audience selected by growth and the evidence. Choose, refine or decline that proposal before the owner's review. Return null if no option was proposed or it does not fit. Explain the decision briefly in rationale. Never adopt it automatically or carry a declined option into the plan, weekly outcome or public claims.
 You are responsible for the strategic recommendation and weekly outcome. Treat colleagues as peers. Consider their challenges on the evidence, including the editor's observations when available. Neither seniority nor consensus decides.
@@ -283,8 +285,12 @@ export function marketPriorityIssues(priority: MarketPriority | undefined, keys:
     ...validatePlanningProse([priority, ...relatedProse], keys)]
 }
 
-export function directorSchema(schema: Record<string, unknown>, revised=false, marketKeys: readonly string[] = []) {
+export function directorSchema(schema: Record<string, unknown>, revised=false, marketKeys: readonly string[] = [], canAsk=false) {
   return object({ ...withBrandMemory(schema).properties, weeklyGoal: {...text, maxLength:goalLimit}, spend: text, reviewWhen: text,
     ...(marketKeys.length ? {marketPriority:prioritySchema(marketKeys)} : {}),
+    ...(canAsk && marketKeys.length ? {inquiry: { ...object({
+      origin:{type:"string",enum:["director","researcher"]},
+      question:{...text,maxLength:360}, changeIf:{...text,maxLength:400},
+    }), type:["object","null"] }} : {}),
     ...(revised ? {revisionSummary:{...text,maxLength:760}} : {}) })
 }

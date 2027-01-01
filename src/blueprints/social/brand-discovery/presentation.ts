@@ -195,7 +195,7 @@ export async function directPresentation(p: DiscoveryPayload, revision: number, 
   const offerKeys = buyerStudy || p.marketReview?.markets?.length
     ? p.understanding?.offers.map((o,i) => ({ key:"o" + (i+1), name:o.name })) : undefined
   const draft = await reason<DirectorDraft>({
-    step: "presentation", version: "director-presentation-v3",
+    step: "presentation", version: "director-presentation-v4",
     input: { ...presentationInput(p, sources), ...(buyerStudy && {buyerStudy}), ...(offerKeys && {offerKeys}) },
     schema: directorSchema, prompt: PRESENTATION_PROMPT + (p.paidResearch?.status==="ready" ?
       " Read the three independent channelAssessments. Explain in Georgian how they affect your conclusions about this business and the limits of the evidence. The app attaches all three unabridged assessments; do not copy them, invent citations or claim measured results for unconnected accounts. Separate buyer hypotheses from observed account data." : ""), validate,

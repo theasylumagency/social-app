@@ -31,7 +31,7 @@ async function replay(review: unknown, priority?: MarketPriority, clarification?
   }
   const output = {...strategyProposal(), brandMemory:null, weeklyGoal:"ფერმერმა შეაფასოს არჩევანის პირობები.",
     spend:"ხარჯი დაზუსტდება.", reviewWhen:"კვირის ბოლოს.",
-    ...(priority ? {marketPriority:priority} : {}),
+    ...(priority ? {marketPriority:priority, inquiry:null} : {}),
     ...(clarification && !clarification.freshAssessment ? {revisionSummary:"არჩევანი გადაიხედა."} : {})}
   const calls: BrandModelCall[] = []
   const reason: BrandReasoner = async <T,>(call: BrandModelCall) => {
@@ -48,7 +48,7 @@ async function replay(review: unknown, priority?: MarketPriority, clarification?
 
 test("a less researched dependency can be the director's priority, never a new weekly brief field", async () => {
   const {call, proposal, output, decision} = await replay({markets}, focus)
-  assert.equal(call.version, "strategic-director-v5")
+  assert.equal(call.version, "strategic-director-v6")
   assert.match(call.prompt, /Never rank by depth/)
   assert.match(call.prompt, /missing evidence, never as weak demand/)
   assert.match(call.prompt, /seasonality.*capacity to deliver.*dependencies/)
@@ -69,11 +69,11 @@ test("a comparison may remain open through a revision or a fresh assessment with
   const priority = {...focus, marketKey:null, ownerQuestion:null}
   const clarification = {parentRevision:1, notes:[]}
   const revised = await replay({markets}, priority, clarification)
-  assert.equal(revised.call.version, "strategic-director-revision-v5")
+  assert.equal(revised.call.version, "strategic-director-revision-v6")
   assert.deepEqual(revised.decision?.marketPriority, priority)
   assert.equal(revised.decision?.revisionSummary, revised.output.revisionSummary)
   const fresh = await replay({markets}, priority, {...clarification, freshAssessment:true})
-  assert.equal(fresh.call.version, "strategic-director-fresh-v4")
+  assert.equal(fresh.call.version, "strategic-director-fresh-v5")
   assert.deepEqual(fresh.decision?.marketPriority, priority)
 })
 

@@ -110,8 +110,8 @@ export function materialDocument(m:Materials):string {
             ...Object.entries(factorNames).map(([key,label]) => label + " — " + clean(m.factors[key as keyof typeof factorNames] ?? "უცნობია")),
           ]
           const d = m.investigation, url = publicSourceUrl(d?.trendUrl ?? null)
-          if (d && url) lines.push("ტენდენცია — " + clean(d.trend) + " " + link(url),
-            "შესაძლო დაუკმაყოფილებელი საჭიროება — " + clean(d.unmetNeed),
+          if (d && url) lines.push("კვლევის მიგნება — " + clean(d.trend) + " " + link(url),
+            "მყიდველის ამოცანა — " + clean(d.unmetNeed),
             "ვარაუდი — " + clean(d.hypothesis), "რა უარყოფდა ვარაუდს — " + clean(d.counterEvidence))
           lines.push("შემდეგი შემოწმება — " + clean(m.nextCheck))
           parts.push("### " + clean(m.name), clean(m.need), lines.filter(Boolean).map(line => "- " + line).join("\n"))
@@ -137,9 +137,25 @@ export function growthDocument(name:string, council:StrategyCouncil | null, stat
   if(council.challenges)body.push("## დამოუკიდებელი შეფასება",clean(council.challenges.weakPoint),clean(council.challenges.lowerCost))
   const choice = council.decision.marketPriority
   if (choice) {
-    body.push(choice.marketKey ? "## რომელ მიმართულებას ვანიჭებთ უპირატესობას" : "## რომელი მიმართულებები უნდა შევადაროთ",
+    body.push(choice.marketKey ? "## რომელ მიმართულებას ვანიჭებთ უპირატესობას" : "## როგორ ვირჩევთ მიმართულებას",
       clean(choice.reason), "როგორ შევამოწმებთ — " + clean(choice.test), "როდის შევცვლით არჩევანს — " + clean(choice.reconsiderIf))
     if (choice.ownerQuestion) body.push("დასაზუსტებელი საკითხი — " + clean(choice.ownerQuestion))
+  }
+  const check = council.investigation
+  if (check?.stage === "considered" || check?.stage === "unreviewed") {
+    const {answer} = check
+    body.push("## დამატებითი კვლევა · " + date(check.asOf), clean(check.request.question))
+    if (check.stage === "unreviewed") body.push(answer.sources.length
+      ? "საწყისი რეკომენდაცია კვლევის ახალი შედეგების შეფასებამდე მომზადდა."
+      : "დამატებითი კვლევით პასუხი ვერ გადავამოწმეთ. რეკომენდაცია საწყის მასალას ეყრდნობა.")
+    if (answer.status === "inconclusive") body.push("მოძიებული მასალა საბოლოო პასუხს ვერ გვაძლევს.")
+    if (answer.assessment) body.push(clean(answer.assessment))
+    if (answer.status !== "unavailable" && answer.limits) body.push(clean(answer.limits))
+    const findings = answer.sources.flatMap(item => {
+      const url = publicSourceUrl(item.url)
+      return url ? ["- " + clean(item.observation) + " · " + link(url)] : []
+    })
+    if (findings.length) body.push(findings.join("\n"))
   }
   body.push("## დირექტორის რეკომენდაცია",clean(council.decision.spend),clean(council.decision.reviewWhen))
   return body.join("\n\n")+"\n"

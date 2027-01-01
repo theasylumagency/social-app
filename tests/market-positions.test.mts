@@ -73,7 +73,7 @@ test("free research also retains buyer options and requires the specific listing
 test("owner hint is not a verified competitor, never copied from previous text or used as proof", async () => {
   for (const value of [{}, 5, "\n ", "a\nb", "a".repeat(501)]) assert.equal(ownerHint(value), "")
   const reason: BrandReasoner = async <T,>(call: BrandModelCall) => {
-    assert.equal(call.version, "paid-markets-v4")
+    assert.equal(call.version, "paid-markets-v5")
     assert.deepEqual(call.search, {maxCalls:10,country:"GE"})
     assert.equal((call.input as { ownerComparisons:string }).ownerComparisons, "ტან ტანი")
     assert.deepEqual((call.input as {previousLeads:unknown[]}).previousLeads, [{name:a.name,url:a.url}])
@@ -81,8 +81,18 @@ test("owner hint is not a verified competitor, never copied from previous text o
       key:"m1", name:"Repair", need:"Reuse a bag", offers:["o1"], supports:[], affects:[], plannedDepth:"comparison",
       factors:{commercial:null, strategic:null, potential:null, timing:null, errorRisk:null},
       why:"Repair or replace", nextCheck:"Compare quotes", evidence:["local1","local2"],
-    }], investigations:[] }
+    }], investigations:[], initiative:null }
     assert.deepEqual(validateSchema(mapped, call.schema), [])
+    assert.ok(validateSchema({...mapped,initiative:undefined}, call.schema).length)
+    assert.ok(validateSchema({...mapped,initiative:{question:"What matters?"}}, call.schema).length)
+    const initiative={question:"Would rental solve both needs?",stakes:"Choice of repair or replacement",alternative:"Hire instead"}
+    assert.deepEqual(validateSchema({...mapped,initiative},call.schema),[])
+    for(const key of Object.keys(initiative)) {
+      assert.ok(validateSchema({...mapped,initiative:{...initiative,[key]:"a".repeat(301)}},call.schema).length)
+    }
+    assert.ok(validateSchema({...mapped,initiative:{...initiative,approved:true}},call.schema).length)
+    const alternate = call.ground!({...mapped,initiative},visited) as MarketReview
+    assert.deepEqual(alternate.initiative,initiative)
     assert.ok(validateSchema({...mapped,local:[{...a,identity:null}]}, call.schema).length)
     const grounded = call.ground!(mapped, [])
     assert.deepEqual(call.validate!(grounded), [])
@@ -91,7 +101,26 @@ test("owner hint is not a verified competitor, never copied from previous text o
   const out = await compareMarkets(study(),reason,[a],at,"  ტან ტანი  ")
   assert.equal(out.markets?.[0]?.coverage, "unverified")
   assert.deepEqual(out.markets?.[0]?.evidence, [])
-  assert.deepEqual({...out,markets:undefined}, {checkedAt:at, local:[], international:[], comparisons:[],markets:undefined})
+  assert.deepEqual({...out,markets:undefined}, {checkedAt:at, local:[], international:[], comparisons:[],markets:undefined,initiative:null})
+})
+
+test("optional research can challenge the brief without carrying private notes, contacts or links", async () => {
+  const p=study()
+  p.input.notes="The workshop closes on Wednesday."
+  const idea={question:"Should we investigate access?",stakes:"A service might be unavailable",alternative:"Try delivery"}
+  const reason: BrandReasoner = async <T,>(call: BrandModelCall) => {
+    assert.ok(!JSON.stringify(call.input).includes(p.input.notes))
+    const clean=call.ground!({...draft,initiative:idea},visited) as MarketReview
+    assert.deepEqual(clean.initiative,idea)
+    for(const value of [p.input.notes,"https://private.example/", "person@example.org","+995 555 123456"]) {
+      const unsafe=call.ground!({...draft,initiative:{...idea,stakes:value}},visited) as MarketReview
+      assert.equal(unsafe.initiative,null)
+      assert.deepEqual(unsafe.local,[a,b])
+    }
+    return clean as T
+  }
+  const review=await compareMarkets(p,reason,[],at)
+  assert.deepEqual(review.initiative,idea)
 })
 
 test("same-day reuse respects a normalized owner hint, and a name alone reaches the paid researcher", async () => {

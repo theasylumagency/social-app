@@ -32,7 +32,7 @@ test("a condition can support multiple purchases, but no purchase or reference m
   }
 })
 
-test("only a traced trend, a retained local option and a foreign example support deep work", () => {
+test("a plan and multiple listings alone cannot substitute for a traced investigation", () => {
   const full = groundResearch(deep,refs,[detail.trendUrl+"?utm_campaign=test"])[0]!
   assert.equal(full.coverage,"supported")
   assert.equal(full.depth,"deep")
@@ -44,11 +44,27 @@ test("only a traced trend, a retained local option and a foreign example support
     assert.equal(row.investigation,undefined)
     assert.equal(row.factors.commercial,null)
   }
-  const foreign = groundResearch(deep,new Map([["international1","international1"]]),[detail.trendUrl])[0]!
-  assert.equal(foreign.depth,"overview")
-  assert.equal(foreign.coverage,"unverified")
-  assert.equal(foreign.investigation,undefined)
-  assert.equal(groundResearch(deep,new Map([["local1","local1"]]),[detail.trendUrl])[0]!.depth,"comparison")
+  assert.equal(groundResearch({...deep,investigations:[]},refs,[detail.trendUrl])[0]!.depth,"comparison")
+  const other = {...detail,marketKey:"m2"}
+  assert.equal(groundResearch({...deep,investigations:[other]},refs,[detail.trendUrl])[0]!.depth,"comparison")
+})
+
+test("technical evidence stands on its own and cannot manufacture a local comparison", () => {
+  const spec = {...detail,trend:"Manual covers only the 32 mm version",trendUrl:"https://maker.example/manual",
+    unmetNeed:"Matching a replacement",hypothesis:"Shaft size may limit options",counterEvidence:"A verified adapter fits"}
+  const local = new Map([["local1","local1"]])
+  const investigation:ResearchDraft = {markets:[{...base,plannedDepth:"deep"}],investigations:[spec]}
+  const row=groundResearch(investigation,local,[spec.trendUrl])[0]!
+  assert.equal(row.depth,"deep")
+  assert.equal(row.coverage,"supported")
+  assert.deepEqual(row.investigation,spec)
+  const unverified=groundResearch(investigation,new Map(),[spec.trendUrl])[0]!
+  assert.equal(unverified.depth,"deep")
+  assert.equal(unverified.coverage,"unverified")
+  assert.deepEqual(unverified.evidence,[])
+  const partial=groundResearch({...deep,investigations:[spec]},local,[spec.trendUrl])[0]!
+  assert.equal(partial.coverage,"partial")
+  assert.deepEqual(partial.evidence,["local1"])
 })
 
 test("filtering a listing cannot move evidence from one buyer task to another", () => {
@@ -81,7 +97,7 @@ test("source presentation, director and material show the same scope even with a
   assert.deepEqual(rows.map(r=>r.refs),[["local1"],[]])
   assert.match(rows[1]!.text,/ვერ გადამოწმდა/)
   await directPresentation(p,1,at,async <T,>(call: BrandModelCall) => {
-    assert.equal(call.version,"director-presentation-v3")
+    assert.equal(call.version,"director-presentation-v4")
     const data=call.input as {offerKeys:unknown[],marketReview:unknown}
     assert.equal(data.offerKeys.length,3)
     assert.deepEqual(data.marketReview,p.marketReview)
@@ -128,7 +144,7 @@ test("a missing offer gets one correction using only the first search trace",asy
       assert.equal(req.max_tool_calls,undefined)
       assert.match(req.input,/missing offers.*o2/)
     }
-    const result={...input,markets:initial?[base]:input.markets,local:[peer],international:[],comparisons:[]}
+    const result={...input,markets:initial?[base]:input.markets,local:[peer],international:[],comparisons:[],initiative:null}
     return Response.json({status:"completed",output:[
       ...(initial?[{type:"web_search_call",action:{sources:[{url:peer.url}]}}]:[]),
       {type:"message",content:[{type:"output_text",text:JSON.stringify(result)}]},
