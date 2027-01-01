@@ -28,6 +28,8 @@ test("the responsible editor coordinates planning, revisions and rechecks under 
     ["buyer_decision", "buyer-decision-v2", "buyer"],
     ["buyer_decision", "buyer-coverage-v3", "buyer"],
     ["buyer_decision", "buyer-coverage-v4", "buyer"],
+    ["buyer_decision", "buyer-coverage-v5", "buyer"],
+    ["buyer_decision", "buyer-decision-v3", "buyer"],
     ["brand_strategist", "brand-choice-v1", "brand"],
     ["brand_strategist", "brand-choice-v2", "brand"],
     ["brand_strategist", "brand-choice-v3", "brand"],

@@ -173,7 +173,14 @@ export async function advanceDiscovery(session: DiscoverySession, deps: Discover
     // A separate durable checkpoint within the existing profiles lease. A retry of
     // communication profiles must not repeat a successful buyer analysis.
     if (deps.researchDecisions && !p.buyerResearch) {
-      const input = {...makeBuyerInput(p, context.audiences),...(p.paidResearch?.status==="ready"?{channelAssessments:p.paidResearch.reports}:{}),...(p.marketReview ? {marketReview:p.marketReview}:{})}
+      const {experience, decisionGuides} = context.brandKnowledge ?? {}
+      const input = {
+        ...makeBuyerInput(p, context.audiences),
+        ...(experience?.length ? {experience} : {}),
+        ...(decisionGuides?.length ? {decisionGuides} : {}),
+        ...(p.paidResearch?.status==="ready" ? {channelAssessments:p.paidResearch.reports} : {}),
+        ...(p.marketReview ? {marketReview:p.marketReview} : {}),
+      }
       p.buyerResearch = await analyzeBuyerDecisions(deps.reason,input)
       return { payload: p, step: "profiles" }
     }

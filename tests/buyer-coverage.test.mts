@@ -3,7 +3,10 @@ import assert from "node:assert/strict"
 import { analyzeBuyerDecisions } from "../src/application/brand-discovery/buyer-coverage"
 import { createBrandReasoner, type BrandModelRun } from "../src/infrastructure/models/brand-reasoning"
 import { validateSchema } from "../src/blueprints/social/brand-discovery/validation"
-import { BUYER_SCHEMA, validateBuyerResearch } from "../src/blueprints/social/brand-discovery/commercial"
+import { BUYER_SCHEMA, buyerPriceOwners, makeBuyerInput, validateBuyerResearch } from "../src/blueprints/social/brand-discovery/commercial"
+import { buildAssortment } from "../src/blueprints/social/brand-discovery/assortment"
+import { emptyDiscovery } from "../src/blueprints/social/brand-discovery/model"
+import { understanding } from "./brand-discovery-fixture"
 
 const input={
   business:"workshop", positioning:"service", audiences:[], observations:[], constraints:[], channelAssessments:[],
@@ -20,6 +23,10 @@ const coverage:Record<string,string[]>=Object.fromEntries(input.offers.map(o=>[o
 coverage.o9=["d2"]
 coverage.o5=["d1","d2"]
 const decisions=[row("d2",["p1"]),row("d1",[])]
+function direct({decisionKey,...analysis}:ReturnType<typeof row>,offerKeys:string[]) {
+ assert.ok(decisionKey)
+ return {...analysis,offerKeys}
+}
 function simulate(...proposals:unknown[]){
  const runs:BrandModelRun[]=[]
  const calls:{input:string,text:{format:{schema:Record<string,unknown>}}}[]=[]
@@ -33,7 +40,7 @@ test("nine lines require nine explicit assignments and survive reordering and sh
  const {execute,calls,runs}=simulate({coverage,decisions})
  const result=await execute()
  assert.equal(runs.length,1)
- assert.equal(runs[0]!.promptVersion,"buyer-coverage-v4")
+ assert.equal(runs[0]!.promptVersion,"buyer-coverage-v5")
  assert.deepEqual(validateSchema(result,BUYER_SCHEMA),[])
  assert.deepEqual(validateBuyerResearch(result,input),[])
  assert.deepEqual(result.decisions[0]!.offerKeys,["o5","o9"])
@@ -61,7 +68,9 @@ test("the first request includes exact price ownership and rejects invented IDs 
  const invented={coverage,decisions:[row("d1",["p5"]),row("d2",["p2"])]}
  assert.match(validateSchema(invented,calls[0]!.text.format.schema).join(" "),/priceIds.*invalid enum/)
  const missing={coverage,decisions:[row("d1",[]),row("d2",["p2"])]}
- await assert.rejects(simulate(missing,missing).execute(source),/Reference the observed price for o1/)
+ const omitted=simulate(missing)
+ await omitted.execute(source)
+ assert.equal(omitted.runs.length,1)
 })
 test("ambiguous names stay unassigned and absent prices cannot generate references",async()=>{
  const duplicate={...input,offers:input.offers.map(o=>o.offerKey==="o1"?{...o,name:"item9"}:o)}
@@ -97,4 +106,89 @@ test("reject fabricated, duplicated and orphaned assignments, cross-offer prices
   {coverage,decisions:[{...decisions[0],buyer:"x".repeat(480)},decisions[1]]},
   {coverage:{...coverage,o9:[]},decisions},
  ])await assert.rejects(simulate(bad,bad).execute(),/MODEL_CONTRACT/)
+})
+
+test("a price is optional even when one is available, with no geography or price boilerplate", async()=>{
+ const unrelated={...input,prices:{...input.prices,items:[{...input.prices.items[0]!,name:"საწველი აპარატი"}]}}
+ const bare={...row("d1",[]),priceReasoning:"",marketComparison:""}
+ const paid=simulate({coverage,decisions:[bare,{...bare,decisionKey:"d2"}]})
+ await paid.execute(unrelated)
+ assert.equal(paid.runs.length,1)
+ const plain={...unrelated,channelAssessments:undefined}
+ const single=simulate({decisions:[direct(bare,input.offers.map(o=>o.offerKey))]})
+ await single.execute(plain)
+ assert.equal(single.runs[0]!.promptVersion,"buyer-decision-v3")
+ assert.equal(single.runs.length,1)
+ const cited={coverage,decisions:[{...bare,priceIds:["p1"]},{...bare,decisionKey:"d2"}]}
+ await assert.rejects(simulate(cited,cited).execute(unrelated),/Explain how the cited price/)
+})
+
+function catalogue() {
+ const site="https://store.example/catalog"
+ const p=emptyDiscovery({website:site,language:"ka",notes:""})
+ p.understanding={...understanding,offers:["მოტობლოკები","საწველი აპარატები"].map(name=>({...understanding.offers[0]!,name}))}
+ const item={name:"AP 200",sku:"A1",category:"საწველი აპარატები"}
+ p.prices=[{...input.prices.items[0]!,name:item.name,sku:item.sku,kind:"listed",capturedAt:input.prices.capturedAt,url:site+"#card",evidence:"AP 200"}]
+ p.assortment=buildAssortment([{url:site,assortment:[item]}])
+ return {site,p,item}
+}
+
+test("same listing and category bind the price to its offer on both paths without leaking source data",async()=>{
+ const {p,site}=catalogue()
+ const source=makeBuyerInput(p,[])
+ const paidCoverage={o1:["d1"],o2:["d2"]}
+ const assigned={coverage:paidCoverage,decisions:[row("d1",[]),row("d2",["p1"])]}
+ const plain={decisions:assigned.decisions.map((d,i)=>direct(d,["o"+(i+1)]))}
+ for(const paid of [true,false]){
+   const request=paid?{...source,channelAssessments:[]}:source
+   const trial=simulate(paid?assigned:plain)
+   await trial.execute(request)
+   const sent=JSON.parse(trial.calls[0]!.input)
+   assert.deepEqual(sent.priceIdsByOffer,{o2:["p1"]})
+   assert.ok(!("categoryOwners" in sent))
+   assert.ok(!trial.calls[0]!.input.includes(site))
+   const bad=structuredClone(paid?assigned:plain)
+   bad.decisions[0]!.priceIds=["p1"]
+   await assert.rejects(simulate(bad,bad).execute(request),/different offer/)
+ }
+})
+
+test("mixed categories, different sources and conflicting variants cannot establish ownership",()=>{
+ const {site,p,item}=catalogue()
+ for (const page of [
+   {url:site,assortment:[item,{...item,category:"მოტობლოკები"}]},
+   {url:site,assortment:[{...item,sku:"a1"}]},
+   {url:site,assortment:[{...item,name:"AP 201"}]},
+   {url:site+"/elsewhere",assortment:[item]},
+ ]) {
+   p.assortment=buildAssortment([page])
+   assert.equal(buyerPriceOwners(makeBuyerInput(p,[])).size,0)
+ }
+})
+
+test("a repeated placeholder does not constitute research, individual unknowns stay valid",async()=>{
+ const placeholder={...row("d1",[]),question:"უცნობია?",value:"უცნობია.",firstTest:"უცნობია",disconfirm:"უცნობია."}
+ const blank={coverage:Object.fromEntries(input.offers.map(o=>[o.offerKey,["d1"]])),decisions:[placeholder]}
+ const good={...blank,decisions:[{...row("d1",[]),trust:"უცნობია.",timing:"უცნობია."}]}
+ const {execute,runs}=simulate(blank,good)
+ await execute()
+ assert.equal(runs.length,2)
+ assert.match(runs[0]!.validationErrors.join(" "),/placeholder/)
+ assert.deepEqual(runs[1]!.validationErrors,[])
+})
+
+test("a single price code swapped for a different listed amount is caught without inferring a product by price",async()=>{
+ const item=input.prices.items[0]!
+ const observed={...input,prices:{...input.prices,items:[
+   {...item,name:"AGRI 177C-M",amount:"1600.00"},
+   {...item,name:"საწველი აპარატი",id:"p2",amount:"1450.00"},
+ ]}}
+ for (const quote of ["1 600 ლარი","1600.00 GEL","1\u00a0600 ₾"]) {
+   const priceReasoning="AGRI 177C-M-ის მითითებული ფასი იყო "+quote+"."
+   const proposal=(id:string)=>({coverage,decisions:[{...row("d1",[id]),priceReasoning},row("d2",[])]})
+   const trial=simulate(proposal("p2"),proposal("p1"))
+   await trial.execute(observed)
+   assert.match(trial.runs[0]!.validationErrors.join(" "),/different observed price/)
+   assert.deepEqual(trial.runs[1]!.validationErrors,[])
+ }
 })

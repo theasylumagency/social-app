@@ -105,8 +105,8 @@ const refs = { type: "array", items: { type: "string", maxLength: 24 }, minItems
 const fields = {
   offerKeys: { ...refs, minItems: 1 }, priceIds: refs, buyer: text, question: text,
   alternatives: { type: "array", minItems: 1, maxItems: 4, items: text },
-  noPurchase: text, value: text, priceReasoning: text, trust: text, timing: text,
-  marketComparison: { ...text, maxLength: 1050 }, firstTest: text, disconfirm: text,
+  noPurchase: text, value: text, priceReasoning: { ...text, minLength: 0 }, trust: text, timing: text,
+  marketComparison: { ...text, minLength: 0, maxLength: 1050 }, firstTest: text, disconfirm: text,
 }
 export const BUYER_SCHEMA = {
   type: "object", additionalProperties: false, required: ["decisions"], properties: {
@@ -115,32 +115,89 @@ export const BUYER_SCHEMA = {
     } },
   },
 }
-export const BUYER_PROMPT = `Investigate the buying decision before recommending a market. Treat your analysis as hypotheses, never client facts. Cover every supplied offerKey at least once. Group lines only if they truly share the same decision. Include secondary lines. Choose the grouping by decision.
-Start upstream of the assumed product. Choose the perspective and moment that illuminate the decision. The person using, recommending, choosing or paying may be different. Capture the question that matters to them, without imposing a mood. Distinguish observed behavior from interpretation. Consider substitutes, delay and trust where relevant. If the evidence does not support an inference, say so.
+export const BUYER_PROMPT = `Investigate what happens in a person's life or work that leads to a choice. Start before the assumed product. Find the question that matters to the person. Those who use, advise, choose and pay can differ. Explore practical, personal or emotional motives when they help explain a choice, without prescribing any feeling. You choose where to go deeper.
+Distinguish observation from interpretation. Colleagues' analyses, experience and decision guides are leads. Challenge or extend them freely. Only attribute words to a customer with direct evidence. An inferred question is your hypothesis. Keep private notes and identifying details out of the answer. Leave unknown outcomes open.
+Group offers by real decisions, covering every supplied offerKey at least once, including secondary lines. Link included services to the purchase they affect. Consider alternatives including solving the problem without buying. Where relevant distinguish switching products with the same seller, switching sellers, and postponing purchase.
+Use existing market work as context. In marketComparison mention a concrete difference only if it changes this buyer's choice, otherwise return "". Market mapping and ranking belong to colleagues.
 ${POSITION_RULE}
-Where relevant distinguish switching products with the same seller, switching sellers, and postponing purchase. Keep unknown outcomes open. Link included services to the purchase they affect. In firstTest compare outcomes among buyers facing the same choice. Counts from unrelated categories and the detail of a listing cannot establish demand.
-Use exact priceIds from prices.items for relevant comparisons. Prefer the boundaries of an observed range and distinctive examples. Keep currencies, variants, sale, former, from and listed amounts separate. If an amount is absent use an empty list and say what is unknown. Do not invent comparable prices, margins, delivery, reach, advertising cost or demand. An advertised amount is not a confirmed current offer. Treat competing or outdated evidence as uncertain.
-Independently compare plausible markets for each purchase using price, alternative purchases, positioning, access, awareness and the economics of reaching and serving the buyer. Separate where the seller works from where the buyer is. A language, currency, calendar or one event alone proves no demand. Respect actual service constraints. Say if geography is undetermined. Propose the most informative low-cost first test and a result that would change your mind. No campaign copy or creative directions. Never treat hypotheses as permission to act. Finish every sentence. Return natural Georgian prose and keep IDs unchanged.`
+In value explain what could tip this decision. In firstTest choose a simple observation or neutral question that tests that very explanation. Where possible compare outcomes among buyers facing the same choice. Distinguish whether a benefit exists from whether it influenced the decision. In disconfirm say what result of that same test would change your mind. Avoid steering the buyer toward your hypothesis. Listing detail and unrelated counts cannot establish demand.
+Cite only relevant observed prices using exact priceIds from prices.items. priceIdsByOffer identifies known links, not a quota. Use those IDs only for their linked offers. For other items check the product and variant yourself. Explain any cited price in priceReasoning. If none fits, return [] and leave priceReasoning empty or explain a material unknown. Separate currencies, variants, sale, former, from and listed amounts. An observed price is not a current quote. Do not invent prices, terms, costs or demand.
+No campaign copy, creative directions or authorization to act. Return concise, complete, natural Georgian sentences. Keep IDs unchanged.`
+
+const normalized = (s: string) => s.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase()
+
+// Join prices to the actual listing, never to a nearby price or to words in a title.
+// Only an unambiguous category is useful. Neither URLs nor the catalogue leave here.
+function priceCategories(p: DiscoveryPayload, prices: ReturnType<typeof priceContext>) {
+  if (!p.assortment?.rows.length || !prices?.items.length) return
+  const key = (url: string, name: string, sku?: string) => JSON.stringify([url, normalized(name), sku ?? ""])
+  const categories = new Map<string, Set<string>>()
+  for (const row of p.assortment.rows) {
+    if (row.kind === "category") continue
+    for (const url of row.sources) {
+      const id = key(url, row.name, row.sku)
+      const found = categories.get(id) ?? new Set<string>()
+      found.add(normalized(row.category ?? ""))
+      categories.set(id, found)
+    }
+  }
+  const visible = new Set(prices.items.map(item => item.id))
+  const byPrice: Record<string,string> = {}
+  for (const item of p.prices ?? []) {
+    if (!visible.has(item.id) || !URL.canParse(item.url)) continue
+    const url = new URL(item.url)
+    url.hash = ""
+    const matches = categories.get(key(url.href, item.name, item.sku))
+    if (matches?.size === 1 && !matches.has("")) byPrice[item.id] = [...matches][0]!
+  }
+  return byPrice
+}
+
 export function makeBuyerInput(p: DiscoveryPayload, audiences: unknown) {
   const u = p.understanding!
+  const prices = priceContext(p.prices)
+  const categories = priceCategories(p, prices)
+  const offers = u.offers.map(({ name, description }, i) => ({ offerKey: "o" + (i + 1), name, description }))
+  const categoryOwners: Record<string,string> = {}
+  for (const [id, category] of Object.entries(categories ?? {})) {
+    const matches = offers.filter(o => normalized(o.name) === category)
+    if (matches.length === 1) categoryOwners[id] = matches[0]!.offerKey
+  }
   return {
-    business: u.summary, positioning: u.positioning, offers: u.offers.map(({ name, description }, i) =>
-      ({ offerKey: "o" + (i + 1), name, description })),
+    business: u.summary, positioning: u.positioning, offers,
     audiences, observations: [...u.distinctiveSignals, ...u.audienceSignals].map(x => x.statement),
-    constraints: u.constraints, prices: priceContext(p.prices) ?? null,
+    constraints: u.constraints, prices: prices ?? null,
+    ...(Object.keys(categoryOwners).length ? { categoryOwners } : {}),
   }
 }
 export function buyerPriceOwners(input: ReturnType<typeof makeBuyerInput>) {
-  // Only bind exact, unique offer names. A translated line or product group
-  // cannot safely be inferred from tokens, shared prices or list order.
-  const clean = (text: string) => text.normalize("NFKC").trim().toLowerCase()
   const bound = new Map<string, string>()
   for (const item of input.prices?.items ?? []) {
-    const matches = input.offers.filter(o => clean(o.name) === clean(item.name))
+    const matches = input.offers.filter(o => normalized(o.name) === normalized(item.name))
+    const category = input.categoryOwners?.[item.id]
     if (matches.length === 1) bound.set(item.id, matches[0]!.offerKey)
+    else if (!matches.length && category) bound.set(item.id, category)
   }
   return bound
 }
+
+// A category may be unavailable in older captures. Detect a swapped reference
+// only for one explicit quote pointing to a different observed amount. Do not
+// guess the right product by price or require a number in a qualitative answer.
+function conflictingQuote(row: BuyerDecision, prices: NonNullable<ReturnType<typeof priceContext>>) {
+  if (row.priceIds.length !== 1) return false
+  const cited = prices.items.find(item => item.id === row.priceIds[0])
+  if (!cited) return false
+  const quotes = [...normalized(row.priceReasoning).matchAll(
+    /(?<![\p{L}\d.,])(\d{1,3}(?: \d{3})+|\d+)(?:[.,](\d{1,2}))? *(₾|ლარ\p{L}*|[a-z]{3})(?!\p{L})/gu)]
+  if (quotes.length !== 1) return false
+  const [,whole,fraction,unit] = quotes[0]!
+  const currency = unit === "₾" || unit!.startsWith("ლარ") ? "GEL" : unit!.toUpperCase()
+  const amount = Number(whole!.replaceAll(" ","") + "." + (fraction ?? "0"))
+  return currency === cited.currency && Number(cited.amount) !== amount &&
+    prices.items.some(item => item.currency === currency && Number(item.amount) === amount)
+}
+
 export function validateBuyerResearch(result: BuyerResearch, input: ReturnType<typeof makeBuyerInput>) {
   const available = new Set(input.offers.map(o => o.offerKey))
   const outstanding = new Set(available)
@@ -152,20 +209,24 @@ export function validateBuyerResearch(result: BuyerResearch, input: ReturnType<t
       if (typeof value === "string" && value.length >= 480 && !/[.!?…]["“”»]?$/u.test(value.trim()))
         errors.push("Finish the clipped sentence in " + key + " without changing the analysis.")
     }
+    // Catch a repeated placeholder across the whole reasoning chain, without a
+    // blacklist of emotions, words or legitimately unknown individual fields.
+    const reasoning = [row.question, row.value, row.firstTest, row.disconfirm]
+      .map(s => normalized(s).replace(/[\p{P}\s]+$/u, ""))
+    if (new Set(reasoning).size === 1)
+      errors.push("Give a concrete question and a way to test its explanation instead of repeating one placeholder.")
+    if (row.priceIds.length && !row.priceReasoning.trim())
+      errors.push("Explain how the cited price bears on the choice or omit the reference.")
     if (row.offerKeys.some(k => !available.has(k))) errors.push("Unknown offerKey. Use only supplied keys.")
     if (row.priceIds.some(k => !prices.has(k))) errors.push("Unknown priceId. Use only supplied IDs.")
+    if (input.prices && !bound.has(row.priceIds[0] ?? "") && conflictingQuote(row, input.prices))
+      errors.push("The quoted amount matches a different observed price. Check the item and variant, explain a derived amount or omit the ID.")
     if (row.priceIds.some(id => bound.has(id) && !row.offerKeys.includes(bound.get(id)!)))
       errors.push("Price belongs to a different offer. Match the item, not merely its currency or amount.")
     if (new Set(row.priceIds).size !== row.priceIds.length || new Set(row.offerKeys).size !== row.offerKeys.length)
       errors.push("Duplicate offer or price reference within one record.")
     row.offerKeys.forEach(k => outstanding.delete(k))
   }
-  for (const key of new Set(bound.values())) {
-    if (!result.decisions.some(d => d.offerKeys.includes(key) && d.priceIds.some(id => bound.get(id) === key)))
-      errors.push("Reference the observed price for " + key)
-  }
   if (outstanding.size) errors.push("Missing offerKeys " + [...outstanding].join(", "))
-  if (prices.size && !result.decisions.some(x => x.priceIds.length))
-    errors.push("Review observed prices, reference relevant priceIds, and discuss uncertainties.")
   return errors
 }

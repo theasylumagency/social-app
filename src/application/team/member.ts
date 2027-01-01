@@ -13,7 +13,7 @@ const assignments: readonly [step: string, member: AuthorId, ...versions: string
   ["market_inquiry", "market", "market-inquiry-v1"],
   ["market_review", "market", "paid-markets-v1", "paid-markets-v2", "paid-markets-v3", "paid-markets-v4", "paid-markets-v5"],
   ["study_market", "market", "study-market-v6", "study-market-v7"],
-  ["buyer_decision", "buyer", "buyer-decision-v1", "buyer-decision-v2", "buyer-coverage-v3", "buyer-coverage-v4"],
+  ["buyer_decision", "buyer", "buyer-decision-v1", "buyer-decision-v2", "buyer-decision-v3", "buyer-coverage-v3", "buyer-coverage-v4", "buyer-coverage-v5"],
   ["brand_strategist", "brand", "brand-choice-v1", "brand-choice-v2", "brand-choice-v3", "brand-choice-v4"],
   ["idea_shortlist", "brand", "idea-shortlist-v2", "idea-shortlist-f1-v1"],
   ["independent_strategist", "independent", "independent-choice-v1"],

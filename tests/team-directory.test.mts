@@ -158,6 +158,8 @@ test("assistant, analyst and strategist can only edit their own card regardless 
     {step:"brand_strategist",version:"brand-choice-v3",member:"brand"},
     {step:"brand_strategist",version:"brand-choice-v4",member:"brand"},
     {step:"buyer_decision",version:"buyer-coverage-v4",member:"buyer"},
+    {step:"buyer_decision",version:"buyer-coverage-v5",member:"buyer"},
+    {step:"buyer_decision",version:"buyer-decision-v3",member:"buyer"},
   ] as const
   for(const {step,version,member} of jobs) {
     const {reason,requests,events}=mock([[task,edit(profile)]])

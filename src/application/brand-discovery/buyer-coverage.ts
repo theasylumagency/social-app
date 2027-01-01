@@ -18,7 +18,8 @@ function coverageSchema(input: Input) {
   const keys = input.offers.map(o=>o.offerKey)
   const rows = BUYER_SCHEMA.properties.decisions
   const ids = { type: "string", enum: Array.from({length:rows.maxItems}, (_,i)=>"d"+(i+1)) }
-  const {offerKeys: _offerKeys, priceIds, ...analysis} = rows.items.properties
+  const {offerKeys, priceIds, ...analysis} = rows.items.properties
+  void offerKeys // Replaced by the model-authored coverage map.
   const observed = input.prices?.items.map(item=>item.id) ?? []
   // Avoid expanding an already large coverage schema with a second catalogue.
   // The independent validator checks every ID and its owner in both paths.
@@ -65,27 +66,25 @@ function resolve(value:Assignment, input:Input): {errors:string[],result:BuyerRe
 }
 
 export async function analyzeBuyerDecisions(reason:BrandReasoner,input:Input & {channelAssessments?:unknown}): Promise<BuyerResearch> {
+  // The same evidence and ownership checks apply to both response formats.
+  const idsByOffer = new Map<string,string[]>()
+  for (const [id,key] of buyerPriceOwners(input)) {
+    if (!idsByOffer.has(key)) idsByOffer.set(key,[])
+    idsByOffer.get(key)!.push(id)
+  }
+  const source = {...input}
+  delete source.categoryOwners
+  const context = idsByOffer.size ? {...source, priceIdsByOffer:Object.fromEntries(idsByOffer)} : source
   if (!input.channelAssessments || input.offers.length < 2) return reason<BuyerResearch>({
-    step:"buyer_decision", version:"buyer-decision-v2", prompt:BUYER_PROMPT, input, schema:BUYER_SCHEMA,
+    step:"buyer_decision", version:"buyer-decision-v3", prompt:BUYER_PROMPT, input:context, schema:BUYER_SCHEMA,
     validate:value=>validateBuyerResearch(value as BuyerResearch,input),
   })
   const schema = coverageSchema(input)
-  // Expose the same exact matches the validator will enforce on the first try.
-  // Decisions, evidence choices and all ambiguous matches stay with the analyst.
-  const requiredPrices = new Map<string,string[]>()
-  for (const [id,key] of buyerPriceOwners(input)) {
-    if (!requiredPrices.has(key)) requiredPrices.set(key,[])
-    requiredPrices.get(key)!.push(id)
-  }
   const assigned = await reason<Assignment>({
-    step:"buyer_decision", version:"buyer-coverage-v4", schema,
-    input:requiredPrices.size ? {...input, priceIdsByOffer:Object.fromEntries(requiredPrices)} : input,
+    step:"buyer_decision", version:"buyer-coverage-v5", schema, input:context,
     prompt: BUYER_PROMPT + `
-When prices.items has entries cite at least one relevant observed price. For each offer in priceIdsByOffer, cite at least one ID from that group on a decision covering that offer. Use these IDs only with their matching offer. Keep the observation distinct from a current quote.
 Give each decision a unique decisionKey. In coverage map every offer to the decisionKey(s) that actually discuss it.
-Use only keys in your decisions. Mention why each covered line fits its buyer's choice, including secondary lines.
-If no decision fits, write the missing analysis. Do not fill gaps by adding unrelated links.
-Keep each field concise. Use one or two short sentences per field.`,
+Use only keys in your decisions. Make the connection to each covered line clear. Add a decision if necessary.`,
     validate:value=>resolve(value as Assignment,input).errors,
   })
   if (validateSchema(assigned,schema).length) throw Error("MODEL_CONTRACT: invalid buyer assignments")
