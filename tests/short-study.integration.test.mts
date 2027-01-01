@@ -17,7 +17,7 @@ import { readPlanningRun } from "../src/infrastructure/postgres/weekly-planning-
 import { summarizeCosts } from "../src/application/admin-console/model"
 import { queueFreeResearch, runFreeResearch } from "../src/lib/brand/free-research"
 import { getFreeStudy } from "../src/lib/brand/free-study"
-import { note, provider } from "./short-study-fixture"
+import { market, note, provider } from "./short-study-fixture"
 
 test("the short study ends with a diagnosis, resumes without paying twice and leaves planning to the subscription", { skip: !process.env.DATABASE_URL }, async t => {
   const env = { BILLING_MODE: "flitt-sandbox", OPENAI_API_KEY: "test", SOCIAL_STUDIO_ENABLED: "true" }
@@ -40,7 +40,12 @@ test("the short study ends with a diagnosis, resumes without paying twice and le
   const input = { name: "Workshop", website: "", notes: note, voice: "informal" }
 
   await t.test("a failed stage keeps the finished ones and the retry pays only for the rest", async () => {
-    globalThis.fetch = provider(requests, { study_buyers: () => undefined })
+    globalThis.fetch = provider(requests, {
+      study_market: () => ({ ...market, competitors: market.competitors.map(row => ({
+        ...row, identity: { brand: row.name, channel: new URL(row.url).hostname, companyRole: "unknown", company: null, companyUrl: null },
+      })) }),
+      study_buyers: () => undefined,
+    })
     const job = await queueFreeResearch(pool, "first", "start", input)
     assert.ok(job?.diagnosis)
     await runFreeResearch(pool, job)
@@ -102,7 +107,14 @@ test("the short study ends with a diagnosis, resumes without paying twice and le
   const assess = () => ({ summary: "შეფასება", evidence: "წყარო", advice: "რჩევა", unknown: "უცნობი" })
   globalThis.fetch = provider(requests, {
     channel_research_facebook: assess, channel_research_instagram: assess, channel_research_linkedin: assess,
-    market_review: () => ({local:[],international:[]}),
+    market_review: () => ({
+      local: [], international: [], comparisons: [], investigations: [], initiative: null,
+      markets: [{
+        key: "m1", name: "შეკეთება", need: "დაზიანებული ჩანთის აღდგენა", offers: ["o1"], supports: [], affects: [],
+        plannedDepth: "overview", evidence: [], why: "შეკეთების ალტერნატივა", nextCheck: "შეფასების მოთხოვნა",
+        factors: { commercial: null, strategic: null, potential: null, timing: null, errorRisk: null },
+      }],
+    }),
     audiences: mock("audiences"), profiles: mock("profiles"), envelope: mock("envelope"),
     buyer_decision: () => ({ decisions: [{
       offerKeys: ["o1"], priceIds: [], buyer: "ნივთის მფლობელი", question: "შევაკეთო თუ არა?",

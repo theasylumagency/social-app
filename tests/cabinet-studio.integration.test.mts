@@ -238,9 +238,9 @@ for(const scenario of ["standard","rollback","replan"])test(
   const asks:Parameters<typeof provider>[0]=[]
   const previousFetch=globalThis.fetch
   t.after(()=>{globalThis.fetch=previousFetch})
-  const explain={decision:"answer",reply:"ცარიელ გვერდზე ჯერ არ მოვიზიდავდი ხალხს.",reason:null,brief:""}
+  const explain={brandConsultation:null,decision:"answer",reply:"ცარიელ გვერდზე ჯერ არ მოვიზიდავდი ხალხს.",reason:null,brief:""}
   const clarify={...explain,decision:"clarify",reply:"როდის იხსნება სახელოსნო?"}
-  const change={decision:"revise",reply:"ახალი ვადა კვირის მიზანს ცვლის.",reason:"businessPriority",
+  const change={brandConsultation:null,decision:"revise",reply:"ახალი ვადა კვირის მიზანს ცვლის.",reason:"businessPriority",
     brief:"დამკვეთის მიერ დადასტურებული გახსნის თარიღი კვირის მიზანს ცვლის."}
   const talk=async (view:StudioSnapshot,question:string,response:typeof change|typeof explain|undefined)=>{
     const before=asks.length

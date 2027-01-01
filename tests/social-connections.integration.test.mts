@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { randomUUID } from "node:crypto"
+import { load } from "cheerio"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime"
@@ -309,15 +310,21 @@ test("Connections UI renders canonical display data, escaped names and configura
   assert.ok(html.includes("დაკავშირებულია"))
   assert.ok(html.includes("&lt;script&gt;unsafe&lt;/script&gt;"))
   assert.ok(!html.includes("<script>unsafe</script>"))
-  assert.match(html, /<button[^>]*disabled=""[^>]*>Instagram-ზე გადასვლა/)
+  const $ = load(html)
+  const choices = $(".social-grid")
+  assert.deepEqual(choices.find("h2").toArray().map(el => $(el).text()), ["Instagram ანგარიში", "LinkedIn პროფილი ან გვერდი"])
+  assert.deepEqual(choices.find('[role="status"]').toArray().map(el => $(el).text()), [
+    "Instagram-ის პირდაპირი კავშირი ამ ბრენდისთვის ჯერ მიუწვდომელია.",
+    "LinkedIn-ის დაკავშირება დროებით მიუწვდომელია.",
+  ])
+  assert.equal(choices.find("a, button, form").length, 0, "no connection actions without provider configuration")
   assert.match(html, /<button[^>]*disabled=""[^>]*>კავშირის გათიშვა/)
   assert.ok(!html.includes("Facebook-ზე გადასვლა"))
-  assert.match(html, /<button[^>]*disabled=""[^>]*>LinkedIn-ზე გადასვლა/)
+  assert.match(html, /<button[^>]*disabled=""[^>]*>დიახ, გათიშე/)
   assert.ok(!html.includes("providerAccountRef"))
   assert.ok(!html.includes("providerProfileRef"))
   assert.ok(html.includes("კავშირის მართვა"))
   assert.ok(!html.includes("ხელახლა დაკავშირება"))
-  assert.ok(html.includes("Instagram-ზე გადასვლა"), "the other network remains visible")
   assert.ok(html.includes("არაფერი გამოქვეყნდება"), "connection must not imply publishing is enabled")
 })
 

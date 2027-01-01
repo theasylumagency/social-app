@@ -204,7 +204,7 @@ test("rewinds clear stale buyer reasoning before model input and only a source r
   assert.equal(refreshed.payload.buyerResearch, undefined)
 })
 
-test("the buyer contract covers each offer, references supplied prices and permits genuinely missing amounts", async () => {
+test("the buyer contract covers each offer, permits omitting irrelevant prices and requires explanations for cited prices", async () => {
   const calls: BrandModelCall[] = []
   const session = await beforeProfiles()
   const offers = session.payload.understanding!.offers
@@ -216,7 +216,8 @@ test("the buyer contract covers each offer, references supplied prices and permi
   assert.match(errors({ offerKeys: ["o1"] }), /missing.*o2/i)
   assert.match(errors({ offerKeys: ["o1", "o2", "o3"] }), /unknown offer/i)
   assert.match(errors({ priceIds: ["p2"] }), /unknown price/i)
-  assert.match(errors({ priceIds: [] }), /observed prices/i)
+  assert.equal(errors({ priceIds: [], priceReasoning: "" }), "")
+  assert.match(errors({ priceIds: ["p1"], priceReasoning: " " }), /explain.*cited price/i)
   assert.match(errors({ offerKeys: ["o1", "o2", "o2"] }), /duplicate/i)
   assert.match(errors({ priceIds: ["p1", "p1"] }), /duplicate/i)
   for (const patch of [{ alternatives: [] }, { noPurchase: " " }, { approved: true }]) {
