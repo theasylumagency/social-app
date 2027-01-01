@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { adConfigId, adGrant, adManagementConfigId, isAdsCallback } from "../src/infrastructure/meta/ad-config"
+import { adConfigId, adGrant, adManagementConfigId, isAdsCallback, managementPilot } from "../src/infrastructure/meta/ad-config"
 import { callbackPath, metaOrigin, type Pilot } from "../src/infrastructure/meta/pilot"
 import type { AdConnection } from "../src/infrastructure/postgres/ad-attempts"
 import { adFlow, adReturn } from "../src/infrastructure/web/ad-flow"
@@ -401,17 +401,25 @@ test("a fourth active account has a usable proof after three inactive rows, incl
 const amState = "am_" + "x".repeat(40)
 const ownPage = "1549294398259662"
 const unda: Pilot = {...pilot,pageId:ownPage,connectedPage:{id:ownPage,name:"UNDA"}}
+const valikoPage = "1508339252367474"
+const valiko: Pilot = {...pilot,brandId:"valiko",pageId:valikoPage,connectedPage:{id:valikoPage,name:"Valiko AI"},
+  graph:{...pilot.graph,businessId:other}}
 const activeAd: AdConnection = {id:"9007199254740993",name:"Example",currency:"USD",timezone:"Asia/Tbilisi",
   status:1,businessId:business,revision:"a4766527-1056-492c-a977-000000000001",connectedAt:"2027-01-01T15:00:00Z"}
+const agroAd: AdConnection = {...activeAd,id:"9007199254740995",businessId:other,name:"Agro Trade"}
 const allowed = {data:{is_valid:true,app_id:unda.graph.appId,expires_at:Math.floor(Date.now()/1000)+600,scopes:["ads_management"]}}
 const ownTasks = {id:"act_"+activeAd.id,account_status:1,business:{id:business},user_tasks:["ADVERTISE","DRAFT","ANALYZE"]}
 
 function manageFlow(...results:unknown[]){
+  return managePage(unda,activeAd,...results)
+}
+
+function managePage(brand:Pilot,linked:AdConnection,...results:unknown[]){
   const log:string[]=[]
-  const expected={ownerId:unda.ownerId,brandId:unda.brandId,sessionId:session,review:false}
-  const details=[ownPage,business,activeAd.id,activeAd.revision]
+  const expected={ownerId:brand.ownerId,brandId:brand.brandId,sessionId:session,review:false}
+  const details=[brand.pageId,brand.graph.businessId,linked.id,linked.revision]
   let phase="none"
-  let account:AdConnection|null={...activeAd}
+  let account:AdConnection|null={...linked}
   const never=async():Promise<never>=>{log.push("unexpected");throw Error("not part of management")}
   const db:Parameters<typeof adFlow>[3]={
     start:never,consume:never,offer:never,bind:never,disconnect:never,recheck:never,
@@ -423,7 +431,7 @@ function manageFlow(...results:unknown[]){
       return amState
     },
     async consumeManagement(...args){
-      if(phase!=="pending"||args[1]!==amState||args[5]!==activeAd.revision)return false
+      if(phase!=="pending"||args[1]!==amState||args[5]!==linked.revision)return false
       assert.deepEqual(args,[expected,amState,...details])
       log.push("consume")
       phase="exchange"
@@ -432,7 +440,7 @@ function manageFlow(...results:unknown[]){
     async finishManagement(...args){
       assert.deepEqual(args,[expected,amState,...details])
       log.push("finish")
-      if(phase!=="exchange"||account?.revision!==activeAd.revision)return false
+      if(phase!=="exchange"||account?.revision!==linked.revision)return false
       phase="done";return true
     }
   }
@@ -442,8 +450,8 @@ function manageFlow(...results:unknown[]){
     if(response instanceof Error)throw response
     return Response.json(response??{})
   }
-  const run=(request:Request,p=unda)=>adFlow(request,p,session,db,transport,transport)
-  const view=async(value?:string,p=unda,login=session)=>(await adPanel(db,p,login,value))!
+  const run=(request:Request,p=brand)=>adFlow(request,p,session,db,transport,transport)
+  const view=async(value?:string,p=brand,login=session)=>(await adPanel(db,p,login,value))!
   const start=async()=>{
     const panel=await view()
     return new URLSearchParams({action:"ads_management",csrf:panel.csrf,proof:panel.management!.proof}).toString()
@@ -453,13 +461,55 @@ function manageFlow(...results:unknown[]){
     assert.equal(res.status,303)
     assert.equal(res.headers.get("location"),adReturn)
     const cookie=res.headers.get("set-cookie")!
-    assert.doesNotMatch(cookie,/test-token|secret-code|9007199254740993|test-secret/)
+    assert.doesNotMatch(cookie,/test-token|secret-code|900719925474099[35]|test-secret/)
     return view(receipt(cookie))
   }
   return {log,start,run,view,finish,result,replace:(next:AdConnection|null)=>{account=next}}
 }
 
-test("only this Page and its signed active selection can open the separate business login",async()=>{
+test("management requires an exact connected Page and portfolio pair, even when names match",async()=>{
+  assert.equal(managementPilot(unda),true)
+  assert.equal(managementPilot(valiko),true)
+  for(const p of [
+    {...unda,graph:valiko.graph}, {...valiko,graph:unda.graph},
+    {...valiko,graph:{...valiko.graph,appId:"111"}},
+    {...valiko,connectedPage:unda.connectedPage!},
+    {...valiko,pageId:valikoPage+"1",connectedPage:{id:valikoPage+"1",name:"Valiko AI"}},
+    {...valiko,pageId:"42",connectedPage:{id:"42",name:"RODO"}}
+  ])assert.equal(managementPilot(p),false)
+})
+
+test("Valiko checks only its saved Agro Trade account and never accepts another brand's proof or receipt",async()=>{
+  const tasks={...ownTasks,id:"act_"+agroAd.id,business:{id:other}}
+  const scoped={data:{...allowed.data,granular_scopes:[{scope:"ads_management",target_ids:[agroAd.id]}]}}
+  const m=managePage(valiko,agroAd,token,scoped,tasks)
+  const before=await m.view()
+  assert.ok(before.management)
+  const form=await m.start()
+  const submit=(value:string)=>m.run(post(value,metaOrigin,before.href))
+  const sibling={...valiko,brandId:"sibling"}
+  const siblingProof=(await m.view(undefined,sibling)).management!.proof
+  assert.equal((await submit(form.replace(before.management.proof,siblingProof))).status,403)
+  for(const wrong of [activeAd,{...agroAd,id:"12345"}]){
+    m.replace(wrong)
+    assert.equal((await submit(form)).status,403)
+  }
+  assert.deepEqual(m.log,[])
+  m.replace(agroAd)
+  const login=await submit(form)
+  assert.equal(login.status,200)
+  assert.equal(new URL((await login.json()).url).searchParams.get("config_id"),adManagementConfigId)
+  const response=await m.finish()
+  const panel=await m.result(response)
+  assert.equal(panel.management?.outcome,"verified")
+  assert.deepEqual(panel.linked,before.linked)
+  const value=receipt(response.headers.get("set-cookie")!)
+  assert.equal((await m.view(value,sibling)).management?.outcome,null)
+  assert.deepEqual(m.log,["begin","consume","POST /v27.0/oauth/access_token",
+    "GET /v27.0/debug_token","GET /v27.0/act_"+agroAd.id,"finish"])
+})
+
+test("UNDA requires its own signed active selection to open the separate business login",async()=>{
   const m=manageFlow()
   const form=await m.start()
   const panel=await m.view()

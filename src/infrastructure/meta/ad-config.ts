@@ -7,9 +7,12 @@ export const adConfigId="2395645327876678"
 // Separate Business Login: expiring business integration token, Ad accounts /
 // ADVERTISE, ads_management. This internal check never replaces discovery.
 export const adManagementConfigId="1214602187772102"
+// Only these two Page/portfolio pairs may start or finish the check.
+// The signed connection separately pins the current brand, ad account and revision.
 export function managementPilot(p:Pilot){
-  return p.graph.appId==="1717116366864383"&&p.graph.businessId==="4568349533377368"&&
-    p.pageId==="1549294398259662"&&p.connectedPage?.id===p.pageId
+  if(p.graph.appId!=="1717116366864383"||p.connectedPage?.id!==p.pageId)return false
+  return (p.graph.businessId==="4568349533377368"&&p.pageId==="1549294398259662")||
+    (p.graph.businessId==="2956711234714981"&&p.pageId==="1508339252367474")
 }
 export const isAdsCallback=(state:string)=>/^(?:ad|am)_/.test(state)
 
