@@ -1,0 +1,230 @@
+#!/bin/bash
+""":"
+exec sudo python3 -I -B "$0" "$@"
+":"""
+"""Offline, same-path dependency compaction. bash h67 [inspect|apply]."""
+import fcntl
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import socket
+import stat
+import subprocess
+import sys
+import time
+
+ROOT = Path("/srv/unda/releases")
+CURRENT = "af5170566cb6"
+# u45-u61 respectively, pinned to their successor's BASE. Never include u62-u66.
+OLD = """2d74184d8c54 4ad7e051cfc3 b9e837642185 d1a3ffa9e6ae c3e5f564e23c
+1891cdacf42e 0d8b1f1ebdc3 f9f4b069cfe7 1a5fafad7563 44ed77c6dcb0 d5f04a3d153a
+add821b9ee6d e0093497111a 4fc11f41ae2a 8fe2edee4c13 f07d1e277e55 04629cf265f9""".split()
+PACKAGES = set("""next @next @babel @img @unrs @tailwindcss @esbuild @typescript-eslint
+typescript react-dom jsdom lightningcss-linux-x64-gnu tailwindcss axe-core eslint-plugin-react-hooks
+jiti tldts csstype hermes-parser styled-jsx @opentelemetry""".split())
+MiB = 1024**2
+GOAL = 6144 * MiB
+
+
+def need(ok, code):
+    if not ok:
+        raise RuntimeError(code)
+
+
+def out(*a):
+    print("H67", *a, flush=True)
+
+
+def run(*args):
+    return subprocess.check_output(args, text=True, stderr=subprocess.DEVNULL, timeout=45)
+
+
+def skip_busy():
+    units = [line.split()[0] for line in run("systemctl", "list-units", "--type=service",
+             "--all", "--no-pager", "--no-legend", "--plain").splitlines() if line.strip()]
+    need("unda-accounts.service" in units, "WEB_UNIT")
+    need(run("systemctl", "show", "-p", "WorkingDirectory", "--value", "unda-accounts.service").strip()
+         == str(ROOT / CURRENT), "LIVE_CHANGED")
+    paths = run("systemctl", "show", "--no-pager", "--value", "-p", "WorkingDirectory",
+                "-p", "RootDirectory", "--", *units).splitlines()
+    paths += [os.path.realpath(p) for p in paths if p.startswith("/")]
+    # Include bind mounts even on the same device, and any open files or mapped
+    # binaries in addition to services and processes with a release as their cwd.
+    paths += [line.split()[4] for line in Path("/proc/self/mountinfo").read_text().splitlines()]
+    for proc in Path("/proc").glob("[0-9]*"):
+        for field in ("cwd", "exe", "root"):
+            try:
+                paths.append(os.readlink(proc / field))
+            except (FileNotFoundError, ProcessLookupError):
+                pass
+        try:
+            for fd in (proc / "fd").iterdir():
+                try:
+                    paths.append(os.readlink(fd))
+                except (FileNotFoundError, ProcessLookupError):
+                    pass
+            with (proc / "maps").open(errors="replace") as maps:
+                paths.extend(line.split(maxsplit=5)[-1].strip() for line in maps if str(ROOT) in line)
+        except (FileNotFoundError, ProcessLookupError):
+            pass
+    blocked = set()
+    for path in paths:
+        if path.startswith("/"):
+            if path.startswith(str(ROOT)+"/"):
+                blocked.add(path[len(str(ROOT))+1:].split("/")[0])
+            elif "/srv/unda/" in path:
+                resolved = os.path.realpath(path)
+                if resolved.startswith(str(ROOT)+"/"):
+                    blocked.add(resolved[len(str(ROOT))+1:].split("/")[0])
+    return blocked
+
+
+def trusted(info, device, directory):
+    return (info.st_uid == 0 and info.st_dev == device and not info.st_mode & 0o7022
+            and (stat.S_ISDIR if directory else stat.S_ISREG)(info.st_mode))
+
+
+def metadata(s):
+    return s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid, s.st_size, s.st_mtime_ns
+
+
+def identity(s):
+    return metadata(s), s.st_ctime_ns, s.st_nlink
+
+
+def inventory(blocked):
+    result = {}
+    device = ROOT.stat().st_dev
+    for key in OLD:
+        release = ROOT / key
+        deps = release / "node_modules"
+        if key in blocked or not deps.is_dir() or deps.resolve() != deps:
+            continue
+        if not all(trusted(p.lstat(), device, True) for p in (release, deps)):
+            continue
+        for directory, dirs, files in os.walk(deps, followlinks=False):
+            folder = Path(directory)
+            if folder == deps:
+                files = []
+            dirs[:] = [n for n in dirs if not n.startswith(".") and (folder != deps or n in PACKAGES)
+                       and trusted((folder/n).lstat(), device, True)]
+            for name in files:
+                if name.startswith(".") or not (name.endswith((".js",".mjs",".cjs",".map",".node",".wasm",".d.ts"))
+                     or name == "esbuild" or name.startswith("libvips-cpp.so.")):
+                    continue
+                path = folder / name
+                s = path.lstat()
+                if (s.st_size < 128*1024 or s.st_nlink != 1 or not trusted(s,device,False)
+                        or os.listxattr(path,follow_symlinks=False)):
+                    continue
+                k = (path.relative_to(deps), s.st_size, s.st_uid, s.st_gid, s.st_mode, s.st_mtime_ns)
+                result.setdefault(k, []).append((path, s))
+    return result
+
+
+def merge(a, b, previous, original, apply):
+    # Every ancestor was checked during inventory and only root can rename
+    # these entries. Recheck names, descriptors and clocks at commit time.
+    need(a != b and a.resolve()==a and b.resolve()==b and
+         a.relative_to(ROOT).parts[1:] == b.relative_to(ROOT).parts[1:], "PATH")
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NOATIME | os.O_NONBLOCK
+    with os.fdopen(os.open(a,flags),"rb") as x, os.fdopen(os.open(b,flags),"rb") as y:
+        def check(path, stream, expected):
+            need(identity(os.fstat(stream.fileno())) == identity(expected) == identity(path.lstat())
+                 and not os.listxattr(stream.fileno()), "CHANGED")
+        check(a, x, previous)
+        check(b, y, original)
+        while True:
+            chunk = x.read(MiB)
+            if chunk != y.read(MiB):
+                return None
+            if not chunk:
+                break
+        check(a, x, previous)
+        check(b, y, original)
+        if not apply:
+            return previous
+        tmp = b.with_name(".h67-" + secrets.token_hex(10))
+        os.link(a,tmp,follow_symlinks=False)
+        try:
+            # link() itself increments source nlink and ctime, nothing else.
+            updated = os.fstat(x.fileno())
+            need(metadata(updated)==metadata(previous) and updated.st_nlink==previous.st_nlink+1,
+                 "SOURCE_DRIFT")
+            check(a,x,updated)
+            check(tmp,x,updated)
+            check(b,y,original)
+            os.replace(tmp,b)
+        finally:
+            if tmp.exists() and metadata(tmp.lstat())==metadata(previous):
+                tmp.unlink()
+        final = os.fstat(x.fileno())
+        need(metadata(final)==metadata(previous) and identity(b.lstat())==identity(final), "VERIFY")
+        return final
+
+
+def total(paths):
+    paths = [p for p in paths if p.is_dir() and p.resolve()==p]
+    return sum(int(row.split()[0]) for row in run("du","-sxB1","--",*paths).splitlines())//MiB if paths else 0
+
+
+def compact(apply):
+    start = shutil.disk_usage(ROOT).free
+    out("FREE_MIB",start//MiB,"BACKUP_FREE_MIB",shutil.disk_usage("/var/backups").free//MiB)
+    blocked = skip_busy()
+    safe = [ROOT/k for k in OLD if k not in blocked and (ROOT/k).is_dir() and (ROOT/k).resolve()==ROOT/k]
+    out("INACTIVE",len(safe),"OLD_NEXT_CACHE_MIB",total([p/".next/cache" for p in safe]))
+    for label, path in [("APT","/var/cache/apt"),("JOURNAL","/var/log/journal"),
+                        ("NPM","/home/ubuntu/.npm/_cacache"),("ROOT_NPM","/root/.npm/_cacache")]:
+        out(label+"_MIB",total([Path(path)]))
+    grouped = inventory(blocked)
+    count = savings = 0
+    check_at = 0
+    out("CANDIDATE_GROUPS",sum(len(entries)>1 for entries in grouped.values()))
+    for _, entries in sorted(grouped.items(),key=lambda v:-v[0][1]):
+        if len(entries)<2:
+            continue
+        a, previous = entries[0]
+        for b, original in entries[1:]:
+            if apply and time.monotonic()>=check_at:
+                blocked |= skip_busy()
+                check_at = time.monotonic()+2
+            if any(p.relative_to(ROOT).parts[0] in blocked for p in (a,b)):
+                continue
+            updated = merge(a,b,previous,original,apply)
+            if updated is not None:
+                previous=updated
+                savings+=original.st_blocks*512
+                count+=1
+            if savings>=GOAL:
+                break
+        if savings>=GOAL:
+            break
+    free=shutil.disk_usage(ROOT).free
+    out("LINKED" if apply else "MATCHES",count,"BLOCKS_MIB",savings//MiB,
+        "FREE_MIB",free//MiB,"NET_MIB",(free-start)//MiB)
+
+
+def main():
+    os.umask(0o077)
+    os.environ["PATH"]="/usr/sbin:/usr/bin:/sbin:/bin"
+    os.environ["LC_ALL"]="C"
+    need(os.geteuid()==0 and os.environ.get("SUDO_USER")=="ubuntu" and
+         socket.gethostname().split(".")[0]=="unda-prod-01","HOST")
+    need(sys.argv[1:] in ([],["inspect"],["apply"]),"ARGS")
+    need(ROOT.resolve()==ROOT and all(p.lstat().st_uid==0 and not p.lstat().st_mode&0o022
+         for p in (ROOT,*ROOT.parents)), "RELEASE_ROOT")
+    with open("/run/lock/unda-public.lock","a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX|fcntl.LOCK_NB)
+        compact(sys.argv[1:]==["apply"])
+
+
+if __name__=="__main__":
+    try:
+        main()
+    except Exception as error:
+        out("STOP",str(error) if type(error) is RuntimeError else type(error).__name__,
+            getattr(error,"errno",None))
+        sys.exit(1)
