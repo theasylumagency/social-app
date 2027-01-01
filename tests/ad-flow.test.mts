@@ -1,0 +1,205 @@
+import assert from "node:assert/strict"
+import test from "node:test"
+import { adConfigId, adGrant } from "../src/infrastructure/meta/ad-config"
+import { callbackPath, metaOrigin, type Pilot } from "../src/infrastructure/meta/pilot"
+import type { AdAttempts } from "../src/infrastructure/postgres/ad-attempts"
+import { adFlow, adReturn } from "../src/infrastructure/web/ad-flow"
+import { adCookie, adResultCookie, readAdResult } from "../src/infrastructure/web/ad-view"
+
+const session = "test-session"
+const business = "4568349533377368"
+const other = "2956711234714981"
+const state = "ad_" + "z".repeat(40)
+const pilot: Pilot = {
+  ownerId: "owner", brandId: "brand", pageId: "33", connectedPage: { id: "33", name: "Page" },
+  key: Buffer.alloc(32, 1).toString("base64"),
+  graph: { appId: "1717116366864383", configId: "1133523323058693", businessId: business,
+    version: "v27.0", redirectUri: metaOrigin + callbackPath, appSecret: "test-secret" },
+}
+const grant = adGrant(pilot, session)!
+const form = new URLSearchParams({ action: "ads_read", csrf: grant.csrf }).toString()
+const post = (body = form, origin = metaOrigin, href = grant.href, type = "application/x-www-form-urlencoded") =>
+  new Request(metaOrigin + href, { method: "POST", body, headers: { origin, "content-type": type } })
+const callback = (params = "code=test-code", method = "GET") =>
+  new Request(metaOrigin + callbackPath + "?state=" + state + "&" + params, { method })
+const first = { id: "act_9007199254740993", name: "ანგარიში", currency: "GEL",
+  timezone_name: "Asia/Tbilisi", account_status: 1, business: { id: business } }
+const unrelated = { ...first, id: "act_123456", name: "foreign-account", business: { id: other } }
+const unknown = { ...first, id: "act_345678", name: "unknown-account", business: null }
+
+function fixture(...results: unknown[]) {
+  let pending = false
+  const expected = { ownerId: pilot.ownerId, brandId: pilot.brandId, sessionId: session, review: false }
+  const calls: string[] = []
+  const attempts: Pick<AdAttempts, "start" | "consume"> = {
+    async start(...args) {
+      assert.deepEqual(args, [expected, pilot.pageId, business])
+      calls.push("start")
+      pending = true
+      return state
+    },
+    async consume(...args) {
+      assert.deepEqual(args, [expected, state, pilot.pageId, business])
+      calls.push("consume")
+      if (!pending) return false
+      pending = false
+      return true
+    },
+  }
+  const transport: typeof fetch = async (url, options) => {
+    calls.push(options?.method + " " + new URL(String(url)).pathname)
+    const result = results.shift()
+    if (result instanceof Error) throw result
+    return result instanceof Response ? result : Response.json(result ?? {})
+  }
+  const run = (request: Request) => adFlow(request, pilot, session, attempts, transport)
+  const finish = async (params?: string) => {
+    assert.equal((await run(post())).status, 200)
+    const res = await run(callback(params))
+    assert.equal(res.status, 303)
+    assert.equal(res.headers.get("location"), adReturn)
+    assert.equal(res.headers.get("cache-control"), "private, no-store")
+    assert.equal(res.headers.get("referrer-policy"), "no-referrer")
+    const cookie = res.headers.get("set-cookie")!
+    assert.ok(cookie.startsWith(adCookie + "="))
+    assert.match(cookie, /; Path=\/; HttpOnly; Secure; SameSite=Lax; Max-Age=180$/)
+    assert.doesNotMatch(cookie, /test-token|test-code|test-secret|foreign-account|unknown-account/)
+    return readAdResult(pilot, session, receipt(cookie))
+  }
+  return { run, calls, finish }
+}
+const receipt = (cookie: string) => cookie.split(";")[0]!.slice(adCookie.length + 1)
+const token = { access_token: "test-token" }
+
+test("only connected Pages in either of the two pilot portfolios get an ad grant", () => {
+  for (const businessId of [business, other]) {
+    const g = adGrant({ ...pilot, graph: { ...pilot.graph, businessId } }, session)
+    assert.ok(g)
+    assert.equal(new URL(g.settings).searchParams.get("business_id"), businessId)
+    if (businessId === other) assert.notEqual(g.csrf, grant.csrf)
+  }
+  assert.equal(adGrant(pilot, ""), null)
+  const unlinked = { ...pilot }
+  delete unlinked.connectedPage
+  const unassigned = { ...pilot.graph }
+  delete unassigned.businessId
+  assert.equal(adGrant(unlinked, session), null)
+  for (const change of [{ pageId: "42" }, { pageId: "" },
+    { graph: { ...pilot.graph, appId: "123" } }, { graph: unassigned },
+    { graph: { ...pilot.graph, businessId: "123" } }]) {
+    assert.equal(adGrant({ ...pilot, ...change }, session), null)
+  }
+})
+
+test("start accepts only the correct session proof, origin, action, brand and bounded form", async () => {
+  const { run, calls } = fixture()
+  for (const request of [
+    new Request(metaOrigin + grant.href), post(form, "https://foreign.invalid"),
+    post(form, metaOrigin, grant.href + "&panel=ads"), post(form, metaOrigin, grant.href + "2"),
+    post(form, metaOrigin, grant.href, "text/plain"), post("action=ads_read"), post(form + "&action=ads_read"),
+    post(form.replace("ads_read", "ads_management")), post(form + "&brand=foreign"),
+    post(form.replace(grant.csrf, adGrant(pilot, "other-session")!.csrf)), post(form + "&".repeat(257)),
+  ]) assert.equal((await run(request)).status, 403)
+  assert.deepEqual(calls, [])
+  const response = await run(post())
+  assert.equal(response.status, 200)
+  assert.equal(response.headers.get("cache-control"), "private, no-store")
+  const { url } = await response.json()
+  const login = new URL(url)
+  assert.equal(login.origin + login.pathname, "https://www.facebook.com/v27.0/dialog/oauth")
+  assert.deepEqual(Object.fromEntries(login.searchParams), {
+    client_id: pilot.graph.appId, config_id: adConfigId, state, redirect_uri: pilot.graph.redirectUri, response_type: "code",
+  })
+  assert.notEqual(adConfigId, pilot.graph.configId)
+  assert.deepEqual(calls, ["start"])
+})
+
+test("callback rejects overridden routing, malformed states and replay before exchange", async () => {
+  const { run, calls } = fixture()
+  for (const request of [callback("code=x&state=" + state), callback("code=x&panel=ads"),
+    callback("code=x&brand=elsewhere"), callback("code=x", "POST"),
+    new Request(metaOrigin + callbackPath + "?state=short&code=x"),
+    new Request(metaOrigin + callbackPath + "?state=" + "x".repeat(43) + "&code=x")]) {
+    assert.equal((await run(request)).status, 403)
+  }
+  assert.deepEqual(calls, [])
+  await run(post())
+  assert.equal((await run(callback("error=access_denied"))).status, 303)
+  const replay = await run(callback())
+  assert.equal(replay.status, 403)
+  assert.equal(replay.headers.has("set-cookie"), false)
+  assert.deepEqual(calls, ["start", "consume", "consume"])
+})
+
+test("cancellation and invalid responses consume state without contacting Graph", async () => {
+  for (const [params, kind] of [["error=access_denied&code=ignore", "cancelled"], ["error_reason=user_denied", "cancelled"],
+    ["error=server_error", "failed"], ["error_description=test-secret&code=x", "failed"],
+    ["code=", "failed"], ["code=x&code=y", "failed"], ["", "failed"]] as const) {
+    const { finish, calls } = fixture()
+    assert.deepEqual(await finish(params), { kind })
+    assert.deepEqual(calls, ["start", "consume"])
+  }
+})
+
+test("the receipt counts only owned accounts and shows three masked previews at most", async () => {
+  const long = "🍀".repeat(80)
+  const { finish, calls } = fixture(token, { data: [unrelated, unknown, first,
+    { ...first, id: "act_100002", name: long, account_status: 2 },
+    { ...first, id: "act_100003" }, { ...first, id: "act_100004" }] })
+  const sample = { name: first.name, last: "0993", active: true, currency: "GEL", timezone: "Asia/Tbilisi" }
+  assert.deepEqual(await finish(), { kind: "matched", count: 4, sample: [
+    sample, { ...sample, name: "🍀".repeat(60), last: "0002", active: false }, { ...sample, last: "0003" },
+  ] })
+  assert.deepEqual(calls, ["start", "consume", "POST /v27.0/oauth/access_token", "GET /v27.0/me/adaccounts"])
+})
+
+test("empty, unrelated and unverified inventories disclose no other account details", async () => {
+  for (const [data, kind] of [[[], "empty"], [[unrelated], "different"], [[unknown], "unknown"],
+    [[unrelated, unknown], "unknown"]] as const) {
+    assert.deepEqual(await fixture(token, { data }).finish(), { kind })
+  }
+})
+
+test("permissions, exchange, transport and malformed responses are never reported as empty", async () => {
+  const denied = () => Response.json({ error: { code: 10, message: "ads_read test-secret" } }, { status: 403 })
+  for (const [results, kind] of [[[denied()], "permissions"], [[token, denied()], "permissions"],
+    [[{}], "failed"], [[new Error("test-secret")], "failed"], [[token, { data: [null] }], "failed"],
+    [[token, new Response(null, { status: 503 })], "failed"]] as const) {
+    assert.deepEqual(await fixture(...results).finish(), { kind })
+  }
+})
+
+test("the receipt is authenticated, expires after 180 seconds and cannot move across connections", t => {
+  const now = Date.now()
+  const value = receipt(adResultCookie(pilot, session, { kind: "empty" }))
+  assert.deepEqual(readAdResult(pilot, session, value), { kind: "empty" })
+  for (const invalid of [undefined, "", "!".repeat(50), "x".repeat(3501), (value[0] === "x" ? "y" : "x") + value.slice(1)])
+    assert.equal(readAdResult(pilot, session, invalid), null)
+  assert.equal(readAdResult(pilot, "other", value), null)
+  for (const change of [{ ownerId: "other" }, { brandId: "other" }, { pageId: "123" },
+    { graph: { ...pilot.graph, businessId: other } }, { key: Buffer.alloc(32, 2).toString("base64") }])
+    assert.equal(readAdResult({ ...pilot, ...change }, session, value), null)
+  t.mock.method(Date, "now", () => now + 181000)
+  assert.equal(readAdResult(pilot, session, value), null)
+})
+
+test("the cabinet distinguishes missing access, another business, cancellation and an empty result",async()=>{
+  const {createElement}=await import("react")
+  const {renderToStaticMarkup}=await import("react-dom/server")
+  const {AdAccountCheck}=await import("../src/app/workspace/connections-client")
+  function render(kind:"empty"|"permissions"|"different"|"cancelled"|"unknown"|null){
+    return renderToStaticMarkup(createElement(AdAccountCheck,{panel:{...grant,check:kind?{kind}:null},
+      page:"A & B",disabled:false,busy:false,start(){throw Error("unexpected automatic check")}}))
+  }
+  assert.match(render(null),/სარეკლამო ანგარიშების შემოწმება/)
+  assert.match(render(null),/თანხა არ დაიხარჯება/)
+  assert.match(render("empty"),/ახალი ანგარიშის შექმნაც Meta-ში შეგიძლია/)
+  assert.match(render("empty"),/business\.facebook\.com\/latest\/settings\/ad_accounts/)
+  assert.match(render("permissions"),/ვადა გაუვიდა/)
+  assert.match(render("cancelled"),/ისევ დაკავშირებულია/)
+  assert.match(render("different"),/სხვა ბიზნესს/)
+  assert.match(render("unknown"),/მფლობელი არ გვაჩვენა/)
+  for(const kind of ["permissions","different","unknown","cancelled"] as const){
+    assert.doesNotMatch(render(kind),/ახალი ანგარიშის შექმნაც|ads_management|access_token/)
+  }
+})

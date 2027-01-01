@@ -54,6 +54,8 @@ import { socialConnectionsAvailable } from "../_server/social-connections"
 import { PostgresSocialConnectionsStore } from "../../infrastructure/postgres/social-connections-store"
 import { readConnectionAccounts } from "../../application/social-connections/view"
 import { currentWeek } from "../../application/dashboard/model"
+import { adGrant } from "../../infrastructure/meta/ad-config"
+import { adCookie,readAdResult } from "../../infrastructure/web/ad-view"
 import { metaPilot } from "../../infrastructure/meta/pilot"
 import { instagramConfig, memberPilot } from "../../infrastructure/meta/channel-config"
 import { ChannelStore } from "../../infrastructure/postgres/channel-store"
@@ -83,7 +85,7 @@ function Command({id,action,label,next="brand"}:{id:string;action:string;label:s
   return <form action="/cabinet/brand" method="post"><input type="hidden" name="id" value={id}/>
     <input type="hidden" name="next" value={next}/><button name="action" value={action} className="cab-tool">{label}</button></form>
 }
-type Query={brands?:string;slots?:string;extra?:string;credit?:string;edit?:string;ga?:string;revision?:string;week?:string;item?:string;library?:string;tab?:string;from?:string;to?:string;plan?:string;period?:string;issue?:string;use?:string;intent?:string;connection?:string;add?:string;saved?:string}
+type Query={adcheck?:string;brands?:string;slots?:string;extra?:string;credit?:string;edit?:string;ga?:string;revision?:string;week?:string;item?:string;library?:string;tab?:string;from?:string;to?:string;plan?:string;period?:string;issue?:string;use?:string;intent?:string;connection?:string;add?:string;saved?:string}
 export default async function Cabinet({searchParams}:{searchParams:Promise<Query>}){
   const query=await searchParams
   const pick=selection(query.plan,query.period,query.extra)
@@ -162,6 +164,9 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
     ...(tab==="connections"&&sessionId&&!pilot.connectedPage&&!choosingPage?{
       csrf:studioProof({ownerId:user.id,brandId:pilot.brandId,sessionId,review:false},pilot.key,"facebook",pilot.pageId,"connections")
     }:{})}:null
+  const grant=direct&&pilot&&sessionId&&tab==="connections"&&!choosingPage?adGrant(pilot,sessionId):null
+  const ads=grant&&pilot&&sessionId?{...grant,check:query.adcheck==="expired"?{kind:"expired" as const}:
+    readAdResult(pilot,sessionId,jar.get(adCookie)?.value)}:null
   const studioGrant=tab==="brand"&&direct&&pilot&&sessionId&&editing?.id===pilot.brandId?studioMeta(pilot,sessionId):null
   const receipt=tab==="brand"&&query.from==="payment"&&m&&editing?await studioReceipt(pool,user.id,editing.id,m,jar.get(STUDIO_RECEIPT_COOKIE)?.value):null
   const directIg=igPilot&&sessionId?await new ChannelStore(pool,igPilot.key,{
@@ -253,7 +258,7 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
         {archived.map(b=><div className="cab-row" key={b.id}><span>{b.name} · არქივი</span>{list.length<limit&&<Command id={b.id} action="restore" label="აღდგენა"/>}</div>)}
         <Link href={manage}>ტარიფის მართვა →</Link></section></details>}
     </>:tab==="connections"&&brand&&(m||connected.length>0||ga.link)?<>
-      <ConnectionsClient directFacebook={facebook} directInstagram={instagram} key={brand.id+query.intent+query.connection} brandId={brand.id} brandName={brand.name} home={connectLink} accounts={connected} available={ready} canStart={!!m} intentId={m&&typeof query.intent==="string"?query.intent:""} outcome={typeof query.connection==="string"?query.connection:""}/>
+      <ConnectionsClient ads={ads} directFacebook={facebook} directInstagram={instagram} key={brand.id+query.intent+query.connection} brandId={brand.id} brandName={brand.name} home={connectLink} accounts={connected} available={ready} canStart={!!m} intentId={m&&typeof query.intent==="string"?query.intent:""} outcome={typeof query.connection==="string"?query.connection:""}/>
       {!choosingPage&&m&&<div className="cab-actions"><Link className="cab-button" prefetch={false} href="/cabinet?tab=brand">ბრენდის კვლევა →</Link></div>}
       {!choosingPage&&(m||ga.link)&&<Website pool={pool} owner={user.id} brand={brand} m={m} access={ga}
         result={typeof query.ga==="string"?query.ga:""} siteError={query.issue==="site"} last={lastDay}/>}

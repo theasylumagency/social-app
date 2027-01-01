@@ -8,9 +8,13 @@ import type { PageChoice } from "../../application/social-connections/connection
 import { connectionNotice } from "../../application/social-connections/connection-notice"
 import { Icon } from "./icons"
 
+import type {AdCheck} from "../../infrastructure/web/ad-view"
+
 type Channel = ConnectionAccountView["channel"]
 const networkTitle = { facebook: "Facebook გვერდი", instagram: "Instagram ანგარიში", linkedin: "LinkedIn პროფილი ან გვერდი" }
+type AdPanel={href:string;csrf:string;settings:string;check:AdCheck|{kind:"expired"}|null}
 type Props = {
+  ads?:AdPanel|null
   directFacebook?: {name:string;href:string;csrf?:string}|null
   directInstagram?: {username:string;connected:boolean;href:string}|null
   brandId: string
@@ -110,9 +114,37 @@ function ActiveCard({ account, brandName, disabled, busy, onDisconnect }: {
   </section>
 }
 
-export function ConnectionsClient({ directFacebook, directInstagram, brandId, brandName, accounts, available, canStart=true, intentId, outcome, home="/workspace/connections" }: Props) {
+const adMessages={
+  expired:"შემოწმების დრო ამოიწურა. თავიდან სცადე.",
+  cancelled:"შემოწმება გაუქმდა. Facebook-ის გვერდი ისევ დაკავშირებულია.",
+  permissions:"წვდომა ვერ დადასტურდა ან ვადა გაუვიდა. სცადე ხელახლა და გადაამოწმე ნებართვა Meta-ში.",
+  failed:"ამჯერად ანგარიშები ვერ შევამოწმეთ. სცადე ხელახლა.",
+  empty:"Meta-მ ხელმისაწვდომი სარეკლამო ანგარიში არ გვაჩვენა. თუ ანგარიში უკვე გაქვს, გადაამოწმე წვდომა. ახალი ანგარიშის შექმნაც Meta-ში შეგიძლია.",
+  unknown:"Meta-მ ანგარიშის მფლობელი არ გვაჩვენა. გადაამოწმე, რომელ ბიზნესს ეკუთვნის ანგარიში.",
+  different:"ხელმისაწვდომი ანგარიშები სხვა ბიზნესს ეკუთვნის. ამ გვერდის მფლობელთან წვდომა გადაამოწმე."
+}
+export function AdAccountCheck({panel,page,disabled,busy,start}:{panel:AdPanel;page:string;disabled:boolean;busy:boolean;start:()=>void}){
+  const result=panel.check
+  return <section id="meta-ads" className="social-card" aria-labelledby="ads-heading">
+    <h2 id="ads-heading">სარეკლამო ანგარიში</h2>
+    <p>Facebook-ის გვერდი · <strong>{page}</strong></p>
+    {result?.kind==="matched"?<div role="status">
+      <strong>გვერდის მფლობელის ხელმისაწვდომი ანგარიშები · {result.count}</strong>
+      <ul>{result.sample.map((item,i)=><li key={i}><bdi>{item.name}</bdi> · …{item.last} · {item.currency} · {item.timezone} · {item.active?"აქტიურია":"სტატუსი გადაამოწმე Meta-ში"}</li>)}</ul>
+      {result.count>result.sample.length&&<p>აქ პირველი სამი ანგარიში ჩანს.</p>}
+      <p>ანგარიში ჯერ არ დაგვიკავშირებია.</p>
+    </div>:result?<p role="status">{adMessages[result.kind]}</p>:null}
+    {!result&&<p>Meta-ში დაადასტურე სარეკლამო მონაცემების ნახვის უფლება. მხოლოდ ანგარიშებს შევამოწმებთ. რეკლამა არ გაეშვება და თანხა არ დაიხარჯება.</p>}
+    <div><button className="social-primary" type="button" onClick={start} disabled={disabled} aria-busy={busy}>
+      {busy?"გადაგიყვანთ…":result?"ხელახლა შემოწმება ↗":"სარეკლამო ანგარიშების შემოწმება ↗"}
+    </button></div>
+    {result&&result.kind!=="cancelled"&&<a href={panel.settings} target="_blank" rel="noopener noreferrer">სარეკლამო ანგარიშები Meta-ში ↗</a>}
+  </section>
+}
+
+export function ConnectionsClient({ ads, directFacebook, directInstagram, brandId, brandName, accounts, available, canStart=true, intentId, outcome, home="/workspace/connections" }: Props) {
   const router = useRouter()
-  const [starting, setStarting] = useState<Channel|null>(null)
+  const [starting, setStarting] = useState<Channel|"ads"|null>(null)
   const [disconnecting, setDisconnecting] = useState<string|null>(null)
   const [message, setMessage] = useState(connectionNotice(outcome) ?? (outcome==="failed"?"კავშირი ვერ დადასტურდა. სცადე თავიდან და გადაამოწმე, რომელ ანგარიშს აძლევ წვდომას.":""))
   const active = accounts.filter(a=>a.connected)
@@ -127,18 +159,21 @@ export function ConnectionsClient({ directFacebook, directInstagram, brandId, br
     return ()=>window.removeEventListener("pageshow",resume)
   },[router])
 
-  async function startFacebook() {
-    if(locked||openingFacebook.current||!canStart||!directFacebook?.csrf||directFacebook.name)return
+  async function startFacebook(checkAds=false) {
+    if(locked||openingFacebook.current||!canStart||!directFacebook||checkAds!==!!directFacebook.name)return
+    const target=checkAds?ads:directFacebook
+    if(!target?.csrf)return
     openingFacebook.current=true
-    setStarting("facebook")
+    setStarting(checkAds?"ads":"facebook")
     setMessage("")
     try {
-      const response=await fetch(directFacebook.href,{method:"POST",redirect:"error",cache:"no-store",
-        body:new URLSearchParams({action:"connections",csrf:directFacebook.csrf}),signal:AbortSignal.timeout(25000)})
+      const response=await fetch(target.href,{method:"POST",redirect:"error",cache:"no-store",
+        body:new URLSearchParams({action:checkAds?"ads_read":"connections",csrf:target.csrf}),signal:AbortSignal.timeout(25000)})
       if(!response.ok)throw Error()
       const dest=new URL((await response.json()).url)
       if(dest.origin!=="https://www.facebook.com"||dest.username||dest.password||dest.hash||
         !/^\/v[1-9]\d*\.0\/dialog\/oauth$/.test(dest.pathname)||
+        (checkAds&&!/^ad_[\w-]{40}$/.test(dest.searchParams.get("state")??""))||
         dest.searchParams.get("redirect_uri")!=="https://app.unda.pro/api/meta/callback")throw Error()
       window.location.assign(dest.href)
     }catch{
@@ -196,6 +231,8 @@ export function ConnectionsClient({ directFacebook, directInstagram, brandId, br
     {canStart&&<ConnectionChoices directFacebook={directFacebook??null} directInstagram={directInstagram??null}
       accounts={accounts} available={available} disabled={locked} busy={starting==="linkedin"} onLinkedIn={()=>void startLinkedIn()}
       facebookBusy={starting==="facebook"} onFacebook={()=>void startFacebook()}/>}
+    {canStart&&ads&&directFacebook?.name&&<AdAccountCheck panel={ads} page={directFacebook.name}
+      busy={starting==="ads"} disabled={locked} start={()=>void startFacebook(true)}/>}
     <div className="social-foot"><Icon name="info"/><div>
       <p>დაკავშირებისას არაფერი გამოქვეყნდება. <Link href="/privacy">როგორ ვიყენებთ მონაცემებს</Link></p>
       {offerLinkedIn&&available&&<details className="social-provider">

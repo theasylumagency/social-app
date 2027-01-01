@@ -4,7 +4,9 @@ import type { FBScope, FBVisual } from "../../infrastructure/meta/facebook-types
 import { metaPilots, metaOrigin, callbackPath } from "../../infrastructure/meta/pilot"
 import { ChannelStore } from "../../infrastructure/postgres/channel-store"
 import { channelFlow } from "../../infrastructure/web/channel-flow"
-import { instagramConfig, requestPilot, shareInstagram } from "../../infrastructure/meta/channel-config"
+import { AdAttempts } from "../../infrastructure/postgres/ad-attempts"
+import { adFlow, adReturn } from "../../infrastructure/web/ad-flow"
+import { memberPilot, instagramConfig, requestPilot, shareInstagram } from "../../infrastructure/meta/channel-config"
 import { FacebookStore } from "../../infrastructure/postgres/facebook-store"
 import { facebookFlow, fbReviewerCallback } from "../../infrastructure/web/facebook-flow"
 import { betaEligible } from "../../lib/auth/beta"
@@ -25,7 +27,8 @@ export async function handleFacebook(request:Request,review:boolean){
     const pool=getDatabasePool()
     const url=new URL(request.url), q=url.searchParams
     const channels=url.pathname===callbackPath?q.get("state")?.startsWith("ig_"):q.get("panel")==="channels"
-    if(review&&(channels||q.has("panel")||q.has("brand")))return betaResponse(null,404)
+    const ads=url.pathname===callbackPath?q.get("state")?.startsWith("ad_"):q.get("panel")==="ads"
+    if(review&&(channels||ads||q.has("panel")||q.has("brand")))return betaResponse(null,404)
     let selected=primary
     let scope:FBScope
     if(review){
@@ -35,6 +38,18 @@ export async function handleFacebook(request:Request,review:boolean){
     }else{
       const active=await getAuth().api.getSession({headers:request.headers})
       if(!active||!betaEligible(active.user))return betaResponse(null,403)
+      if(ads){
+        const db=new AdAttempts(pool)
+        const callback=url.pathname===callbackPath
+        const id=callback?await db.resolve(q.get("state")??"",active.session.id,active.user.id):q.get("brand")
+        const pilot=id?await memberPilot(pool,active.user.id,id):null
+        if(!pilot||pilot.ownerId!==active.user.id||!pilot.connectedPage){
+          return callback?betaResponse(null,303,"/cabinet?tab=connections&adcheck=expired#meta-ads"):betaResponse(null,403)
+        }
+        const result=await adFlow(request,pilot,active.session.id,db)
+        if(result.status===303&&result.headers.get("location")===adReturn)await rememberBrand(pilot.brandId)
+        return result
+      }
       const chosen=await requestPilot(url,pilots,pool,active.session.id,active.user.id)
       if(!chosen||chosen.ownerId!==active.user.id)return betaResponse(null,403)
       selected=chosen
@@ -101,7 +116,8 @@ export async function handleFacebook(request:Request,review:boolean){
   }
 }
 export async function facebookCallback(request:Request){
-  return handleFacebook(request,!new URL(request.url).searchParams.get("state")?.startsWith("ig_")&&fbReviewerCallback(request))
+  const state=new URL(request.url).searchParams.get("state")??""
+  return handleFacebook(request,!/^(ig|ad)_/.test(state)&&fbReviewerCallback(request))
 }
 export async function clearFacebookReview(id:string){
   const pilot=metaPilots()[0]
