@@ -116,7 +116,7 @@ test("one eligible Page asks for scoped confirmation once and keeps its proof an
   const choice={page:null,pages:[page],key:"one",brandRoute:"brand-42",brandName:"Bookshop <shop>",
     pageProof:(p:typeof page)=>"proof-"+p.id}
   const doc=render("select",choice)
-  assert.equal(doc.querySelector("h1")?.textContent,"დაადასტურე გვერდის დაკავშირება")
+  assert.equal(doc.querySelector("h1")?.textContent,"დავაკავშიროთ ეს გვერდი?")
   assert.equal(doc.querySelector(".tag bdi")?.textContent,choice.brandName)
   assert.deepEqual(Array.from(doc.querySelectorAll(".account bdi"),n=>n.textContent),[page.name,page.businessName])
   assert.equal(doc.querySelectorAll("button[value=select]").length,1)
@@ -129,6 +129,35 @@ test("one eligible Page asks for scoped confirmation once and keeps its proof an
   const review=render("select",{page:null,pages:[page],key:"two",review:true})
   assert.equal(review.querySelector("[value=select]")?.textContent,"Connect this Page")
   assert.doesNotMatch(review.body.textContent,/[ა-ჰ]/)
+})
+
+test("one Page and its owner stay distinct from the UNDA brand before and after linking",()=>{
+  const owner = {...page,name:"Valiko AI",businessName:"Agro <Trade> & Co"}
+  const identity = {brandRoute:"brand-42",brandName:"Valiko <store>"}
+  const candidate = {page:null,pages:[owner],key:"once",...identity}
+  const pending = render("select",candidate)
+  const saved = render("connections",{...identity,page:owner})
+  const studio = new JSDOM(facebookHtml({...candidate,path:"/api/meta/trial",tab:"select",csrf,
+    review:false,canPublish:true,posts:[]},true)).window.document
+  for(const doc of [pending,saved,studio]){
+    assert.equal(doc.querySelector("main .tag bdi")?.textContent,identity.brandName)
+    assert.equal(doc.querySelector(".page-identity h2")?.textContent,owner.name)
+    assert.equal(doc.querySelector(".page-identity p")?.textContent,`გვერდის მფლობელია „${owner.businessName}“.`)
+    assert.equal(doc.querySelector(".page-identity details [dir=auto]")?.textContent,owner.businessName)
+    assert.equal(doc.querySelector(".page-identity details:not([open]) [dir=ltr]")?.textContent,owner.id)
+    assert.equal(doc.querySelector("trade,store,[value=publish]"),null)
+  }
+  assert.match(studio.querySelector("button[value=select]")!.textContent,/კვლევაზე დაბრუნება/)
+  assert.equal(studio.querySelectorAll("form").length,2)
+  assert.equal(saved.querySelector("[value=select]"),null)
+  assert.equal(pending.querySelector(".access"),null)
+  assert.match(pending.body.textContent,/არაფერი გამოქვეყნდება/)
+  assert.match(saved.body.textContent,/მხოლოდ შენი დადასტურებით/)
+  assert.match(render("connections",{...identity,page:owner,canPublish:false}).body.textContent,/გამოქვეყნება ჯერ გამორთულია/)
+  assert.ok(render("connections",{page:owner,error:"error"}).querySelector("details.access[open]"))
+  const renewal=render("select",{...candidate,page:owner})
+  assert.equal(renewal.querySelector("button[value=select]")?.textContent,"კავშირის განახლება")
+  assert.equal(renewal.querySelector("h1")?.textContent,"განვაახლოთ კავშირი?")
 })
 
 test("member choices group by portfolio ID, rank only one exact brand match and preserve distinct grants",()=>{
@@ -147,6 +176,8 @@ test("member choices group by portfolio ID, rank only one exact brand match and 
   const duplicate=render("select",{...options,pages:[...pages,{...page,id:"77",name:matched.name}]})
   assert.equal(duplicate.querySelector("input[name=pageId]")?.getAttribute("value"),"412")
   assert.equal(duplicate.querySelectorAll("button[value=select]").length,4)
+  assert.ok(duplicate.querySelector(".page-choice small")?.textContent?.includes("ID 412"))
+  assert.equal(duplicate.querySelector(".page-identity"),null)
 })
 
 test("membership login preserves other grants and disconnect distinguishes local jobs from Facebook schedules",()=>{

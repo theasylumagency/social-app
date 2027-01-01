@@ -174,6 +174,32 @@ footer a{font-size:.875rem;color:var(--muted)}
 .research .account bdi{display:block;font-size:1.24rem}
 .research .primary{background:#c2f3e2;color:#102d25;border-radius:.55rem}
 @media(max-width:36rem){.research button{width:100%}}
+.connection-view{max-width:42rem}
+.connection-view .tag{margin:0 0 .45rem;color:var(--muted)}
+.connection-view .tag bdi{color:var(--ink)}
+.connection-view h1{display:flex;align-items:baseline;gap:.35em;font-size:clamp(1.35rem,5.5vw,2rem);margin:0 0 1.25rem}
+.connection-view h1 svg{width:1em;height:1em;flex:none;align-self:flex-start;margin-top:.16em;color:var(--mint)}
+.connection-view .page-identity{
+  display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 clamp(.8rem,2vw,1.1rem);
+  align-items:start;background:var(--surface);border:1px solid var(--line);border-radius:1rem;
+  padding:clamp(1rem,3vw,1.45rem);margin:0 0 1.25rem
+}
+.page-identity>svg{width:clamp(2.25rem,8vw,3rem);height:auto;margin-top:.23rem}
+.connection-view .page-identity h2{margin:.1rem 0 .45rem}
+.connection-view .page-identity h2 bdi{font-size:clamp(1.2rem,4vw,1.5rem)}
+.connection-view .page-identity p{font-size:.97rem;color:var(--muted);margin:0;text-wrap:pretty}
+.connection-view .page-identity p bdi{display:inline;font:inherit;color:var(--ink)}
+.page-identity details{margin:.3rem 0 -.45rem;color:var(--muted);font-size:.88rem}
+.page-identity summary{font-weight:500}
+.page-identity details[open]{margin-bottom:0}
+.page-identity details span[dir]{display:inline-block;color:var(--ink);max-width:100%}
+.connection-view .buttons{margin-top:1.1rem}
+.connection-view .buttons :is(.primary,.secondary){border-radius:.65rem}
+.connection-view .primary{background:#c2f3e2;color:#102d25}
+.connection-view .access{border-top:1px solid var(--line);margin-top:1.6rem;padding-top:.65rem}
+.connection-view .access summary{color:var(--muted);font-weight:500}
+.connection-view .access[open] summary{color:var(--mint);margin-bottom:.4rem}
+@media(max-width:35rem){.connection-view .buttons{gap:.3rem 1rem}.connection-view .buttons button{width:100%}}
 `
 
 // No client scripts or tracking. All user and provider strings cross an HTML
@@ -221,6 +247,19 @@ export function facebookHtml(view: FBScreen,studio=false): string {
   const account = (p: FacebookPage) => `<div class="account"><div><small>${t("Facebook-ის გვერდი", "Facebook Page")}</small>
     <bdi>${esc(p.name)}</bdi> <small>ID ${esc(p.id)}</small></div>
     <div><small>${t("ბიზნესპორტფელი", "Business portfolio")}</small><bdi>${esc(p.businessName)}</bdi></div></div>`
+  // The portfolio owns the Page. It is not a second account to connect.
+  const pageIdentity = (p: FacebookPage) => `<div class="account page-identity">
+    <svg aria-hidden="true" viewBox="0 0 40 40" width="40">
+      <circle cx="20" cy="20" r="20" fill="#1877f2"/>
+      <path fill="white" d="M23 39.8V24h5l1-6h-6v-3.3c0-2 1-3.2 3.5-3.2H29V6.3C27.8 6.1 26.3 6 24.8 6 19.5 6 16 9.1 16 14.7V18h-5v6h5v15.6a20 20 0 0 0 7 .2Z"/>
+    </svg>
+    <div><small>Facebook-ის გვერდი</small><h2><bdi>${esc(p.name)}</bdi></h2>
+      <p>გვერდის მფლობელია „<bdi>${esc(p.businessName)}</bdi>“.</p>
+      <details><summary>გვერდის დეტალები</summary>
+        <div>ბიზნესპორტფელი · <span dir="auto">${esc(p.businessName)}</span></div>
+        <div>გვერდის ID · <span dir="ltr">${esc(p.id)}</span></div>
+      </details>
+    </div></div>`
   const image = (p: FBPost, thumb = false) => p.photo
     ? `<img src="${path}?photo=${encodeURIComponent(p.id)}${appendBrand}" alt="${p.story ? "ფოტო Story" : t("პოსტზე დართული ფოტო", "Photo attached to this post")}"${thumb ? ' class="thumb"' : ""}>` : ""
   const cardImage = (card: FBCard, number: number, thumb = false) =>
@@ -465,13 +504,20 @@ ${esc(body)}</textarea>
     switch(tab) {
       case "connections":
         if (!page) return [t("Facebook-ის გვერდის დაკავშირება", "Connect your Facebook Page"), connect()]
-        return [t("გვერდი დაკავშირებულია", "Facebook Page connected"),
-          `${account(page)}<p>${t("მოამზადე პოსტი და გამოქვეყნებამდე გადაამოწმე მისი ტექსტი, ფოტო და გვერდი.", "Prepare a post, then review its text, photo and destination before publishing.")}</p>
+        if (!review) return ["გვერდი დაკავშირებულია",
+          `${pageIdentity(page)}
+          ${view.canPublish ? "<p>პოსტს ამ გვერდზე მხოლოდ შენი დადასტურებით გამოვაქვეყნებთ.</p>" : cannotPublish}
+          <div class="buttons">${goPosts}${link("results", tabs.results)}
+          ${view.brandRoute&&view.brandName?`<a href="/api/meta/trial?panel=channels${appendBrand}#instagram">Instagram-ის კავშირი →</a>`:""}</div>
+          <details class="access"${view.error || view.notice ? " open" : ""}><summary>ნებართვები და კავშირის მართვა</summary>
+            ${details}<div class="buttons">${submit("start", "კავშირის განახლება", "", "secondary")}
+            ${link("disconnect", "გვერდის გათიშვა", "danger")}</div></details>`]
+        return ["Facebook Page connected",
+          `${account(page)}<p>Prepare a post, then review its text, photo and destination before publishing.</p>
           ${view.canPublish ? "" : cannotPublish}
-          ${!review&&view.brandRoute&&view.brandName?`<div class="buttons"><a class="secondary" href="/api/meta/trial?panel=channels${appendBrand}#instagram">Instagram-ის კავშირი →</a></div>`:""}
           <div class="buttons">${goPosts}${link("results", tabs.results)}</div>
-          <section>${details}<div class="buttons">${submit("start", t("კავშირის განახლება", "Renew access"), "", "secondary")}
-          ${link("disconnect", t("გვერდის გათიშვა", "Disconnect Page"), "danger")}</div></section>`]
+          <section>${details}<div class="buttons">${submit("start", "Renew access", "", "secondary")}
+          ${link("disconnect", "Disconnect Page", "danger")}</div></section>`]
       case "login": {
         const login = authorizationLink(view.loginUrl)
         if (!login) return [t("Facebook-ზე გადასვლა ვერ მოხერხდა", "Facebook login unavailable"), link("connections", tabs.connections, "secondary")]
@@ -485,11 +531,21 @@ ${esc(body)}</textarea>
         const { key, pages } = view
         if (!key || !pages?.length) return [t("გვერდი ვერ ვიპოვეთ", "No eligible Page found"), expired]
         const single = pages.length === 1
-        const label = studio ? "გვერდის დაკავშირება და კვლევაზე დაბრუნება" : t("ამ გვერდის დაკავშირება", "Connect this Page")
+        const renewal = !review && single && !!page && page.id === pages[0]!.id && page.businessId === pages[0]!.businessId
+        const label = renewal ? (studio ? "კავშირის განახლება და კვლევაზე დაბრუნება" : "კავშირის განახლება")
+          : studio ? "გვერდის დაკავშირება და კვლევაზე დაბრუნება" : t("ამ გვერდის დაკავშირება", "Connect this Page")
         const choose = (p: FacebookPage, suffix = "") => submit("select", label + suffix,
           hidden("key",key) + hidden("pageId",p.id) + (view.pageProof ? hidden("pageProof",view.pageProof(p)) : ""))
+        if (single && !review) {
+          const only = pages[0]!
+          return [renewal ? "განვაახლოთ კავშირი?" : "დავაკავშიროთ ეს გვერდი?", `${pageIdentity(only)}
+            <p>${renewal ? "კავშირის განახლებისას" : "დაკავშირებისას"} არაფერი გამოქვეყნდება.</p>
+            <p class="note">UNDA გვერდზე წვდომის მონაცემებს დაშიფრულად შეინახავს.</p>
+            <div class="buttons">${choose(only)}
+              ${submit("cancel", studio ? "დაკავშირების გაუქმება და კვლევაზე დაბრუნება" : "გაუქმება", hidden("key",key),"")}</div>`]
+        }
         let choices: string
-        if (single || review) {
+        if (review) {
           choices = pages.map(p => `<section>${account(p)}${choose(p)}</section>`).join("")
         } else {
           // Only order the already eligible Pages. A name is never proof of identity.
@@ -510,7 +566,7 @@ ${esc(body)}</textarea>
               ${choose(p, `<span> · ${esc(p.name)} · ID ${esc(p.id)}</span>`)}
             </div>`).join("")}</section>`).join("")
         }
-        return [t(single ? "დაადასტურე გვერდის დაკავშირება" : "რომელი გვერდი დავაკავშიროთ?", "Which Page do you want to connect?"),
+        return [t("რომელი გვერდი დავაკავშიროთ?", "Which Page do you want to connect?"),
           `<p>${t("დაკავშირებისას UNDA შეინახავს გვერდზე წვდომის მონაცემებს დაშიფრულად. არაფერი გამოქვეყნდება.",
             "UNDA will store encrypted Page credentials when you connect. Nothing will be published.")}</p>
           ${choices}${submit("cancel",studio?"დაკავშირების გაუქმება და კვლევაზე დაბრუნება":t("გაუქმება","Cancel"),hidden("key",key),"")}`]
@@ -547,6 +603,14 @@ ${esc(body)}</textarea>
   }
 
   const [title,body] = render()
+  const identityView = !review && ((tab === "connections" && !!page) ||
+    (tab === "select" && view.key && view.pages?.length === 1))
+  const tag = identityView && view.brandName
+    ? `<div class="tag">ბრენდი UNDA-ში · <bdi>${esc(view.brandName)}</bdi></div>`
+    : `<div class="tag">Facebook${!review&&view.brandName?(tab==="select"?" · ბრენდი ":" · ")+"<bdi>"+esc(view.brandName)+"</bdi>":""}</div>`
+  const check = identityView && tab === "connections" ? `<svg viewBox="0 0 24 24" aria-hidden="true"
+    fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="10"/><path d="m7.5 12 3.1 3.1 6-6.2"/></svg>` : ""
   const headerAction = review
     ? '<form method="post" action="/beta/logout"><button type="submit">Sign out</button></form>'
     : studio ? '<span>ბრენდის კვლევა</span>'
@@ -556,8 +620,8 @@ ${esc(body)}</textarea>
     <meta name="referrer" content="same-origin"><meta name="robots" content="noindex,nofollow">
     <title>${title} · UNDA Social</title><style>${css}</style></head>
     <body${studio?' class="research"':""}><header>${brand}${headerAction}</header>
-    <main><div class="tag">Facebook${!review&&view.brandName?(tab==="select"?" · ბრენდი ":" · ")+"<bdi>"+esc(view.brandName)+"</bdi>":""}</div>${studio?"":`<nav aria-label="${t("Facebook-ის მართვა","Facebook workspace")}">${nav}</nav>`}
-    <h1>${title}</h1>
+    <main${identityView?' class="connection-view"':""}>${identityView?"":tag}${studio?"":`<nav aria-label="${t("Facebook-ის მართვა","Facebook workspace")}">${nav}</nav>`}
+    ${identityView?tag:""}<h1>${check}${title}</h1>
     ${view.notice ? `<aside role="status" class="good">${esc(view.notice)}</aside>` : ""}
     ${view.error ? `<aside role="alert" class="bad">${esc(view.error)}</aside>` : ""}
     ${body}</main>
