@@ -263,12 +263,15 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
     if(!form)return response(null,400)
     const field=(k:string)=>{const value=form.get(k);return typeof value==="string"?value:""}
     const action=field("action"),id=field("id"),pageId=field("pageId")
-    if(action==="studio"){
-      if(review||!canPublish||!equal(field("csrf"),studioProof(scope,key,"facebook",assets.pageId)))return response(null,403)
+    if(action==="studio"||action==="connections"){
+      // Both entry points open Meta immediately. Only research returns to the study.
+      const cabinet=action==="connections"
+      if(review||!canPublish||(cabinet&&(page||[...form.keys()].some(k=>k!=="action"&&k!=="csrf")))||
+        !equal(field("csrf"),studioProof(scope,key,"facebook",assets.pageId,cabinet?"connections":"start")))return response(null,403)
       stage="start"
       const state=await store.start(scope)
       const result=studioLogin(graph.loginUrl(state),state)
-      result.headers.set("Set-Cookie",cookie(routeCookie,studioProof(scope,key,"facebook",assets.pageId,"callback",state),600))
+      result.headers.set("Set-Cookie",cookie(routeCookie,cabinet?"owner":studioProof(scope,key,"facebook",assets.pageId,"callback",state),600))
       return result
     }
     const expected=action==="publish"?csrf("publish",id,pageId):action==="disconnect"?csrf("disconnect",pageId):csrf()

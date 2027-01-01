@@ -11,7 +11,7 @@ import { Icon } from "./icons"
 type Channel = ConnectionAccountView["channel"]
 const networkTitle = { facebook: "Facebook გვერდი", instagram: "Instagram ანგარიში", linkedin: "LinkedIn პროფილი ან გვერდი" }
 type Props = {
-  directFacebook?: {name:string;href:string}|null
+  directFacebook?: {name:string;href:string;csrf?:string}|null
   directInstagram?: {username:string;connected:boolean;href:string}|null
   brandId: string
   brandName?: string
@@ -27,16 +27,29 @@ function NetworkIcon({ channel }: { channel: Channel }) {
   return <span className={"social-icon social-" + channel}><Icon name={channel}/></span>
 }
 
-export function ConnectionChoices({ directFacebook:fb, directInstagram:ig, accounts, available, busy, disabled, onLinkedIn }:
-  Pick<Props,"directFacebook"|"directInstagram"|"accounts"|"available"> & {busy:boolean; disabled:boolean; onLinkedIn:()=>void}) {
+export function ConnectionChoices({ directFacebook:fb, directInstagram:ig, accounts, available, busy, disabled, onLinkedIn, onFacebook, facebookBusy }:
+  Pick<Props,"directFacebook"|"directInstagram"|"accounts"|"available"> & {
+    busy:boolean; disabled:boolean; onLinkedIn:()=>void; onFacebook:()=>void; facebookBusy:boolean
+  }) {
   const legacy=(channel:Channel)=>accounts.some(a=>a.connected&&a.channel===channel)
   const linkedIn=!legacy("linkedin")
   return <div className="social-grid">
     {(!legacy("facebook")||fb?.name)&&<section className="social-card social-start">
       <header><NetworkIcon channel="facebook"/><h2>Facebook გვერდი</h2></header>
-      {fb?.name?<><strong>{fb.name}</strong><span className="social-success">დაკავშირებულია</span></>:
-        <p>შედი Facebook-ზე იმ პროფილით, რომლითაც გვერდს მართავ. აირჩიე ბიზნესპორტფელი და დაადასტურე ბრენდის გვერდი. სხვა ბრენდებისთვის საჭირო გვერდები, ანგარიშები და ბიზნესპორტფელები მონიშნული დატოვე.</p>}
-      {fb?<a className="social-primary" href={fb.href}>{fb.name?"Facebook-ის კავშირის მართვა":"Facebook-ის დაკავშირება"} →</a>:
+      {fb?.name?<><strong>{fb.name}</strong><span className="social-success">დაკავშირებულია</span>
+        <a className="social-primary" href={fb.href}>Facebook-ის კავშირის მართვა →</a></>:
+        fb?.csrf?<>
+          <p>Facebook-ზე აირჩიე გვერდი და მისი ბიზნესპორტფელი. თუ წინა არჩევანს გთავაზობს, ახალი გვერდის დასამატებლად აირჩიე „Edit settings“.</p>
+          <p>სხვა ბრენდებისთვის საჭირო გვერდები, ანგარიშები და ბიზნესპორტფელები მონიშნული დატოვე.</p>
+          <details className="social-provider"><summary>რა ნებართვებს ითხოვს UNDA?</summary>
+            <p>Meta-ს ნებართვები მოიცავს ბიზნესის მართვას, გვერდის მასალების წაკითხვას, პოსტების შექმნას, შეცვლასა და წაშლას, ასევე კომენტარების წაშლას.</p>
+            <p>UNDA ბიზნესის მართვის უფლებას მხოლოდ პორტფელისა და მისი გვერდების სანახავად იყენებს. ვკითხულობთ გვერდის სტატისტიკას, რეაქციებისა და კომენტარების რაოდენობას. კომენტარების ტექსტსა და ავტორების ვინაობას არ ვითხოვთ.</p>
+            <p>პოსტს მხოლოდ შენი დადასტურებით გამოვაქვეყნებთ. პოსტებსა და კომენტარებს არ ვშლით და რეკლამას არ ვუშვებთ.</p>
+          </details>
+          <button className="social-primary" type="button" onClick={onFacebook} disabled={disabled} aria-busy={facebookBusy}>
+            {facebookBusy?"გადაგიყვანთ…":"Facebook-ის დაკავშირება ↗"}
+          </button>
+        </>:
         <p role="status">Facebook-ის პირდაპირი კავშირი ამ ბრენდისთვის ჯერ მიუწვდომელია.</p>}
     </section>}
     {(!legacy("instagram")||ig?.connected)&&<section className="social-card social-start">
@@ -104,13 +117,36 @@ export function ConnectionsClient({ directFacebook, directInstagram, brandId, br
   const [message, setMessage] = useState(connectionNotice(outcome) ?? (outcome==="failed"?"კავშირი ვერ დადასტურდა. სცადე თავიდან და გადაამოწმე, რომელ ანგარიშს აძლევ წვდომას.":""))
   const active = accounts.filter(a=>a.connected)
   const offerLinkedIn=canStart&&!active.some(a=>a.channel==="linkedin")
-  const disabled = !available || !!starting || !!disconnecting
+  const locked = !!starting || !!disconnecting
+  const disabled = !available || locked
+  const openingFacebook=useRef(false)
   useEffect(()=>{
     // Coming back with the browser Back button may restore the pre-redirect UI.
-    const resume = (event: PageTransitionEvent) => { if(event.persisted) {setStarting(null);router.refresh()} }
+    const resume = (event: PageTransitionEvent) => { if(event.persisted) {openingFacebook.current=false;setStarting(null);router.refresh()} }
     window.addEventListener("pageshow",resume)
     return ()=>window.removeEventListener("pageshow",resume)
   },[router])
+
+  async function startFacebook() {
+    if(locked||openingFacebook.current||!canStart||!directFacebook?.csrf||directFacebook.name)return
+    openingFacebook.current=true
+    setStarting("facebook")
+    setMessage("")
+    try {
+      const response=await fetch(directFacebook.href,{method:"POST",redirect:"error",cache:"no-store",
+        body:new URLSearchParams({action:"connections",csrf:directFacebook.csrf}),signal:AbortSignal.timeout(25000)})
+      if(!response.ok)throw Error()
+      const dest=new URL((await response.json()).url)
+      if(dest.origin!=="https://www.facebook.com"||dest.username||dest.password||dest.hash||
+        !/^\/v[1-9]\d*\.0\/dialog\/oauth$/.test(dest.pathname)||
+        dest.searchParams.get("redirect_uri")!=="https://app.unda.pro/api/meta/callback")throw Error()
+      window.location.assign(dest.href)
+    }catch{
+      openingFacebook.current=false
+      setStarting(null)
+      setMessage("Facebook-ის ავტორიზაცია ვერ გაიხსნა. განაახლე გვერდი და სცადე ხელახლა.")
+    }
+  }
 
   async function startLinkedIn() {
     if(disabled||!offerLinkedIn)return
@@ -158,7 +194,8 @@ export function ConnectionsClient({ directFacebook, directInstagram, brandId, br
     {message&&<p role="alert" className="social-alert">{message}</p>}
     {active.map(a=><ActiveCard key={a.id} account={a} brandName={brandName} disabled={disabled} busy={disconnecting===a.id} onDisconnect={()=>void disconnect(a)}/>)}
     {canStart&&<ConnectionChoices directFacebook={directFacebook??null} directInstagram={directInstagram??null}
-      accounts={accounts} available={available} disabled={disabled} busy={starting==="linkedin"} onLinkedIn={()=>void startLinkedIn()}/>}
+      accounts={accounts} available={available} disabled={locked} busy={starting==="linkedin"} onLinkedIn={()=>void startLinkedIn()}
+      facebookBusy={starting==="facebook"} onFacebook={()=>void startFacebook()}/>}
     <div className="social-foot"><Icon name="info"/><div>
       <p>დაკავშირებისას არაფერი გამოქვეყნდება. <Link href="/privacy">როგორ ვიყენებთ მონაცემებს</Link></p>
       {offerLinkedIn&&available&&<details className="social-provider">

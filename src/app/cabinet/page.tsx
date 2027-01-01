@@ -31,7 +31,7 @@ import { CabinetInsights } from "./insights"
 import "./insights.css"
 import "./research-studio.css"
 import {STUDIO_RECEIPT_COOKIE,studioReceipt} from "../../lib/billing/studio-receipt"
-import {studioMeta} from "../../infrastructure/meta/studio-meta"
+import {studioMeta,studioProof} from "../../infrastructure/meta/studio-meta"
 import { ResearchStudio } from "./research-studio"
 import { studioEnabled } from "../../infrastructure/postgres/studio-access"
 import "./strategy.css"
@@ -155,13 +155,17 @@ export default async function Cabinet({searchParams}:{searchParams:Promise<Query
   const accounts=brand&&["connections","overview","results","content","strategy","week"].includes(tab)?
     await readConnectionAccounts(new PostgresSocialConnectionsStore(pool),{ownerId:user.id,brandId:brand.id}):[]
   const connected=accounts.filter(a=>a.connected)
-  const facebook=direct&&pilot?{name:pilot.connectedPage?.name??"",href:facebookPath()}:null
   const igPilot=direct&&pilot&&instagramConfig(pilot)?pilot:null
-  const igSession=(direct&&tab==="brand")||(igPilot&&(tab==="connections"||dashboard||tab==="content"))?await currentSession():null
-  const studioGrant=tab==="brand"&&direct&&pilot&&igSession?.user.id===user.id&&editing?.id===pilot.brandId?studioMeta(pilot,igSession.session.id):null
+  const metaSession=(direct&&(tab==="brand"||tab==="connections"))||(igPilot&&(dashboard||tab==="content"))?await currentSession():null
+  const sessionId=metaSession?.user.id===user.id?metaSession.session.id:null
+  const facebook=direct&&pilot?{name:pilot.connectedPage?.name??"",href:facebookPath(),
+    ...(tab==="connections"&&sessionId&&!pilot.connectedPage&&!choosingPage?{
+      csrf:studioProof({ownerId:user.id,brandId:pilot.brandId,sessionId,review:false},pilot.key,"facebook",pilot.pageId,"connections")
+    }:{})}:null
+  const studioGrant=tab==="brand"&&direct&&pilot&&sessionId&&editing?.id===pilot.brandId?studioMeta(pilot,sessionId):null
   const receipt=tab==="brand"&&query.from==="payment"&&m&&editing?await studioReceipt(pool,user.id,editing.id,m,jar.get(STUDIO_RECEIPT_COOKIE)?.value):null
-  const directIg=igPilot&&igSession?.user.id===user.id?await new ChannelStore(pool,igPilot.key,{
-    ownerId:user.id,brandId:igPilot.brandId,sessionId:igSession.session.id,review:false
+  const directIg=igPilot&&sessionId?await new ChannelStore(pool,igPilot.key,{
+    ownerId:user.id,brandId:igPilot.brandId,sessionId,review:false
   }).connection():null
   const username=igPilot?.instagram?.username??(igPilot?.selectable?"":"unda_pro")
   const igConnected=!!directIg&&!!igPilot&&directIg.account.pageId===igPilot.pageId&&

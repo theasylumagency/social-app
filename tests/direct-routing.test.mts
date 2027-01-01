@@ -10,18 +10,22 @@ import { SocialProviderRegistry } from "../src/application/social-connections/pr
 
 function cards(name:string, handle:string, available:boolean) {
   return renderToStaticMarkup(createElement(ConnectionChoices,{
-    directFacebook:{name,href:"/api/meta/trial?brand=rodo"},
+    directFacebook:{name,href:"/api/meta/trial?brand=rodo",csrf:"private-proof"},
     directInstagram:{username:handle,connected:!!handle,href:"/api/meta/trial?panel=channels&brand=rodo#instagram"},
-    accounts:[],available,disabled:!available,busy:false,onLinkedIn:()=>{}
+    accounts:[],available,disabled:false,busy:false,onLinkedIn:()=>{},onFacebook:()=>{},facebookBusy:false
   }))
 }
 test("new brand has only a direct Page entry and a separate LinkedIn action, IG waits for Page",()=>{
   const markup=cards("","",true)
-  assert.match(markup,/href="\/api\/meta\/trial\?brand=rodo"/)
+  assert.doesNotMatch(markup,/href="\/api\/meta\/trial|private-proof/)
+  assert.match(markup,/Facebook-ის დაკავშირება ↗/)
+  assert.match(markup,/მონიშნული დატოვე/)
+  assert.match(markup,/რა ნებართვებს ითხოვს UNDA/)
   assert.doesNotMatch(markup,/panel=channels|unda_pro|Zernio/)
   assert.match(markup,/ჯერ დააკავშირე Facebook გვერდი/)
   assert.match(markup,/LinkedIn-ის დაკავშირება/)
-  assert.equal(markup.match(/<button/g)?.length,1)
+  assert.equal(markup.match(/<button/g)?.length,2)
+  assert.match(cards("","",false),/Facebook-ის დაკავშირება ↗/)
 })
 test("Meta controls do not require the LinkedIn provider and show only the connected identity",()=>{
   const pending=cards("RODO","",false)
@@ -34,7 +38,7 @@ test("Meta controls do not require the LinkedIn provider and show only the conne
   assert.match(connected,/Instagram-ის კავშირის მართვა/)
 })
 test("unconfigured Meta channels cannot fall back to a hosted login",()=>{
-  const html=renderToStaticMarkup(createElement(ConnectionChoices,{accounts:[],available:true,disabled:false,busy:false,onLinkedIn:()=>{}}))
+  const html=renderToStaticMarkup(createElement(ConnectionChoices,{accounts:[],available:true,disabled:false,busy:false,onLinkedIn:()=>{},onFacebook:()=>{},facebookBusy:false}))
   assert.doesNotMatch(html,/href=|Facebook-ზე გადასვლა|Instagram-ზე გადასვლა/)
   assert.equal(html.match(/<button/g)?.length,1)
 })

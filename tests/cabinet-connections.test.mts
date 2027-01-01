@@ -29,6 +29,10 @@ async function setup(t:TestContext){
   let response:unknown={brandId:"b",channel:"facebook",pages:[page]}
   const globals={window,document:doc,navigator:window.navigator,IS_REACT_ACT_ENVIRONMENT:true,self:window,
     fetch:async (_url:string,input?:RequestInit)=>{
+      if(input?.method==="POST" && input.body instanceof URLSearchParams){
+        posts.push({path:_url,body:Object.fromEntries(input.body),redirect:input.redirect,cache:input.cache})
+        return Response.json(response)
+      }
       if(input?.method==="POST"){posts.push(JSON.parse(String(input.body)));return Response.json({code:"expired"},{status:422})}
       return Response.json(response)
     }}
@@ -65,14 +69,15 @@ test("website input accepts a bare domain and keeps the brand name on a local va
 
 test("starting and connected states never mix history, authorisation and disconnection actions",async t=>{
   const {doc,render,posts}=await setup(t)
-  const directFacebook={name:"",href:"/api/meta/trial?brand=b"}
+  const directFacebook={name:"",href:"/api/meta/trial?brand=b",csrf:"member-start"}
   await render({...base,directFacebook})
-  assert.match(doc.body.textContent,/შედი Facebook-ზე იმ პროფილით, რომლითაც გვერდს მართავ/)
-  assert.match(doc.body.textContent,/აირჩიე ბიზნესპორტფელი და დაადასტურე ბრენდის გვერდი/)
-  assert.equal(doc.querySelector('a[href="/api/meta/trial?brand=b"]')?.textContent,"Facebook-ის დაკავშირება →")
+  assert.match(doc.body.textContent,/Facebook-ზე აირჩიე გვერდი და მისი ბიზნესპორტფელი/)
+  assert.match(doc.body.textContent,/Edit settings/)
+  assert.equal(doc.querySelector('a[href="/api/meta/trial?brand=b"]'),null)
+  assert.equal(doc.querySelector(".social-start button")?.textContent,"Facebook-ის დაკავშირება ↗")
   assert.equal(doc.querySelector(".social-danger, .social-active, dialog"),null)
   assert.doesNotMatch(doc.querySelector(".social-grid")!.textContent,/Zernio/)
-  const provider=doc.querySelector<HTMLDetailsElement>(".social-provider")!
+  const provider=doc.querySelector<HTMLDetailsElement>(".social-foot .social-provider")!
   assert.equal(provider.open,false)
   assert.match(provider.querySelector("p")!.textContent,/LinkedIn-ს Zernio-ს დახმარებით ვუკავშირდებით/)
   assert.match(provider.querySelector("p")!.textContent,/Facebook-სა და Instagram-ს პირდაპირ Meta-ს მეშვეობით/)
@@ -89,6 +94,28 @@ test("starting and connected states never mix history, authorisation and disconn
   assert.ok(doc.querySelector("details .social-danger"))
   assert.equal(doc.querySelector("dialog")?.open,false)
   assert.equal(posts.length,0)
+})
+
+test("one click starts a scoped Facebook login without LinkedIn or IG, failed navigation is retryable",async t=>{
+  const {doc,render,posts,reply}=await setup(t)
+  const href="/api/meta/trial?brand=b",csrf="only-for-this-user"
+  await render({...base,available:false,directFacebook:{name:"",href}})
+  assert.equal(doc.querySelector(".social-start button"),null)
+  await render({...base,available:false,directFacebook:{name:"",href,csrf}})
+  assert.equal(posts.length,0)
+  const start=doc.querySelector<HTMLButtonElement>(".social-start button")!
+  assert.equal(start.disabled,false)
+  reply({url:"https://example.org/v27.0/dialog/oauth"})
+  await act(async()=>{start.click();start.click()})
+  assert.deepEqual(posts,[{path:href,body:{action:"connections",csrf},redirect:"error",cache:"no-store"}])
+  assert.match(doc.querySelector('[role="alert"]')!.textContent,/Facebook-ის ავტორიზაცია ვერ გაიხსნა/)
+  assert.equal(start.disabled,false)
+  await act(async()=>start.click())
+  assert.equal(posts.length,2)
+  await render({...base,directFacebook:{name:"Linked",href,csrf}})
+  const fb=doc.querySelector(".social-start")!
+  assert.equal(fb.querySelector("a")?.getAttribute("href"),href)
+  assert.equal(fb.querySelectorAll("button").length,0)
 })
 
 test("one Facebook page is named and requires confirmation with no redundant radio or background actions",async t=>{

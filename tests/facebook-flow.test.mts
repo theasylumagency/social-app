@@ -5,7 +5,7 @@ import { load } from "cheerio"
 import sharp from "sharp"
 import { createFacebook, type FacebookPage } from "../src/infrastructure/meta/facebook"
 import type { FBConnection, FBPhoto, FBPost, FBScope, FBStorage } from "../src/infrastructure/meta/facebook-types"
-import { studioMeta } from "../src/infrastructure/meta/studio-meta"
+import { studioMeta, studioProof } from "../src/infrastructure/meta/studio-meta"
 import { facebookFlow } from "../src/infrastructure/web/facebook-flow"
 
 const origin = "https://app.unda.pro"
@@ -108,11 +108,11 @@ function memory(scope: FBScope) {
   return { store, posts, images, draftVisuals }
 }
 
-function stubGraph(page: FacebookPage) {
+function stubGraph(page: FacebookPage, choosing=false) {
   const calls: Request[] = [], writes: Request[] = []
   const postId = page.id + "_999"
   const mode = { failure: "", views: 23, pageToken, published:true, scheduledSeconds:0, canCustomize:true }
-  const graph = createFacebook({ appId: "112", appSecret, configId: "664", businessId: owner.businessId,
+  const graph = createFacebook({ appId: "112", appSecret, configId: "664", ...(choosing?{}:{businessId:owner.businessId}),
     version: "v27.0", redirectUri: origin + callback }, async (input, init) => {
     const r = new Request(input,init)
     calls.push(r)
@@ -178,15 +178,15 @@ function fields(html: string, action: string) {
   return params
 }
 
-function fixture(review = false, brandRoute?: string) {
+function fixture(review = false, brandRoute?: string, choosing=false) {
   const scope = review ? { ownerId:"review",brandId:"review",sessionId:"a".repeat(64),review } :
     { ownerId:"owner-1",brandId:brandRoute ?? "brand-1",sessionId:"session-1",review }
-  const assets = { businessId:owner.businessId, pageId:owner.id, review }
+  const assets = choosing?{businessId:"",pageId:"",review,choosing:true as const}:{ businessId:owner.businessId, pageId:owner.id, review }
   const path = review ? "/api/meta/review" : "/api/meta/trial" + (brandRoute ? "?brand="+encodeURIComponent(brandRoute) : "")
   const tab = path + (brandRoute ? "&" : "?") + "tab="
   const page = review ? reviewer : owner
   const db = memory(scope)
-  const api = stubGraph(page)
+  const api = stubGraph(page,choosing)
   const library = new Map<string,FBPhoto>()
   const reads:string[] = []
   const deps = { scope, assets, store:db.store, graph:api.graph, canPublish:true, key:randomBytes(32).toString("base64"),
@@ -1010,6 +1010,70 @@ test("Story: explicit rejection keeps the Story form and never substitutes a fee
   assert.equal(f.posts.get(id)?.status,"rejected")
   assert.equal((await f.request(f.path,confirm)).status,409)
   assert.equal(f.writes.length,2)
+})
+
+test("a new member on a shared portfolio still confirms an eligible Page with a server-issued proof",async()=>{
+  for(const tamper of [false,true]){
+    const f=fixture(false,"new:brand",true)
+    f.deps.excluded.push({businessId:f.page.businessId,pageId:"76543"})
+    const csrf=studioProof(f.scope,f.deps.key,"facebook","","connections")
+    const start=await f.request(f.path,new URLSearchParams({action:"connections",csrf}))
+    assert.equal(start.status,200)
+    const login=new URL((await start.json()).url)
+    const res=await f.request(callback+"?code="+code+"&state="+login.searchParams.get("state"))
+    const screen=await f.html(res.headers.get("location")!)
+    assert.equal(await f.store.connection(f.scope),null)
+    const selection=fields(screen,"select")
+    assert.ok(selection.get("pageProof"))
+    if(tamper)selection.delete("pageProof")
+    const done=await f.request(f.path,selection)
+    assert.equal(done.status,tamper?409:303)
+    assert.equal((await f.store.connection(f.scope))?.page.id,tamper?undefined:f.page.id)
+    assert.equal(f.writes.length,0)
+  }
+})
+
+test("Connections opens Meta directly and keeps the branded confirmation, cancellation and management screens",async()=>{
+  for(const next of ["deny","cancel","select"]){
+    const f=fixture(false,next==="deny"?undefined:"connected:brand")
+    const proof=studioProof(f.scope,f.deps.key,"facebook",f.page.id,"connections")
+    const body=(csrf=proof,action="connections")=>new URLSearchParams({action,csrf})
+    assert.equal((await f.request(f.path,body(),"https://outside.test")).status,403)
+    assert.equal((await f.request(f.path,body(proof,"studio"))).status,403)
+    assert.equal((await f.request(f.path,body(proof,"publish"))).status,403)
+    assert.equal((await f.request(f.path,body(studioProof(f.scope,f.deps.key,"facebook",f.page.id)))).status,403)
+    for(const delta of [{sessionId:"another"},{brandId:"another"},{ownerId:"another"}]){
+      const foreign=studioProof({...f.scope,...delta},f.deps.key,"facebook",f.page.id,"connections")
+      assert.equal((await f.request(f.path,body(foreign))).status,403)
+    }
+    f.deps.canPublish=false
+    assert.equal((await f.request(f.path,body())).status,403)
+    f.deps.canPublish=true
+    const start=await f.request(f.path,body())
+    assert.equal(start.status,200)
+    assert.match(start.headers.get("cache-control")!,/no-store/)
+    const login=new URL((await start.json()).url)
+    assert.equal(login.origin,"https://www.facebook.com")
+    assert.equal(login.searchParams.get("redirect_uri"),origin+callback)
+    const cb=callback+"?state="+login.searchParams.get("state")+(next==="deny"?"&error=access_denied":"&code="+code)
+    const result=await f.request(cb)
+    assert.equal(await f.store.connection(f.scope),null)
+    if(next==="deny"){assert.match(result.headers.get("location")!,/notice=cancelled/);continue}
+    const choice=await f.html(result.headers.get("location")!)
+    assert.match(choice,/დავაკავშიროთ ეს გვერდი/)
+    assert.doesNotMatch(choice,/კვლევაზე დაბრუნება/)
+    const done=await f.request(f.path,fields(choice,next))
+    assert.equal(done.status,303)
+    assert.equal((await f.store.connection(f.scope))?.page.id,next==="select"?f.page.id:undefined)
+    if(next==="select"){
+      assert.match(await f.html(done.headers.get("location")!),/გვერდი დაკავშირებულია/)
+      assert.equal((await f.request(f.path,body())).status,403)
+    }
+    assert.equal(f.writes.length,0)
+  }
+  const r=fixture(true)
+  const csrf=studioProof(r.scope,r.deps.key,"facebook",r.deps.assets.pageId,"connections")
+  assert.equal((await r.request(r.path,new URLSearchParams({action:"connections",csrf}))).status,403)
 })
 
 test("paid research opens Facebook directly, requires page confirmation and returns to the same study",async()=>{

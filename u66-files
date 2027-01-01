@@ -1,0 +1,8 @@
+src/app/cabinet/page.tsx
+src/app/workspace/connections-client.tsx
+src/infrastructure/web/facebook-flow.ts
+src/infrastructure/web/facebook-view.ts
+tests/cabinet-connections.test.mts
+tests/direct-routing.test.mts
+tests/facebook-flow.test.mts
+tests/facebook-view.test.mts
