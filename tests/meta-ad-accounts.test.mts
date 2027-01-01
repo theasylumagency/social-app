@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { createHmac } from "node:crypto"
 import test from "node:test"
-import { listAdAccounts, listOwnedAdAccounts } from "../src/infrastructure/meta/ad-accounts"
+import { listAdAccounts, listOwnedAdAccounts, verifyAdManagement, verifyAdsRead } from "../src/infrastructure/meta/ad-accounts"
 import { MetaGraphError } from "../src/infrastructure/meta/graph"
 
 const config = { appSecret: "private-fixture-secret", version: "v27.0" }
@@ -194,4 +194,100 @@ test("owned account lists reject missing or repeated cursors, duplicate accounts
   const many = fixture(...Array.from({ length: 10 }, (_, i) => ({ data: [], paging: cursor("c" + i) })))
   await assert.rejects(many.owned("92"), expected("limit"))
   assert.equal(many.requests.length, 10)
+})
+
+const grant = { permission: "ads_management", status: "granted" }
+const granted = { data: [grant] }
+const saved = first.id.slice(4)
+const permitted = { id: first.id, account_status: 1, business: { id: "92" }, user_tasks: ["ADVERTISE"] }
+const check = (transport: typeof fetch) => verifyAdManagement(config, token, "92", saved, AbortSignal.timeout(5000), transport)
+
+test("the management probe only reads the grant and exact saved account, with no advertising writes", async () => {
+  const proof = createHmac("sha256", config.appSecret).update(token).digest("hex")
+  for (const user_tasks of [["ADVERTISE"], ["ANALYZE", "MANAGE"]]) {
+    const { transport, requests } = fixture(granted, { ...permitted, user_tasks, access_token: token })
+    assert.equal(await check(transport), "verified")
+    assert.equal(requests.length, 2)
+    for (const [i, request] of requests.entries()) {
+      const url = new URL(request.url)
+      assert.equal(url.origin, "https://graph.facebook.com")
+      assert.equal(url.pathname, "/v27.0/" + (i ? first.id : "me/permissions"))
+      assert.equal(request.method, "GET")
+      assert.equal(request.body, null)
+      assert.equal(request.cache, "no-store")
+      assert.equal(request.credentials, "omit")
+      assert.equal(request.redirect, "manual")
+      assert.equal(request.headers.get("accept"), "application/json")
+      assert.equal(request.headers.get("authorization"), "Bearer " + token)
+      assert.doesNotMatch(request.url, /private-fixture|access_token|billing|adaccounts/)
+      assert.deepEqual(Object.fromEntries(url.searchParams), i
+        ? { fields: "id,account_status,business{id},user_tasks", appsecret_proof: proof }
+        : { fields: "permission,status", limit: "100", appsecret_proof: proof })
+    }
+  }
+})
+
+test("management and read grants cannot replace each other or justify incomplete permission results", async () => {
+  await assert.rejects(verifyAdsRead(config, token, AbortSignal.timeout(5000), fixture(granted).transport), expected("permissions"))
+  for (const result of [{ data: [] }, { data: [{ ...grant, permission: "ads_read" }] },
+    { data: [{ ...grant, status: "declined" }] }, { data: [grant, { ...grant, status: "expired" }] },
+    error(190, token), error(200, token), Response.json({}, { status: 403 })]) {
+    const { transport, requests } = fixture(result, permitted)
+    assert.equal(await check(transport), "permission")
+    assert.equal(requests.length, 1)
+  }
+  for (const result of [{ data: [null, grant] }, { data: Array(101).fill(grant) },
+    { ...granted, paging: cursor("secret") }, { ...granted, error: {} }, new Error(token),
+    new Response(token), Response.redirect("https://foreign.invalid/" + token)]) {
+    const { transport, requests } = fixture(result, permitted)
+    assert.equal(await check(transport), "inconclusive")
+    assert.equal(requests.length, 1)
+  }
+})
+
+test("a mismatched or inactive account and a read-only task set never authorize management", async () => {
+  for (const updates of [{ id: "act_9007199254740992" }, { business: { id: "93" } }, { account_id: "42" },
+    { account_status: 0 }, { account_status: 2 }]) {
+    const { transport, requests } = fixture(granted, { ...permitted, ...updates }, permitted)
+    assert.equal(await check(transport), "account")
+    assert.equal(requests.length, 2)
+  }
+  for (const user_tasks of [[], ["ANALYZE"], ["DRAFT", "AA_ANALYZE"], ["ADVERTISE_ONLY"]]) {
+    assert.equal(await check(fixture(granted, { ...permitted, user_tasks }).transport), "task")
+  }
+})
+
+test("missing ownership, incomplete tasks, denial and transport errors never trigger fallback or leak upstream data", async () => {
+  const partials = [{ business: null }, { business: undefined }, { business: {} }, { business: { id: 92 } },
+    { id: saved }, { account_status: "1" }, { user_tasks: null }, { user_tasks: "MANAGE" }, { user_tasks: ["ADVERTISE", false] },
+    { user_tasks: ["MANAGE", "invalid"] }, { user_tasks: Array(65).fill("ADVERTISE") }, { paging: cursor("secret") },
+    { error: { message: token } }, { extra: "x".repeat(256 * 1024) }]
+  for (const result of [...partials.map(p => ({ ...permitted, ...p })), error(200, "business_management missing " + token),
+    error(100, token), new Error(token), new Response(token, { status: 502 }), Response.redirect("https://foreign.invalid/" + token),
+    Response.json(permitted, { headers: { "content-length": "999999" } })]) {
+    const { transport, requests } = fixture(granted, result, permitted)
+    assert.equal(await check(transport), "inconclusive")
+    assert.equal(requests.length, 2)
+  }
+  assert.equal(await check(fixture(granted, error(190, token)).transport), "permission")
+})
+
+test("management validates both IDs before any request and stops on cancellation", async () => {
+  const { transport, requests } = fixture(granted, permitted)
+  const signal = AbortSignal.timeout(5000)
+  for (const bad of ["", "0", "092", "act_92", "1?fields=id", "1/../me", "92\n", "1".repeat(33)]) {
+    assert.equal(await verifyAdManagement(config, token, bad, saved, signal, transport), "inconclusive")
+    assert.equal(await verifyAdManagement(config, token, "92", bad, signal, transport), "inconclusive")
+  }
+  assert.equal(await verifyAdManagement({ ...config, version: "v27.0/../me" }, token, "92", saved, signal, transport), "inconclusive")
+  assert.equal(await verifyAdManagement(config, "", "92", saved, signal, transport), "inconclusive")
+  assert.equal(await verifyAdManagement(config, token, "92", saved, AbortSignal.abort(), transport), "inconclusive")
+  assert.equal(requests.length, 0)
+  const controller = new AbortController()
+  assert.equal(await verifyAdManagement(config, token, "92", saved, controller.signal, async (...args) => {
+    const response = await transport(...args)
+    controller.abort(new Error(token))
+    return response
+  }), "inconclusive")
+  assert.equal(requests.length, 1)
 })

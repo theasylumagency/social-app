@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { adConfigId, adGrant } from "../src/infrastructure/meta/ad-config"
+import { adConfigId, adGrant, adManagementConfigId, isAdsCallback } from "../src/infrastructure/meta/ad-config"
 import { callbackPath, metaOrigin, type Pilot } from "../src/infrastructure/meta/pilot"
-import type { AdAttempts, AdConnection } from "../src/infrastructure/postgres/ad-attempts"
+import type { AdConnection } from "../src/infrastructure/postgres/ad-attempts"
 import { adFlow, adReturn } from "../src/infrastructure/web/ad-flow"
 import { adCookie, adPanel, adResultCookie, readAdResult, selectedAd } from "../src/infrastructure/web/ad-view"
 
@@ -34,7 +34,10 @@ function fixture(...results: unknown[]) {
   let linked: AdConnection | null = null
   let current = "", serial = 0
   const checkScope = (...args: unknown[]) => assert.deepEqual(args.slice(0,3), [expected, pilot.pageId, business])
-  const attempts: Pick<AdAttempts, "start" | "consume" | "connection" | "offer" | "bind" | "recheck" | "disconnect"> = {
+  const attempts: Parameters<typeof adFlow>[3] = {
+    async startManagement(){ throw Error("unrequested management start") },
+    async consumeManagement(){ throw Error("unrequested management consume") },
+    async finishManagement(){ throw Error("unrequested management finish") },
     async connection(...args) { checkScope(...args); return linked },
     async offer(...args) {
       checkScope(...args)
@@ -393,4 +396,158 @@ test("a fourth active account has a usable proof after three inactive rows, incl
     assert.equal((await flow.panel()).billing,grant.billing)
     assert.doesNotMatch(JSON.stringify(result),/9007199254740993|access_token|test-token/)
   }
+})
+
+const amState = "am_" + "x".repeat(40)
+const ownPage = "1549294398259662"
+const unda: Pilot = {...pilot,pageId:ownPage,connectedPage:{id:ownPage,name:"UNDA"}}
+const activeAd: AdConnection = {id:"9007199254740993",name:"Example",currency:"USD",timezone:"Asia/Tbilisi",
+  status:1,businessId:business,revision:"a4766527-1056-492c-a977-000000000001",connectedAt:"2027-01-01T15:00:00Z"}
+const allowed = {data:[{permission:"ads_management",status:"granted"}]}
+const ownTasks = {id:"act_"+activeAd.id,account_status:1,business:{id:business},user_tasks:["ADVERTISE","DRAFT","ANALYZE"]}
+
+function manageFlow(...results:unknown[]){
+  const log:string[]=[]
+  const expected={ownerId:unda.ownerId,brandId:unda.brandId,sessionId:session,review:false}
+  const details=[ownPage,business,activeAd.id,activeAd.revision]
+  let phase="none"
+  let account:AdConnection|null={...activeAd}
+  const never=async():Promise<never>=>{log.push("unexpected");throw Error("not part of management")}
+  const db:Parameters<typeof adFlow>[3]={
+    start:never,consume:never,offer:never,bind:never,disconnect:never,recheck:never,
+    async connection(){return account},
+    async startManagement(...args){
+      assert.deepEqual(args,[expected,...details])
+      log.push("begin")
+      phase="pending"
+      return amState
+    },
+    async consumeManagement(...args){
+      if(phase!=="pending"||args[1]!==amState||args[5]!==activeAd.revision)return false
+      assert.deepEqual(args,[expected,amState,...details])
+      log.push("consume")
+      phase="exchange"
+      return true
+    },
+    async finishManagement(...args){
+      assert.deepEqual(args,[expected,amState,...details])
+      log.push("finish")
+      if(phase!=="exchange"||account?.revision!==activeAd.revision)return false
+      phase="done";return true
+    }
+  }
+  const transport:typeof fetch=async(url,init)=>{
+    log.push(init?.method+" "+new URL(String(url)).pathname)
+    const response=results.shift()
+    if(response instanceof Error)throw response
+    return Response.json(response??{})
+  }
+  const run=(request:Request,p=unda)=>adFlow(request,p,session,db,transport)
+  const view=async(value?:string,p=unda,login=session)=>(await adPanel(db,p,login,value))!
+  const start=async()=>{
+    const panel=await view()
+    return new URLSearchParams({action:"ads_management",csrf:panel.csrf,proof:panel.management!.proof}).toString()
+  }
+  const finish=(params="code=secret-code",s=amState)=>run(new Request(metaOrigin+callbackPath+"?state="+s+"&"+params))
+  const result=async(res:Response)=>{
+    assert.equal(res.status,303)
+    assert.equal(res.headers.get("location"),adReturn)
+    const cookie=res.headers.get("set-cookie")!
+    assert.doesNotMatch(cookie,/test-token|secret-code|9007199254740993|test-secret/)
+    return view(receipt(cookie))
+  }
+  return {log,start,run,view,finish,result,replace:(next:AdConnection|null)=>{account=next}}
+}
+
+test("only this Page and its signed active selection can open the separate business login",async()=>{
+  const m=manageFlow()
+  const form=await m.start()
+  const panel=await m.view()
+  assert.ok(panel.management)
+  assert.notEqual(panel.management.proof,panel.linked!.unlink)
+  for(const p of [pilot,{...unda,graph:{...unda.graph,businessId:other}}]){
+    assert.equal((await m.view(undefined,p)).management,null)
+    assert.equal((await m.run(post(form.replace(panel.csrf,adGrant(p,session)!.csrf)),p)).status,403)
+  }
+  const otherLogin=(await m.view(undefined,unda,"new")).management!
+  for(const req of [post(form.replace(panel.management.proof,otherLogin.proof)),
+    post(form.replace(panel.management.proof,panel.linked!.unlink)),post(form.replace(panel.csrf,"x".repeat(43))),
+    post(form+"&id=111"),post(form+"&action=ads_read"),post(form+"&proof="+panel.management.proof),
+    post(form,"https://example.invalid"),post(form.replace("ads_management","ads_read"))]){
+    assert.equal((await m.run(req)).status,403)
+  }
+  for(const next of [null,{...activeAd,id:"1111"},{...activeAd,revision:"changed"}]){
+    m.replace(next)
+    assert.equal((await m.run(post(form))).status,403)
+  }
+  assert.deepEqual(m.log,[])
+  m.replace(activeAd)
+  const login=await m.run(post(form))
+  assert.equal(login.status,200)
+  assert.equal(login.headers.get("cache-control"),"private, no-store")
+  const dest=new URL((await login.json()).url)
+  assert.equal(dest.origin+dest.pathname,"https://www.facebook.com/v27.0/dialog/oauth")
+  assert.deepEqual(Object.fromEntries(dest.searchParams),{client_id:unda.graph.appId,config_id:adManagementConfigId,
+    state:amState,redirect_uri:metaOrigin+callbackPath,response_type:"code"})
+  assert.notEqual(adManagementConfigId,adConfigId)
+  assert.equal(isAdsCallback(amState),true)
+  assert.equal(isAdsCallback(state),true)
+  assert.equal(isAdsCallback("ig_"+amState),false)
+  assert.deepEqual(m.log,["begin"])
+})
+
+test("one management check reads only the exact saved account and returns a short-lived, revision-bound result",async t=>{
+  const m=manageFlow(token,allowed,ownTasks)
+  const before=await m.view()
+  await m.run(post(await m.start()))
+  for(const invalid of [m.finish("code=x&state="+amState),m.finish("code=x&brand=other"),m.finish("code=x&panel=ads"),
+    m.finish("code=x","am_"+"y".repeat(40)),m.finish("code=x","am_x")]){
+    assert.equal((await invalid).status,403)
+  }
+  const res=await m.finish()
+  const panel=await m.result(res)
+  assert.equal(panel.management?.outcome,"verified")
+  assert.deepEqual(panel.linked,before.linked)
+  assert.deepEqual(panel.choices,[])
+  assert.equal(panel.notice,null)
+  assert.equal((await m.finish()).status,403)
+  assert.deepEqual(m.log,["begin","consume","POST /v27.0/oauth/access_token",
+    "GET /v27.0/me/permissions","GET /v27.0/act_"+activeAd.id,"finish"])
+  assert.doesNotMatch(JSON.stringify(panel),/9007199254740993|test-token|secret-code|test-secret|ADVERTISE|a4766527/)
+  const value=receipt(res.headers.get("set-cookie")!)
+  assert.equal((await m.view()).management?.outcome,null)
+  assert.equal((await m.view(value,unda,"other")).management?.outcome,null)
+  m.replace({...activeAd,revision:"replacement"})
+  assert.equal((await m.view(value)).management?.outcome,null)
+  m.replace(activeAd)
+  const now=Date.now()
+  t.mock.method(Date,"now",()=>now+181000)
+  assert.equal((await m.view(value)).management?.outcome,null)
+})
+
+test("cancel, denied scope or task, incomplete reads and a changed account cannot verify or replace a link",async()=>{
+  for(const [params,inputs,outcome,count] of [
+    ["error=access_denied&code=ignore",[],"cancelled",0],
+    ["code=a&code=b",[],"inconclusive",0],["error_reason=unknown",[],"inconclusive",0],
+    ["code=x",[new Error("test-secret")],"inconclusive",1],
+    ["code=x",[token,grants],"permission",2],
+    ["code=x",[token,allowed,{...ownTasks,user_tasks:["ANALYZE"]}],"task",3],
+    ["code=x",[token,allowed,{...ownTasks,business:{id:other}}],"account",3],
+    ["code=x",[token,allowed,{}],"inconclusive",3]
+  ] as const){
+    const m=manageFlow(...inputs)
+    const previous=(await m.view()).linked
+    await m.run(post(await m.start()))
+    const result=await m.result(await m.finish(params))
+    assert.equal(result.management?.outcome,outcome)
+    assert.deepEqual(result.linked,previous)
+    assert.equal(m.log.length,3+count)
+    assert.equal(m.log.at(-1),"finish")
+    assert.equal((await m.finish()).status,403)
+  }
+  const m=manageFlow(token,allowed,ownTasks)
+  await m.run(post(await m.start()))
+  m.replace({...activeAd,revision:"replacement"})
+  assert.equal((await m.finish()).status,403)
+  assert.deepEqual(m.log,["begin"])
 })

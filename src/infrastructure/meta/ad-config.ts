@@ -4,6 +4,15 @@ import {studioProof} from "./studio-meta"
 // Public Login for Business configuration, User access, ads_read only.
 // Only the two portfolios in this closed-beta exercise see this optional check.
 export const adConfigId="2395645327876678"
+// Separate Business Login: expiring business integration token, Ad accounts /
+// ADVERTISE, ads_management. This internal check never replaces discovery.
+export const adManagementConfigId="1214602187772102"
+export function managementPilot(p:Pilot){
+  return p.graph.appId==="1717116366864383"&&p.graph.businessId==="4568349533377368"&&
+    p.pageId==="1549294398259662"&&p.connectedPage?.id===p.pageId
+}
+export const isAdsCallback=(state:string)=>/^(?:ad|am)_/.test(state)
+
 export function adGrant(pilot:Pilot,sessionId:string){
   const {ownerId,brandId,pageId,graph,connectedPage,key}=pilot
   const businessId=graph.businessId

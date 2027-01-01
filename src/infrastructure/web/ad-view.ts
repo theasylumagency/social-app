@@ -1,5 +1,5 @@
-import type {AdAccount} from "../meta/ad-accounts"
-import {adGrant} from "../meta/ad-config"
+import type {AdAccount,AdManagementCheck} from "../meta/ad-accounts"
+import {adGrant,managementPilot} from "../meta/ad-config"
 import type {Pilot} from "../meta/pilot"
 import {matchesStudioProof,studioProof} from "../meta/studio-meta"
 import type {AdAttempts,AdConnection} from "../postgres/ad-attempts"
@@ -12,7 +12,9 @@ export type AdCheck={kind:"cancelled"|"failed"|"permissions"|"empty"|"unknown"|"
   |{kind:"matched";count:number;sample:Sample[];partial?:true}
 export type AdNotice="saved"|"removed"|"stale"|"verified"|"changed"|"unavailable"
 type Offer={nonce:string;ids:string[]}
-export type AdReceipt={check:AdCheck|null;offer?:Offer;notice?:AdNotice}
+export type ManagementOutcome=AdManagementCheck|"cancelled"
+export type AdReceipt={check:AdCheck|null;offer?:Offer;notice?:AdNotice;
+  management?:{revision:string;outcome:ManagementOutcome}}
 function preview(a:Pick<AdAccount,"name"|"id"|"currency"|"timezone"|"status">):Sample{
   return {name:Array.from(a.name).slice(0,60).join(""),last:a.id.slice(-4),currency:a.currency,
     timezone:a.timezone,active:a.status===1}
@@ -46,7 +48,7 @@ export function readAdResult(p:Pilot,session:string,value?:string){
   return readReceipt(p,session,value)?.check??null
 }
 
-function sign(p:Pilot,sessionId:string,action:"ads_link"|"ads_unlink",revision:string,id:string){
+function sign(p:Pilot,sessionId:string,action:"ads_link"|"ads_unlink"|"ads_management",revision:string,id:string){
   return studioProof({ownerId:p.ownerId,brandId:p.brandId,sessionId,review:false},p.key,"facebook",p.pageId,action,
     JSON.stringify([p.graph.businessId,revision,id]))
 }
@@ -76,6 +78,10 @@ export function selectedAd(p:Pilot,session:string,value:string|undefined,proof:s
 export function unlinkProof(p:Pilot,session:string,account:AdConnection){
   return sign(p,session,"ads_unlink",account.revision,account.id)
 }
+export function managementProof(p:Pilot,session:string,linked:AdConnection|null){
+  if(!linked||!managementPilot(p)||linked.status!==1||linked.businessId!==p.graph.businessId)return null
+  return sign(p,session,"ads_management",linked.revision,linked.id)
+}
 export async function adPanel(db:Pick<AdAttempts,"connection">,p:Pilot,session:string,value?:string,expired=false){
   const grant=adGrant(p,session),business=p.graph.businessId
   if(!grant||!business)return null
@@ -83,7 +89,10 @@ export async function adPanel(db:Pick<AdAttempts,"connection">,p:Pilot,session:s
   const scope={ownerId:p.ownerId,brandId:p.brandId,sessionId:session,review:false}
   const linked=await db.connection(scope,p.pageId,business)
   const notice=result?.notice??null
+  const proof=managementProof(p,session,linked)
+  const outcome=result?.management&&result.management.revision===linked?.revision?result.management.outcome:null
   return {...grant,check:expired?{kind:"expired" as const}:result?.check??null,
+    management:proof?{proof,outcome}:null,
     linked:linked?{...preview(linked),verifiedAt:linked.connectedAt,unlink:unlinkProof(p,session,linked)}:null,
     choices:linked?[]:options(p,session,result),
     notice:linked?notice==="removed"?null:notice:notice==="saved"||notice==="verified"||notice==="changed"?null:notice}

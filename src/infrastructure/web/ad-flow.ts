@@ -1,17 +1,18 @@
-import {adConfigId,adGrant} from "../meta/ad-config"
-import {type AdAccount,listAdAccounts,listOwnedAdAccounts,PortfolioLookupUnavailable,verifyAdsRead} from "../meta/ad-accounts"
+import {adConfigId,adGrant,adManagementConfigId,managementPilot} from "../meta/ad-config"
+import {type AdAccount,listAdAccounts,listOwnedAdAccounts,PortfolioLookupUnavailable,verifyAdsRead,verifyAdManagement} from "../meta/ad-accounts"
 import {createMetaClient,MetaGraphError} from "../meta/graph"
 import {callbackPath,metaOrigin,trialPath,type Pilot} from "../meta/pilot"
 import {matchesStudioProof} from "../meta/studio-meta"
 import type {AdAttempts} from "../postgres/ad-attempts"
-import {adCookie,adResultCookie,selectedAd,summarizeAds,unlinkProof,type AdReceipt} from "./ad-view"
+import {adCookie,adResultCookie,managementProof,selectedAd,summarizeAds,unlinkProof,type AdReceipt,type ManagementOutcome} from "./ad-view"
 
 const headers={"Cache-Control":"private, no-store","Referrer-Policy":"no-referrer",
   "X-Robots-Tag":"noindex, nofollow","X-Content-Type-Options":"nosniff","Cross-Origin-Resource-Policy":"same-origin"}
 const deny=()=>new Response(null,{status:403,headers})
 export const adReturn=metaOrigin+"/cabinet?tab=connections#meta-ads"
 
-type AdStore=Pick<AdAttempts,"start"|"consume"|"offer"|"bind"|"disconnect"|"connection"|"recheck">
+type AdStore=Pick<AdAttempts,"start"|"consume"|"offer"|"bind"|"disconnect"|"connection"|"recheck"|
+  "startManagement"|"consumeManagement"|"finishManagement">
 
 function selectionCookie(request:Request){
   const prefix=adCookie+"="
@@ -33,6 +34,7 @@ export async function adFlow(request:Request,pilot:Pilot,sessionId:string,
   }
   const stale=()=>done(null,{notice:"stale"})
   const client=createMetaClient({...graph,configId:adConfigId},fetchImpl)
+  const managementClient=()=>createMetaClient({...graph,configId:adManagementConfigId},fetchImpl)
   if(pathname===trialPath){
     if(request.method!=="POST"||request.headers.get("origin")!==metaOrigin||
       q.size!==2||q.get("panel")!=="ads"||q.get("brand")!==brandId||
@@ -52,6 +54,15 @@ export async function adFlow(request:Request,pilot:Pilot,sessionId:string,
     const form=new URLSearchParams(Buffer.concat(chunks).toString("utf8"))
     if(!matchesStudioProof(form.get("csrf")??"",grant.csrf))return deny()
     const action=form.get("action")
+    if(action==="ads_management"){
+      if(form.size!==3||!managementPilot(pilot))return deny()
+      const linked=await attempts.connection(scope,pageId,business)
+      const expected=managementProof(pilot,sessionId,linked)
+      if(!linked||!expected||!matchesStudioProof(form.get("proof")??"",expected))return deny()
+      const state=await attempts.startManagement(scope,pageId,business,linked.id,linked.revision)
+      if(!state||!/^am_[\w-]{40}$/.test(state))return deny()
+      return Response.json({url:managementClient().loginUrl(state)},{headers})
+    }
     if(action==="ads_link"||action==="ads_unlink"){
       const proof=form.get("proof")??""
       if(form.size!==3||!/^[-\w]{43}$/.test(proof))return deny()
@@ -74,11 +85,30 @@ export async function adFlow(request:Request,pilot:Pilot,sessionId:string,
   }
   const state=q.get("state")??""
   if(pathname!==callbackPath||request.method!=="GET"||q.has("brand")||q.has("panel")||
-     q.getAll("state").length!==1||!/^ad_[\w-]{40}$/.test(state)||
-     !await attempts.consume(scope,state,pageId,business))return deny()
-  if(q.has("error")||q.has("error_reason")||q.has("error_code")||q.has("error_description")){
-    return done({kind:q.get("error_reason")==="user_denied"||q.get("error")==="access_denied"?"cancelled":"failed"})
+     q.getAll("state").length!==1)return deny()
+  const error=q.has("error")||q.has("error_reason")||q.has("error_code")||q.has("error_description")
+  const cancelled=q.get("error_reason")==="user_denied"||q.get("error")==="access_denied"
+  if(/^am_[\w-]{40}$/.test(state)){
+    if(!managementPilot(pilot))return deny()
+    const linked=await attempts.connection(scope,pageId,business)
+    if(!linked||!managementProof(pilot,sessionId,linked))return stale()
+    const {id,revision}=linked
+    if(!await attempts.consumeManagement(scope,state,pageId,business,id,revision))return deny()
+    let outcome:ManagementOutcome=cancelled?"cancelled":"inconclusive"
+    const code=q.get("code")
+    if(!error&&code&&q.getAll("code").length===1){
+      try{
+        // The credential only exists for this callback. No discovery, ad
+        // mutation or durable authorization results from the permission test.
+        const token=await managementClient().exchange(code)
+        outcome=await verifyAdManagement(graph,token,business,id,AbortSignal.timeout(15000),fetchImpl)
+      }catch{outcome="inconclusive"}
+    }
+    if(!await attempts.finishManagement(scope,state,pageId,business,id,revision))return stale()
+    return done(null,{management:{revision,outcome}})
   }
+  if(!/^ad_[\w-]{40}$/.test(state)||!await attempts.consume(scope,state,pageId,business))return deny()
+  if(error)return done({kind:cancelled?"cancelled":"failed"})
   if(q.getAll("code").length!==1||!q.get("code"))return done({kind:"failed"})
   try{
     const token=await client.exchange(q.get("code")!)

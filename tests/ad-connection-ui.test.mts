@@ -1,9 +1,9 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import {JSDOM} from "jsdom"
-import {createElement,type ComponentProps} from "react"
+import {act,createElement,type ComponentProps} from "react"
 import {renderToStaticMarkup} from "react-dom/server"
-import {AdAccountCheck} from "../src/app/workspace/connections-client"
+import {AdAccountCheck,managementLoginUrl} from "../src/app/workspace/connections-client"
 
 type Panel=ComponentProps<typeof AdAccountCheck>["panel"]
 const grant={href:"/api/meta/trial?panel=ads&brand=demo",csrf:"test-csrf",
@@ -165,4 +165,104 @@ test("errors and incomplete inventories never turn into creation or billing inst
     assert.equal(ui.querySelector('a[href*="billing_hub"]'),null)
     assert.doesNotMatch(ui.textContent!,/Create a new ad account|Add payment method/)
   }
+})
+
+const management={proof:"m".repeat(43),outcome:null}
+const pilot:Panel={...grant,linked,management,check:null}
+const managementButton='button[aria-describedby~="ads-management-scope"]'
+
+test("the management pilot is opt-in and clearly distinguishes Meta authority from this check",()=>{
+  const ui=render(pilot)
+  const details=ui.querySelector("details.social-manage:not([open])")!
+  const button=details.querySelector(managementButton)!
+  assert.equal(button.getAttribute("type"),"button")
+  assert.equal(button.textContent,"მართვის უფლების შემოწმება ↗")
+  assert.match(details.textContent!,/მხოლოდ „Demo <b>shop<\/b>“ · …1111/)
+  assert.match(details.textContent!,/60-დღიანი გასაღები/)
+  assert.match(details.textContent!,/რეკლამის შექმნისა და შეცვლის/)
+  assert.match(details.textContent!,/გასაღებს არ შეინახავს, რეკლამას არ გაუშვებს და თანხას არ დახარჯავს/)
+  assert.match(details.textContent!,/ნებართვებს არ აუქმებს/)
+  assert.doesNotMatch(details.textContent!,/უფლებას არ აძლევს/)
+  assert.equal(details.querySelector("b"),null)
+  assert.equal(ui.querySelectorAll("form").length,1)
+  assertForm(ui.querySelector("form")!,"ads_unlink",linked.unlink)
+  assert.ok(ui.querySelector('dialog')!.textContent!.includes("მინიჭებული ნებართვები უცვლელი დარჩება"))
+  assert.equal(ui.querySelector('input[value="'+management.proof+'"]'),null)
+  assert.ok(render(pilot,true).querySelector(managementButton+":disabled"))
+})
+
+test("stale, inactive, unlinked or non-pilot accounts cannot start a management login",async()=>{
+  for(const change of [{linked:null},{linked:{...linked,active:false}},{management:null},{management:{...management,proof:""}},
+    {notice:"changed"},{notice:"removed"},{notice:"unavailable"},{notice:"stale"},{check},{check:{kind:"expired"}},
+    {check:{kind:"permissions"}},{check:{kind:"cancelled"}},{management:{...management,outcome:"account"}}] as const){
+    const panel={...pilot,...change}
+    assert.equal(render(panel).querySelector(managementButton),null)
+    let contacted=false
+    await assert.rejects(managementLoginUrl(panel,async()=>{contacted=true;throw Error()}))
+    assert.equal(contacted,false)
+  }
+})
+
+test("the transient management result appears outside collapsed controls for this connection only",()=>{
+  for(const [key,match] of [
+    ["verified",/მართვის უფლება დადასტურდა/],["permission",/ნებართვა ვერ დაგვიდასტურა/],
+    ["account",/სტატუსი ან მფლობელი/],["task",/შექმნის უფლება ვერ დავადასტურეთ/],
+    ["inconclusive",/ვერ დასრულდა/],["cancelled",/გაუქმდა/]
+  ] as const){
+    const panel={...pilot,management:{...management,outcome:key}}
+    const ui=render(panel)
+    const message=ui.querySelector('section > [role="status"]')!
+    assert.match(message.textContent!,match)
+    if(key!=="verified")assert.doesNotMatch(ui.textContent!,/მართვის უფლება დადასტურდა/)
+    if(key==="account")assert.equal(ui.querySelector("a[href*=billing_hub],.social-success"),null)
+    assert.doesNotMatch(render({...panel,linked:null}).textContent!,match)
+    assert.doesNotMatch(render({...panel,notice:"changed"}).textContent!,match)
+  }
+})
+
+test("only the explicit management button requests management, opening or rechecking is passive",async t=>{
+  const dom=new JSDOM("<!doctype html><div id='root'></div>",{url:"https://app.unda.pro/cabinet"})
+  const globals={window:dom.window,document:dom.window.document,IS_REACT_ACT_ENVIRONMENT:true}
+  const originals=Object.keys(globals).map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)] as const)
+  for(const [key,value] of Object.entries(globals))Object.defineProperty(globalThis,key,{configurable:true,value})
+  const container=dom.window.document.getElementById("root")!
+  const {createRoot}=await import("react-dom/client")
+  const root=createRoot(container)
+  t.after(async()=>{
+    await act(async()=>root.unmount())
+    dom.window.close()
+    for(const [key,d] of originals){if(d)Object.defineProperty(globalThis,key,d);else Reflect.deleteProperty(globalThis,key)}
+  })
+  const modes:string[]=[]
+  await act(async()=>root.render(createElement(AdAccountCheck,{
+    panel:pilot,page:"Demo",disabled:false,busy:false,start:mode=>modes.push(mode??"read")
+  })))
+  const click=async(selector:string)=>act(async()=>container.querySelector<HTMLElement>(selector)!.click())
+  await click("summary")
+  assert.deepEqual(modes,[])
+  await click("section > .social-actions button")
+  await click(managementButton)
+  assert.deepEqual(modes,["read","management"])
+})
+
+test("management POST is scoped and refuses cross-flow URLs, extra scopes, redirects and callback swaps",async()=>{
+  const login=new URL("https://www.facebook.com/v27.0/dialog/oauth")
+  login.search=new URLSearchParams({client_id:"1717116366864383",config_id:"1214602187772102",
+    state:"am_"+"z".repeat(40),redirect_uri:"https://app.unda.pro/api/meta/callback",response_type:"code"}).toString()
+  const url=await managementLoginUrl(pilot,async(path,init)=>{
+    assert.equal(path,grant.href)
+    assert.equal(init?.method,"POST")
+    assert.equal(init?.cache,"no-store")
+    assert.equal(init?.redirect,"error")
+    assert.deepEqual([...(init?.body as URLSearchParams)],[["action","ads_management"],["csrf",grant.csrf],["proof",management.proof]])
+    return Response.json({url:login.href})
+  })
+  assert.equal(url,login.href)
+  for(const invalid of [url.replace("www.facebook.com","www.facebook.com.invalid"),url.replace("am_","ad_"),
+    url.replace("1214602187772102","2395645327876678"),url.replace("1717116366864383","99"),
+    url.replace("app.unda.pro","other.invalid"),url.replace("response_type=code","response_type=token"),
+    url+"&scope=ads_management",url+"&state=am_other",url+"#fragment"]){
+    await assert.rejects(managementLoginUrl(pilot,async()=>Response.json({url:invalid})))
+  }
+  await assert.rejects(managementLoginUrl(pilot,async()=>Response.json({url},{status:403})))
 })

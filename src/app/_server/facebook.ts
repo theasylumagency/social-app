@@ -5,6 +5,7 @@ import { metaPilots, metaOrigin, callbackPath } from "../../infrastructure/meta/
 import { ChannelStore } from "../../infrastructure/postgres/channel-store"
 import { channelFlow } from "../../infrastructure/web/channel-flow"
 import { AdAttempts } from "../../infrastructure/postgres/ad-attempts"
+import { isAdsCallback } from "../../infrastructure/meta/ad-config"
 import { adFlow, adReturn } from "../../infrastructure/web/ad-flow"
 import { facebookExclusions, memberPilot, instagramConfig, requestPilot, shareInstagram } from "../../infrastructure/meta/channel-config"
 import { FacebookStore } from "../../infrastructure/postgres/facebook-store"
@@ -27,7 +28,7 @@ export async function handleFacebook(request:Request,review:boolean){
     const pool=getDatabasePool()
     const url=new URL(request.url), q=url.searchParams
     const channels=url.pathname===callbackPath?q.get("state")?.startsWith("ig_"):q.get("panel")==="channels"
-    const ads=url.pathname===callbackPath?q.get("state")?.startsWith("ad_"):q.get("panel")==="ads"
+    const ads=url.pathname===callbackPath?isAdsCallback(q.get("state")??""):q.get("panel")==="ads"
     if(review&&(channels||ads||q.has("panel")||q.has("brand")))return betaResponse(null,404)
     let selected=primary
     let scope:FBScope
@@ -111,7 +112,7 @@ export async function handleFacebook(request:Request,review:boolean){
 }
 export async function facebookCallback(request:Request){
   const state=new URL(request.url).searchParams.get("state")??""
-  return handleFacebook(request,!/^(ig|ad)_/.test(state)&&fbReviewerCallback(request))
+  return handleFacebook(request,!state.startsWith("ig_")&&!isAdsCallback(state)&&fbReviewerCallback(request))
 }
 export async function clearFacebookReview(id:string){
   const pilot=metaPilots()[0]

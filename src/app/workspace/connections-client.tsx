@@ -8,7 +8,7 @@ import type { PageChoice } from "../../application/social-connections/connection
 import { connectionNotice } from "../../application/social-connections/connection-notice"
 import { Icon } from "./icons"
 
-import type {AdCheck,AdNotice} from "../../infrastructure/web/ad-view"
+import type {AdCheck,AdNotice,ManagementOutcome} from "../../infrastructure/web/ad-view"
 
 type Channel = ConnectionAccountView["channel"]
 const networkTitle = { facebook: "Facebook გვერდი", instagram: "Instagram ანგარიში", linkedin: "LinkedIn პროფილი ან გვერდი" }
@@ -18,6 +18,7 @@ type AdPanel={
   linked?:(AdSummary & {unlink:string;verifiedAt:string})|null
   choices?:(AdSummary & {proof:string})[]
   notice?:AdNotice|null
+  management?:{proof:string;outcome:ManagementOutcome|null}|null
 }
 type Props = {
   ads?:AdPanel|null
@@ -141,6 +142,39 @@ const adNotices={
   unavailable:"მოქმედება ვერ დავადასტურეთ. შეამოწმე კავშირის სტატუსი და სცადე ხელახლა."
 }
 
+const managementMessages:Record<ManagementOutcome,string>={
+  verified:"ამ ანგარიშზე რეკლამის მართვის უფლება დადასტურდა. UNDA-მ წვდომის გასაღები არ შეინახა. რეკლამა არ გაშვებულა და თანხა არ დახარჯულა.",
+  permission:"Meta-მ რეკლამის მართვის ნებართვა ვერ დაგვიდასტურა. გადაამოწმე, რა უფლებები მიანიჭე UNDA-ს.",
+  account:"არჩეული ანგარიშის სტატუსი ან მფლობელი ვერ დავადასტურეთ. გადაამოწმე სარეკლამო ანგარიში.",
+  task:"ამ ანგარიშზე რეკლამის შექმნის უფლება ვერ დავადასტურეთ. Meta-ში გადაამოწმე შენი უფლებები.",
+  inconclusive:"მართვის უფლების შემოწმება ვერ დასრულდა. სცადე მოგვიანებით.",
+  cancelled:"მართვის უფლების შემოწმება გაუქმდა. სარეკლამო ანგარიშის კავშირი შენარჩუნებულია."
+}
+
+function eligibleManagement(panel:AdPanel){
+  return panel.linked?.active&&panel.linked.unlink&&!panel.check&&panel.management?.outcome!=="account"&&
+    (!panel.notice||panel.notice==="saved"||panel.notice==="verified")&&panel.management?.proof
+    ?panel.management:null
+}
+
+// This separate opt-in must never turn a normal account recheck into a write-capable login.
+export async function managementLoginUrl(panel:AdPanel,fetchImpl:typeof fetch=fetch){
+  const management=eligibleManagement(panel)
+  if(!management||!panel.csrf||!/^\/api\/meta\/trial\?panel=ads&brand=[\w.%-]+$/.test(panel.href))throw Error()
+  const response=await fetchImpl(panel.href,{method:"POST",redirect:"error",cache:"no-store",
+    body:new URLSearchParams({action:"ads_management",csrf:panel.csrf,proof:management.proof}),
+    signal:AbortSignal.timeout(25000)})
+  if(!response.ok||response.redirected)throw Error()
+  const dest=new URL((await response.json()).url)
+  const q=dest.searchParams
+  if(dest.origin!=="https://www.facebook.com"||dest.username||dest.password||dest.hash||
+    !/^\/v[1-9]\d*\.0\/dialog\/oauth$/.test(dest.pathname)||q.size!==5||
+    q.get("client_id")!=="1717116366864383"||q.get("config_id")!=="1214602187772102"||
+    q.get("response_type")!=="code"||!/^am_[\w-]{40}$/.test(q.get("state")??"")||
+    q.get("redirect_uri")!=="https://app.unda.pro/api/meta/callback")throw Error()
+  return dest.href
+}
+
 function AdIdentity({item}:{item:AdSummary}){
   return <><strong><bdi>{item.name}</bdi> · …{item.last}</strong><p>{item.currency} · {item.timezone}</p></>
 }
@@ -157,12 +191,15 @@ function adCheckTime(value:string){
   return new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Tbilisi",dateStyle:"short",timeStyle:"short"}).format(new Date(value))
 }
 
-export function AdAccountCheck({panel,page,disabled,busy,start}:{panel:AdPanel;page:string;disabled:boolean;busy:boolean;start:()=>void}){
+export function AdAccountCheck({panel,page,disabled,busy,start,managementBusy=false,managementFailed=false}:{
+  panel:AdPanel;page:string;disabled:boolean;busy:boolean;start:(mode?:"management")=>void
+  managementBusy?:boolean;managementFailed?:boolean
+}){
   const {check:result,linked,choices,notice}=panel
   const dialog=useRef<HTMLDialogElement>(null)
   const saving=useRef(false)
   const [pending,setPending]=useState(false)
-  const locked=disabled||busy||pending
+  const locked=disabled||busy||pending||managementBusy
   useEffect(()=>{
     const resume=(event:PageTransitionEvent)=>{
       if(event.persisted){saving.current=false;setPending(false);dialog.current?.close()}
@@ -182,8 +219,10 @@ export function AdAccountCheck({panel,page,disabled,busy,start}:{panel:AdPanel;p
   </>
   const canChoose=!linked&&!notice&&result?.kind==="matched"&&!!choices?.some(c=>c.active&&c.proof)
   const feedback=notice?adNotices[notice]:null
-  const needsCheck=notice==="changed"||notice==="unavailable"||notice==="stale"||!!(result&&result.kind!=="matched")
+  const outcome=linked?.active&&!result&&!notice?panel.management?.outcome:null
+  const needsCheck=notice==="changed"||notice==="unavailable"||notice==="stale"||outcome==="account"||!!(result&&result.kind!=="matched")
   const showBilling=linked?.active&&!needsCheck&&!result
+  const management=eligibleManagement(panel)
   const emptyPortfolio=!linked&&!notice&&result?.kind==="portfolioEmpty"
   const firstVisit=!linked&&!notice&&!result
   const settings=<a href={panel.settings} target="_blank" rel="noopener noreferrer">სარეკლამო ანგარიშები Meta-ში ↗</a>
@@ -199,6 +238,10 @@ export function AdAccountCheck({panel,page,disabled,busy,start}:{panel:AdPanel;p
       <p className="social-kicker">ბოლო დადასტურება · <time dateTime={linked.verifiedAt}>{adCheckTime(linked.verifiedAt)}</time> (თბილისი)</p>
       {!linked.active&&notice!=="changed"&&<p role="status">ანგარიშის სტატუსი გადაამოწმე Meta-ში.</p>}
     </div>}
+    {management&&managementFailed?<p className="social-alert" role="alert">Meta-ს ავტორიზაცია ვერ გაიხსნა. განაახლე გვერდი და სცადე ხელახლა.</p>:
+      outcome&&!managementBusy&&<p role="status" className={outcome==="verified"||outcome==="cancelled"?undefined:"social-alert"}>
+        {managementMessages[outcome]}
+      </p>}
     {!linked&&result?.kind==="matched"&&<>
       <div role="status">
         {result.partial&&<p>პორტფელის სრული სია ვერ მივიღეთ. აქ ჩანს მხოლოდ ის ანგარიშები, რომელთა მფლობელიც დავადასტურეთ.</p>}
@@ -233,7 +276,7 @@ export function AdAccountCheck({panel,page,disabled,busy,start}:{panel:AdPanel;p
     <div className="social-actions">
       {emptyPortfolio&&<a className="social-primary" href={panel.settings} target="_blank" rel="noopener noreferrer">გახსენი ანგარიშები Meta-ში ↗</a>}
       {showBilling&&<a className="social-primary" href={panel.billing} target="_blank" rel="noopener noreferrer">გადახდის მეთოდი Meta-ში ↗</a>}
-      <button className={canChoose||showBilling||emptyPortfolio?"cab-tool":"social-primary"} type="button" onClick={start} disabled={locked} aria-busy={busy}>
+      <button className={canChoose||showBilling||emptyPortfolio?"cab-tool":"social-primary"} type="button" onClick={()=>start()} disabled={locked} aria-busy={busy}>
         {busy?"გადაგიყვანთ…":linked?"ანგარიშის გადამოწმება ↗":result?"ხელახლა შემოწმება ↗":"სარეკლამო ანგარიშების შემოწმება ↗"}
       </button>
       {!emptyPortfolio&&!showBilling&&(linked||(result&&result.kind!=="cancelled"))&&settings}
@@ -246,7 +289,16 @@ export function AdAccountCheck({panel,page,disabled,busy,start}:{panel:AdPanel;p
     {linked&&linked.unlink&&<>
       <details className="social-manage">
         <summary>სარეკლამო ანგარიშის მართვა</summary>
-        <p>ეს კავშირი UNDA-ს რეკლამის გაშვების ან თანხის ხარჯვის უფლებას არ აძლევს.</p>
+        {management?<div className="ad-guide">
+          <p id="ads-management-scope">Meta-ში აირჩიე მხოლოდ „<bdi>{linked.name}</bdi>“ · …{linked.last}. თუ მხოლოდ ამ ანგარიშს ვერ ირჩევ, გააუქმე ავტორიზაცია.</p>
+          <p id="ads-management-effect">Meta-ს ბიზნესინტეგრაციის 60-დღიანი გასაღები რეკლამის შექმნისა და შეცვლის უფლებას იძლევა. ამ შემოწმებისას UNDA გასაღებს არ შეინახავს, რეკლამას არ გაუშვებს და თანხას არ დახარჯავს.</p>
+          <p id="ads-management-revoke">UNDA-ში ანგარიშის გათიშვა Meta-ში მინიჭებულ ნებართვებს არ აუქმებს.</p>
+          <button className="cab-tool" type="button" disabled={locked} aria-busy={managementBusy}
+            aria-describedby="ads-management-scope ads-management-effect ads-management-revoke"
+            onClick={()=>start("management")}>
+            {managementBusy?"გადაგიყვანთ…":"მართვის უფლების შემოწმება ↗"}
+          </button>
+        </div>:<p>ანგარიშის დაკავშირება თავისთავად UNDA-ს რეკლამის გაშვების ან თანხის ხარჯვის უფლებას არ აძლევს.</p>}
         <div className="social-settings social-actions">
           {showBilling&&settings}
           <button className="social-danger" type="button" disabled={locked}
@@ -254,7 +306,7 @@ export function AdAccountCheck({panel,page,disabled,busy,start}:{panel:AdPanel;p
       </details>
       <dialog ref={dialog} className="social-dialog" aria-labelledby="ads-unlink-title" aria-describedby="ads-unlink-copy">
         <h3 id="ads-unlink-title">გავთიშოთ „<bdi>{linked.name}</bdi>“ · …{linked.last}?</h3>
-        <p id="ads-unlink-copy">UNDA მხოლოდ ამ ბრენდის სარეკლამო ანგარიშს გათიშავს. Facebook-ის გვერდი დაკავშირებული დარჩება. Meta-ში ანგარიში და რეკლამები უცვლელი დარჩება.</p>
+        <p id="ads-unlink-copy">UNDA მხოლოდ ამ ბრენდის სარეკლამო ანგარიშს გათიშავს. Facebook-ის გვერდი დაკავშირებული დარჩება. Meta-ში ანგარიში, რეკლამები და მინიჭებული ნებართვები უცვლელი დარჩება.</p>
         <form className="social-actions" method="post" action={panel.href} onSubmit={submit}>
           {fields("ads_unlink",linked.unlink)}
           <button type="button" className="social-primary" onClick={()=>dialog.current?.close()}>კავშირის დატოვება</button>
@@ -267,7 +319,8 @@ export function AdAccountCheck({panel,page,disabled,busy,start}:{panel:AdPanel;p
 
 export function ConnectionsClient({ ads, directFacebook, directInstagram, brandId, brandName, accounts, available, canStart=true, intentId, outcome, home="/workspace/connections" }: Props) {
   const router = useRouter()
-  const [starting, setStarting] = useState<Channel|"ads"|null>(null)
+  const [starting, setStarting] = useState<Channel|"ads"|"management"|null>(null)
+  const [managementFailed,setManagementFailed]=useState(false)
   const [disconnecting, setDisconnecting] = useState<string|null>(null)
   const [message, setMessage] = useState(connectionNotice(outcome) ?? (outcome==="failed"?"კავშირი ვერ დადასტურდა. სცადე თავიდან და გადაამოწმე, რომელ ანგარიშს აძლევ წვდომას.":""))
   const active = accounts.filter(a=>a.connected)
@@ -281,6 +334,21 @@ export function ConnectionsClient({ ads, directFacebook, directInstagram, brandI
     window.addEventListener("pageshow",resume)
     return ()=>window.removeEventListener("pageshow",resume)
   },[router])
+
+  async function startManagement(){
+    if(locked||openingFacebook.current||!canStart||!directFacebook?.name||!ads||!eligibleManagement(ads))return
+    openingFacebook.current=true
+    setStarting("management")
+    setManagementFailed(false)
+    setMessage("")
+    try{
+      window.location.assign(await managementLoginUrl(ads))
+    }catch{
+      openingFacebook.current=false
+      setStarting(null)
+      setManagementFailed(true)
+    }
+  }
 
   async function startFacebook(checkAds=false) {
     if(locked||openingFacebook.current||!canStart||!directFacebook||checkAds!==!!directFacebook.name)return
@@ -355,7 +423,8 @@ export function ConnectionsClient({ ads, directFacebook, directInstagram, brandI
       accounts={accounts} available={available} disabled={locked} busy={starting==="linkedin"} onLinkedIn={()=>void startLinkedIn()}
       facebookBusy={starting==="facebook"} onFacebook={()=>void startFacebook()}/>}
     {canStart&&ads&&directFacebook?.name&&<AdAccountCheck panel={ads} page={directFacebook.name}
-      busy={starting==="ads"} disabled={locked} start={()=>void startFacebook(true)}/>}
+      busy={starting==="ads"} disabled={locked} managementBusy={starting==="management"} managementFailed={managementFailed}
+      start={mode=>mode==="management"?void startManagement():void startFacebook(true)}/>}
     <div className="social-foot"><Icon name="info"/><div>
       <p>დაკავშირებისას არაფერი გამოქვეყნდება. <Link href="/privacy">როგორ ვიყენებთ მონაცემებს</Link></p>
       {offerLinkedIn&&available&&<details className="social-provider">

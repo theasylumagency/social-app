@@ -16,6 +16,7 @@ const adSession = (sessionId:string) => digest("ads_read:" + sessionId)
 const validId = (id:string) => typeof id === "string" && id.length > 0 && id.length <= 256 && !id.includes("\0")
 const numeric = (id:string) => typeof id === "string" && /^[1-9]\d{0,31}$/.test(id)
 const validState = (state:string) => typeof state === "string" && /^ad_[\w-]{40}$/.test(state)
+const validManagementState = (state:string) => typeof state === "string" && /^am_[\w-]{40}$/.test(state)
 const validNonce = (value:string) => typeof value === "string" && /^[\w-]{43}$/.test(value)
 const validRevision = (value:string) => typeof value === "string" &&
   /^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/.test(value)
@@ -40,8 +41,13 @@ const member = `FROM facebook_spaces f
     AND sha256(convert_to('ads_read:'||s.id,'UTF8'))=$2
     AND NOT EXISTS (SELECT 1 FROM brand_profiles p WHERE p.brand_id=b.id AND p.archived)`
 
-const pending = `a.ad_attempt AND a.state_hash=$3 AND a.session_hash=$2 AND a.phase='pending'
+const pending = `a.ad_attempt AND a.session_hash=$2 AND a.phase='pending'
   AND a.expires_at>clock_timestamp() AND a.created_at>clock_timestamp()-interval '10 minutes'`
+
+// The callback carries only random bytes. A management probe is tied to the
+// exact link, even when the same account is later selected again. The server
+// supplies a digest of the state, never the original state or a Meta token.
+const managementHash = `sha256($3::bytea || convert_to(':' || c.account_id || ':' || c.revision::text,'UTF8'))`
 
 const pageFilter = `AND f.brand_id=$3 AND f.page->>'id'=$4 AND f.page->>'businessId'=$5`
 const invalidate = `UPDATE facebook_authorizations SET phase='done'
@@ -68,19 +74,21 @@ export class AdAttempts {
     } finally { db.release() }
   }
 
+  private async begin(db:PoolClient,space:Buffer,session:Buffer,hash:Buffer):Promise<boolean> {
+    // Only supersede this login's ads attempts. Keep the existing per-space
+    // OAuth rate limit and roll back the supersession if the insert fails.
+    await db.query(`DELETE FROM facebook_authorizations WHERE space=$1 AND session_hash=$2
+      AND expires_at<=clock_timestamp() AND created_at<=clock_timestamp()-interval '10 minutes'`,[space,session])
+    await db.query(`${invalidate} AND session_hash=$2`,[space,session])
+    const created = await db.query(`INSERT INTO facebook_authorizations(space,session_hash,state_hash,phase,ad_attempt)
+      SELECT $1,$2,$3,'pending',true WHERE (SELECT count(*) FROM facebook_authorizations
+      WHERE space=$1 AND created_at>clock_timestamp()-interval '10 minutes')<10`,[space,session,hash])
+    return created.rowCount===1
+  }
+
   async start(scope:FBScope,pageId:string,businessId:string):Promise<string> {
     const state = "ad_" + randomBytes(30).toString("base64url")
-    const ok = await this.locked(scope,pageId,businessId,async(db,space,session)=>{
-      // Only supersede this login's ads attempts. Keep the existing per-space
-      // OAuth rate limit and roll back the supersession if the insert fails.
-      await db.query(`DELETE FROM facebook_authorizations WHERE space=$1 AND session_hash=$2
-        AND expires_at<=clock_timestamp() AND created_at<=clock_timestamp()-interval '10 minutes'`,[space,session])
-      await db.query(`${invalidate} AND session_hash=$2`,[space,session])
-      const created = await db.query(`INSERT INTO facebook_authorizations(space,session_hash,state_hash,phase,ad_attempt)
-        SELECT $1,$2,$3,'pending',true WHERE (SELECT count(*) FROM facebook_authorizations
-        WHERE space=$1 AND created_at>clock_timestamp()-interval '10 minutes')<10`,[space,session,digest(state)])
-      return created.rowCount===1
-    })
+    const ok = await this.locked(scope,pageId,businessId,(db,space,session)=>this.begin(db,space,session,digest(state)))
     if (!ok) throw new Error("Ad account authorization unavailable")
     return state
   }
@@ -88,21 +96,58 @@ export class AdAttempts {
   // Resolve identifies the callback destination only. No code exchange is
   // permitted until consume wins the single-use transition for that Page.
   async resolve(state:string,sessionId:string,ownerId:string):Promise<string|null> {
-    if (!validState(state) || !validId(sessionId) || !validId(ownerId)) return null
+    const management=validManagementState(state)
+    if ((!management && !validState(state)) || !validId(sessionId) || !validId(ownerId)) return null
+    const match=management?`a.state_hash=(SELECT ${managementHash} FROM ad_connections c
+      WHERE c.space=f.space AND c.page_id=f.page->>'id' AND c.business_id=f.page->>'businessId' AND c.status=1)`:"a.state_hash=$3"
     const result = await this.pool.query<{brand_id:string}>(`SELECT f.brand_id ${member}
-      AND EXISTS (SELECT 1 FROM facebook_authorizations a WHERE a.space=f.space AND ${pending})`,
+      AND EXISTS (SELECT 1 FROM facebook_authorizations a WHERE a.space=f.space AND ${pending} AND ${match})`,
       [ownerId,adSession(sessionId),digest(state)])
     return result.rows[0]?.brand_id ?? null
   }
 
+  private async exchange(db:PoolClient,space:Buffer,session:Buffer,hash:Buffer):Promise<boolean> {
+    const consumed = await db.query(`UPDATE facebook_authorizations a
+      SET phase='exchanging',expires_at=clock_timestamp()+interval '1 minute'
+      WHERE a.space=$1 AND a.state_hash=$3 AND ${pending}`,[space,session,hash])
+    return consumed.rowCount===1
+  }
+
   async consume(scope:FBScope,state:string,pageId:string,businessId:string):Promise<boolean> {
     if (!validState(state)) return false
+    return this.locked(scope,pageId,businessId,(db,space,session)=>this.exchange(db,space,session,digest(state)))
+  }
+
+  private async managementStep(scope:FBScope,state:string,pageId:string,businessId:string,
+    accountId:string,revision:string,step:"begin"|"exchange"|"finish"):Promise<boolean> {
+    if (!validManagementState(state) || !numeric(accountId) || !validRevision(revision)) return false
     return this.locked(scope,pageId,businessId,async(db,space,session)=>{
-      const consumed = await db.query(`UPDATE facebook_authorizations a
-        SET phase='exchanging',expires_at=clock_timestamp()+interval '1 minute'
-        WHERE a.space=$1 AND ${pending}`,[space,session,digest(state)])
-      return consumed.rowCount===1
+      const result = await db.query<{hash:Buffer}>(`SELECT ${managementHash} AS hash FROM ad_connections c
+        WHERE c.space=$1 AND c.account_id=$2 AND c.revision=$4 AND c.page_id=$5 AND c.business_id=$6 AND c.status=1
+        FOR SHARE OF c`,[space,accountId,digest(state),revision,pageId,businessId])
+      const hash=result.rows[0]?.hash
+      if (!hash) return false
+      if (step==="begin") return this.begin(db,space,session,hash)
+      if (step==="exchange") return this.exchange(db,space,session,hash)
+      // This path can only finish. It cannot issue a choice or update the link.
+      const finished = await db.query(`UPDATE facebook_authorizations SET phase='done'
+        WHERE space=$1 AND session_hash=$2 AND state_hash=$3 AND ad_attempt AND phase='exchanging'
+          AND expires_at>clock_timestamp()`,[space,session,hash])
+      return finished.rowCount===1
     })
+  }
+
+  async startManagement(scope:FBScope,pageId:string,businessId:string,accountId:string,revision:string):Promise<string|null> {
+    const state="am_"+randomBytes(30).toString("base64url")
+    return await this.managementStep(scope,state,pageId,businessId,accountId,revision,"begin")?state:null
+  }
+
+  consumeManagement(scope:FBScope,state:string,pageId:string,businessId:string,accountId:string,revision:string):Promise<boolean> {
+    return this.managementStep(scope,state,pageId,businessId,accountId,revision,"exchange")
+  }
+
+  finishManagement(scope:FBScope,state:string,pageId:string,businessId:string,accountId:string,revision:string):Promise<boolean> {
+    return this.managementStep(scope,state,pageId,businessId,accountId,revision,"finish")
   }
 
   // Rotate the consumed callback to an independent selection nonce. The web

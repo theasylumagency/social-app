@@ -15,6 +15,7 @@ const fields = "id,name,currency,timezone_name,account_status"
 const pageSize = 100
 const maxBytes = 256 * 1024
 const opaque = (s: unknown): s is string => typeof s === "string" && /^[!-~]{1,8192}$/.test(s)
+const numericId = (value: unknown): value is string => typeof value === "string" && /^[1-9]\d{0,31}$/.test(value)
 
 function record(value: unknown) {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new MetaGraphError("response")
@@ -36,8 +37,7 @@ function account(value: unknown): AdAccount {
     throw new MetaGraphError("response")
   const owner = row.business == null ? null : record(row.business)
   const businessId = owner ? owner.id : null
-  if (owner && (typeof businessId !== "string" || !/^[1-9]\d{0,31}$/.test(businessId)))
-    throw new MetaGraphError("response")
+  if (owner && !numericId(businessId)) throw new MetaGraphError("response")
   return { id: digits, name: label(row.name), currency, timezone, status,
     businessId: typeof businessId === "string" ? businessId : null,
     businessName: owner?.name == null ? null : label(owner.name) }
@@ -79,8 +79,7 @@ export async function listAdAccounts(config: Pick<MetaConfig, "appSecret" | "ver
  * Ownership on this edge is implicit. An explicit contradiction invalidates the list. */
 export function listOwnedAdAccounts(config: Pick<MetaConfig, "appSecret" | "version">, token: string,
   businessId: string, signal: AbortSignal, fetchImpl: typeof fetch = fetch): Promise<AdAccount[]> {
-  if (typeof businessId !== "string" || !/^[1-9]\d{0,31}$/.test(businessId))
-    return Promise.reject(new MetaGraphError("input"))
+  if (!numericId(businessId)) return Promise.reject(new MetaGraphError("input"))
   return inventory(config, token, signal, fetchImpl, businessId)
 }
 
@@ -94,7 +93,13 @@ export class PortfolioLookupUnavailable extends MetaGraphError {
  * infer it from a previous Page or Instagram authorization. */
 export async function verifyAdsRead(config: Pick<MetaConfig, "appSecret" | "version">,
   token: string, signal: AbortSignal, fetchImpl: typeof fetch = fetch): Promise<void> {
-  if (!opaque(config.appSecret) || !/^v[1-9]\d\.0$/.test(config.version)) throw new MetaGraphError("configuration")
+  return verifyAdPermission(config, token, "ads_read", signal, fetchImpl)
+}
+
+async function verifyAdPermission(config: Pick<MetaConfig, "appSecret" | "version">, token: string,
+  permission: "ads_read" | "ads_management", signal: AbortSignal, fetchImpl: typeof fetch): Promise<void> {
+  if (!opaque(config.appSecret) || typeof config.version !== "string" || !/^v[1-9]\d\.0$/.test(config.version))
+    throw new MetaGraphError("configuration")
   if (!opaque(token)) throw new MetaGraphError("input")
   const url = new URL("https://graph.facebook.com/" + config.version + "/me/permissions")
   url.searchParams.set("fields", "permission,status")
@@ -105,14 +110,59 @@ export async function verifyAdsRead(config: Pick<MetaConfig, "appSecret" | "vers
     const response = await fetchImpl(url, { method: "GET", cache: "no-store", redirect: "manual", credentials: "omit",
       headers: { Accept: "application/json", Authorization: "Bearer " + token }, signal })
     const body = await payload(response)
+    signal.throwIfAborted()
     if (response.status === 401 || response.status === 403) throw new MetaGraphError("permissions")
+    if (body.error != null) {
+      const code = record(body.error).code
+      if (code === 190 || code === 102 || code === 10 || code === 200) throw new MetaGraphError("permissions")
+    }
     if (response.status !== 200 || "error" in body || !Array.isArray(body.data) || body.data.length > 100 ||
         (body.paging != null && record(body.paging).next != null)) throw new MetaGraphError("response")
-    const grants = body.data.map(record).filter(row => row.permission === "ads_read")
+    const grants = body.data.map(record).filter(row => row.permission === permission)
     if (grants.length !== 1 || grants[0]?.status !== "granted") throw new MetaGraphError("permissions")
   } catch (error) {
     if (error instanceof MetaGraphError) throw error
     throw new MetaGraphError("unavailable")
+  }
+}
+
+export type AdManagementCheck = "verified" | "permission" | "account" | "task" | "inconclusive"
+
+/** Probe the current grant and the one saved account. Missing evidence never
+ * triggers discovery, fallback to a weaker field list, or an advertising write. */
+export async function verifyAdManagement(config: Pick<MetaConfig, "appSecret" | "version">, token: string,
+  businessId: string, accountId: string, signal: AbortSignal, fetchImpl: typeof fetch = fetch): Promise<AdManagementCheck> {
+  if (!numericId(businessId) || !numericId(accountId)) return "inconclusive"
+  try {
+    await verifyAdPermission(config, token, "ads_management", signal, fetchImpl)
+  } catch (error) {
+    return error instanceof MetaGraphError && (error.code === "permissions" || error.code === "denied")
+      ? "permission" : "inconclusive"
+  }
+  try {
+    signal.throwIfAborted()
+    const target = "act_" + accountId
+    const url = new URL("https://graph.facebook.com/" + config.version + "/" + target)
+    url.searchParams.set("fields", "id,account_status,business{id},user_tasks")
+    url.searchParams.set("appsecret_proof", createHmac("sha256", config.appSecret).update(token).digest("hex"))
+    const response = await fetchImpl(url, { method: "GET", cache: "no-store", redirect: "manual", credentials: "omit",
+      headers: { Accept: "application/json", Authorization: "Bearer " + token }, signal })
+    const row = await payload(response)
+    signal.throwIfAborted()
+    const code = row.error == null ? undefined : record(row.error).code
+    if (response.status === 401 || code === 190 || code === 102) return "permission"
+    if (response.status !== 200 || "error" in row || "paging" in row) return "inconclusive"
+    const owner = record(row.business).id
+    const { id, account_status: status, user_tasks: tasks } = row
+    if (typeof id !== "string" || !/^act_[1-9]\d{0,31}$/.test(id) || !numericId(owner) ||
+        typeof status !== "number" || !Number.isSafeInteger(status) || status < 0) return "inconclusive"
+    if (id !== target || (row.account_id !== undefined && row.account_id !== accountId) ||
+        owner !== businessId || status !== 1) return "account"
+    if (!Array.isArray(tasks) || tasks.length > 64 ||
+        !tasks.every(task => typeof task === "string" && /^[A-Z0-9_]{1,80}$/.test(task))) return "inconclusive"
+    return tasks.includes("ADVERTISE") || tasks.includes("MANAGE") ? "verified" : "task"
+  } catch {
+    return "inconclusive"
   }
 }
 
