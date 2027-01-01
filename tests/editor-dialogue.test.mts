@@ -106,6 +106,63 @@ test("one author, one proposed caption, independent readback, other placements a
   assert.equal(result.permanent,false)
 })
 
+async function goalOnlyWeek(){
+  const {run,batch}=await example()
+  const plan=run.payload.plan!
+  run.payload.plan={...plan,contentDirections:[{...plan.contentDirections[0]!,direction:plan.objective.objective}]}
+  const post={...batch.payload.outline!.posts[1]!,directionKey:"d1"}
+  batch.payload.outline!.posts=(["facebook","instagram"] as const).map(channel=>({
+    ...structuredClone(post),channels:[{channel,reason:"ერთი ჩანაფიქრის არხზე მორგება"}],
+  }))
+  batch.payload.editorial!.selections!.c2!.directionKey="d1"
+  batch.payload.editorial!.active=["facebook","instagram"]
+  batch.payload.copies={
+    p1:{variants:[{...copyFixture().variants[0]!,caption:"რა ჩანს პირველ ფოტოზე?"}]},
+    p2:{variants:[{...copyFixture().variants[1]!,caption:"ორი ხედიდან რომელი გვიჩვენებს დაზიანებას?"}]},
+  }
+  batch.payload.review!.issues=[]
+  return {run,batch}
+}
+
+test("a goal-only week keeps its dated Facebook and Instagram placements editable without offering d1 as a direction",async()=>{
+  for(const key of ["p1","p2"]){
+    const {run,batch}=await goalOnlyWeek()
+    const before=structuredClone({run,batch})
+    const calls:BrandModelCall[]=[]
+    const patch={caption:"რომელ კუთხეს აირჩევდი გადასაღებად?"}
+    const change={...edit,assignments:[{...target,postKey:key}]}
+    const result=await consultWeeklyEditor(run,batch,{...request,postKey:key},model([change,patch,pass],calls))
+    const input=calls[0]!.input as {directions:unknown[];placements:{date:string}[]}
+    assert.deepEqual(input.directions,[])
+    assert.doesNotMatch(JSON.stringify(input),/"d1"/)
+    assert.deepEqual(input.placements.map(p=>p.date),["2026-09-09"])
+    assert.deepEqual(calls.map(c=>c.step),["weekly_editor_dialogue","post_writer_"+key,"weekly_editor_check"])
+    assert.deepEqual((calls[2]!.input as {directions:unknown[]}).directions,[])
+    assert.equal(result.decision,"change")
+    assert.deepEqual({run,batch},before)
+    before.batch.payload.copies[key]!.variants[0]!.caption=patch.caption
+    assert.deepEqual(result.payload,before.batch.payload)
+  }
+})
+
+test("a goal-only week still rejects an unknown direction or invalid schedule and protects the objective",async()=>{
+  const {run,batch}=await goalOnlyWeek()
+  const changed={directionKey:"d1",direction:"ახალი თემა",purpose:"ახალი მიზანი",rationale:"სხვა მიზეზი"}
+  await assert.rejects(consultWeeklyEditor(run,null,{history:[],question:request.question},
+    model([{...edit,assignments:[],directions:[changed]}])),/INVALID_EDITOR_REPLY/)
+  for(const invalid of [{directionKey:"d2"},{dayOffset:3}]){
+    const broken=structuredClone(batch)
+    Object.assign(broken.payload.outline!.posts[0]!,invalid)
+    const before=structuredClone(broken)
+    const calls:BrandModelCall[]=[]
+    const result=await consultWeeklyEditor(run,broken,request,model([edit,{caption:"რომელ კუთხეს აირჩევდი გადასაღებად?"}],calls))
+    assert.equal(result.decision,"clarify")
+    assert.equal(result.payload,undefined)
+    assert.ok(!calls.some(c=>c.step==="weekly_editor_check"))
+    assert.deepEqual(broken,before)
+  }
+})
+
 test("editor blocks cross-post edits, role escalation, leaked notes, and invalid input without changing a draft",async()=>{
   const {run,batch}=await example()
   const before=structuredClone(batch)

@@ -236,7 +236,10 @@ export async function consultWeeklyEditor(run:PlanningRun,batch:PostsBatch|null,
   if(postKey!==undefined && scope.length!==1) throw Error("EDITOR_UNKNOWN_POST")
   const allowed=scope.filter(p=>p.allowed.length)
   const onlyGoal=plan.contentDirections.length===1 && plan.contentDirections[0]?.direction===plan.objective.objective
-  const directions=onlyGoal?[]:plan.contentDirections.map(({direction,purpose,rationale},i)=>({directionKey:"d"+(i+1),direction,purpose,rationale}))
+  // A goal-only plan still schedules its posts under d1. Hide that duplicate
+  // goal from editorial choices, but keep its key for schedule validation.
+  const scheduleDirections=plan.contentDirections.map(({direction,purpose,rationale},i)=>({directionKey:"d"+(i+1),direction,purpose,rationale}))
+  const directions=onlyGoal?[]:scheduleDirections
   const ownerContext=history.filter(t=>!(answerTo&&!postKey) && !t.team && t.postKey===postKey && t.status==="done" && t.reply &&
     (material ? t.material?.postKeys.length===scope.length && scope.every(p=>t.material?.postKeys.includes(p.postKey)) : !t.material)).slice(-10)
     .map(({stage,title,question,reply,applied,restored,dismissed})=>({stage,title,question,reply,applied,restored,dismissed}))
@@ -436,7 +439,7 @@ export async function consultWeeklyEditor(run:PlanningRun,batch:PostsBatch|null,
   // revision must pass fresh review before even being offered. Evidence receipts
   // are separately content-bound by preparationView at approval and dispatch.
   if(revisions.length) {
-    if(validatePostSchedule(outline,directions.map(d=>d.directionKey)).length)
+    if(validatePostSchedule(outline,scheduleDirections.map(d=>d.directionKey)).length)
       return emptyDecision("გეგმაში მსგავსი პოსტი უკვე გვაქვს ან ეს ფორმატი არ ერგება განრიგს. როგორ გამოვარჩიოთ ეს პოსტი?")
     const copies=Object.fromEntries(Object.entries(payload.copies).sort(([a],[b])=>Number(keys.has(a))-Number(keys.has(b))))
     const blocker=[...duplicateCopyIssues({...payload,copies},run.payload.priorCopy),...calendarIssues(run.week,payload)]
