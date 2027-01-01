@@ -1,3 +1,4 @@
+import https from "node:https"
 import { createHmac } from "node:crypto"
 import { MetaGraphError, type MetaConfig } from "./graph"
 
@@ -93,11 +94,7 @@ export class PortfolioLookupUnavailable extends MetaGraphError {
  * infer it from a previous Page or Instagram authorization. */
 export async function verifyAdsRead(config: Pick<MetaConfig, "appSecret" | "version">,
   token: string, signal: AbortSignal, fetchImpl: typeof fetch = fetch): Promise<void> {
-  return verifyAdPermission(config, token, "ads_read", signal, fetchImpl)
-}
-
-async function verifyAdPermission(config: Pick<MetaConfig, "appSecret" | "version">, token: string,
-  permission: "ads_read" | "ads_management", signal: AbortSignal, fetchImpl: typeof fetch): Promise<void> {
+  const permission = "ads_read"
   if (!opaque(config.appSecret) || typeof config.version !== "string" || !/^v[1-9]\d\.0$/.test(config.version))
     throw new MetaGraphError("configuration")
   if (!opaque(token)) throw new MetaGraphError("input")
@@ -126,21 +123,97 @@ async function verifyAdPermission(config: Pick<MetaConfig, "appSecret" | "versio
   }
 }
 
-export type AdManagementCheck = "verified" | "permission" | "account" | "task" | "inconclusive"
+export type AdManagementCheck = "verified" | "permission" | "account" | "task" | "inconclusive" |
+  "inspection" | "invalid" | "scope" | "asset" | "accountAccess" | "owner" | "tasks"
 
-/** Probe the current grant and the one saved account. Missing evidence never
- * triggers discovery, fallback to a weaker field list, or an advertising write. */
-export async function verifyAdManagement(config: Pick<MetaConfig, "appSecret" | "version">, token: string,
-  businessId: string, accountId: string, signal: AbortSignal, fetchImpl: typeof fetch = fetch): Promise<AdManagementCheck> {
-  if (!numericId(businessId) || !numericId(accountId)) return "inconclusive"
+type BusinessConfig = Pick<MetaConfig, "appId" | "appSecret" | "version">
+export type InspectionTransport = (url: URL, options: {
+  method: "GET"; signal: AbortSignal; headers: Record<string, string>
+}) => Promise<Response>
+
+// Graph's debug_token endpoint requires input_token in the request target.
+// Keep it out of Next fetch tracing, request caches and error messages.
+// Only the fixed Graph host is called. No redirects, retries or body logging.
+const inspectDirect: InspectionTransport = (url, { signal, headers }) => new Promise((resolve, reject) => {
+  const fail = () => reject(new MetaGraphError("unavailable"))
+  const request = https.get({
+    hostname: "graph.facebook.com", port: 443, path: url.pathname + url.search,
+    agent: false, signal, headers, timeout: 8000
+  }, response => {
+    const chunks: Buffer[] = []
+    let size = 0
+    response.on("error", fail)
+    response.on("aborted", fail)
+    if (response.statusCode !== 200 || Number(response.headers["content-length"]) > maxBytes) {
+      response.destroy()
+      return fail()
+    }
+    response.on("data", (chunk: Buffer) => {
+      size += chunk.length
+      if (size > maxBytes) {
+        response.destroy()
+        return fail()
+      }
+      chunks.push(chunk)
+    })
+    response.on("end", () => {
+      if (!response.complete || signal.aborted || size > maxBytes) return fail()
+      resolve(new Response(Buffer.concat(chunks)))
+    })
+  })
+  request.on("error", fail)
+  request.on("timeout", () => { request.destroy(); fail() })
+})
+
+async function inspectGrant(config: BusinessConfig, token: string, accountId: string, signal: AbortSignal,
+  inspect: InspectionTransport): Promise<"granted" | "scope" | "inspection" | "invalid" | "asset"> {
+  const url = new URL("https://graph.facebook.com/" + config.version + "/debug_token")
+  url.searchParams.set("input_token", token)
+  const appToken = config.appId + "|" + config.appSecret
+  const response = await inspect(url, { method: "GET", signal,
+    headers: { Accept: "application/json", Authorization: "Bearer " + appToken, "Cache-Control": "no-store" } })
+  const body = await payload(response)
+  if (response.status !== 200 || "error" in body || "paging" in body) return "inspection"
+  const data = record(body.data)
+  if (data.is_valid === false || data.app_id !== config.appId || data.error != null) return "invalid"
+  if (data.is_valid !== true || !Number.isSafeInteger(data.expires_at)) return "inspection"
+  const now = Math.floor(Date.now() / 1000)
+  if (Number(data.expires_at) <= now || (data.data_access_expires_at != null && data.data_access_expires_at !== 0 &&
+      (!Number.isSafeInteger(data.data_access_expires_at) || Number(data.data_access_expires_at) <= now))) return "invalid"
+  if (!Array.isArray(data.scopes) || data.scopes.length > 100 ||
+      !data.scopes.every(scope => typeof scope === "string")) return "inspection"
+  if (data.scopes.filter(scope => scope === "ads_management").length !== 1) return "scope"
+  // The Business Login asset picker and account check also apply when Graph
+  // omits granular targets. Never round a numeric identifier.
+  if (data.granular_scopes != null) {
+    if (!Array.isArray(data.granular_scopes) || data.granular_scopes.length > 100) return "inspection"
+    const grants = data.granular_scopes.map(record).filter(entry => entry.scope === "ads_management")
+    if (grants.length > 1) return "asset"
+    const ids = grants[0]?.target_ids
+    if (ids != null) {
+      if (!Array.isArray(ids) || ids.length !== 1) return "asset"
+      const id = Number.isSafeInteger(ids[0]) ? String(ids[0]) : ids[0]
+      if (id !== accountId && id !== "act_" + accountId) return "asset"
+    }
+  }
+  return "granted"
+}
+
+/** The business integration is not a personal login. Inspect the issued grant
+ * with the issuing app, then read exactly the pinned ad account with that grant.
+ * Only finite outcomes may cross the callback boundary. */
+export async function verifyAdManagement(config: BusinessConfig, token: string, businessId: string, accountId: string,
+  signal: AbortSignal, fetchImpl: typeof fetch = fetch, inspect: InspectionTransport = inspectDirect): Promise<AdManagementCheck> {
+  if (!numericId(businessId) || !numericId(accountId) || !numericId(config.appId) || !opaque(config.appSecret) ||
+      !opaque(token) || !/^v[1-9]\d\.0$/.test(config.version) || signal.aborted) return "inconclusive"
   try {
-    await verifyAdPermission(config, token, "ads_management", signal, fetchImpl)
-  } catch (error) {
-    return error instanceof MetaGraphError && (error.code === "permissions" || error.code === "denied")
-      ? "permission" : "inconclusive"
+    const result = await inspectGrant(config, token, accountId, signal, inspect)
+    if (signal.aborted) return "inconclusive"
+    if (result !== "granted") return result
+  } catch {
+    return signal.aborted ? "inconclusive" : "inspection"
   }
   try {
-    signal.throwIfAborted()
     const target = "act_" + accountId
     const url = new URL("https://graph.facebook.com/" + config.version + "/" + target)
     url.searchParams.set("fields", "id,account_status,business{id},user_tasks")
@@ -150,16 +223,18 @@ export async function verifyAdManagement(config: Pick<MetaConfig, "appSecret" | 
     const row = await payload(response)
     signal.throwIfAborted()
     const code = row.error == null ? undefined : record(row.error).code
-    if (response.status === 401 || code === 190 || code === 102) return "permission"
+    if (response.status === 401 || code === 190 || code === 102) return "invalid"
+    if (response.status === 403 || code === 10 || code === 100 || code === 200) return "accountAccess"
     if (response.status !== 200 || "error" in row || "paging" in row) return "inconclusive"
-    const owner = record(row.business).id
     const { id, account_status: status, user_tasks: tasks } = row
-    if (typeof id !== "string" || !/^act_[1-9]\d{0,31}$/.test(id) || !numericId(owner) ||
+    if (typeof id !== "string" || !/^act_[1-9]\d{0,31}$/.test(id) ||
         typeof status !== "number" || !Number.isSafeInteger(status) || status < 0) return "inconclusive"
-    if (id !== target || (row.account_id !== undefined && row.account_id !== accountId) ||
-        owner !== businessId || status !== 1) return "account"
+    if (id !== target || (row.account_id !== undefined && row.account_id !== accountId) || status !== 1) return "account"
+    const owner = row.business == null ? null : record(row.business).id
+    if (!numericId(owner)) return "owner"
+    if (owner !== businessId) return "account"
     if (!Array.isArray(tasks) || tasks.length > 64 ||
-        !tasks.every(task => typeof task === "string" && /^[A-Z0-9_]{1,80}$/.test(task))) return "inconclusive"
+        !tasks.every(task => typeof task === "string" && /^[A-Z0-9_]{1,80}$/.test(task))) return "tasks"
     return tasks.includes("ADVERTISE") || tasks.includes("MANAGE") ? "verified" : "task"
   } catch {
     return "inconclusive"

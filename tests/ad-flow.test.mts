@@ -403,7 +403,7 @@ const ownPage = "1549294398259662"
 const unda: Pilot = {...pilot,pageId:ownPage,connectedPage:{id:ownPage,name:"UNDA"}}
 const activeAd: AdConnection = {id:"9007199254740993",name:"Example",currency:"USD",timezone:"Asia/Tbilisi",
   status:1,businessId:business,revision:"a4766527-1056-492c-a977-000000000001",connectedAt:"2027-01-01T15:00:00Z"}
-const allowed = {data:[{permission:"ads_management",status:"granted"}]}
+const allowed = {data:{is_valid:true,app_id:unda.graph.appId,expires_at:Math.floor(Date.now()/1000)+600,scopes:["ads_management"]}}
 const ownTasks = {id:"act_"+activeAd.id,account_status:1,business:{id:business},user_tasks:["ADVERTISE","DRAFT","ANALYZE"]}
 
 function manageFlow(...results:unknown[]){
@@ -442,7 +442,7 @@ function manageFlow(...results:unknown[]){
     if(response instanceof Error)throw response
     return Response.json(response??{})
   }
-  const run=(request:Request,p=unda)=>adFlow(request,p,session,db,transport)
+  const run=(request:Request,p=unda)=>adFlow(request,p,session,db,transport,transport)
   const view=async(value?:string,p=unda,login=session)=>(await adPanel(db,p,login,value))!
   const start=async()=>{
     const panel=await view()
@@ -512,7 +512,7 @@ test("one management check reads only the exact saved account and returns a shor
   assert.equal(panel.notice,null)
   assert.equal((await m.finish()).status,403)
   assert.deepEqual(m.log,["begin","consume","POST /v27.0/oauth/access_token",
-    "GET /v27.0/me/permissions","GET /v27.0/act_"+activeAd.id,"finish"])
+    "GET /v27.0/debug_token","GET /v27.0/act_"+activeAd.id,"finish"])
   assert.doesNotMatch(JSON.stringify(panel),/9007199254740993|test-token|secret-code|test-secret|ADVERTISE|a4766527/)
   const value=receipt(res.headers.get("set-cookie")!)
   assert.equal((await m.view()).management?.outcome,null)
@@ -530,7 +530,12 @@ test("cancel, denied scope or task, incomplete reads and a changed account canno
     ["error=access_denied&code=ignore",[],"cancelled",0],
     ["code=a&code=b",[],"inconclusive",0],["error_reason=unknown",[],"inconclusive",0],
     ["code=x",[new Error("test-secret")],"inconclusive",1],
-    ["code=x",[token,grants],"permission",2],
+    ["code=x",[token,grants],"inspection",2],
+    ["code=x",[token,{data:{...allowed.data,scopes:["ads_read"]}}],"scope",2],
+    ["code=x",[token,{data:{...allowed.data,is_valid:false}}],"invalid",2],
+    ["code=x",[token,allowed,{...ownTasks,business:null}],"owner",3],
+    ["code=x",[token,allowed,{...ownTasks,user_tasks:null}],"tasks",3],
+    ["code=x",[token,allowed,{error:{code:200,message:"test-token"}}],"accountAccess",3],
     ["code=x",[token,allowed,{...ownTasks,user_tasks:["ANALYZE"]}],"task",3],
     ["code=x",[token,allowed,{...ownTasks,business:{id:other}}],"account",3],
     ["code=x",[token,allowed,{}],"inconclusive",3]

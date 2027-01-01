@@ -206,6 +206,11 @@ test("stale, inactive, unlinked or non-pilot accounts cannot start a management 
 test("the transient management result appears outside collapsed controls for this connection only",()=>{
   for(const [key,match] of [
     ["verified",/მართვის უფლება დადასტურდა/],["permission",/ნებართვა ვერ დაგვიდასტურა/],
+    ["inspection",/ვერ დავადგინეთ, რა უფლებებს მოიცავდა/],["invalid",/ავტორიზაციის ვადა ამოიწურა ან ის აღარ მოქმედებს/],
+    ["scope",/რეკლამის მართვის ნებართვა არ შედიოდა/],["asset",/სხვა სარეკლამო ანგარიში ან რამდენიმე ანგარიშია არჩეული/],
+    ["accountAccess",/ნებართვა დაადასტურა.*მონაცემებზე წვდომა არ მოგვცა/],
+    ["owner",/ნებართვა დაადასტურა.*მფლობელი ვერ დავადგინეთ/],
+    ["tasks",/ნებართვა დაადასტურა.*მოქმედებების სია ვერ მივიღეთ/],
     ["account",/სტატუსი ან მფლობელი/],["task",/შექმნის უფლება ვერ დავადასტურეთ/],
     ["inconclusive",/ვერ დასრულდა/],["cancelled",/გაუქმდა/]
   ] as const){
@@ -213,6 +218,8 @@ test("the transient management result appears outside collapsed controls for thi
     const ui=render(panel)
     const message=ui.querySelector('section > [role="status"]')!
     assert.match(message.textContent!,match)
+    assert.doesNotMatch(message.textContent!,/ads_management|access_token|debug_token|user_tasks|https?:|[0-9]{6,}/)
+    if(key==="inspection")assert.doesNotMatch(message.textContent!,/უარი|არ მოგვცა|არ შედიოდა|დაადასტურა/)
     if(key!=="verified")assert.doesNotMatch(ui.textContent!,/მართვის უფლება დადასტურდა/)
     if(key==="account")assert.equal(ui.querySelector("a[href*=billing_hub],.social-success"),null)
     assert.doesNotMatch(render({...panel,linked:null}).textContent!,match)

@@ -1,5 +1,5 @@
 import {adConfigId,adGrant,adManagementConfigId,managementPilot} from "../meta/ad-config"
-import {type AdAccount,listAdAccounts,listOwnedAdAccounts,PortfolioLookupUnavailable,verifyAdsRead,verifyAdManagement} from "../meta/ad-accounts"
+import {type AdAccount,type InspectionTransport,listAdAccounts,listOwnedAdAccounts,PortfolioLookupUnavailable,verifyAdsRead,verifyAdManagement} from "../meta/ad-accounts"
 import {createMetaClient,MetaGraphError} from "../meta/graph"
 import {callbackPath,metaOrigin,trialPath,type Pilot} from "../meta/pilot"
 import {matchesStudioProof} from "../meta/studio-meta"
@@ -21,7 +21,7 @@ function selectionCookie(request:Request){
 }
 
 export async function adFlow(request:Request,pilot:Pilot,sessionId:string,
-  attempts:AdStore,fetchImpl:typeof fetch=fetch){
+  attempts:AdStore,fetchImpl:typeof fetch=fetch,inspect?:InspectionTransport){
   const {pathname,searchParams:q}=new URL(request.url)
   const {ownerId,brandId,pageId,graph}=pilot
   const scope={ownerId,brandId,sessionId,review:false}
@@ -101,7 +101,7 @@ export async function adFlow(request:Request,pilot:Pilot,sessionId:string,
         // The credential only exists for this callback. No discovery, ad
         // mutation or durable authorization results from the permission test.
         const token=await managementClient().exchange(code)
-        outcome=await verifyAdManagement(graph,token,business,id,AbortSignal.timeout(15000),fetchImpl)
+        outcome=await verifyAdManagement(graph,token,business,id,AbortSignal.timeout(15000),fetchImpl,inspect)
       }catch{outcome="inconclusive"}
     }
     if(!await attempts.finishManagement(scope,state,pageId,business,id,revision))return stale()
