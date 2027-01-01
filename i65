@@ -1,0 +1,118 @@
+#!/bin/bash
+""":"
+exec sudo python3 -I -B "$0" "$@"
+":"""
+"""Check an expired u34 email grant on u65, or replace it using the original m34 workflow.
+
+bash ../i65/i65           # status only
+bash ../i65/i65 new HASH_PREFIX    # prompt for normalized email without echo
+Only an expired, redeemed grant with a matching checkpoint may be retired.
+No account, payment, privilege or existing membership changes.
+"""
+import fcntl
+import getpass
+import hashlib
+import os
+from pathlib import Path
+import re
+import resource
+import socket
+import sys
+import time
+import types
+import warnings
+
+ACTIVE = "47b04d8f69eb8a39ed3ff4d972ebc06ddd87b3a1"
+ORIGINAL = "81ca23bbbf6c03f0bc685dc32da466522924b76b"
+TOOL = "69477a1dc266d080216992e4b24ae9e44fa32b98b489b971b321683e946e1dc1"
+
+
+def require(ok, why):
+    if not ok:
+        raise RuntimeError(why)
+
+
+def session():
+    where = Path.cwd()
+    path = where / "m65.py"
+    src = path.read_bytes()
+    require(path.resolve() == path and hashlib.sha256(src).hexdigest() == TOOL, "EXPECTED_U65")
+    op = types.ModuleType("operator65")
+    op.__file__ = str(path)
+    exec(compile(src, str(path), "exec"), op.__dict__)
+    m = op.load()
+    r = m.wrapper()
+    require(r.git("rev-parse", "--verify", "HEAD").decode().strip() == ACTIVE, "DIFFERENT_HEAD")
+    m.release = lambda release: op.checked_release(m, release)
+    return m, r
+
+
+def prepare(m, r, raw, env):
+    checkpoint = r.BACKUPS / ("unda-u34-" + ORIGINAL[:12])
+    m.protected(checkpoint)
+    m.require(m.trusted(checkpoint / "commit") == ORIGINAL.encode(), "WRONG_PREVIOUS_GRANT")
+    digest, member, _, end = m.grant(env)
+    m.require(int(time.time()) > end, "OLD_GRANT_STILL_ACTIVE")
+    m.require(m.account(r.sql, digest, member) == "redeemed", "OLD_ACCOUNT_UNCONFIRMED")
+    cleaned = m.restore(checkpoint, raw, digest, "close", env, r.sql)
+    expected = m.parse(raw)
+    del expected[m.INVITE]
+    m.require(cleaned == m.serialize(expected), "MEMBERSHIP_CHANGE")
+    return checkpoint, digest, cleaned
+
+
+def rotate(m, r, address):
+    root, _ = m.release(r)
+    raw, env = m.settings(r, root)
+    m.report(r, env, address)
+    active = m.INVITE in env
+    if active:
+        checkpoint, old, cleaned = prepare(m, r, raw, env)
+        print("I65 PREVIOUS_REDEEMED_EXPIRED VERIFIED_MEMBERS_UNCHANGED", flush=True)
+    if not address:
+        return
+    # Verify the new invitation's eligibility before retiring the previous record.
+    m.eligible(r, {k:v for k,v in env.items() if k != m.INVITE}, address,
+               m.member_id(address, m.secrets.token_hex(32)))
+    if active:
+        m.activate(r, root, checkpoint, raw, cleaned, old, "close", env)
+        m.require(m.settings(r, root)[0] == cleaned, "CLOSE_NOT_VERIFIED")
+    m.execute(r, address, "invite")
+    _, final = m.settings(r, root)
+    matched, _, _, end = m.grant(final)
+    m.require(matched == address and final[m.MEMBERS].rsplit(",", 1)[0] == env[m.MEMBERS], "TARGET_DRIFT")
+    print("I65 ADDRESS_MATCH MEMBER_LIST_PRESERVED UNTIL_UTC", time.strftime("%H:%M:%S", time.gmtime(end)))
+
+
+def main():
+    require(os.geteuid() == 0 and os.environ.get("SUDO_USER") == "ubuntu" and
+            socket.gethostname().split(".")[0] == "unda-prod-01", "SERVER_ONLY")
+    os.umask(0o077)
+    os.environ["PATH"] = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    require(len(sys.argv) == 1 or (len(sys.argv) == 3 and sys.argv[1] == "new"
+            and re.fullmatch("[a-f0-9]{12}", sys.argv[2])), "ARGUMENTS")
+    address = None
+    if len(sys.argv) == 3:
+        require(sys.stdin.isatty(), "TTY")
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        mail = getpass.getpass("New invitation address (hidden): ").strip().lower()
+        require(len(mail) <= 254 and re.fullmatch(r"[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,}",mail), "EMAIL")
+        address = hashlib.sha256(mail.encode()).hexdigest()
+        require(address.startswith(sys.argv[2]), "TYPING_ERROR")
+    with open("/run/lock/unda-public.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        m, r = session()
+        try:
+            rotate(m, r, address)
+        except m.Stop as err:
+            print("I65 STOP", err)
+            sys.exit(1)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as err:
+        print("I65 STOP", str(err) if type(err) is RuntimeError and re.fullmatch("[A-Z_0-9]+", str(err)) else type(err).__name__)
+        sys.exit(1)
