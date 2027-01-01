@@ -14,7 +14,7 @@ export function managementPilot(p:Pilot){
   return (p.graph.businessId==="4568349533377368"&&p.pageId==="1549294398259662")||
     (p.graph.businessId==="2956711234714981"&&p.pageId==="1508339252367474")
 }
-export const isAdsCallback=(state:string)=>/^(?:ad|am)_/.test(state)
+export const isAdsCallback=(state:string)=>/^(?:ad|am|ar)_/.test(state)
 
 export function adGrant(pilot:Pilot,sessionId:string){
   const {ownerId,brandId,pageId,graph,connectedPage,key}=pilot

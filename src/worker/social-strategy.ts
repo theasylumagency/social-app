@@ -26,7 +26,11 @@ import { createTeamReasoner } from "../infrastructure/postgres/team-reasoner"
 import { createBrandReasoner, type BrandModelCall, type BrandModelRun, type BrandReasoner } from "../infrastructure/models/brand-reasoning"
 import { modelFailure, studyModel, OPERATOR_LEASE_MS, DEFAULT_ROLE_MODEL } from "../infrastructure/models/runtime-policy"
 
+import { researchDesk } from "../infrastructure/postgres/audience-research"
+import type { ResearchDesk } from "../blueprints/social/strategy/growth"
+
 type DirectorInput = {
+  desk?: ResearchDesk | undefined
   context: Record<string, unknown>
   council: StrategyCouncil
   sources: ReconSource[]
@@ -56,7 +60,7 @@ export async function proposeDirectorRecommendation(reason: BrandReasoner, input
   const version = revised ? "strategic-director-revision-v7" : fresh ? "strategic-director-fresh-v6" : "strategic-director-v7"
   const notes = [input.founderComment ?? "", ...(input.ownerStatements ?? []),
     ...(council.clarification?.notes.map(note => note.statement) ?? [])]
-  const growth = await adviseStrategy(reason, council, context, checkpoint, active, notes)
+  const growth = await adviseStrategy(reason, council, context, checkpoint, active, notes, input.desk)
   const advice = {...council}
   delete advice.investigation
   // Old checkpoints remain readable without introducing a consultant's
@@ -190,8 +194,10 @@ export async function runSocialStrategy(pool: Pool, ownerId: string, id: string,
       if (!saved.rowCount) throw Error("MODEL_LOST_LEASE")
     }
     const council = study ? undefined : p.council
+    const desk = council && !freeGrant() && active?.some(c=>c==="facebook"||c==="instagram")
+      ? await researchDesk(pool,ownerId,s.brandId,id).catch(()=>undefined) : undefined
     const proposal = council
-      ? await proposeDirectorRecommendation(reason, {context, council, sources:p.sources, active, week, checkpoint,
+      ? await proposeDirectorRecommendation(reason, {context, council, sources:p.sources, active, week, checkpoint, desk,
           // A single independent lookup, with the same ledger and no directory,
           // assistant, private cache prefix or automatic paid retry.
           publicReason:createBrandReasoner(record,{model:process.env.OPENAI_BRAND_MODEL?.trim() || DEFAULT_ROLE_MODEL,
@@ -203,7 +209,8 @@ export async function runSocialStrategy(pool: Pool, ownerId: string, id: string,
           p.sources, active, !!study, p.basis.payload, p.comment))
     if (state) await requireChannelStudy(pool,ownerId,s.brandId,s)
     p.proposal = attachLanguageEvidence(proposal, languages)
-    await pool.query("UPDATE social_strategies SET status='proposed',payload=$3::jsonb,lease_token=NULL,lease_until=NULL,error=NULL,updated_at=now() WHERE id=$1 AND lease_token=$2 AND lease_until>now()", [id, token, JSON.stringify(p)])
+    const completed=await pool.query("UPDATE social_strategies SET status='proposed',payload=$3::jsonb,lease_token=NULL,lease_until=NULL,error=NULL,updated_at=now() WHERE id=$1 AND lease_token=$2 AND lease_until>now()", [id, token, JSON.stringify(p)])
+    if(completed.rowCount && desk)await desk.save().catch(()=>console.warn("Audience question unavailable. Strategy preserved."))
   } catch (error) {
     console.error("Social strategy failed", { id, ...modelFailure(error) })
     await pool.query("UPDATE social_strategies SET status='failed',lease_token=NULL,lease_until=NULL,error=$3,updated_at=now() WHERE id=$1 AND lease_token=$2", [id, token, "რეკომენდაციის მომზადება დროებით შეწყდა. შენახული კვლევიდან შეგიძლიათ ხელახლა სცადოთ."])

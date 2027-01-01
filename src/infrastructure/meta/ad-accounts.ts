@@ -90,6 +90,34 @@ export class PortfolioLookupUnavailable extends MetaGraphError {
   constructor() { super("unavailable") }
 }
 
+// A research consent never discovers other portfolios. Check the selected
+// account first. If Graph hides its owner, only the Page's own portfolio can
+// establish the link. A contradictory owner or status is always definitive.
+export async function verifyAudienceLink(config: Pick<MetaConfig,"appSecret"|"version">, token: string,
+  businessId: string, accountId: string, signal: AbortSignal, fetchImpl: typeof fetch = fetch): Promise<boolean> {
+  if(!numericId(accountId)||!numericId(businessId))throw new MetaGraphError("input")
+  await verifyAdsRead(config,token,signal,fetchImpl)
+  const target="act_"+accountId
+  const url=new URL("https://graph.facebook.com/"+config.version+"/"+target)
+  url.searchParams.set("fields","id,account_status,business{id}")
+  url.searchParams.set("appsecret_proof",createHmac("sha256",config.appSecret).update(token).digest("hex"))
+  const response=await fetchImpl(url,{method:"GET",cache:"no-store",redirect:"manual",credentials:"omit",
+    headers:{Accept:"application/json",Authorization:"Bearer "+token},signal})
+  const body=await payload(response)
+  signal.throwIfAborted()
+  if(response.status===200&&!("error" in body)){
+    if("paging" in body||body.id!==target||(body.account_id!==undefined&&body.account_id!==accountId)||
+      body.account_status!==1||(body.owner!=null&&body.owner!==businessId))return false
+    if(body.business!=null)return record(body.business).id===businessId
+  }else{
+    const code=body.error==null?undefined:record(body.error).code
+    if(response.status===401||code===190||code===102)throw new MetaGraphError("denied")
+    if(code!==100&&code!==10&&code!==200)throw new MetaGraphError("unavailable")
+  }
+  const own=await listOwnedAdAccounts(config,token,businessId,signal,fetchImpl)
+  return own.some(row=>row.id===accountId&&row.businessId===businessId&&row.status===1)
+}
+
 /** Verify this particular ad grant before interpreting an empty list. Never
  * infer it from a previous Page or Instagram authorization. */
 export async function verifyAdsRead(config: Pick<MetaConfig, "appSecret" | "version">,

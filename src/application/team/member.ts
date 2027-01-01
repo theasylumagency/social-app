@@ -17,7 +17,7 @@ const assignments: readonly [step: string, member: AuthorId, ...versions: string
   ["idea_shortlist", "brand", "idea-shortlist-v2", "idea-shortlist-f1-v1"],
   ["idea_shortlist", "strategy", "idea-shortlist-v3", "idea-shortlist-f1-v2"],
   ["independent_strategist", "independent", "independent-choice-v1"],
-  ["growth_strategist", "growth", "growth-choice-v2", "growth-choice-v3"],
+  ["growth_strategist", "growth", "growth-choice-v2", "growth-choice-v3", "growth-choice-v4", "growth-posts-v1", "growth-audience-review-v1"],
   ["presentation", "strategy", "director-presentation-v2", "director-presentation-v3", "director-presentation-v4"],
   ["social_strategy", "strategy", "social-strategy-v8", "strategic-director-inquiry-v1", "strategic-director-inquiry-v2",
     "strategic-director-v7", "strategic-director-revision-v7", "strategic-director-fresh-v6",

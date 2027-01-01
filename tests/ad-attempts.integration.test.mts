@@ -165,7 +165,8 @@ test("a confirmed selection survives a new login and process, holds no profile a
   assert.deepEqual(selected,account)
   assert.equal(new Date(connectedAt).toISOString(),connectedAt)
   const row=(await pool.query("SELECT * FROM ad_connections")).rows[0]
-  assert.deepEqual(Object.keys(row).sort(),["account_id","business_id","connected_at","currency","name","page_id","revision","space","status","timezone"])
+  assert.deepEqual(Object.keys(row).sort(),["account_id","audience_research","business_id","connected_at","currency","name","page_id","revision","space","status","timezone"])
+  assert.equal(row.audience_research,null)
   assert.equal(row.account_id,account.id)
   assert.doesNotMatch(JSON.stringify(row),/not-an-ad-credential|Excluded business name/)
   assert.equal(await replica.connection({...owner,review:true},...ids),null)
@@ -444,4 +445,63 @@ test("renewal, recheck and unlink retire outstanding permission probes without c
   assert.equal(await ads.finishManagement(owner,probe,...target),false)
   assert.equal(await ads.finishManagement(owner,probe,...ids,fresh.id,fresh.revision),false)
   assert.equal((await fb.connection(owner))?.token,"test-page")
+})
+
+test("audience consent pins every group, current account, page and session, saves once and retires on unlink",database,async t=>{
+  const {pool,ads,connect,resolve,consume}=await setup(t)
+  await connect()
+  assert.ok(await ads.bind(owner,...ids,await offer(ads),account))
+  const blank=await ads.connection(owner,...ids)
+  assert.ok(blank)
+  assert.equal(await ads.startAudience(owner,...ids,blank),null)
+  const plan={country:"GE",groups:[{mode:"any" as const,terms:["Tractor"]}]}
+  const request={id:randomUUID(),plan,question:"რა ზომისაა ამ ინტერესის აუდიტორია?",createdAt:new Date().toISOString()}
+  const write=(value:typeof request)=>pool.query("UPDATE ad_connections SET audience_research=$1::jsonb",[JSON.stringify(value)])
+  await write(request)
+  const link=await ads.connection(owner,...ids)
+  assert.ok(link)
+  assert.deepEqual(link.research,request)
+  assert.equal(await ads.startAudience(owner,...ids,{...link,revision:randomUUID()}),null)
+  assert.equal(await ads.startAudience(owner,...ids,{...link,research:{...request,id:randomUUID()}}),null)
+  const state=await ads.startAudience(owner,...ids,link)
+  assert.ok(state)
+  assert.match(state,/^ar_[\w-]{40}$/)
+  assert.equal(await resolve(state),owner.brandId)
+  for(const prefix of ["am_","ad_"])assert.equal(await resolve(state.replace("ar_",prefix)),null)
+  assert.equal(await consume(state),false)
+  assert.equal(await ads.consumeManagement(owner,state,...ids,link.id,link.revision),false)
+  for(const scope of [otherLogin,{...owner,brandId:"other"},{...owner,review:true},{...owner,ownerId:"other"}]){
+    assert.equal(await ads.consumeAudience(scope,state,...ids,link),false)
+  }
+  const changed={...request,plan:{...plan,country:"DE"}}
+  await write(changed)
+  assert.equal(await resolve(state),null)
+  assert.equal(await ads.consumeAudience(owner,state,...ids,link),false)
+  assert.equal(await ads.consumeAudience(owner,state,...ids,{...link,research:changed}),false)
+  await write(request)
+  const replica=new AdAttempts(pool)
+  const race=await Promise.all([ads,replica].map(a=>a.consumeAudience(owner,state,...ids,link)))
+  assert.equal(race.filter(Boolean).length,1)
+  assert.equal(await resolve(state),null)
+  const evidence={country:"GE",ageMin:18 as const,source:"Meta" as const,checkedAt:new Date().toISOString(),
+    metric:"monthly_active_people" as const,placement:"unspecified" as const,advantageAudienceRequested:false as const,
+    searches:[{term:"Tractor",interests:["Tractor (vehicles)"],status:"matched" as const}],
+    estimates:[{...plan.groups[0]!,status:"ready" as const,lower:10,upper:20}]}
+  await write({...request,id:randomUUID()})
+  assert.equal(await ads.finishAudience(owner,state,...ids,link,evidence),false)
+  await write(request)
+  const saves=await Promise.all([ads,replica].map(a=>a.finishAudience(owner,state,...ids,link,evidence)))
+  assert.equal(saves.filter(Boolean).length,1)
+  const updated=await ads.connection(owner,...ids)
+  assert.ok(updated)
+  assert.deepEqual(updated,{...blank,research:{...request,evidence}})
+  assert.equal(await ads.startAudience(owner,...ids,link),null)
+  const current=await ads.startAudience(owner,...ids,updated)
+  assert.ok(current)
+  assert.ok(await ads.consumeAudience(owner,current,...ids,updated))
+  assert.ok(await ads.disconnect(otherLogin,...ids,link.revision))
+  assert.equal(await ads.finishAudience(owner,current,...ids,updated,evidence),false)
+  assert.equal((await pool.query("SELECT 1 FROM ad_connections")).rowCount,0)
+  const rows=await pool.query("SELECT * FROM facebook_authorizations WHERE ad_attempt")
+  assert.ok(rows.rows.every(r=>r.phase==="done"&&r.ciphertext===null&&r.iv===null&&r.tag===null))
 })

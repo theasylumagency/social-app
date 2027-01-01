@@ -1,4 +1,6 @@
 import "server-only"
+import { after } from "next/server"
+import { reviewAudience } from "../../infrastructure/postgres/audience-research"
 import { createFacebook } from "../../infrastructure/meta/facebook"
 import type { FBScope, FBVisual } from "../../infrastructure/meta/facebook-types"
 import { metaPilots, metaOrigin, callbackPath } from "../../infrastructure/meta/pilot"
@@ -47,7 +49,11 @@ export async function handleFacebook(request:Request,review:boolean){
         if(!pilot||pilot.ownerId!==active.user.id||!pilot.connectedPage){
           return callback?betaResponse(null,303,"/cabinet?tab=connections&adcheck=expired#meta-ads"):betaResponse(null,403)
         }
-        const result=await adFlow(request,pilot,active.session.id,db)
+        const result=await adFlow(request,pilot,active.session.id,db,fetch,undefined,
+          (owner,brand,revision,question)=>after(async()=>{
+            try { await reviewAudience(pool,owner,brand,revision,question) }
+            catch { console.warn("Audience review unavailable. Observation preserved.") }
+          }))
         if(result.status===303&&result.headers.get("location")===adReturn)await rememberBrand(pilot.brandId)
         return result
       }

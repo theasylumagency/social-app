@@ -3,7 +3,7 @@ import test from "node:test"
 import {JSDOM} from "jsdom"
 import {act,createElement,type ComponentProps} from "react"
 import {renderToStaticMarkup} from "react-dom/server"
-import {AdAccountCheck,managementLoginUrl} from "../src/app/workspace/connections-client"
+import {AdAccountCheck,audienceLoginUrl,managementLoginUrl} from "../src/app/workspace/connections-client"
 
 type Panel=ComponentProps<typeof AdAccountCheck>["panel"]
 const grant={href:"/api/meta/trial?panel=ads&brand=demo",csrf:"test-csrf",
@@ -229,7 +229,15 @@ test("the transient management result appears outside collapsed controls for thi
   }
 })
 
-test("only the explicit management button requests management, opening or rechecking is passive",async t=>{
+const audienceButton='button[aria-describedby~="ads-audience-scope"]'
+const research:NonNullable<Panel["research"]>={
+  proof:"proof-research",createdAt:"2027-01-01T07:00:00.000Z",question:"რომელი აუდიტორია შევამოწმოთ?",
+  plan:{country:"GE",groups:[{mode:"broad",terms:[]},{mode:"any",terms:["Tractor","Farming"]},
+    {mode:"all",terms:["Tractor","Farming"]}]}
+}
+const audience:Panel={...grant,linked,check:null,research}
+
+test("only the explicit buttons request the corresponding login, opening or rechecking is passive",async t=>{
   const dom=new JSDOM("<!doctype html><div id='root'></div>",{url:"https://app.unda.pro/cabinet"})
   const globals={window:dom.window,document:dom.window.document,IS_REACT_ACT_ENVIRONMENT:true}
   const originals=Object.keys(globals).map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)] as const)
@@ -244,14 +252,86 @@ test("only the explicit management button requests management, opening or rechec
   })
   const modes:string[]=[]
   await act(async()=>root.render(createElement(AdAccountCheck,{
-    panel:pilot,page:"Demo",disabled:false,busy:false,start:mode=>modes.push(mode??"read")
+    panel:{...pilot,research},page:"Demo",disabled:false,busy:false,start:mode=>modes.push(mode??"read")
   })))
   const click=async(selector:string)=>act(async()=>container.querySelector<HTMLElement>(selector)!.click())
   await click("summary")
   assert.deepEqual(modes,[])
   await click("section > .social-actions button")
   await click(managementButton)
-  assert.deepEqual(modes,["read","management"])
+  await click(audienceButton)
+  assert.deepEqual(modes,["read","management","audience"])
+})
+
+test("read-only research shows the plan, identity and permission scope independently of management",()=>{
+  const ui=render(audience)
+  assert.equal(ui.querySelector(managementButton),null)
+  const area=ui.querySelector("#ads-audience")!
+  for(const expected of [research.question,"საქართველო (GE)","18+","Advantage+","განთავსების ადგილი მითითებული არ არის",
+    "ინტერესების ფილტრის გარეშე","Tractor ან Farming","Tractor და Farming","ყველა ანგარიშის","მხოლოდ „Demo <b>shop</b>“ · …1111",
+    "გასაღებს არ შეინახავს","აუდიტორიას ან რეკლამას არ შექმნის","თანხას არ დახარჯავს"]){
+    assert.ok(area.textContent!.includes(expected),expected)
+  }
+  assert.equal(area.querySelector("form,input,b,script"),null)
+  assert.equal(area.querySelector("time")!.dateTime,research.createdAt)
+  assert.ok(area.querySelector(audienceButton+":enabled"))
+  assert.ok(render(audience,true).querySelector(audienceButton+":disabled"))
+  assert.equal(render({linked}).querySelector("#ads-audience"),null)
+})
+
+test("research never reports an unavailable audience as zero or an estimate as actual reach",()=>{
+  const evidence:NonNullable<typeof research.evidence>={
+    country:"GE",checkedAt:"2027-01-01T08:00:00.000Z",source:"Meta",placement:"unspecified",ageMin:18,
+    advantageAudienceRequested:false,metric:"monthly_active_people",
+    searches:[{term:"Tractor",status:"matched",interests:["Tractor (vehicles)"]},
+      {term:"Farming",status:"ambiguous",interests:["Farming (game)","Farming (business)"]}],
+    estimates:[{mode:"broad",terms:[],status:"ready",lower:1001,upper:2022},
+      {mode:"any",terms:["Tractor","Farming"],status:"unresolved"},
+      {mode:"all",terms:["Tractor","Farming"],status:"unavailable"}]
+  }
+  const area=render({...audience,research:{...research,evidence,outcome:"checked"}}).querySelector("#ads-audience")!
+  assert.equal(area.querySelector("time")!.dateTime,evidence.checkedAt)
+  assert.match(area.textContent!,/თვეში აქტიური ადამიანების სავარაუდო რაოდენობას/)
+  assert.match(area.textContent!,/რეალური წვდომა შეიძლება განსხვავდებოდეს/)
+  assert.match(area.textContent!,/რამდენიმე შესაძლო დამთხვევაა.*Farming \(game\), Farming \(business\)/)
+  assert.deepEqual([...area.querySelectorAll("li strong")].map(e=>e.textContent),
+    ["1,001–2,022","ინტერესი ვერ დავაზუსტეთ","შეფასება მიუწვდომელია"])
+  assert.match(area.textContent!,/განაახლე გვერდი/)
+  const review={recommendation:"ვცადოთ მცირე ტესტი",measure:"მოთხოვნების ხარისხი",reconsiderIf:"ინტერესი შემცირდა"}
+  const reviewed=render({...audience,research:{...research,evidence,review,outcome:"cancelled"}}).querySelector("#ads-audience")!
+  assert.match(reviewed.textContent!,/შემოწმება გაუქმდა.*წინა შემოწმება/)
+  assert.doesNotMatch(reviewed.textContent!,/განაახლე გვერდი/)
+  for(const value of Object.values(review))assert.ok(reviewed.textContent!.includes(value))
+})
+
+test("research requests only its own proof and rejects stale panels and URL substitutions",async()=>{
+  for(const change of [{linked:null},{linked:{...linked,active:false}},{research:null},{research:{...research,proof:""}},
+    {notice:"changed"},{notice:"stale"},{notice:"unavailable"},{check:{kind:"permissions"}},{check}] as const){
+    const panel={...audience,...change}
+    assert.equal(render(panel).querySelector(audienceButton),null)
+    let contacted=false
+    await assert.rejects(audienceLoginUrl(panel,async()=>{contacted=true;throw Error()}))
+    assert.equal(contacted,false)
+  }
+  const login=new URL("https://www.facebook.com/v27.0/dialog/oauth")
+  login.search=new URLSearchParams({client_id:"1717116366864383",config_id:"2395645327876678",
+    state:"ar_"+"z".repeat(40),redirect_uri:"https://app.unda.pro/api/meta/callback",response_type:"code"}).toString()
+  const url=await audienceLoginUrl({...pilot,research},async(path,init)=>{
+    assert.equal(path,grant.href)
+    assert.equal(init?.method,"POST")
+    assert.equal(init?.cache,"no-store")
+    assert.equal(init?.redirect,"error")
+    assert.deepEqual([...(init?.body as URLSearchParams)],[["action","ads_audience"],["csrf",grant.csrf],["proof",research.proof]])
+    return Response.json({url:login.href})
+  })
+  assert.equal(url,login.href)
+  for(const invalid of [url.replace("facebook.com","facebook.com.invalid"),url.replace("ar_","ad_"),url.replace("ar_","am_"),
+    url.replace("2395645327876678","1214602187772102"),url.replace("1717116366864383","99"),
+    url.replace("app.unda.pro","other.invalid"),url.replace("response_type=code","response_type=token"),
+    url+"&scope=ads_management",url+"&state=ar_other",url+"#fragment"]){
+    await assert.rejects(audienceLoginUrl(audience,async()=>Response.json({url:invalid})))
+  }
+  await assert.rejects(audienceLoginUrl(audience,async()=>Response.json({url},{status:403})))
 })
 
 test("management POST is scoped and refuses cross-flow URLs, extra scopes, redirects and callback swaps",async()=>{

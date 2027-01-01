@@ -1,10 +1,11 @@
 import {adConfigId,adGrant,adManagementConfigId,managementPilot} from "../meta/ad-config"
-import {type AdAccount,type InspectionTransport,listAdAccounts,listOwnedAdAccounts,PortfolioLookupUnavailable,verifyAdsRead,verifyAdManagement} from "../meta/ad-accounts"
+import {type AdAccount,type InspectionTransport,listAdAccounts,listOwnedAdAccounts,PortfolioLookupUnavailable,verifyAdsRead,verifyAdManagement,verifyAudienceLink} from "../meta/ad-accounts"
+import {researchMetaAudiences,type AudienceEvidence} from "../meta/audience-research"
 import {createMetaClient,MetaGraphError} from "../meta/graph"
 import {callbackPath,metaOrigin,trialPath,type Pilot} from "../meta/pilot"
 import {matchesStudioProof} from "../meta/studio-meta"
 import type {AdAttempts} from "../postgres/ad-attempts"
-import {adCookie,adResultCookie,managementProof,selectedAd,summarizeAds,unlinkProof,type AdReceipt,type ManagementOutcome} from "./ad-view"
+import {adCookie,adResultCookie,audienceView,managementProof,selectedAd,summarizeAds,unlinkProof,type AdReceipt,type AudienceOutcome,type ManagementOutcome} from "./ad-view"
 
 const headers={"Cache-Control":"private, no-store","Referrer-Policy":"no-referrer",
   "X-Robots-Tag":"noindex, nofollow","X-Content-Type-Options":"nosniff","Cross-Origin-Resource-Policy":"same-origin"}
@@ -12,7 +13,8 @@ const deny=()=>new Response(null,{status:403,headers})
 export const adReturn=metaOrigin+"/cabinet?tab=connections#meta-ads"
 
 type AdStore=Pick<AdAttempts,"start"|"consume"|"offer"|"bind"|"disconnect"|"connection"|"recheck"|
-  "startManagement"|"consumeManagement"|"finishManagement">
+  "startManagement"|"consumeManagement"|"finishManagement">&
+  Partial<Pick<AdAttempts,"startAudience"|"consumeAudience"|"finishAudience">>
 
 function selectionCookie(request:Request){
   const prefix=adCookie+"="
@@ -21,7 +23,8 @@ function selectionCookie(request:Request){
 }
 
 export async function adFlow(request:Request,pilot:Pilot,sessionId:string,
-  attempts:AdStore,fetchImpl:typeof fetch=fetch,inspect?:InspectionTransport){
+  attempts:AdStore,fetchImpl:typeof fetch=fetch,inspect?:InspectionTransport,
+  onResearch?:(ownerId:string,brandId:string,revision:string,requestId:string)=>void){
   const {pathname,searchParams:q}=new URL(request.url)
   const {ownerId,brandId,pageId,graph}=pilot
   const scope={ownerId,brandId,sessionId,review:false}
@@ -54,6 +57,15 @@ export async function adFlow(request:Request,pilot:Pilot,sessionId:string,
     const form=new URLSearchParams(Buffer.concat(chunks).toString("utf8"))
     if(!matchesStudioProof(form.get("csrf")??"",grant.csrf))return deny()
     const action=form.get("action")
+    if(action==="ads_audience"){
+      if(form.size!==3||!attempts.startAudience)return deny()
+      const linked=await attempts.connection(scope,pageId,business)
+      const view=audienceView(pilot,sessionId,linked)
+      if(!linked||!view||!matchesStudioProof(form.get("proof")??"",view.proof))return deny()
+      const state=await attempts.startAudience(scope,pageId,business,linked)
+      if(!state||!/^ar_[\w-]{40}$/.test(state))return deny()
+      return Response.json({url:client.loginUrl(state)},{headers})
+    }
     if(action==="ads_management"){
       if(form.size!==3||!managementPilot(pilot))return deny()
       const linked=await attempts.connection(scope,pageId,business)
@@ -88,6 +100,47 @@ export async function adFlow(request:Request,pilot:Pilot,sessionId:string,
      q.getAll("state").length!==1)return deny()
   const error=q.has("error")||q.has("error_reason")||q.has("error_code")||q.has("error_description")
   const cancelled=q.get("error_reason")==="user_denied"||q.get("error")==="access_denied"
+  if(/^ar_[\w-]{40}$/.test(state)){
+    if(!attempts.consumeAudience||!attempts.finishAudience)return deny()
+    const linked=await attempts.connection(scope,pageId,business)
+    const view=audienceView(pilot,sessionId,linked)
+    if(!linked?.research||!view)return stale()
+    if(!await attempts.consumeAudience(scope,state,pageId,business,linked))return deny()
+    let evidence:AudienceEvidence|undefined
+    let outcome:AudienceOutcome=cancelled?"cancelled":"failed"
+    let changed=false
+    const code=q.get("code")
+    if(!error&&code&&q.getAll("code").length===1){
+      try{
+        // Only the signed server-side plan may produce requests. The ads_read
+        // grant lives for this callback, never for a queue or model invocation.
+        const token=await client.exchange(code)
+        const signal=AbortSignal.timeout(24000)
+        changed=!await verifyAudienceLink(graph,token,business,linked.id,signal,fetchImpl)
+        if(!changed){
+          const current=await attempts.connection(scope,pageId,business)
+          if(audienceView(pilot,sessionId,current)?.proof!==view.proof)return stale()
+          const result=await researchMetaAudiences(graph,token,linked.id,view.plan,signal,fetchImpl)
+          if([...result.searches,...result.estimates].some(r=>r.status==="denied"||r.status==="expired")){
+            outcome="permissions"
+          }else if(result.estimates.some(r=>r.status==="ready")||result.searches.some(r=>r.status!=="unavailable")){
+            evidence=result
+            outcome="checked"
+          }
+        }
+      }catch(e){
+        if(e instanceof PortfolioLookupUnavailable)outcome="portfolioUnavailable"
+        else if(e instanceof MetaGraphError&&["denied","permissions"].includes(e.code))outcome="permissions"
+      }
+    }
+    if(!await attempts.finishAudience(scope,state,pageId,business,linked,evidence))return stale()
+    if(changed)return done(null,{notice:"changed"})
+    if(evidence){
+      try{onResearch?.(ownerId,brandId,linked.revision,linked.research.id)}
+      catch{/* A scheduling failure must not invalidate the committed Meta observations. */}
+    }
+    return done(null,{audience:{revision:linked.revision,requestId:linked.research.id,outcome}})
+  }
   if(/^am_[\w-]{40}$/.test(state)){
     if(!managementPilot(pilot))return deny()
     const linked=await attempts.connection(scope,pageId,business)

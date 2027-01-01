@@ -1,4 +1,5 @@
 import type {AdAccount,AdManagementCheck} from "../meta/ad-accounts"
+import {readAudienceRequest} from "../../application/team/audience-research"
 import {adGrant,managementPilot} from "../meta/ad-config"
 import type {Pilot} from "../meta/pilot"
 import {matchesStudioProof,studioProof} from "../meta/studio-meta"
@@ -13,7 +14,10 @@ export type AdCheck={kind:"cancelled"|"failed"|"permissions"|"empty"|"unknown"|"
 export type AdNotice="saved"|"removed"|"stale"|"verified"|"changed"|"unavailable"
 type Offer={nonce:string;ids:string[]}
 export type ManagementOutcome=AdManagementCheck|"cancelled"
+export type AudienceOutcome="cancelled"|"permissions"|"failed"|"portfolioUnavailable"|"checked"
+export type AudiencePanel=NonNullable<ReturnType<typeof audienceView>>&{outcome?:AudienceOutcome}
 export type AdReceipt={check:AdCheck|null;offer?:Offer;notice?:AdNotice;
+  audience?:{revision:string;requestId:string;outcome:AudienceOutcome};
   management?:{revision:string;outcome:ManagementOutcome}}
 function preview(a:Pick<AdAccount,"name"|"id"|"currency"|"timezone"|"status">):Sample{
   return {name:Array.from(a.name).slice(0,60).join(""),last:a.id.slice(-4),currency:a.currency,
@@ -82,6 +86,15 @@ export function managementProof(p:Pilot,session:string,linked:AdConnection|null)
   if(!linked||!managementPilot(p)||linked.status!==1||linked.businessId!==p.graph.businessId)return null
   return sign(p,session,"ads_management",linked.revision,linked.id)
 }
+export function audienceView(p:Pilot,session:string,linked:AdConnection|null){
+  if(!linked||linked.status!==1||linked.businessId!==p.graph.businessId||!adGrant(p,session))return null
+  const request=readAudienceRequest(linked.research)
+  if(!request)return null
+  const {plan,question,createdAt,evidence,review}=request
+  const proof=studioProof({ownerId:p.ownerId,brandId:p.brandId,sessionId:session,review:false},
+    p.key,"facebook",p.pageId,"ads_audience",JSON.stringify([p.graph.businessId,linked.revision,linked.id,request]))
+  return {proof,question,plan,createdAt,...(evidence?{evidence}:{}),...(review?{review}:{})}
+}
 export async function adPanel(db:Pick<AdAttempts,"connection">,p:Pilot,session:string,value?:string,expired=false){
   const grant=adGrant(p,session),business=p.graph.businessId
   if(!grant||!business)return null
@@ -90,8 +103,12 @@ export async function adPanel(db:Pick<AdAttempts,"connection">,p:Pilot,session:s
   const linked=await db.connection(scope,p.pageId,business)
   const notice=result?.notice??null
   const proof=managementProof(p,session,linked)
+  const research:AudiencePanel|null=audienceView(p,session,linked)
+  if(research&&result?.audience&&result.audience.revision===linked?.revision&&
+    result.audience.requestId===linked.research?.id)research.outcome=result.audience.outcome
   const outcome=result?.management&&result.management.revision===linked?.revision?result.management.outcome:null
   return {...grant,check:expired?{kind:"expired" as const}:result?.check??null,
+    ...(research?{research}:{}),
     management:proof?{proof,outcome}:null,
     linked:linked?{...preview(linked),verifiedAt:linked.connectedAt,unlink:unlinkProof(p,session,linked)}:null,
     choices:linked?[]:options(p,session,result),

@@ -1,3 +1,8 @@
+import { researchDesk } from "../infrastructure/postgres/audience-research"
+import { metaPostChoices, postInquiry } from "../blueprints/social/strategy/growth"
+import { privateBrandText } from "../blueprints/social/shared-reference"
+import { privateNoteIssues } from "../blueprints/social/weekly-planning/validation"
+import { DEFAULT_ROLE_MODEL } from "../infrastructure/models/runtime-policy"
 import { weeklyContext } from "../infrastructure/postgres/team-context-cache"
 import { weeklyAssistantScope } from "../application/team/shared-assistant"
 import { queueTeamRecheck, runWeeklyEditor } from "../infrastructure/postgres/weekly-editor-store"
@@ -268,6 +273,26 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
         try {
           if (await queueTeamRecheck(pool,ownerId,id)) await runWeeklyEditor(pool,ownerId,id)
         } catch { console.error("Studio team follow-up interrupted. Drafts preserved.") }
+      }
+      // Drafts are already saved. One optional comparison across the week's
+      // candidate posts, never one call per post or a condition of approval.
+      if(step==="ready" && !grant && !payload.outlineOnly && run.payload.socialStrategy?.id &&
+          !payload.review?.issues.some(i=>i.severity==="blocking")){
+        try{
+          const choices=metaPostChoices(payload.outline?.posts??[])
+          if(choices.some(p=>p.boost.decision==="test" && p.boost.study)){
+            const desk=await researchDesk(pool,ownerId,run.brandId,run.payload.socialStrategy.id)
+            if(desk?.propose){
+              const inquiry=await postInquiry(forRole({model:process.env.OPENAI_PLANNING_MODEL?.trim()||DEFAULT_ROLE_MODEL,
+                reasoningEffort:"low",requestTimeoutMs:30000}),choices,run.payload.objective,run.week)
+              const notes=privateBrandText(run.payload.basis.payload).filter((v):v is string=>!!v)
+              if(inquiry && !privateNoteIssues(inquiry,notes).length){
+                desk.propose(inquiry)
+                await desk.save()
+              }
+            }
+          }
+        }catch{console.warn("Audience question unavailable. Drafts preserved.")}
       }
       if (step === "ready" || payload.outlineOnly) return
     } catch (error) {

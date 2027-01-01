@@ -15,7 +15,7 @@ const resources = [
 export type TeamAction = { type?: string; name?: string; status?: string; arguments?: string }
 const read = {
   type: "function", name: "read_unda_team", strict: true,
-  description: "Optional internal reference on UNDA colleagues, their capabilities and responsibilities, including the shared assistant for brand-scoped catalog lookups, comparisons and source checks.",
+  description: "Optional internal reference on UNDA colleagues, their capabilities and responsibilities, including the shared assistant for brand-scoped catalog lookups, comparisons, source checks and optional Meta audience evidence for the growth strategist.",
   parameters: { type: "object", properties: {}, required: [], additionalProperties: false },
 }
 const edit = {

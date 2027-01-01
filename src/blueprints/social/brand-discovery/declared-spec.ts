@@ -1,8 +1,8 @@
-/** A labelled, supplier-declared quantity. Keep qualifiers attached to the value:
+/** A labelled, supplier-declared property. Keep qualifiers attached to the value:
  * capacity, volume per charge and flow per minute answer different questions. */
 export type DeclaredSpec = {
   property: "capacity" | "outputPerCharge" | "runtime" | "flowRate" | "battery" | "pressure" |
-    "dimensions" | "weight" | "power" | "workingWidth" | "workingDepth"
+    "dimensions" | "weight" | "power" | "workingWidth" | "workingDepth" | "overallWidth" | "model"
   label: string
   value: string
   condition?: string
@@ -34,7 +34,11 @@ const rules = [
   rule("dimensions", "ზომა|ზომები|გაბარიტები|dimensions|size", `(?:${number} *[x×*] *){1,2}${number} *(?:მმ|სმ|მ|mm|cm|m)`),
   rule("weight", "წონა|weight", `${number} *(?:გ|კგ|g|kg)`),
   rule("power", "სიმძლავრე|power", `${number} *(?:ვტ|კვტ|w|kw|hp|ცხ[.]?ძ)`),
+  // Keep an explicit model separate from a shop's SKU. Never capture arbitrary prose.
+  rule("model", "მოდელი|მოდელის კოდი|model(?: code)?", String.raw`(?=[a-z0-9-]*[a-z])(?=[a-z0-9-]*\d)[a-z0-9][a-z0-9-]{1,30}[a-z0-9]`),
   rule("workingWidth", "(?:დამუშავების|სამუშაო) სიგანე|working width", length),
+  rule("overallWidth", "(?:სრული გარე|გარე|გაბარიტული|სრული) სიგანე|(?:overall|external|outside) width",
+    length, "(?: (ბორბლებით|საბურავებით|ფრეზებით|with (?:wheels|tyres|tires|tines)))?"),
   rule("workingDepth", "(?:დამუშავების|სამუშაო) სიღრმე|working depth", length),
 ]
 

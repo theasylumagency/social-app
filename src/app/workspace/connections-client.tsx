@@ -8,7 +8,7 @@ import type { PageChoice } from "../../application/social-connections/connection
 import { connectionNotice } from "../../application/social-connections/connection-notice"
 import { Icon } from "./icons"
 
-import type {AdCheck,AdNotice,ManagementOutcome} from "../../infrastructure/web/ad-view"
+import type {AdCheck,AdNotice,AudiencePanel,AudienceOutcome,ManagementOutcome} from "../../infrastructure/web/ad-view"
 
 type Channel = ConnectionAccountView["channel"]
 const networkTitle = { facebook: "Facebook გვერდი", instagram: "Instagram ანგარიში", linkedin: "LinkedIn პროფილი ან გვერდი" }
@@ -18,6 +18,7 @@ type AdPanel={
   linked?:(AdSummary & {unlink:string;verifiedAt:string})|null
   choices?:(AdSummary & {proof:string})[]
   notice?:AdNotice|null
+  research?:AudiencePanel|null
   management?:{proof:string;outcome:ManagementOutcome|null}|null
 }
 type Props = {
@@ -160,26 +161,40 @@ const managementMessages:Record<ManagementOutcome,string>={
   cancelled:"მართვის უფლების შემოწმება გაუქმდა. სარეკლამო ანგარიშის კავშირი შენარჩუნებულია."
 }
 
-function eligibleManagement(panel:AdPanel){
+function currentAccount(panel:AdPanel){
   return panel.linked?.active&&panel.linked.unlink&&!panel.check&&panel.management?.outcome!=="account"&&
-    (!panel.notice||panel.notice==="saved"||panel.notice==="verified")&&panel.management?.proof
-    ?panel.management:null
+    (!panel.notice||panel.notice==="saved"||panel.notice==="verified")
+}
+function eligibleManagement(panel:AdPanel){
+  return currentAccount(panel)&&panel.management?.proof?panel.management:null
+}
+function eligibleAudience(panel:AdPanel){
+  return currentAccount(panel)&&panel.research?.proof?panel.research:null
+}
+type ScopedLogin="management"|"audience"
+
+export function managementLoginUrl(panel:AdPanel,fetchImpl:typeof fetch=fetch){
+  return scopedLoginUrl(panel,"management",fetchImpl)
+}
+export function audienceLoginUrl(panel:AdPanel,fetchImpl:typeof fetch=fetch){
+  return scopedLoginUrl(panel,"audience",fetchImpl)
 }
 
-// This separate opt-in must never turn a normal account recheck into a write-capable login.
-export async function managementLoginUrl(panel:AdPanel,fetchImpl:typeof fetch=fetch){
-  const management=eligibleManagement(panel)
-  if(!management||!panel.csrf||!/^\/api\/meta\/trial\?panel=ads&brand=[\w.%-]+$/.test(panel.href))throw Error()
+// Each opt-in uses a distinct proof and state. Research only uses the read login.
+async function scopedLoginUrl(panel:AdPanel,mode:ScopedLogin,fetchImpl:typeof fetch){
+  const audience=mode==="audience"
+  const grant=audience?eligibleAudience(panel):eligibleManagement(panel)
+  if(!grant||!panel.csrf||!/^\/api\/meta\/trial\?panel=ads&brand=[\w.%-]+$/.test(panel.href))throw Error()
   const response=await fetchImpl(panel.href,{method:"POST",redirect:"error",cache:"no-store",
-    body:new URLSearchParams({action:"ads_management",csrf:panel.csrf,proof:management.proof}),
+    body:new URLSearchParams({action:audience?"ads_audience":"ads_management",csrf:panel.csrf,proof:grant.proof}),
     signal:AbortSignal.timeout(25000)})
   if(!response.ok||response.redirected)throw Error()
   const dest=new URL((await response.json()).url)
   const q=dest.searchParams
   if(dest.origin!=="https://www.facebook.com"||dest.username||dest.password||dest.hash||
     !/^\/v[1-9]\d*\.0\/dialog\/oauth$/.test(dest.pathname)||q.size!==5||
-    q.get("client_id")!=="1717116366864383"||q.get("config_id")!=="1214602187772102"||
-    q.get("response_type")!=="code"||!/^am_[\w-]{40}$/.test(q.get("state")??"")||
+    q.get("client_id")!=="1717116366864383"||q.get("config_id")!==(audience?"2395645327876678":"1214602187772102")||
+    q.get("response_type")!=="code"||!(audience?/^ar_[\w-]{40}$/:/^am_[\w-]{40}$/).test(q.get("state")??"")||
     q.get("redirect_uri")!=="https://app.unda.pro/api/meta/callback")throw Error()
   return dest.href
 }
@@ -200,15 +215,71 @@ function adCheckTime(value:string){
   return new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Tbilisi",dateStyle:"short",timeStyle:"short"}).format(new Date(value))
 }
 
-export function AdAccountCheck({panel,page,disabled,busy,start,managementBusy=false,managementFailed=false}:{
-  panel:AdPanel;page:string;disabled:boolean;busy:boolean;start:(mode?:"management")=>void
-  managementBusy?:boolean;managementFailed?:boolean
+const audienceMessages:Record<AudienceOutcome,string>={
+  cancelled:"აუდიტორიის შემოწმება გაუქმდა.",
+  permissions:"Meta-მ მონაცემების ნახვის უფლება ვერ დაადასტურა. გადაამოწმე ნებართვა და სცადე ხელახლა.",
+  portfolioUnavailable:"Meta-ში ანგარიშის მფლობელი ვერ გადავამოწმეთ. აუდიტორიის კვლევა არ დაწყებულა.",
+  failed:"აუდიტორიის ახალი მონაცემები ვერ მივიღეთ. სცადე მოგვიანებით.",
+  checked:"Meta-ს პასუხი შენახულია."
+}
+const interestLabels={
+  ambiguous:"რამდენიმე შესაძლო დამთხვევაა",not_found:"ინტერესი ვერ მოიძებნა",matched:"დადასტურდა",
+  expired:"წვდომის ვადა ამოიწურა",denied:"წვდომა არ გვაქვს",unavailable:"პასუხი ვერ მივიღეთ"
+}
+function AudienceResearch({research,account,disabled,busy,failed,start}:{
+  research:AudiencePanel;account:AdSummary;disabled:boolean;busy:boolean;failed:boolean;start:()=>void
+}){
+  const {question,plan,createdAt,evidence,review,outcome}=research
+  const previous=outcome&&outcome!=="checked"
+  return <section id="ads-audience" className="social-help ad-guide" aria-labelledby="ads-audience-title">
+    <h3 id="ads-audience-title">აუდიტორიის კვლევა</h3>
+    <p>{question}</p>
+    {failed?<p className="social-alert" role="alert">Meta-ს ავტორიზაცია ვერ გაიხსნა. განაახლე გვერდი და სცადე ხელახლა.</p>:
+      outcome&&!busy&&<p role="status">{audienceMessages[outcome]}</p>}
+    <p>{plan.country==="GE"?"საქართველო (GE)":plan.country} · 18+ · განთავსების ადგილი მითითებული არ არის. Meta-ს ვთხოვთ Advantage+ აუდიტორიის გაფართოების გამორთვას.</p>
+    {evidence?<p>{previous?"წინა შემოწმება":"შემოწმდა"} · <time dateTime={evidence.checkedAt}>{adCheckTime(evidence.checkedAt)}</time> (თბილისი). Meta-ს შეფასება აჩვენებს თვეში აქტიური ადამიანების სავარაუდო რაოდენობას. რეკლამის რეალური წვდომა შეიძლება განსხვავდებოდეს.</p>:
+      <p>კვლევის გეგმა · <time dateTime={createdAt}>{adCheckTime(createdAt)}</time> (თბილისი)</p>}
+    <ul>{plan.groups.map(({mode,terms},i)=>{
+      const estimate=evidence?.estimates[i]
+      return <li key={i}>
+        {mode==="broad"?"ფართო აუდიტორია, ინტერესების ფილტრის გარეშე":terms.length===1?terms[0]:
+          mode==="any"?"ერთი მაინც (ან) · "+terms.join(" ან "):"ყველა ერთად (და) · "+terms.join(" და ")}
+        {estimate&&<> · <strong>{estimate.status==="ready"&&estimate.lower!==undefined&&estimate.upper!==undefined
+          ?estimate.lower.toLocaleString("en-US")+"–"+estimate.upper.toLocaleString("en-US")
+          :estimate.status==="unresolved"?"ინტერესი ვერ დავაზუსტეთ":"შეფასება მიუწვდომელია"}</strong></>}
+      </li>
+    })}</ul>
+    {!!evidence?.searches.length&&<details>
+      <summary>როგორ ამოიცნო Meta-მ ინტერესები</summary>
+      {evidence.searches.map(s=><p key={s.term}><bdi>{s.term}</bdi> · {interestLabels[s.status]}
+        {s.interests.length>0&&<> · <bdi>{s.interests.join(", ")}</bdi></>}</p>)}
+    </details>}
+    {review?<div>
+      <p><strong>ზრდის სტრატეგის რეკომენდაცია</strong> · {review.recommendation}</p>
+      <p><strong>რას ვზომავთ</strong> · {review.measure}</p>
+      <p><strong>როდის გადავხედავთ გადაწყვეტილებას</strong> · {review.reconsiderIf}</p>
+    </div>:evidence&&<p>სტრატეგის დასკვნა ჯერ არ ჩანს. ცოტა ხანში განაახლე გვერდი. Meta-ში ხელახალი შემოწმება საჭირო არ არის.</p>}
+    <p id="ads-audience-scope">Meta-მ შეიძლება შენთვის ხელმისაწვდომი ყველა ანგარიშის მონაცემების ნახვის უფლება მოითხოვოს. UNDA კვლევისთვის გამოიყენებს მხოლოდ „<bdi>{account.name}</bdi>“ · …{account.last}.</p>
+    <p id="ads-audience-effect">UNDA მხოლოდ მონაცემებს წაიკითხავს. გასაღებს არ შეინახავს, Meta-ში აუდიტორიას ან რეკლამას არ შექმნის და თანხას არ დახარჯავს.</p>
+    <div className="social-actions">
+      <button type="button" className={evidence?"cab-tool":"social-primary"} disabled={disabled} aria-busy={busy}
+        aria-describedby="ads-audience-scope ads-audience-effect" onClick={start}>
+        {busy?"გადაგიყვანთ…":evidence?"აუდიტორიის ხელახლა შემოწმება ↗":"აუდიტორიის შემოწმება Meta-ში ↗"}
+      </button>
+    </div>
+  </section>
+}
+
+export function AdAccountCheck({panel,page,disabled,busy,start,managementBusy=false,managementFailed=false,
+  audienceBusy=false,audienceFailed=false}:{
+  panel:AdPanel;page:string;disabled:boolean;busy:boolean;start:(mode?:ScopedLogin)=>void
+  managementBusy?:boolean;managementFailed?:boolean;audienceBusy?:boolean;audienceFailed?:boolean
 }){
   const {check:result,linked,choices,notice}=panel
   const dialog=useRef<HTMLDialogElement>(null)
   const saving=useRef(false)
   const [pending,setPending]=useState(false)
-  const locked=disabled||busy||pending||managementBusy
+  const locked=disabled||busy||pending||managementBusy||audienceBusy
   useEffect(()=>{
     const resume=(event:PageTransitionEvent)=>{
       if(event.persisted){saving.current=false;setPending(false);dialog.current?.close()}
@@ -232,6 +303,7 @@ export function AdAccountCheck({panel,page,disabled,busy,start,managementBusy=fa
   const needsCheck=notice==="changed"||notice==="unavailable"||notice==="stale"||outcome==="account"||!!(result&&result.kind!=="matched")
   const showBilling=linked?.active&&!needsCheck&&!result
   const management=eligibleManagement(panel)
+  const research=eligibleAudience(panel)
   const emptyPortfolio=!linked&&!notice&&result?.kind==="portfolioEmpty"
   const firstVisit=!linked&&!notice&&!result
   const settings=<a href={panel.settings} target="_blank" rel="noopener noreferrer">სარეკლამო ანგარიშები Meta-ში ↗</a>
@@ -296,6 +368,8 @@ export function AdAccountCheck({panel,page,disabled,busy,start,managementBusy=fa
       <div className="social-actions">{settings}</div>
     </details>}
     {linked&&linked.unlink&&<>
+      {research&&<AudienceResearch research={research} account={linked} disabled={locked}
+        busy={audienceBusy} failed={audienceFailed} start={()=>start("audience")}/>}
       <details className="social-manage">
         <summary>სარეკლამო ანგარიშის მართვა</summary>
         {management?<div className="ad-guide">
@@ -328,8 +402,8 @@ export function AdAccountCheck({panel,page,disabled,busy,start,managementBusy=fa
 
 export function ConnectionsClient({ ads, directFacebook, directInstagram, brandId, brandName, accounts, available, canStart=true, intentId, outcome, home="/workspace/connections" }: Props) {
   const router = useRouter()
-  const [starting, setStarting] = useState<Channel|"ads"|"management"|null>(null)
-  const [managementFailed,setManagementFailed]=useState(false)
+  const [starting, setStarting] = useState<Channel|"ads"|ScopedLogin|null>(null)
+  const [loginFailed,setLoginFailed]=useState<ScopedLogin|null>(null)
   const [disconnecting, setDisconnecting] = useState<string|null>(null)
   const [message, setMessage] = useState(connectionNotice(outcome) ?? (outcome==="failed"?"კავშირი ვერ დადასტურდა. სცადე თავიდან და გადაამოწმე, რომელ ანგარიშს აძლევ წვდომას.":""))
   const active = accounts.filter(a=>a.connected)
@@ -344,18 +418,18 @@ export function ConnectionsClient({ ads, directFacebook, directInstagram, brandI
     return ()=>window.removeEventListener("pageshow",resume)
   },[router])
 
-  async function startManagement(){
-    if(locked||openingFacebook.current||!canStart||!directFacebook?.name||!ads||!eligibleManagement(ads))return
+  async function startScopedLogin(mode:ScopedLogin){
+    if(locked||openingFacebook.current||!canStart||!directFacebook?.name||!ads)return
     openingFacebook.current=true
-    setStarting("management")
-    setManagementFailed(false)
+    setStarting(mode)
+    setLoginFailed(null)
     setMessage("")
     try{
-      window.location.assign(await managementLoginUrl(ads))
+      window.location.assign(await scopedLoginUrl(ads,mode,fetch))
     }catch{
       openingFacebook.current=false
       setStarting(null)
-      setManagementFailed(true)
+      setLoginFailed(mode)
     }
   }
 
@@ -432,8 +506,9 @@ export function ConnectionsClient({ ads, directFacebook, directInstagram, brandI
       accounts={accounts} available={available} disabled={locked} busy={starting==="linkedin"} onLinkedIn={()=>void startLinkedIn()}
       facebookBusy={starting==="facebook"} onFacebook={()=>void startFacebook()}/>}
     {canStart&&ads&&directFacebook?.name&&<AdAccountCheck panel={ads} page={directFacebook.name}
-      busy={starting==="ads"} disabled={locked} managementBusy={starting==="management"} managementFailed={managementFailed}
-      start={mode=>mode==="management"?void startManagement():void startFacebook(true)}/>}
+      busy={starting==="ads"} disabled={locked} managementBusy={starting==="management"} managementFailed={loginFailed==="management"}
+      audienceBusy={starting==="audience"} audienceFailed={loginFailed==="audience"}
+      start={mode=>mode?void startScopedLogin(mode):void startFacebook(true)}/>}
     <div className="social-foot"><Icon name="info"/><div>
       <p>დაკავშირებისას არაფერი გამოქვეყნდება. <Link href="/privacy">როგორ ვიყენებთ მონაცემებს</Link></p>
       {offerLinkedIn&&available&&<details className="social-provider">

@@ -1,3 +1,4 @@
+import { growthMandate, inquirySchema, requestMandate, type Inquiry, type ResearchDesk } from "./growth"
 import { POSITION_RULE } from "../brand-discovery/market-position"
 import type { BrandModelCall, BrandReasoner } from "../../../infrastructure/models/brand-reasoning"
 import type { JsonSchema } from "../brand-discovery/schemas"
@@ -57,7 +58,8 @@ const memorySchema: JsonSchema = { ...object({
 export function withBrandMemory(schema: Record<string, unknown>) {
   return object({ ...schema.properties as Record<string, unknown>, brandMemory: memorySchema })
 }
-const growth = (channels: readonly string[]) => object({
+const growth = (channels: readonly string[], ask:boolean) => object({
+  ...(ask ? {research:inquirySchema} : {}),
   audience: text,
   byChannel: {type: "array", minItems: channels.length, maxItems: channels.length, items: object({
     channel: {type: "string", enum: channels}, audience: text,
@@ -141,7 +143,8 @@ export function brandMemoryIssues(memory: BrandMemory | null | undefined, notes:
   return invalid.length ? invalid : recommendationIssues(memory, notes, "brandMemory")
 }
 
-export function brandStrategistCall(facts: unknown, privateNotes: string[] = [], rules = baseRules): BrandModelCall {
+export function brandStrategistCall(facts: unknown, privateNotes: string[] = [],
+  rules = baseRules): BrandModelCall {
   return {
     step: "brand_strategist", version: "brand-consultation-v1", schema: withBrandMemory(opinion), input: councilFacts(facts, "proposedVoice"),
     validate: value => [...completeCouncilProse(value), ...brandMemoryIssues((value as BrandOpinion).brandMemory, privateNotes)],
@@ -164,6 +167,7 @@ export async function adviseStrategy(
   checkpoint: () => Promise<void>,
   channels: readonly string[] = ["facebook","instagram","linkedin"],
   privateNotes: string[] = [],
+  desk?:ResearchDesk,
 ) {
   if (!channels.length) throw Error("ერთი სოციალური გვერდი მაინც დააკავშირეთ.")
   const rules = baseRules + "\nOnly these networks are connected: " + channels.join(", ") +
@@ -190,9 +194,13 @@ Do not assume consensus or manufacture disagreement.`,
   }
   const alternatives = independentFacts({ independent: council.independent })
   if (!council.growth) {
-    council.growth = await reason<GrowthAdvice>({
-      step: "growth_strategist", version: "growth-choice-v3", schema: growth(channels), input: {facts, alternatives},
+    const ask=!!desk?.propose && channels.some(c=>c==="facebook"||c==="instagram")
+    const choice = await reason<GrowthAdvice & {research?:Inquiry|null}>({
+      step: "growth_strategist", version: "growth-choice-v4", schema: growth(channels,ask),
+      input: {facts, alternatives,...(desk?.evidence ? {audienceEvidence:desk.evidence} : {})},
       prompt: `${rules}
+${growthMandate}
+${ask ? requestMandate : ""}
 You own the choice of the social audience. Use the business goal, time available, independent assessment and separate account evidence.
 Where several buying situations are credible, weigh commercial relevance and ability to deliver independently of how vivid or easy to test each example is. Explain what could change your choice.
 Select one overall audience and the audience relevant to each of ${channels.join(", ")} exactly once. Leave the means of execution to each channel.
@@ -208,6 +216,9 @@ Separate verified sales with unknown sources from evidence attributable to a cha
           ? completeCouncilProse(value) : ["Provide one audience per connected network"]
       },
     })
+    const {research,...advice}=choice
+    council.growth=advice
+    if(ask && research && !privateNoteIssues(research,privateNotes).length)desk?.propose?.(research)
     council.asOf = new Date().toISOString()
     await checkpoint()
   }

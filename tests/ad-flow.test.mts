@@ -622,3 +622,144 @@ test("cancel, denied scope or task, incomplete reads and a changed account canno
   assert.equal((await m.finish()).status,403)
   assert.deepEqual(m.log,["begin"])
 })
+
+const arState="ar_"+"a".repeat(40)
+const rodo={...valiko,brandId:"rodo",pageId:"49",connectedPage:{id:"49",name:"RODO"}}
+function audienceFixture(...responses:unknown[]){
+  const request={id:"d9bbd832-0123-4488-b923-153813a7fc40",createdAt:new Date().toISOString(),
+    question:"არის თუ არა საკმარისი მონაცემები მოცემული აუდიტორიების შესადარებლად?",
+    plan:{country:"GE",groups:[{mode:"any" as const,terms:["Tractor"]}]}}
+  let current:AdConnection={...agroAd,research:request}
+  let phase="none"
+  const calls:string[]=[]
+  const reviews:string[][]=[]
+  const never=async():Promise<never>=>{calls.push("unexpected");throw Error("outside research")}
+  const store:Parameters<typeof adFlow>[3]={
+    start:never,consume:never,offer:never,bind:never,disconnect:never,recheck:never,
+    startManagement:never,consumeManagement:never,finishManagement:never,
+    async connection(){return current},
+    async startAudience(scope,page,business,link){
+      assert.deepEqual([scope,page,business,link],[{ownerId:rodo.ownerId,brandId:rodo.brandId,sessionId:session,review:false},
+        rodo.pageId,other,current])
+      phase="pending"
+      return arState
+    },
+    async consumeAudience(scope,state,page,business,link){
+      if(phase!=="pending"||scope.brandId!==rodo.brandId||page!==rodo.pageId||business!==other||state!==arState||link!==current)return false
+      phase="exchanging"
+      return true
+    },
+    async finishAudience(scope,state,page,business,link,evidence){
+      if(phase!=="exchanging"||scope.brandId!==rodo.brandId||page!==rodo.pageId||business!==other||state!==arState||link!==current)return false
+      phase="done"
+      if(evidence)current={...current,research:{...request,evidence}}
+      return true
+    }
+  }
+  const fetchImpl:typeof fetch=async(url,options)=>{
+    const path=new URL(String(url))
+    calls.push(options?.method+" "+path.pathname)
+    assert.equal(path.origin,"https://graph.facebook.com")
+    assert.equal(options?.redirect,"manual")
+    assert.equal(options?.cache,"no-store")
+    if(path.pathname.endsWith("targetingsearch"))assert.equal(path.searchParams.get("q"),"Tractor")
+    const result=responses.shift()
+    if(result instanceof Error)throw result
+    if(typeof result==="function")return result()
+    return result instanceof Response?result:Response.json(result??{})
+  }
+  const view=(value?:string)=>adPanel(store,rodo,session,value).then(p=>p!)
+  const send=(r:Request)=>adFlow(r,rodo,session,store,fetchImpl,undefined,(...args)=>reviews.push(args))
+  const submit=(body:string)=>send(post(body,metaOrigin,adGrant(rodo,session)!.href))
+  const params=async()=>{
+    const p=await view()
+    assert.ok(p.research)
+    return new URLSearchParams({action:"ads_audience",csrf:p.csrf,proof:p.research.proof}).toString()
+  }
+  const finish=(q="code=secret-code")=>send(new Request(metaOrigin+callbackPath+"?state="+arState+"&"+q))
+  const inspect=async(response:Response)=>{
+    assert.equal(response.status,303)
+    assert.equal(response.headers.get("location"),adReturn)
+    return view(receipt(response.headers.get("set-cookie")!))
+  }
+  return {view,submit,params,finish,inspect,calls,reviews,request,replace:(link:AdConnection)=>{current=link}}
+}
+const audienceAccount={id:"act_"+agroAd.id,account_status:1,business:{id:other}}
+const tractorInterest={data:[{id:"1234567",type:"interests",name:"Tractor (vehicles)"}]}
+const tractorEstimate={data:[{estimate_ready:true,estimate_mau_lower_bound:249900,estimate_mau_upper_bound:294000}]}
+
+test("RODO explicitly requests the saved research with read-only login and no management privilege",async()=>{
+  const r=audienceFixture(token,grants,audienceAccount,tractorInterest,tractorEstimate)
+  const form=await r.params()
+  const panel=await r.view()
+  assert.equal(panel.management,null)
+  assert.equal(isAdsCallback(arState),true)
+  assert.ok(panel.research)
+  for(const wrong of [form+"&plan=another",form+"&proof=x",form.replace(panel.research.proof,panel.linked!.unlink),
+    form.replace("ads_audience","ads_read"),form.replace("ads_audience","ads_management")]){
+    assert.equal((await r.submit(wrong)).status,403)
+  }
+  for(const link of [agroAd,{...agroAd,research:{...r.request,question:"სხვა შეკითხვა"}},
+    {...agroAd,research:{...r.request,createdAt:"2000-01-01T00:00:00.000Z"}},
+    {...agroAd,research:{...r.request,plan:{country:"GE",groups:[{mode:"any" as const,terms:["user@invalid.example"]}]}}},
+    {...agroAd,revision:"new",research:r.request},{...agroAd,id:"555",research:r.request}]){
+    r.replace(link)
+    assert.equal((await r.submit(form)).status,403)
+  }
+  r.replace({...agroAd,research:r.request})
+  assert.deepEqual(r.calls,[])
+  const login=await r.submit(form)
+  assert.equal(login.status,200)
+  const dest=new URL((await login.json()).url)
+  assert.equal(dest.searchParams.get("config_id"),adConfigId)
+  assert.equal(dest.searchParams.get("state"),arState)
+  assert.doesNotMatch(dest.href,/Tractor|audience_research|secret-code|9007199254740995/)
+  const result=await r.inspect(await r.finish())
+  assert.deepEqual(r.calls,["POST /v27.0/oauth/access_token","GET /v27.0/me/permissions","GET /v27.0/act_"+agroAd.id,
+    "GET /v27.0/act_"+agroAd.id+"/targetingsearch","GET /v27.0/act_"+agroAd.id+"/delivery_estimate"])
+  assert.deepEqual(r.reviews,[[rodo.ownerId,rodo.brandId,agroAd.revision,r.request.id]])
+  assert.equal(result.research?.evidence?.estimates[0]?.lower,249900)
+  assert.equal(result.research?.evidence?.estimates[0]?.upper,294000)
+  assert.equal(result.research?.outcome,"checked")
+  assert.deepEqual(result.linked,panel.linked)
+  assert.doesNotMatch(JSON.stringify(result),/9007199254740995|d9bbd832|1234567|test-token|secret-code|test-secret|a4766527/)
+  assert.equal((await r.finish()).status,403)
+})
+
+test("expired consent, cancellation, owner mismatch or lookup failure cannot run a new review",async()=>{
+  for(const [params,input,count] of [
+    ["error=access_denied&code=ignore",[],0],["code=x&code=y",[],0],["code=x",[token,{data:[]}],2],
+    ["code=x",[token,grants,{...audienceAccount,id:first.id}],3],
+    ["code=x",[token,grants,{...audienceAccount,business:{id:business}}],3],
+    ["code=x",[token,grants,{...audienceAccount,account_status:2}],3],
+    ["code=x",[token,grants,unsupported(),unsupported()],4],
+    ["code=x",[token,grants,audienceAccount,{error:{code:190}}],4],
+    ["code=x",[token,grants,audienceAccount,new Error("private")],4]
+  ] as const){
+    const r=audienceFixture(...input)
+    await r.submit(await r.params())
+    const res=await r.inspect(await r.finish(params))
+    assert.ok(res.research?.outcome||res.notice)
+    assert.equal(res.check,null)
+    assert.equal(res.research?.evidence,undefined)
+    assert.deepEqual(r.reviews,[])
+    assert.equal(r.calls.length,count)
+    assert.equal((await r.finish()).status,403)
+  }
+  const r=audienceFixture(token,grants,unsupported(),{data:[{...first,...audienceAccount,business:undefined}]},tractorInterest,tractorEstimate)
+  await r.submit(await r.params())
+  assert.equal((await r.inspect(await r.finish())).research?.evidence?.estimates[0]?.status,"ready")
+  assert.equal(r.calls[3],"GET /v27.0/"+other+"/owned_ad_accounts")
+  assert.ok(!r.calls.some(c=>c.includes("me/adaccounts")))
+})
+
+test("replacing a link during the account check aborts before sending any audience term",async()=>{
+  const r=audienceFixture(token,grants,()=>{
+    r.replace({...agroAd,revision:"new",research:r.request})
+    return Response.json(audienceAccount)
+  })
+  await r.submit(await r.params())
+  assert.equal((await r.inspect(await r.finish())).notice,"stale")
+  assert.equal(r.calls.length,3)
+  assert.deepEqual(r.reviews,[])
+})

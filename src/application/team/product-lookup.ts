@@ -137,6 +137,22 @@ export async function observeProduct(payload: DiscoveryPayload, query: string, d
 
 type Specification = DeclaredSpec & { section: "description" | "table" }
 
+// A single model-like token in a title can flag a discrepancy. It cannot
+// establish identity, replace a declared model or bind a page to a SKU.
+function titleCode(title: string) {
+  if (title.length > 240) return
+  const codes = title.split(/[\s,;()]+/u).filter(word =>
+    /^[A-Z][A-Z0-9-]{1,30}[A-Z0-9]$/iu.test(word) && /\d/u.test(word))
+  return codes.length === 1 ? codes[0] : undefined
+}
+
+function modelConflicts(title: string, observations: DeclaredSpec[]) {
+  const token = titleCode(title)
+  if (!token) return []
+  return observations.flatMap(spec => spec.property === "model" && spec.value.toUpperCase() !== token.toUpperCase()
+    ? [{titleCode:token,declaredModel:spec.value}] : [])
+}
+
 /** Declared specifications only. Reject a second product on the page and
  * preserve contradictory table and description entries independently. */
 function specifications(html: Buffer, sku: string) {
@@ -154,18 +170,22 @@ function specifications(html: Buffer, sku: string) {
       if (spec) observations.set(JSON.stringify([section, spec]), { section, ...spec })
     }
   }
-  let products = 0, group = false
+  let products = 0, group = false, productName = ""
   visitSchema($, (node, types, parent) => {
     if (types.includes("ProductGroup")) group = true
     if ((parent || types.includes("Product")) && node.sku !== undefined) codes.add(code(node.sku))
     if (types.includes("Product")) {
       products++
-      if (code(node.sku) === sku && typeof node.description === "string") add("description", node.description)
+      if (code(node.sku) === sku) {
+        if (typeof node.name === "string") productName = node.name
+        if (typeof node.description === "string") add("description", node.description)
+        if (typeof node.model === "string" && /^[A-Z0-9-]{3,32}$/iu.test(node.model)) add("description", "Model: " + node.model)
+      }
     }
   })
   $("script,style,noscript,template,svg,[hidden],[aria-hidden=true],aside,footer,nav,header").remove()
   const cards = $('[itemtype$="/Product"], .product-card, .product-item, [data-product-name], [data-sku], article')
-  if (group || products > 1 || cards.length > 1 || $("main").length > 1 || $("h1").length > 1) return []
+  if (group || products > 1 || cards.length > 1 || $("main").length > 1 || $("h1").length > 1) return
   const root = cards.length ? cards : $("main").length ? $("main") : $("body")
   const ids = '[data-sku],[itemprop="sku"],.sku'
   root.find(ids).addBack(ids).each((_i, node) => {
@@ -184,7 +204,13 @@ function specifications(html: Buffer, sku: string) {
     const cells = $(row).children("th,td")
     if (cells.length === 2) add("table", cells.first().text() + " " + cells.last().text())
   })
-  return codes.size === 1 && codes.has(sku) && observations.size <= 16 ? [...observations.values()] : []
+  root.find("dt").slice(0, 80).each((_i, node) => {
+    const value = $(node).next("dd")
+    if (value.length && !value.next("dd").length && !value.find("dt,dd,p,li,table").length)
+      add("table", $(node).text() + " " + value.text())
+  })
+  if (codes.size !== 1 || !codes.has(sku) || !observations.size || observations.size > 16) return
+  return { observations: [...observations.values()], title: root.find("h1").text().trim() || productName }
 }
 
 // An archived declaration is neither a live observation nor an approved
@@ -225,18 +251,33 @@ export async function compareProducts(payload: DiscoveryPayload, skuList: string
       return productDetail(url) && !url.search && !payload.assortment?.rows.some(row =>
         row.kind === "product" && code(row.sku) !== sku && row.sources.includes(page))
     })
-    return { sku, pages }
+    const rows = payload.assortment?.rows.filter(r => r.kind === "product" && code(r.sku) === sku)
+    return { sku, pages, name: rows?.length === 1 ? rows[0]!.name : "" }
   })
   const pages = await inspectPages(payload.input.website, targets.flatMap(target => target.pages), deps)
   const canonical = (url: string) => url.replace(/\/$/u, "")
-  const items = targets.map(({ sku, pages: known }) => {
+  const items = targets.map(({ sku, pages: known, name }) => {
+    const modelConflict = []
     const sources = pages.flatMap(({ url, html }) => {
       if (!known.some(page => canonical(page) === canonical(url))) return []
-      const observations = specifications(html, sku)
-      return observations.length ? [{ url, checkedAt, observations }] : []
+      const found = specifications(html, sku)
+      if (!found) return []
+      modelConflict.push(...modelConflicts(found.title,found.observations).map(pair => ({url, checkedAt, ...pair})))
+      return [{ url, checkedAt, observations:found.observations }]
     })
     const archive = archivedSources(payload, sku, refresh)
+    for (const {url, capturedAt, observations} of archive)
+      modelConflict.push(...modelConflicts(name,observations).map(pair => ({url,capturedAt,...pair})))
+    const live = sources.flatMap(s => s.observations)
+    const saved = archive.flatMap(s => s.observations)
+    const width = [...live,...saved].some(s => s.property === "workingWidth" || s.property === "overallWidth")
+    // A worked strip, package dimension or an unlabelled axis cannot answer
+    // whether the assembled machine with the buyer's attachments can pass.
+    const overallWidth = live.some(s => s.property === "overallWidth") ? "declared" :
+      saved.some(s => s.property === "overallWidth") ? "archive_only" : "not_stated"
     return { sku, status: sources.length ? "observed" : archive.length ? "captured_only" : "unknown", sources,
+      ...(width ? {widthCheck:{overallWidth,gateFit:"unverified"}} : {}),
+      ...(modelConflict.length ? {modelConflict} : {}),
       ...(archive.length ? { archive } : {}) }
 
   })
