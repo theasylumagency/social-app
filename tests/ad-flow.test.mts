@@ -129,6 +129,8 @@ test("only connected Pages in either of the two pilot portfolios get an ad grant
     const g = adGrant({ ...pilot, graph: { ...pilot.graph, businessId } }, session)
     assert.ok(g)
     assert.equal(new URL(g.settings).searchParams.get("business_id"), businessId)
+    assert.equal(g.billing,"https://business.facebook.com/latest/billing_hub?business_id="+businessId)
+    assert.equal(g.settings,"https://business.facebook.com/latest/settings/ad_accounts/?business_id="+businessId)
     if (businessId === other) assert.notEqual(g.csrf, grant.csrf)
   }
   assert.equal(adGrant(pilot, ""), null)
@@ -231,10 +233,10 @@ test("if the portfolio edge is unavailable only verified profile matches are sho
   const long = "🍀".repeat(80)
   const { finish, calls } = fixture(token, unsupported(), { data: [unrelated, unknown, first,
     { ...first, id: "act_100002", name: long, account_status: 2 },
-    { ...first, id: "act_100003" }, { ...first, id: "act_100004" }] })
+    { ...first, id: "act_100003" }, { ...first, id: "act_100004", name:long }] })
   const sample = { name: first.name, last: "0993", active: true, currency: "GEL", timezone: "Asia/Tbilisi" }
   assert.deepEqual(await finish(), { kind: "matched", partial:true, count: 4, sample: [
-    sample, { ...sample, name: "🍀".repeat(60), last: "0002", active: false }, { ...sample, last: "0003" },
+    sample, { ...sample, last: "0003" }, { ...sample, name: "🍀".repeat(60), last: "0004" },
   ] })
   assert.deepEqual(calls, ["start", "consume", "POST /v27.0/oauth/access_token", owned, "GET /v27.0/me/adaccounts"])
 })
@@ -278,7 +280,8 @@ test("the cabinet distinguishes missing access, another business, cancellation a
   }
   assert.match(render(null),/სარეკლამო ანგარიშების შემოწმება/)
   assert.match(render(null),/თანხა არ დაიხარჯება/)
-  assert.match(render("empty"),/ახალი ანგარიშის შექმნაც Meta-ში შეგიძლია/)
+  assert.doesNotMatch(render("empty"),/Create a new ad account|billing_hub/)
+  assert.match(render("portfolioEmpty"),/Create a new ad account/)
   assert.match(render("empty"),/business\.facebook\.com\/latest\/settings\/ad_accounts/)
   assert.match(render("permissions"),/ვადა გაუვიდა/)
   assert.match(render("cancelled"),/ისევ დაკავშირებულია/)
@@ -288,7 +291,7 @@ test("the cabinet distinguishes missing access, another business, cancellation a
   assert.match(render("portfolioAccess"),/ნახვის უფლება არ მოგვცა/)
   assert.match(render("portfolioUnavailable"),/სია ვერ მოგვაწოდა/)
   for(const kind of ["permissions","different","unknown","cancelled","portfolioAccess","portfolioUnavailable"] as const){
-    assert.doesNotMatch(render(kind),/ახალი ანგარიშის შექმნაც|ads_management|access_token/)
+    assert.doesNotMatch(render(kind),/Create a new ad account|billing_hub|ads_management|access_token/)
   }
 })
 
@@ -371,4 +374,23 @@ test("expired, superseded and inactive choices have no authority to create a con
   t.mock.method(Date,"now",()=>now+181000)
   assert.equal((await submit(fresh.view.choices[0]!.proof,fresh.value)).notice,"stale")
   assert.equal(saved(),null)
+})
+
+test("a fourth active account has a usable proof after three inactive rows, including duplicate suffixes",async()=>{
+  const inactive=[100993,200993,300993].map(id=>({...first,id:"act_"+id,name:"Inactive",account_status:2}))
+  for(const partial of [false,true]){
+    const inventory={data:[...inactive,first]}
+    const flow=partial?fixture(token,unsupported(),inventory):fixture(token,inventory)
+    const {view,value}=await flow.inspect()
+    assert.equal(view.choices.length,3)
+    assert.deepEqual(view.choices.map(row=>row.active),[true,false,false])
+    assert.equal(view.choices[0]?.name,first.name)
+    assert.equal(view.choices[0]?.last,"0993")
+    assert.deepEqual(view.choices.slice(1).map(row=>row.proof),["",""])
+    const result=await flow.submit(view.choices[0]!.proof,value)
+    assert.equal(result.notice,"saved")
+    assert.equal(flow.saved()?.id,"9007199254740993")
+    assert.equal((await flow.panel()).billing,grant.billing)
+    assert.doesNotMatch(JSON.stringify(result),/9007199254740993|access_token|test-token/)
+  }
 })

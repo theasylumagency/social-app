@@ -7,6 +7,7 @@ import {AdAccountCheck} from "../src/app/workspace/connections-client"
 
 type Panel=ComponentProps<typeof AdAccountCheck>["panel"]
 const grant={href:"/api/meta/trial?panel=ads&brand=demo",csrf:"test-csrf",
+  billing:"https://business.facebook.com/latest/billing_hub?business_id=42",
   settings:"https://business.facebook.com/latest/settings/ad_accounts/?business_id=42"}
 const account={name:"Demo <b>shop</b>",last:"1111",currency:"GEL",timezone:"Asia/Tbilisi",active:true}
 const other={...account,name:"Other",last:"2222"}
@@ -74,11 +75,11 @@ test("a saved account shows a masked receipt, Meta settings and a separate disco
   assert.match(ui.querySelector("time")!.textContent!,/11:15/)
   assert.match(ui.textContent!,/გადახდის მეთოდს Meta-ში მართავ/)
   assert.match(ui.textContent!,/თანხის ხარჯვის უფლებას არ აძლევს/)
-  const settings=ui.querySelector("a")!
+  const settings=ui.querySelector<HTMLAnchorElement>("details a")!
   assert.equal(settings.href,grant.settings)
   assert.equal(settings.target,"_blank")
   assert.equal(settings.rel,"noopener noreferrer")
-  assert.match(ui.querySelector('.social-actions button[type="button"]')!.textContent!,/ხელახლა შემოწმება/)
+  assert.match(ui.querySelector('.social-actions button[type="button"]')!.textContent!,/ანგარიშის გადამოწმება/)
   assert.equal(ui.querySelectorAll("form").length,1)
   assert.equal(ui.querySelector("details button")!.getAttribute("type"),"button")
   const dialog=ui.querySelector("dialog")!
@@ -107,4 +108,61 @@ test("rechecking never substitutes a new choice or claims an unverified success"
   const removed=render({notice:"removed"})
   assert.match(removed.textContent!,/Facebook-ის გვერდი ისევ დაკავშირებულია/)
   assert.equal(removed.querySelector("form"),null)
+})
+
+test("the optional setup guide is collapsed initially and a verified empty portfolio leads to Meta then recheck",()=>{
+  const intro=render({})
+  assert.ok(intro.querySelector("details.social-help:not([open])"))
+  assert.match(intro.querySelector("details")!.textContent!,/Create a new ad account/)
+  assert.equal(intro.querySelector("details a")!.getAttribute("href"),grant.settings)
+  assert.equal(intro.querySelector("a.social-primary"),null)
+  assert.equal(intro.querySelector("form"),null)
+  const ui=render({check:{kind:"portfolioEmpty"}})
+  assert.match(ui.textContent!,/ჯერ წვდომა გადაამოწმე/)
+  assert.match(ui.textContent!,/Add.+Create a new ad account/)
+  assert.match(ui.textContent!,/ვალუტა და დროის სარტყელი/)
+  assert.match(ui.textContent!,/პორტფელიდან ვეღარ ამოიღებ/)
+  assert.match(ui.textContent!,/დაბრუნდი ამ ჩანართში/)
+  const action=ui.querySelector("a.social-primary")!
+  assert.equal(action.getAttribute("href"),grant.settings)
+  assert.equal(action.getAttribute("target"),"_blank")
+  assert.equal(action.getAttribute("rel"),"noopener noreferrer")
+  assert.equal(ui.querySelectorAll("a").length,1)
+  assert.match(ui.querySelector('button[type="button"]')!.textContent!,/ხელახლა შემოწმება/)
+  assert.equal(ui.querySelector("form"),null)
+})
+
+test("only a connected account directs users to that portfolio's billing page and never claims card readiness",()=>{
+  for(const notice of ["saved","verified",null] as const){
+    const ui=render({linked,notice})
+    const billing=ui.querySelector("a.social-primary")!
+    assert.equal(billing.getAttribute("href"),grant.billing)
+    assert.equal(billing.getAttribute("target"),"_blank")
+    assert.equal(billing.getAttribute("rel"),"noopener noreferrer")
+    assert.match(billing.textContent!,/გადახდის მეთოდი Meta-ში/)
+    assert.match(ui.querySelector(".ad-guide")!.textContent!,/Demo <b>shop<\/b>.*…1111.*Add payment method/)
+    assert.match(ui.textContent!,/UNDA ბარათის სტატუსს არ ამოწმებს/)
+    assert.doesNotMatch(ui.textContent!,/ბარათი მიბმულია|Create a new ad account/)
+    assert.equal(ui.querySelector('input:not([type="hidden"]),iframe,script,b'),null)
+    assert.equal(ui.querySelectorAll('a[href*="billing_hub"]').length,1)
+    assert.equal(ui.querySelector('a[href*="test-csrf"],a[href*="proof-"]'),null)
+  }
+})
+
+test("errors and incomplete inventories never turn into creation or billing instructions",()=>{
+  for(const kind of ["failed","expired","cancelled","permissions","portfolioAccess","portfolioUnavailable","empty","unknown","different"] as const){
+    for(const saved of [null,linked]){
+      const ui=render({check:{kind},linked:saved})
+      assert.equal(ui.querySelector('a[href*="billing_hub"]'),null)
+      assert.doesNotMatch(ui.textContent!,/Create a new ad account|Add payment method/)
+      assert.ok(ui.querySelector('button.social-primary'))
+    }
+  }
+  for(const panel of [{linked,notice:"changed"},{linked,notice:"unavailable"},{linked,notice:"stale"},
+    {linked:{...linked,active:false}},{check:{...check,partial:true},choices},{check,choices},
+    {notice:"removed"},{notice:"stale",check:{kind:"portfolioEmpty"}}] as const){
+    const ui=render(panel)
+    assert.equal(ui.querySelector('a[href*="billing_hub"]'),null)
+    assert.doesNotMatch(ui.textContent!,/Create a new ad account|Add payment method/)
+  }
 })

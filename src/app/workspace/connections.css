@@ -74,3 +74,14 @@
 .social-grid .social-start > a.social-primary { text-decoration:none }
 .social-grid .social-start > [role=status] { color:var(--social-muted) }
 .social-grid:empty { display:none }
+#meta-ads{scroll-margin-top:24px}
+#meta-ads .ad-guide{max-width:65ch}
+#meta-ads .ad-guide p+p,#meta-ads .social-manage>p{margin-top:6px;color:var(--social-muted);font-size:.875rem}
+#meta-ads .social-help .social-actions{margin-top:12px}
+#meta-ads .social-actions a.social-primary{color:var(--on-accent,#fff);text-decoration:none}
+#meta-ads .social-actions .cab-tool{min-height:44px}
+#meta-ads .social-settings>*,#meta-ads .social-actions>*{min-width:0;max-width:100%}
+@container providers (max-width:539px){
+  #meta-ads .social-settings form{width:100%}
+  #meta-ads .social-actions{gap:6px 16px;justify-content:center}
+}

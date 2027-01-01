@@ -109,6 +109,9 @@ export async function adFlow(request:Request,pilot:Pilot,sessionId:string,
       return done(null,{notice:"verified"})
     }
     if(!accounts.length)return done({kind:"portfolioEmpty"})
+    // Keep the visible sample and the signed IDs in exactly the same order.
+    // An inactive row must not crowd a usable choice out of a limited preview.
+    if(accounts.length>3)accounts.sort((a,b)=>Number(b.status===1)-Number(a.status===1))
     const result=summarizeAds(accounts,business)
     if(result.kind!=="matched")return done({kind:"portfolioUnavailable"})
     const check=partial?{...result,partial:true as const}:result

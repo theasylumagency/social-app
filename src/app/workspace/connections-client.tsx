@@ -14,7 +14,7 @@ type Channel = ConnectionAccountView["channel"]
 const networkTitle = { facebook: "Facebook გვერდი", instagram: "Instagram ანგარიში", linkedin: "LinkedIn პროფილი ან გვერდი" }
 type AdSummary=Extract<AdCheck,{kind:"matched"}>["sample"][number]
 type AdPanel={
-  href:string;csrf:string;settings:string;check:AdCheck|{kind:"expired"}|null
+  href:string;csrf:string;settings:string;billing:string;check:AdCheck|{kind:"expired"}|null
   linked?:(AdSummary & {unlink:string;verifiedAt:string})|null
   choices?:(AdSummary & {proof:string})[]
   notice?:AdNotice|null
@@ -125,10 +125,10 @@ const adMessages={
   cancelled:"შემოწმება გაუქმდა. Facebook-ის გვერდი ისევ დაკავშირებულია.",
   permissions:"წვდომა ვერ დადასტურდა ან ვადა გაუვიდა. სცადე ხელახლა და გადაამოწმე ნებართვა Meta-ში.",
   failed:"ამჯერად ანგარიშები ვერ შევამოწმეთ. სცადე ხელახლა.",
-  portfolioEmpty:"ამ გვერდის ბიზნესპორტფელში ხელმისაწვდომი სარეკლამო ანგარიში ვერ ვიპოვეთ. თუ ანგარიში უკვე გაქვს, Meta-ში გადაამოწმე, გაქვს თუ არა მასზე წვდომა.",
+  portfolioEmpty:"ამ გვერდის ბიზნესპორტფელში ხელმისაწვდომი სარეკლამო ანგარიში ვერ ვიპოვეთ. თუ ანგარიში უკვე გაქვს, ჯერ წვდომა გადაამოწმე.",
   portfolioAccess:"Meta-მ ამ ბიზნესპორტფელის ანგარიშების ნახვის უფლება არ მოგვცა. გადაამოწმე წვდომა Meta-ში და სცადე ხელახლა.",
   portfolioUnavailable:"Meta-მ ამ ბიზნესპორტფელის ანგარიშების სია ვერ მოგვაწოდა. შეგიძლია სია პირდაპირ Meta-ში ნახო.",
-  empty:"Meta-მ ხელმისაწვდომი სარეკლამო ანგარიში არ გვაჩვენა. თუ ანგარიში უკვე გაქვს, გადაამოწმე წვდომა. ახალი ანგარიშის შექმნაც Meta-ში შეგიძლია.",
+  empty:"Meta-მ ხელმისაწვდომი სარეკლამო ანგარიში არ გვაჩვენა. გადაამოწმე წვდომა და სცადე ხელახლა.",
   unknown:"Meta-მ ანგარიშის მფლობელი არ გვაჩვენა. გადაამოწმე, რომელ ბიზნესს ეკუთვნის ანგარიში.",
   different:"ხელმისაწვდომი ანგარიშები სხვა ბიზნესს ეკუთვნის. ამ გვერდის მფლობელთან წვდომა გადაამოწმე."
 }
@@ -143,6 +143,14 @@ const adNotices={
 
 function AdIdentity({item}:{item:AdSummary}){
   return <><strong><bdi>{item.name}</bdi> · …{item.last}</strong><p>{item.currency} · {item.timezone}</p></>
+}
+
+function AdCreationHelp(){
+  return <div className="ad-guide">
+    <p>თუ ანგარიში ჯერ არ გაქვს, Meta-ში აირჩიე „Add“ → „Create a new ad account“.</p>
+    <p>შექმნამდე გადაამოწმე ბიზნესპორტფელი, ვალუტა და დროის სარტყელი. შექმნილ ანგარიშს ამ პორტფელიდან ვეღარ ამოიღებ.</p>
+    <p>შემდეგ დაბრუნდი ამ ჩანართში და ხელახლა შეამოწმე ანგარიშები.</p>
+  </div>
 }
 
 function adCheckTime(value:string){
@@ -175,6 +183,10 @@ export function AdAccountCheck({panel,page,disabled,busy,start}:{panel:AdPanel;p
   const canChoose=!linked&&!notice&&result?.kind==="matched"&&!!choices?.some(c=>c.active&&c.proof)
   const feedback=notice?adNotices[notice]:null
   const needsCheck=notice==="changed"||notice==="unavailable"||notice==="stale"||!!(result&&result.kind!=="matched")
+  const showBilling=linked?.active&&!needsCheck&&!result
+  const emptyPortfolio=!linked&&!notice&&result?.kind==="portfolioEmpty"
+  const firstVisit=!linked&&!notice&&!result
+  const settings=<a href={panel.settings} target="_blank" rel="noopener noreferrer">სარეკლამო ანგარიშები Meta-ში ↗</a>
   return <section id="meta-ads" className="social-card social-active" aria-labelledby="ads-heading">
     <header><h2 id="ads-heading">სარეკლამო ანგარიში</h2>
       {linked&&(needsCheck||!linked.active?<span>არჩევანი შენახულია</span>:
@@ -190,7 +202,7 @@ export function AdAccountCheck({panel,page,disabled,busy,start}:{panel:AdPanel;p
     {!linked&&result?.kind==="matched"&&<>
       <div role="status">
         {result.partial&&<p>პორტფელის სრული სია ვერ მივიღეთ. აქ ჩანს მხოლოდ ის ანგარიშები, რომელთა მფლობელიც დავადასტურეთ.</p>}
-        <strong>გვერდის მფლობელის ხელმისაწვდომი ანგარიშები · {result.count}</strong>
+        <strong>{canChoose&&result.count===1?"ნაპოვნია ერთი ანგარიში":canChoose?"აირჩიე სარეკლამო ანგარიში":"სარეკლამო ანგარიშები"}{result.count>1&&" · "+result.count}</strong>
         {canChoose&&<p>UNDA ამ ბრენდისთვის შენს არჩევანს შეინახავს. წვდომა მხოლოდ მონაცემების ნახვას მოიცავს. რეკლამა არ გაეშვება და თანხა არ დაიხარჯება.</p>}
       </div>
       {choices?.length?<>
@@ -212,18 +224,32 @@ export function AdAccountCheck({panel,page,disabled,busy,start}:{panel:AdPanel;p
       </div>}
     </>}
     {result&&result.kind!=="matched"&&!feedback&&<p role="status">{adMessages[result.kind]}</p>}
-    {!linked&&!result&&<p>შევამოწმებთ ამ გვერდის ბიზნესპორტფელის სარეკლამო ანგარიშებს. Meta-ში დაადასტურე მონაცემების ნახვის უფლება. რეკლამა არ გაეშვება და თანხა არ დაიხარჯება.</p>}
-    {linked&&<p>გადახდის მეთოდს Meta-ში მართავ. ეს კავშირი UNDA-ს რეკლამის გაშვების ან თანხის ხარჯვის უფლებას არ აძლევს.</p>}
+    {firstVisit&&<p>Meta-ში დაადასტურე მონაცემების ნახვის უფლება, შემდეგ აქ აირჩიე ანგარიში. რეკლამა არ გაეშვება და თანხა არ დაიხარჯება.</p>}
+    {emptyPortfolio&&<AdCreationHelp/>}
+    {showBilling&&<div className="ad-guide">
+      <p>გადახდის მეთოდს Meta-ში მართავ. თუ ბარათი ჯერ არ დაგიმატებია, ანგარიშთან „<bdi>{linked.name}</bdi>“ · …{linked.last} აირჩიე „Add payment method“.</p>
+      <p>ბარათის მონაცემები მხოლოდ Meta-ში შეიყვანე. UNDA ბარათის სტატუსს არ ამოწმებს.</p>
+    </div>}
     <div className="social-actions">
-      <button className={canChoose?"cab-tool":"social-primary"} type="button" onClick={start} disabled={locked} aria-busy={busy}>
-        {busy?"გადაგიყვანთ…":result||linked?"ხელახლა შემოწმება ↗":"სარეკლამო ანგარიშების შემოწმება ↗"}
+      {emptyPortfolio&&<a className="social-primary" href={panel.settings} target="_blank" rel="noopener noreferrer">გახსენი ანგარიშები Meta-ში ↗</a>}
+      {showBilling&&<a className="social-primary" href={panel.billing} target="_blank" rel="noopener noreferrer">გადახდის მეთოდი Meta-ში ↗</a>}
+      <button className={canChoose||showBilling||emptyPortfolio?"cab-tool":"social-primary"} type="button" onClick={start} disabled={locked} aria-busy={busy}>
+        {busy?"გადაგიყვანთ…":linked?"ანგარიშის გადამოწმება ↗":result?"ხელახლა შემოწმება ↗":"სარეკლამო ანგარიშების შემოწმება ↗"}
       </button>
-      {(linked||(result&&result.kind!=="cancelled"))&&<a href={panel.settings} target="_blank" rel="noopener noreferrer">სარეკლამო ანგარიშები Meta-ში ↗</a>}
+      {!emptyPortfolio&&!showBilling&&(linked||(result&&result.kind!=="cancelled"))&&settings}
     </div>
+    {firstVisit&&<details className="social-help">
+      <summary>ჯერ არ გაქვს სარეკლამო ანგარიში?</summary>
+      <AdCreationHelp/>
+      <div className="social-actions">{settings}</div>
+    </details>}
     {linked&&linked.unlink&&<>
       <details className="social-manage">
         <summary>სარეკლამო ანგარიშის მართვა</summary>
-        <div className="social-settings"><button className="social-danger" type="button" disabled={locked}
+        <p>ეს კავშირი UNDA-ს რეკლამის გაშვების ან თანხის ხარჯვის უფლებას არ აძლევს.</p>
+        <div className="social-settings social-actions">
+          {showBilling&&settings}
+          <button className="social-danger" type="button" disabled={locked}
           onClick={()=>dialog.current?.showModal()}>სარეკლამო ანგარიშის გათიშვა</button></div>
       </details>
       <dialog ref={dialog} className="social-dialog" aria-labelledby="ads-unlink-title" aria-describedby="ads-unlink-copy">

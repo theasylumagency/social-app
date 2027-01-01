@@ -1,0 +1,6 @@
+src/app/workspace/connections-client.tsx
+src/app/workspace/connections.css
+src/infrastructure/meta/ad-config.ts
+src/infrastructure/web/ad-flow.ts
+tests/ad-connection-ui.test.mts
+tests/ad-flow.test.mts

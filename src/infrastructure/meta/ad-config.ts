@@ -13,6 +13,9 @@ export function adGrant(pilot:Pilot,sessionId:string){
   return {
     href:"/api/meta/trial?panel=ads&brand="+encodeURIComponent(brandId),
     settings:"https://business.facebook.com/latest/settings/ad_accounts/?business_id="+businessId,
+    // Meta shows the portfolio's account rows. Never send an unmasked account
+    // number, a session proof or a return URL in an outbound link.
+    billing:"https://business.facebook.com/latest/billing_hub?business_id="+businessId,
     csrf:studioProof(scope,key,"facebook",pageId,"ads_read",businessId)
   }
 }
