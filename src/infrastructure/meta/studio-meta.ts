@@ -20,7 +20,7 @@ export function studioMeta(pilot:Pilot,sessionId:string){
   const scope={ownerId,brandId,sessionId,review:false}
   const brand="brand="+encodeURIComponent(brandId)
   const path=metaPilot()?.brandId===brandId?trialPath:trialPath+"?"+brand
-  const username=pilot.instagram?.username??(pageId==="1549294398259662"?"unda_pro":"")
+  const username=pilot.instagram?.username??""
   const config=instagramConfig(pilot)
   const needsName=pilot.selectable===true&&!pilot.instagram
   const available=/^[1-9]\d{0,31}$/.test(config)&&!["1493160016340974","1133523323058693","1157543387094052"].includes(config)
@@ -34,7 +34,7 @@ export function studioMeta(pilot:Pilot,sessionId:string){
 export type StudioMeta=ReturnType<typeof studioMeta>
 
 export const studioReturn=metaOrigin+"/cabinet?tab=brand&connection="
-export type StudioOutcome="connected"|"limited"|"cancelled"|"expired"|"permissions"|"mismatch"|"empty"|"failed"
+export type StudioOutcome="connected"|"limited"|"cancelled"|"expired"|"permissions"|"mismatch"|"empty"|"occupied"|"failed"
 export function studioDone(outcome:StudioOutcome){
   return new Response(null,{status:303,headers:{
     "Location":studioReturn+outcome,"Cache-Control":"private, no-store","Referrer-Policy":"no-referrer",

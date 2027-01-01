@@ -1,8 +1,8 @@
 import { createHmac, timingSafeEqual } from "node:crypto"
 import sharp from "sharp"
 import { visualUuid } from "../../application/visuals/input"
-import { reservedInstagram, validInstagramName } from "../meta/channel-config"
-import { type Pilot, metaOrigin, callbackPath, trialPath, metaPilots } from "../meta/pilot"
+import { businessVerifiedForGrant, validInstagramName } from "../meta/channel-config"
+import { type Pilot, metaOrigin, callbackPath, trialPath } from "../meta/pilot"
 import { createFacebook } from "../meta/facebook"
 import { facebookReelProvider } from "../meta/facebook-reel"
 import type { FBStorage, FBPhoto, FBScope, FBVisual } from "../meta/facebook-types"
@@ -131,7 +131,7 @@ export async function channelFlow(request:Request,deps:Deps):Promise<Response>{
   }
   const fb=await deps.store.connection(scope)
   if(fb&&(fb.page.id!==pilot.pageId||fb.page.businessId!==pilot.graph.businessId))return response(null,403)
-  const expected=pilot.instagram?.username??(pilot.pageId==="1549294398259662"?"unda_pro":"")
+  const expected=pilot.instagram?.username??""
   const chooseAccount=pilot.selectable===true&&!pilot.instagram
   const available=(chooseAccount||!!expected)&&/^[1-9]\d{0,31}$/.test(configId)&&!["1493160016340974","1133523323058693","1157543387094052"].includes(configId)
   const {version,appSecret}=pilot.graph
@@ -162,9 +162,8 @@ export async function channelFlow(request:Request,deps:Deps):Promise<Response>{
       }
       const userToken=await login.exchange(q.get("code")!)
       const grant=await instagram.grant(userToken,pilot.pageId,selected)
-      if(pilot.selectable&&reservedInstagram(metaPilots(),grant.account.id,grant.account.username))return back("mismatch")
       if((prior&&grant.account.id!==prior.account.id)||(pilot.instagram&&grant.account.id!==pilot.instagram.id))return back("mismatch")
-      await db.bind(grant.token,{...grant.account,accountType:pilot.instagram?.businessVerified?"BUSINESS":"UNKNOWN"})
+      await db.bind(grant.token,{...grant.account,accountType:businessVerifiedForGrant(pilot,grant.account)?"BUSINESS":"UNKNOWN"})
       return back("connected")
     }
     if(request.method==="GET"){
@@ -207,7 +206,7 @@ export async function channelFlow(request:Request,deps:Deps):Promise<Response>{
     }
     if((action==="connect"||studio)&&login){
       const selected=(form.get("username")??"").trim().replace(/^@/,"")
-      if(chooseAccount&&(!validInstagramName(selected)||reservedInstagram(metaPilots(),"",selected)))return studio?response(null,422):back("mismatch")
+      if(chooseAccount&&!validInstagramName(selected))return studio?response(null,422):back("mismatch")
       const state=await db.start(pilot.pageId)
       const url=login.loginUrl(state)
       if(new URL(url).origin!=="https://www.facebook.com")return response(null,403)

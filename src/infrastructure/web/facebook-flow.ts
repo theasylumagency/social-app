@@ -8,7 +8,7 @@ import {studioProof, studioLogin, studioDone, type StudioOutcome} from "../meta/
 
 type Deps = {
   scope:FBScope; assets:FacebookScope; store:FBStorage; graph:ReturnType<typeof createFacebook>
-  brandName?:string; brandRoute?:string; excluded?:{businessId:string;pageId:string}[]
+  allowCards?:boolean; brandName?:string; brandRoute?:string; excluded?:{businessId:string;pageId:string}[]
   key:string; canPublish:boolean; seed?:()=>Promise<string>
   visuals?:()=>Promise<FBVisual[]>; asset?:(id:string)=>Promise<FBPhoto|null>
 }
@@ -92,7 +92,7 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
   const {review}=scope, path=review?"/api/meta/review":trialPath
   const formats=!review&&canPublish
   // Carousel cards currently require a verified link on unda.pro.
-  const undaCards=!review&&!brandRoute
+  const undaCards=!review&&!brandRoute&&deps.allowCards!==false&&!assets.choosing
   const gallery=async()=>formats&&deps.visuals?await deps.visuals():[]
   const {pathname,searchParams:q}=new URL(request.url)
   const callback=pathname===callbackPath
@@ -123,7 +123,7 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
   const redirect=(suffix="")=>response(null,303,undefined,path+suffix+
     (brandRoute?(suffix?"&":"?")+"brand="+encodeURIComponent(brandRoute):""))
   const choosing=assets.choosing===true
-  if(choosing&&(review||!canPublish||!brandRoute||assets.businessId||assets.pageId||!deps.excluded?.length))return response(null,403)
+  if(choosing&&(review||!canPublish||assets.businessId||assets.pageId||!Array.isArray(deps.excluded)))return response(null,403)
   const proof=(key:string,p:FacebookPage)=>csrf("page",key,p.businessId,p.businessName,p.id,p.name)
   const allowed=(p:FacebookPage)=>choosing?!deps.excluded!.some(asset=>asset.pageId===p.id):
     review?p.businessId!==assets.businessId&&p.id!==assets.pageId&&
@@ -161,7 +161,7 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
     return response(facebookHtml({review,path,tab,csrf:csrf(),page,posts:[],canPublish,...(!review&&deps.brandName?{brandName:deps.brandName}:{}),...(brandRoute?{brandRoute}:{}),
       ...(Object.hasOwn(notices,notice)
         ? (notice==="storyRejected"||notice==="storyUncertain")?{error:notices[notice]!}:{notice:notices[notice]!}
-        :{}),...extra},studio),status)
+        :{}),...extra},studio,undaCards),status)
   }
   const problem=(error:string,status=400)=>render("connections",{error},status)
   const stale=()=>studio?finish("expired"):problem(t("ეს მოქმედება აღარ არის ხელმისაწვდომი. თავიდან გახსენი გვერდი.","This action is no longer available. Reload the page."),409)
@@ -233,12 +233,16 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
         if(!token)return studio?finish("expired"):redirect("?notice=expired")
         const data=await graph.discoverWithPermissions(token,assets)
         const pages=data.pages.filter(p=>allowed(p)&&(!page||(page.id===p.id&&page.businessId===p.businessId)))
+        if(choosing&&data.pages.length&&!pages.length){
+          if(studio)return finish("occupied")
+          return problem("ხელმისაწვდომი გვერდები უკვე დაკავშირებულია. სხვა ბრენდზე გადასატანად ჯერ გათიშე სასურველი გვერდი იმ ბრენდის კავშირებიდან.",409)
+        }
         if(!pages.length)throw new FacebookError("empty")
         return render("select",{pages,key:choice,...(choosing?{pageProof:(p:FacebookPage)=>proof(choice,p)}:{})})
       }
       if(tab==="posts"||tab==="results"){
         const posts=await postsForScope()
-        if(brandRoute&&q.get("format")==="carousel")return response(null,404)
+        if(!undaCards&&q.get("format")==="carousel")return response(null,404)
         const carousel=formats&&q.get("format")==="carousel"
         const story=formats&&q.get("format")==="story"
         const seed=tab==="posts"&&page&&!carousel&&!story&&deps.seed?await deps.seed():""
@@ -318,7 +322,7 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
       const message=field("message").replace(/\r\n?/g,"\n").trim()
       const carousel=field("format")==="carousel"
       const story=field("format")==="story"
-      if((story&&!formats)||(brandRoute&&carousel))return response(null,403)
+      if((story&&!formats)||(!review&&!undaCards&&carousel))return response(null,403)
       const when=field("schedule")
       const invalid=async(error:string,status=400)=>render("posts",{seed:message,error,when,carousel,story,visuals:await gallery()},status)
       if(!story&&(!message||message.includes("\0")||Array.from(message).length>5000))
@@ -453,6 +457,8 @@ export async function facebookFlow(request:Request,deps:Deps):Promise<Response>{
       await store.disconnect(scope,page.id).catch(report)
       return redirect("?notice=reauthorize")
     }
+    if(!review&&stage==="discover"&&kind(e)==="empty")
+      return problem("დასაკავშირებელი გვერდი ვერ ვიპოვეთ. Facebook-ზე მონიშნე გვერდი და მისი ბიზნესპორტფელი. გადაამოწმე, შეგიძლია თუ არა ამ გვერდზე გამოქვეყნება.",403)
     if(kind(e)==="permissions"||kind(e)==="empty"||kind(e)==="mismatch"||kind(e)==="expired")
       return problem(t("წვდომა ვერ დავადასტურეთ. აირჩიე გვერდის მფლობელი ბიზნესი და გვერდი, რომელზეც გამოქვეყნება შეგიძლია. შეამოწმე ნებართვები.",
         "We could not verify access. Choose the business that owns your Page and a Page you can publish to. Check the permissions."),403)

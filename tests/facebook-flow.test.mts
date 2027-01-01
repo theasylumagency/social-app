@@ -281,7 +281,7 @@ function fixture(review = false, brandRoute?: string, choosing=false) {
     const preview = await html(url)
     return { id,preview,url }
   }
-  return { path, page, scope, deps, cookies, request, html, start, select, connect, compose, edit, save, draft, library, reads, ...db, ...api }
+  return { path, tab, page, scope, deps, cookies, request, html, start, select, connect, compose, edit, save, draft, library, reads, ...db, ...api }
 }
 
 test("secondary pages keep the brand across OAuth, every local link, asset, form and redirect", async () => {
@@ -1010,6 +1010,46 @@ test("Story: explicit rejection keeps the Story form and never substitutes a fee
   assert.equal(f.posts.get(id)?.status,"rejected")
   assert.equal((await f.request(f.path,confirm)).status,409)
   assert.equal(f.writes.length,2)
+})
+
+test("the primary route can choose a released Page with an empty exclusion list and still requires proof",async()=>{
+  for(const tamper of [false,true]){
+    const f=fixture(false,undefined,true)
+    const {choice}=await f.select()
+    const selected=fields(choice,"select")
+    assert.ok(selected.get("pageProof"))
+    if(tamper)selected.delete("pageProof")
+    assert.equal((await f.request(f.path,selected)).status,tamper?409:303)
+    assert.equal((await f.store.connection(f.scope))?.page.id,tamper?undefined:f.page.id)
+    assert.equal(f.writes.length,0)
+  }
+})
+
+test("occupied destinations get a distinct message and cannot be taken during confirmation",async()=>{
+  const f=fixture(false,"another",true)
+  const {choice}=await f.select()
+  f.deps.excluded.push({businessId:f.page.businessId,pageId:f.page.id})
+  assert.equal((await f.request(f.path,fields(choice,"select"))).status,409)
+  const cb=await f.request(await f.start())
+  const res=await f.request(cb.headers.get("location")!)
+  assert.equal(res.status,409)
+  const html=await res.text()
+  assert.match(html,/უკვე დაკავშირებულია/)
+  assert.equal(load(html)('[name="pageId"],[name="pageProof"],.page-choice').length,0)
+  assert.ok(!html.includes(f.page.businessName))
+  assert.equal(await f.store.connection(f.scope),null)
+  assert.equal(f.writes.length,0)
+})
+
+test("a different Page on the primary route does not gain verified domain card access",async()=>{
+  const f=fixture()
+  Object.assign(f.deps,{allowCards:false})
+  await f.connect()
+  assert.doesNotMatch(await f.html(f.tab+"posts"),/format=carousel/)
+  assert.equal((await f.request(f.tab+"posts&format=carousel")).status,404)
+  const form=await f.compose()
+  form.set("format","carousel")
+  assert.equal((await f.request(f.path,form)).status,403)
 })
 
 test("a new member on a shared portfolio still confirms an eligible Page with a server-issued proof",async()=>{

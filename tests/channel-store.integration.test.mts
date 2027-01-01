@@ -65,6 +65,73 @@ async function setup(t:TestContext,businessId=page.businessId){
   return {pool,fb,make,store,connect,key}
 }
 
+async function pageChoice(fb:FacebookStore,scope:FBScope){
+  assert.ok(await fb.consume(scope,await fb.start(scope)))
+  const choice=await fb.select(scope,"mock-user-test-only")
+  assert.equal(await fb.take(scope,choice),"mock-user-test-only")
+}
+
+test("a released Page can move to exactly one brand without transferring history or Instagram access",database,async t=>{
+  const {pool,key,connect,store}=await setup(t)
+  const fb=new FacebookStore(pool,key,true)
+  await connect()
+  const post=await fb.draft(owner,page.id,"private draft",null)
+  const job=await store.draft(sample)
+  await pageChoice(fb,owner)
+  assert.ok(await store.consume(await store.start(page.id),page.id))
+  assert.ok(await fb.disconnect(another,page.id))
+  assert.equal(await fb.connection(owner),null)
+  assert.equal(await store.connection(),null)
+  await assert.rejects(fb.bind(owner,{page,token:"stale-page"}))
+  await assert.rejects(store.bind(token,account))
+  assert.equal((await pool.query("SELECT 1 FROM ig_trial_attempts")).rowCount,0)
+  assert.equal((await pool.query("SELECT 1 FROM ig_trial_connections")).rowCount,0)
+
+  // Both browsers passed discovery while the Page was free. Only one bind may commit.
+  const contenders=[sibling,foreign].map(scope=>({scope,db:new FacebookStore(pool,key,true)}))
+  await Promise.all(contenders.map(({db,scope})=>pageChoice(db,scope)))
+  const results=await Promise.allSettled(contenders.map(({db,scope})=>
+    db.bind(scope,{page,token:"new-"+scope.brandId})))
+  assert.equal(results.filter(r=>r.status==="fulfilled").length,1)
+  for(const [i,{scope,db}] of contenders.entries()){
+    assert.deepEqual(await db.connection(scope),results[i]!.status==="fulfilled"?{page,token:"new-"+scope.brandId}:null)
+    assert.equal(await db.post(scope,post.id),null)
+    const ig=new ChannelStore(pool,key,scope,true)
+    assert.equal(await ig.connection(),null)
+    assert.equal(await ig.get(job),null)
+  }
+  assert.equal((await fb.post(owner,post.id))?.message,"private draft")
+  assert.equal(await fb.connection(owner),null)
+})
+
+test("the same Instagram ID cannot race into two brands and is reusable after an explicit disconnect",database,async t=>{
+  const {pool,key}=await setup(t)
+  const fb=new FacebookStore(pool,key,true)
+  await pageChoice(fb,sibling)
+  await fb.bind(sibling,{page:{...page,id:"789"},token:"other-page"})
+  const contenders=[owner,sibling].map((scope,i)=>({
+    db:new ChannelStore(pool,key,scope,true),scope,
+    ig:{...account,pageId:i?"789":page.id,username:i?"renamed":account.username}
+  }))
+  const authorize=async({db,ig}:typeof contenders[number])=>{
+    assert.ok(await db.consume(await db.start(ig.pageId),ig.pageId))
+  }
+  await Promise.all(contenders.map(authorize))
+  const results=await Promise.allSettled(contenders.map(({db,ig,scope})=>db.bind("ig-"+scope.brandId,ig)))
+  assert.equal(results.filter(r=>r.status==="fulfilled").length,1)
+  const first=contenders[results.findIndex(r=>r.status==="fulfilled")]!
+  const second=contenders[results.findIndex(r=>r.status==="rejected")]!
+  assert.deepEqual(await first.db.connection(),{account:first.ig,token:"ig-"+first.scope.brandId})
+  assert.equal(await second.db.connection(),null)
+  await first.db.disconnect()
+  assert.equal((await fb.connection(first.scope))?.page.id,first.ig.pageId)
+  await assert.rejects(second.db.bind(token,second.ig))
+  await authorize(second)
+  await second.db.bind(token,second.ig)
+  assert.deepEqual(await second.db.connection(),{token,account:second.ig})
+  assert.equal(await first.db.connection(),null)
+})
+
 test("Instagram grants are one-use, session and Page bound, encrypted independently of Facebook",database,async t=>{
   const {pool,fb,make,store,connect}=await setup(t)
   const state=await store.start(page.id)

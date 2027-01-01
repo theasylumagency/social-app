@@ -8,7 +8,7 @@ import type { PlanningRun } from "../../blueprints/social/weekly-planning/model"
 import type { PostsPayload } from "../../blueprints/social/weekly-planning/posts"
 import { canGenerateVideo, type ProductionCapabilities } from "../../blueprints/social/weekly-planning/production"
 import type { Outline } from "../../lib/brand/week"
-import { metaPilotForBrand } from "../meta/pilot"
+import { memberPilot } from "../meta/channel-config"
 import { readVideoBudget, reserveVideoCredits } from "./video-credit-store"
 import { studioProfile } from "./studio-access"
 
@@ -23,7 +23,7 @@ export async function productionForWeek(db: Db, owner: string, brand: string, we
   if (!videoPilot(owner)) return
   const budget = await readVideoBudget(db, owner, brand)
   if (!budget) return
-  const pilot = metaPilotForBrand(brand)
+  const pilot = await memberPilot(db,owner,brand)
   const history = await db.query<{title:string;goal:string;fallback:string;renewalAt: Date|null}>(`
     SELECT title,goal,fallback,renewal_at AS "renewalAt" FROM weekly_video_production
     WHERE owner_id=$1 AND brand_id=$2 AND week_start=$3::date-7 AND state IN ('waiting','expired')

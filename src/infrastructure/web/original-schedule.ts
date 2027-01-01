@@ -38,7 +38,7 @@ async function dispatch(pool:Pool,due:Due,pilot:Pilot,transport:typeof fetch){
   const sharing=shareInstagram()
   const ig=job.channel==="instagram"?await store.connection():null
   if(job.channel==="instagram"){
-    const expected=pilot.instagram?.username??(pilot.pageId==="1549294398259662"?"unda_pro":"")
+    const expected=pilot.instagram?.username??""
     const config=instagramConfig(pilot)
     if(!ig||!sharing||!expected||!/^[1-9]\d{0,31}$/.test(config)||
         ["1493160016340974","1133523323058693","1157543387094052"].includes(config)||

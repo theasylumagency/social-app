@@ -204,7 +204,7 @@ footer a{font-size:.875rem;color:var(--muted)}
 
 // No client scripts or tracking. All user and provider strings cross an HTML
 // boundary explicitly. Credentials, raw image bytes and Page grants stay server-side.
-export function facebookHtml(view: FBScreen,studio=false): string {
+export function facebookHtml(view: FBScreen,studio=false,allowCards=!view.review&&!view.brandRoute): string {
   const { tab, review, page, post } = view
   const path = review ? "/api/meta/review" : "/api/meta/trial"
   const canAct = view.path === path && Boolean(view.csrf) && !(review && view.brandRoute)
@@ -273,9 +273,7 @@ export function facebookHtml(view: FBScreen,studio=false): string {
   const privacy = t("კონფიდენციალურობა", "Privacy")
   const saveNote = review
     ? "Use your own test business and Page. This workspace is isolated from customer accounts."
-    : (view.brandRoute
-      ? "Facebook-ზე მონიშნე ამ ბრენდის გვერდი და მისი ბიზნესპორტფელი."
-      : "Facebook-ზე მონიშნე UNDA-ს გვერდი და The asylum Agency.") +
+    : "Facebook-ზე მონიშნე ამ ბრენდის გვერდი და მისი ბიზნესპორტფელი." +
       " თუ სხვა ბრენდებსაც მართავ, მათთვის საჭირო გვერდები, ანგარიშები და ბიზნესპორტფელები მონიშნული დატოვე."
   const details = [
     t("ბიზნესის მართვის ნებართვით მხოლოდ პორტფელსა და მის გვერდებს ვკითხულობთ. პოსტების მართვის ნებართვა მოიცავს შექმნას, რედაქტირებასა და წაშლას. UNDA მხოლოდ შენი დადასტურებით აქვეყნებს ახალ პოსტს.",
@@ -372,15 +370,15 @@ export function facebookHtml(view: FBScreen,studio=false): string {
   function composer(previous?: FBPost) {
     if (!page || !canAct) return expired
     if (!formats && (previous?.cards || previous?.scheduledAt || previous?.story)) return expired
-    if (view.brandRoute && previous?.cards) return expired
-    const carousel = formats && !view.brandRoute && (previous ? Boolean(previous.cards) : view.carousel)
+    if (!allowCards && previous?.cards) return expired
+    const carousel = formats && allowCards && (previous ? Boolean(previous.cards) : view.carousel)
     const story = formats && (previous ? Boolean(previous.story) : view.story)
     if (story && (carousel || previous?.scheduledAt)) return expired
     const body = view.seed ?? previous?.message ?? ""
     return `${account(page)}
       ${formats && !previous ? `<div class="formats" role="group" aria-label="პოსტის ფორმატი">
       <a href="${url("posts")}"${carousel || story ? "" : ' aria-current="page"'}>ტექსტი ან ფოტო</a>
-      ${view.brandRoute ? "" : `<a href="${url("posts")}&amp;format=carousel"${carousel ? ' aria-current="page"' : ""}>კარუსელი</a>`}
+      ${!allowCards ? "" : `<a href="${url("posts")}&amp;format=carousel"${carousel ? ' aria-current="page"' : ""}>კარუსელი</a>`}
       <a href="${url("posts")}&amp;format=story"${story ? ' aria-current="page"' : ""}>ფოტო Story</a></div>` : ""}
       <form method="post" enctype="multipart/form-data" action="${actionPath}">
       ${hidden("csrf", view.csrf)}${previous ? hidden("sourceId", previous.id) : ""}
@@ -403,7 +401,7 @@ ${esc(body)}</textarea>
 
   function preview(p: FBPost) {
     if (p.status !== "draft") return record(p, true)
-    if (!connected(p) || (review && (p.cards || p.scheduledAt || p.story)) || (view.brandRoute && p.cards)) return expired
+    if (!connected(p) || (review && (p.cards || p.scheduledAt || p.story)) || (!allowCards && p.cards)) return expired
     if (p.story) {
       if (!p.photo || p.scheduledAt || p.cards || p.message) return expired
       const confirmation = `<label class="keep"><input type="checkbox" name="confirmStory" value="1" required>

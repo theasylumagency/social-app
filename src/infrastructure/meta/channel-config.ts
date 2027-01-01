@@ -4,10 +4,7 @@ import { callbackPath, metaPilots, type Pilot } from "./pilot"
 import { betaMember } from "../../lib/auth/beta"
 import { subscribed } from "../../lib/brand/access"
 
-// A configuration is a permission template. It never selects an account.
-// The IG media fetch path is separate and disabled unless explicitly enabled.
-// Existing static pins retain their original policy. New beta members choose
-// their own linked account separately and use the same app permission template.
+// OAuth permission templates do not authorize a Page or Instagram account.
 export function instagramConfig(pilot:Pilot,env:NodeJS.ProcessEnv=process.env){
   const unda=pilot.graph.appId==="1717116366864383"&&pilot.graph.businessId==="4568349533377368"&&
     pilot.pageId==="1549294398259662"&&(!pilot.instagram||pilot.instagram.username.toLowerCase()==="unda_pro")
@@ -49,22 +46,42 @@ export async function memberPilot(db:Pool|PoolClient,ownerId:string,brandId:stri
   const {page,account}=row
   if(page&&(!numeric(page.id)||!numeric(page.businessId)||typeof page.name!=="string"||!page.name.trim()))return null
   const status={...(page?{connectedPage:{id:page.id,name:page.name}}:{}),...(row.brandName?{brandName:row.brandName}:{})}
-  if(fixed){
-    if(page&&(page.id!==fixed.pageId||page.businessId!==fixed.graph.businessId))return null
-    return {...fixed,...status}
-  }
-  if(page&&pilots.some(p=>p.pageId===page.id))return null
-  if(account&&(!page||account.pageId!==page.id||!numeric(account.id)||!validInstagramName(account.username)||
-    reservedInstagram(pilots,account.id,account.username)))return null
-  const {businessId:_,...graph}=primary.graph
+  if(account&&(!page||account.pageId!==page.id||!numeric(account.id)||!validInstagramName(account.username)))return null
+  // A former trial assignment never supplies a destination. Only a current
+  // grant for this exact owner and brand can pin subsequent requests.
+  const businessVerified=!!page&&!!account&&!!fixed&&verifiedInstagram(fixed,page,account)
+  const graph={...primary.graph}
+  delete graph.businessId
   return {ownerId,brandId,key:primary.key,selectable:true,pageId:page?.id??"",
     graph:page?{...graph,businessId:page.businessId}:graph,...status,
-    ...(account?{instagram:{id:account.id,username:account.username,businessVerified:false}}:{})}
+    ...(account?{instagram:{id:account.id,username:account.username,businessVerified}}:{})}
 }
 
-export function reservedInstagram(pilots:Pilot[],id:string,username:string){
-  return username.toLowerCase()==="unda_pro"||pilots.some(p=>p.instagram&&
-    (p.instagram.id===id||p.instagram.username.toLowerCase()===username.toLowerCase()))
+// The old verification was for one specific business account. Moving a Page
+// does not copy publishing capabilities, tokens or jobs to another brand.
+function verifiedInstagram(config:Pilot,page:{id:string;businessId:string},account:{id:string;username:string}){
+  return config.pageId===page.id&&config.graph.businessId===page.businessId&&
+    config.instagram?.businessVerified===true&&config.instagram.id===account.id&&
+    config.instagram.username.toLowerCase()===account.username.toLowerCase()
+}
+
+export function businessVerifiedForGrant(pilot:Pilot,account:{id:string;username:string;pageId:string}){
+  if(account.pageId!==pilot.pageId||!pilot.graph.businessId)return false
+  const configured=pilot.selectable?metaPilots().find(p=>p.ownerId===pilot.ownerId&&p.brandId===pilot.brandId):pilot
+  return !!configured&&verifiedInstagram(configured,{id:pilot.pageId,businessId:pilot.graph.businessId},account)
+}
+
+// Match the active bindings checked again inside FacebookStore.bind's lock.
+// Review workspaces continue to exclude all configured customer portfolios.
+export async function facebookExclusions(db:Pool|PoolClient,pilots:Pilot[],review:boolean,brandId:string){
+  const active=await db.query<{businessId:string;pageId:string}>(`SELECT
+    page->>'businessId' AS "businessId",page->>'id' AS "pageId" FROM facebook_spaces
+    WHERE page IS NOT NULL AND (expires_at IS NULL OR expires_at>clock_timestamp())
+    UNION ALL SELECT '',a.native_account_ref FROM social_publishing_accounts a
+    JOIN social_provider_account_bindings b ON b.publishing_account_id=a.id AND b.brand_id=a.brand_id AND b.channel=a.channel
+    WHERE a.channel='facebook' AND a.brand_id IS DISTINCT FROM $1
+    AND b.binding_status='active' AND b.connection_status='connected'`,[review?null:brandId])
+  return review?[...pilots.map(p=>({businessId:p.graph.businessId!,pageId:p.pageId})),...active.rows]:active.rows
 }
 
 export async function requestPilot(url:URL,pilots:Pilot[],pool:Pool,sessionId:string,ownerId?:string){

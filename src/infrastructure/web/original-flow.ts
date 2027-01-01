@@ -23,7 +23,7 @@ async function channels(pool:Pool,ownerId:string,brandId:string,sessionId:string
   const db=new ChannelStore(pool,pilot.key,scope)
   const choices:Target[]=[{key:"facebook-reel",channel:"facebook",kind:"reel",destination_id:fb.page.id,label:fb.page.name}]
   const config=instagramConfig(pilot)
-  const expected=pilot.instagram?.username??(pilot.pageId==="1549294398259662"?"unda_pro":"")
+  const expected=pilot.instagram?.username??""
   if(shareInstagram()&&expected&&/^[1-9]\d{0,31}$/.test(config)&&!["1493160016340974","1133523323058693","1157543387094052"].includes(config)){
     const account=(await db.connection())?.account
     if(account?.pageId===pilot.pageId&&account.username.toLowerCase()===expected.toLowerCase()&&

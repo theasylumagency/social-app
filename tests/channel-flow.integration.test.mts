@@ -9,7 +9,7 @@ import {metaOrigin, type Pilot} from "../src/infrastructure/meta/pilot"
 import {facebookFlow} from "../src/infrastructure/web/facebook-flow"
 import {createFacebook} from "../src/infrastructure/meta/facebook"
 import {metaPilots} from "../src/infrastructure/meta/pilot"
-import {instagramConfig,memberPilot,requestPilot,shareInstagram} from "../src/infrastructure/meta/channel-config"
+import {facebookExclusions,instagramConfig,memberPilot,requestPilot,shareInstagram} from "../src/infrastructure/meta/channel-config"
 import {ChannelStore,publicChannelFile} from "../src/infrastructure/postgres/channel-store"
 import {FacebookStore} from "../src/infrastructure/postgres/facebook-store"
 
@@ -161,8 +161,8 @@ test("Instagram OAuth, frozen private preview, one-shot publishing and independe
   for(const table of ["ig_trial_connections","ig_trial_attempts"])assert.equal((await pool.query("SELECT 1 FROM "+table)).rowCount,0)
 })
 
-test("another paid beta owner explicitly selects a Page, confirms their linked IG and cannot reuse a different owner's destinations",database,async t=>{
-  const {pool,key}=await setup(t)
+test("a different paid owner can reconnect a released trial Page and matching Instagram, without inheriting privileges",database,async t=>{
+  const {pool,key,fb}=await setup(t)
   const direct={ownerId:"foreign",brandId:"outside",sessionId:"foreign-session",review:false}
   const {ownerId,brandId,sessionId}=direct
   for(const [k,value] of Object.entries({
@@ -193,8 +193,12 @@ test("another paid beta owner explicitly selects a Page, confirms their linked I
   assert.equal(shareInstagram(),false)
   assert.equal(instagramConfig(initial),"2994863217553205")
   assert.equal(instagramConfig(initial,{...process.env,META_INSTAGRAM_CONFIG_ID:""}),"")
-  const page2={id:"365",name:"Second",businessId:"71",businessName:"Test portfolio"}
-  const account={id:"888",username:"outside.ig"}
+  assert.ok((await facebookExclusions(pool,pilots,false,brandId)).some(row=>row.pageId===page.id))
+  assert.ok(await fb.disconnect(owner,page.id))
+  assert.deepEqual(await facebookExclusions(pool,pilots,false,brandId),[])
+  assert.ok((await facebookExclusions(pool,pilots,true,brandId)).some(row=>row.pageId===page.id))
+  const page2={...page,businessId:pilots[0]!.graph.businessId!}
+  const account={id:"101",username:"unda_pro"}
   const calls:string[]=[]
   const transport:typeof fetch=async(input,init)=>{
     const req=new Request(input,init)
@@ -204,18 +208,18 @@ test("another paid beta owner explicitly selects a Page, confirms their linked I
       case "oauth/access_token":return Response.json({access_token:"grant-for-tests",expires_in:90001})
       case "me/permissions":return Response.json({data:["business_management","pages_manage_posts","instagram_manage_insights","instagram_basic","pages_show_list","pages_read_engagement","instagram_content_publish"].map(permission=>({permission,status:"granted"}))})
       case "me/businesses":return Response.json({data:[{id:page2.businessId,name:page2.businessName}]})
-      case "me/accounts":return Response.json({data:[page,page2].map(p=>({id:p.id,name:p.name,tasks:["CREATE_CONTENT"]}))})
-      case "71/owned_pages":return Response.json({data:[page,page2].map(p=>({id:p.id,name:p.name}))})
-      case "365":return Response.json({id:"365",access_token:"only-for-tests",instagram_business_account:account})
-      case "me":return Response.json({id:"365",name:"Second",instagram_business_account:account})
+      case "me/accounts":return Response.json({data:[page2].map(p=>({id:p.id,name:p.name,tasks:["CREATE_CONTENT"]}))})
+      case page2.businessId+"/owned_pages":return Response.json({data:[page2].map(p=>({id:p.id,name:p.name}))})
+      case page2.id:return Response.json({id:page2.id,access_token:"only-for-tests",instagram_business_account:account})
+      case "me":return Response.json({id:page2.id,name:page2.name,instagram_business_account:account})
       default:throw Error("unexpected provider action")
     }
   }
   const graph=createFacebook({...initial.graph,configId:"1493160016340974"},transport)
   const store=new FacebookStore(pool,key,true)
   const assets={review:false,businessId:"",pageId:"",choosing:true as const}
-  const run=(req:Request)=>facebookFlow(req,{scope:direct,assets,store,graph,key,canPublish:true,brandRoute:brandId,
-    excluded:[{businessId:page.businessId,pageId:page.id}]})
+  const run=async(req:Request)=>facebookFlow(req,{scope:direct,assets,store,graph,key,canPublish:true,brandRoute:brandId,
+    excluded:await facebookExclusions(pool,pilots,false,brandId)})
   const post=(target:string,fields:Record<string,string>,cookie="")=>new Request(target,{
     method:"POST",headers:{origin:metaOrigin,cookie},body:new URLSearchParams(fields)})
   function field(html:string,name:string){
@@ -236,7 +240,7 @@ test("another paid beta owner explicitly selects a Page, confirms their linked I
   const cookie=response.headers.get("set-cookie")!.split(";")[0]!
   const choices=await (await run(new Request(response.headers.get("location")!,{headers:{cookie}}))).text()
   assert.equal(field(choices,"pageId"),page2.id)
-  assert.doesNotMatch(choices,/name="pageId" value="123"/)
+  assert.match(choices,/name="pageId" value="123"/)
   assert.equal(await store.connection(direct),null)
   const selection={action:"select",key:field(choices,"key"),csrf:field(choices,"csrf"),pageId:page2.id,pageProof:field(choices,"pageProof")}
   assert.equal((await run(post(route,selection,cookie))).status,303)
@@ -245,6 +249,7 @@ test("another paid beta owner explicitly selects a Page, confirms their linked I
   assert.deepEqual(linked.connectedPage,{id:page2.id,name:page2.name})
   assert.equal(linked.graph.businessId,page2.businessId)
   assert.equal(linked.instagram,undefined)
+  assert.ok((await facebookExclusions(pool,pilots,false,owner.brandId)).some(row=>row.pageId===page.id))
   const db=new ChannelStore(pool,key,direct,true)
   const channels=route+"&panel=channels"
   const ig=(req:Request)=>channelFlow(req,{scope:direct,db,pilot:linked,store,configId:instagramConfig(linked),sharing:false,transport,
@@ -258,7 +263,6 @@ test("another paid beta owner explicitly selects a Page, confirms their linked I
     return {redirect,cookie:res.headers.get("set-cookie")?.split(";")[0]??""}
   }
   assert.equal((await connect("")).redirect.searchParams.get("notice"),"mismatch")
-  assert.equal((await connect("@unda_pro")).redirect.searchParams.get("notice"),"mismatch")
   const mismatch=await connect("another.user")
   const finish=async(login:Awaited<ReturnType<typeof connect>>,cookie=login.cookie)=>{
     const url=new URL(metaOrigin+"/api/meta/callback?code=demo&state="+login.redirect.searchParams.get("state"))
@@ -267,9 +271,9 @@ test("another paid beta owner explicitly selects a Page, confirms their linked I
   }
   assert.equal(await finish(mismatch),"mismatch")
   assert.equal(await db.connection(),null)
-  const next=await connect("@outside.ig")
+  const next=await connect("@unda_pro")
   assert.equal(await finish(next,mismatch.cookie),"mismatch","another state cannot supply the chosen handle")
-  const login=await connect("@outside.ig")
+  const login=await connect("@unda_pro")
   assert.equal(await finish(login),"connected")
   assert.equal(await finish(login),"cancelled")
   assert.deepEqual((await member())?.instagram,{...account,businessVerified:false})
