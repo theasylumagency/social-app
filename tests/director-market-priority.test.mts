@@ -48,7 +48,7 @@ async function replay(review: unknown, priority?: MarketPriority, clarification?
 
 test("a less researched dependency can be the director's priority, never a new weekly brief field", async () => {
   const {call, proposal, output, decision} = await replay({markets}, focus)
-  assert.equal(call.version, "strategic-director-v6")
+  assert.equal(call.version, "strategic-director-v7")
   assert.match(call.prompt, /Never rank by depth/)
   assert.match(call.prompt, /missing evidence, never as weak demand/)
   assert.match(call.prompt, /seasonality.*capacity to deliver.*dependencies/)
@@ -69,18 +69,18 @@ test("a comparison may remain open through a revision or a fresh assessment with
   const priority = {...focus, marketKey:null, ownerQuestion:null}
   const clarification = {parentRevision:1, notes:[]}
   const revised = await replay({markets}, priority, clarification)
-  assert.equal(revised.call.version, "strategic-director-revision-v6")
+  assert.equal(revised.call.version, "strategic-director-revision-v7")
   assert.deepEqual(revised.decision?.marketPriority, priority)
   assert.equal(revised.decision?.revisionSummary, revised.output.revisionSummary)
   const fresh = await replay({markets}, priority, {...clarification, freshAssessment:true})
-  assert.equal(fresh.call.version, "strategic-director-fresh-v5")
+  assert.equal(fresh.call.version, "strategic-director-fresh-v6")
   assert.deepEqual(fresh.decision?.marketPriority, priority)
 })
 
 test("legacy and ambiguous maps leave the original director contract intact", async () => {
   for (const review of [undefined, {}, {markets:[]}, {markets:[markets[0],markets[0]]}, {markets:[null]}]) {
     const {call, output, decision} = await replay(review)
-    assert.equal(call.version, "strategic-director-v4")
+    assert.equal(call.version, "strategic-director-v7")
     assert.doesNotMatch(call.prompt, /marketPriority/)
     assert.ok(validateSchema({...output, marketPriority:focus}, call.schema).length)
     assert.equal(decision?.marketPriority, undefined)

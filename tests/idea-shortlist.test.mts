@@ -38,6 +38,9 @@ test("all 114 raw candidates compete, two alternatives per placement can reach i
   const original = structuredClone(creative)
   const choose: BrandReasoner = async <T,>(call: BrandModelCall) => {
     assert.equal(call.step, "idea_shortlist")
+    assert.match(call.prompt,/strategic director/)
+    assert.doesNotMatch(call.prompt,/brand strategist/)
+    assert.match(call.version,/^idea-shortlist-(?:v3|f1-v2)$/)
     const input = call.input as { directions: { key: string; situationIndex: number }[]; situations: unknown[]; limit: number }
     assert.equal(input.directions.length, 114)
     assert.equal(input.directions.find(d => d.key === "c114")!.situationIndex, 37)

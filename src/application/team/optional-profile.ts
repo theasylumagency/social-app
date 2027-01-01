@@ -61,7 +61,7 @@ async function colleagues(store: TeamStore) {
 export async function openProfile(store: TeamStore | undefined, call: { step:string; version:string; input:unknown }) {
   if (!store || call.step === "material_review") return
   const member = individualMember(call)
-  if (member === "business") return
+  if (member === "business" || member === "brand") return
   if (!member) {
     // Shared authors can consult the directory without impersonating anyone.
     if (!/^video_script_p[1-9]\d*$/.test(call.step) ||

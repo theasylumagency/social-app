@@ -8,10 +8,10 @@ import { approvedStrategy } from "./social-strategy-fixture"
 
 const today = "2026-12-29"
 const askedAt = today + "T16:34:00Z"
-const answer = { decision: "answer", reply: "ჯერ შევამოწმოთ, რომელი კითხვები რჩება პასუხგაუცემელი.", reason: null, brief: "" }
+const answer = { decision: "answer", reply: "ჯერ შევამოწმოთ, რომელი კითხვები რჩება პასუხგაუცემელი.", reason: null, brief: "", brandConsultation: null }
 const clarify = { ...answer, decision: "clarify", reply: "გახსნის თარიღი უკვე გადაწყვეტილია?" }
 const revise = { decision: "revise", reply: "ვადა შეიცვალა. ახალ ვარიანტს შემოგთავაზებ.", reason: "businessPriority",
-  brief: "მფლობელმა დაადასტურა იანვრის გახსნა. საჭიროა კვირის მიზნის გადახედვა." }
+  brief: "მფლობელმა დაადასტურა იანვრის გახსნა. საჭიროა კვირის მიზნის გადახედვა.", brandConsultation: null }
 
 function fixture() {
   const payload = emptyDiscovery({ website: "", notes: "private-intake", language: "ka" })
@@ -21,7 +21,7 @@ function fixture() {
     reports: [{ channel: "facebook", connected: true, summary: "გვერდი ახალია", evidence: "ერთი პოსტი", advice: "მონაცემები შევაგროვოთ", unknown: "მოთხოვნა" }] }
   strategy.payload.council = {
     decision: { spend: "რეკლამა ჯერ არ გირჩიე.", reviewWhen: "მოთხოვნის შეფასების შემდეგ." },
-    clarification: { parentRevision: 1, notes: [{source:"owner", receivedAt: askedAt, statement: "ახალი სახელოსნო"}] },
+    clarification: { parentRevision: 1, brandConsultation: "rebrand", notes: [{source:"owner", receivedAt: askedAt, statement: "ახალი სახელოსნო"}] },
     independent: {decision: "private-decision", basis: "", tradeoff: "", reversibleTest: ""},
   }
   strategy.payload.sources = [{ channel: "facebook", url: null, text: "private-source", availability: "accessible", capturedAt: askedAt }]
@@ -70,13 +70,28 @@ test("dialogue uses the displayed strategy and completed exchanges, omitting raw
   assert.equal(input.strategy.objective, strategy.payload.proposal?.objective)
   assert.deepEqual(input.strategy.recommendation, strategy.payload.council?.decision)
   assert.deepEqual(input.priorClarifications, strategy.payload.council?.clarification?.notes)
+  assert.doesNotMatch(body.input, /brandConsultation|rebrand/)
   assert.deepEqual(input.connected, ["facebook","instagram"])
   assert.equal(input.evidence[0].observations[0].observation, "ერთი კითხვა")
   assert.equal(input.conversation.length, 1)
   assert.equal(input.conversation[0].reply, clarify.reply)
   assert.equal(input.question, question)
   assert.deepEqual(runs.map(run => run.step), ["strategic_director_dialogue"])
+  assert.equal(runs[0]!.promptVersion, "strategic-director-dialogue-v3")
   assert.doesNotMatch(JSON.stringify(runs), /15 იანვარს|private-/)
+})
+
+test("only a revision may request a scoped brand opinion in the private handoff", async () => {
+  for (const [brandConsultation, question] of [
+    ["rebrand", "კომპანიას სახელს ვუცვლით. როგორ შევინარჩუნოთ ცნობადობა?"],
+    ["repositioning", "მასობრივი გაყიდვებიდან მხოლოდ ინდივიდუალურ შეკვეთებზე გადავდივართ. როგორ შევიცვალოთ?"],
+  ] as const) {
+    const response = { ...revise, brandConsultation, reason: "brandEvidence",
+      reply: "ახალი მიმართულებისთვის სტრატეგიას გადავხედავ.",
+      brief: "დამკვეთი ბრენდს ცვლის. შესაფასებელია, რა შეინარჩუნოს წინა შეთავაზებიდან." }
+    const {reason} = model(response)
+    assert.deepEqual(await consultDirector(reason, fixture(), [], question, [], today), response)
+  }
 })
 
 test("a question can yield a direct answer or a follow-up with no revision authority", async () => {
@@ -94,6 +109,8 @@ test("contradictory replies, unsupported revisions and extra permissions fail th
     {...answer, reason: "marketChange"}, {...clarify, brief: revise.brief}, {...revise, reason: null},
     {...revise, reason: "founderFeedback"}, {...revise, brief: "კი"}, {...revise, brief: "ა".repeat(2401)},
     {...answer, approved: true}, {...answer, reply: ""}, {...answer, decision:"publish"},
+    {...answer, brandConsultation: "rebrand"}, {...clarify, brandConsultation: "repositioning"},
+    {...revise, brandConsultation: "routine"}, {...revise, brandConsultation: undefined},
   ]) {
     const {reason} = model(invalid)
     await assert.rejects(consultDirector(reason, fixture(), [], "რატომ?", [], today), /MODEL_CONTRACT/)

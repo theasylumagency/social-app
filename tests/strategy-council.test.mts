@@ -20,6 +20,7 @@ import { claimDiscovery, confirmDiscovery, finishDiscoveryStep, saveDiscoveryDra
 import { editMaterials, MaterialConflict, ownerCorrection, readMaterials } from "../src/infrastructure/postgres/brand-materials-store"
 import { withinStudio } from "../src/infrastructure/postgres/studio-access"
 import { readStrategyView, proposeStrategy, retryStrategy } from "../src/infrastructure/postgres/social-strategy-store"
+import { runDirectorTurn, startDirectorTurn } from "../src/infrastructure/postgres/director-conversation"
 import { runSocialStrategy } from "../src/worker/social-strategy"
 import { completeFixture, note } from "./brand-discovery-fixture"
 import { strategyProposal } from "./social-strategy-fixture"
@@ -32,7 +33,7 @@ test("an independent estimate omits spending preference, preserves product price
   assert.deepEqual(clean,{price:240,observation:"მიწოდება 2 დღეში.",terms:["შეკვეთას ერთი დღე სჭირდება."],parent:{}})
 })
 
-test("paid cabinet preserves amendments, retries the missing strategist only, and shares the assigned audience without an estimate",
+test("paid cabinet preserves amendments, retries the missing advice only, and shares the assigned audience without an estimate",
  {skip:!process.env.DATABASE_URL}, async t=>{
   const env={BILLING_MODE:process.env.BILLING_MODE,OPENAI_API_KEY:process.env.OPENAI_API_KEY}
   process.env.BILLING_MODE="flitt-sandbox"
@@ -115,22 +116,23 @@ test("paid cabinet preserves amendments, retries the missing strategist only, an
   await run()
   const failed=(await readStrategyView(db,"u","a")).latest!
   assert.equal(failed.status,"failed")
-  assert.deepEqual(failed.payload.council?.brand,mocks.brand_strategist())
-  assert.ok(!asks[1]?.input.includes("brand first choice"))
-  assert.match(asks[2]!.input,/independent first choice/)
+  assert.equal(failed.payload.council?.brand,undefined)
+  assert.deepEqual(failed.payload.council?.independent,mocks.independent_strategist())
+  assert.ok(!asks[0]?.input.includes("brand first choice"))
+  assert.match(asks[1]!.input,/independent first choice/)
   await withinStudio("u","a",()=>retryStrategy(db,"u","a",job.id))
   globalThis.fetch=provider(asks,mocks)
   await run()
   const done=(await readStrategyView(db,"u","a")).latest!
   assert.equal(done.status,"proposed")
-  assert.equal(asks.length,6)
+  assert.equal(asks.length,5)
   assert.equal(done.payload.proposal?.weeklyBrief?.audience,audience)
   assert.equal(done.payload.proposal!.weeklyBrief?.goal,"weekly goal")
   const weekly=planningEvidenceSnapshot(done,[],new Date().toISOString(),"2026-12-28")
   assert.ok(!JSON.stringify(weekly).includes("first estimate"))
   assert.match((await readMaterials(db,"u","a"))!.growth!,/first estimate/)
   assert.equal((await readMaterials(db,"u","b"))?.growth,null)
-  assert.equal((await db.query("SELECT count(*)::int n FROM social_strategy_model_runs")).rows[0].n,6)
+  assert.equal((await db.query("SELECT count(*)::int n FROM social_strategy_model_runs")).rows[0].n,5)
   await t.test("a new owner fact reaches every independent review before director comparison, with no approval",async()=>{
     const fact="სახელოსნო 4 თებერვალს იხსნება."
     const comment=fact+" სარეკლამო ბიუჯეტი 480 ლარია."
@@ -143,13 +145,13 @@ test("paid cabinet preserves amendments, retries the missing strategist only, an
     const revisionSummary="გახსნამდე გავითვალისწინებთ ახალ ვადას."
     globalThis.fetch=provider(revised,{...mocks,social_strategy:()=>({...mocks.social_strategy(),revisionSummary})})
     await withinStudio("u","a",()=>runSocialStrategy(db,"u",next.id))
-    assert.equal(revised.length,5)
-    for(const call of revised.slice(0,4)){
+    assert.equal(revised.length,4)
+    for(const call of revised.slice(0,3)){
       assert.ok(call.input.includes(fact))
       assert.doesNotMatch(call.input,/480 ლარია|previousProposal|recommended range|founderComment/)
       assert.match(call.instructions,/private planning context/)
     }
-    const director=JSON.parse(revised[4]!.input)
+    const director=JSON.parse(revised[3]!.input)
     assert.equal(director.previousProposal.objective,plan.objective)
     assert.equal(director.founderComment,comment)
     assert.equal(director.council.clarification.previousDecision.spend,"recommended range")
@@ -159,6 +161,39 @@ test("paid cabinet preserves amendments, retries the missing strategist only, an
     assert.equal(view.active,null)
     assert.equal(view.latest?.payload.proposal?.weeklyBrief?.goal,"weekly goal")
     assert.equal((await db.query("SELECT status FROM social_strategies WHERE id=$1",[done.id])).rows[0].status,"proposed")
+  })
+  await t.test("a dialogue can request a brand consultation for exactly one revision",async()=>{
+    const prior=(await readStrategyView(db,"u","a")).latest!
+    const question="რებრენდინგს ვიწყებთ და გვინდა შევადაროთ ორი მიმართულება."
+    const calls:Parameters<typeof provider>[0]=[]
+    globalThis.fetch=provider(calls,{...mocks,
+      strategic_director_dialogue:()=>({decision:"revise",reason:"businessPriority",brandConsultation:"rebrand",
+        reply:"გადავხედავ მიმართულებას და შემოგთავაზებთ ახალ ვარიანტს.",brief:"დამკვეთი რებრენდინგს იწყებს. შევადაროთ ორი შესაძლო მიმართულება."}),
+      social_strategy:()=>({...mocks.social_strategy(),revisionSummary:"შევადარეთ ორი მიმართულება."})})
+    await withinStudio("u","a",async()=>{
+      await startDirectorTurn(db,"u","a",prior,question)
+      await runDirectorTurn(db,"u",prior.id)
+      const revised=(await readStrategyView(db,"u","a")).latest!
+      assert.equal(revised.status,"queued")
+      assert.equal(revised.payload.council?.clarification?.brandConsultation,"rebrand")
+      assert.doesNotMatch(JSON.stringify(revised.payload.conversation),/brandConsultation/)
+      await runSocialStrategy(db,"u",revised.id)
+      const ready=(await readStrategyView(db,"u","a")).latest!
+      assert.equal(ready.status,"proposed")
+      assert.deepEqual(ready.payload.council?.brand,mocks.brand_strategist())
+      assert.deepEqual(calls.map(c=>c.text.format.name.replace(/^brand_/,"")),[
+        "strategic_director_dialogue","independent_strategist","growth_strategist","independent_spend_review","brand_strategist","social_strategy"])
+      assert.equal(JSON.parse(calls[4]!.input).brandConsultation,"rebrand")
+      const routine=await proposeStrategy(db,"u",{id:randomUUID(),brandId:"a",parentId:ready.id,
+        reason:"founderFeedback",comment:"გახსნის თარიღი ერთი კვირით გადაიწია."})
+      assert.equal(routine.payload.council?.clarification?.brandConsultation,undefined)
+      await runSocialStrategy(db,"u",routine.id)
+      const latest=(await readStrategyView(db,"u","a")).latest!
+      assert.equal(latest.status,"proposed")
+      assert.equal(latest.payload.council?.brand,undefined)
+      assert.equal(calls.length,10)
+      assert.equal(calls.filter(c=>c.text.format.name==="brand_brand_strategist").length,1)
+    })
   })
   await t.test("changing connections fences the proposal and independently checkpoints evidence for both direct Meta destinations", async () => {
     await db.query(`

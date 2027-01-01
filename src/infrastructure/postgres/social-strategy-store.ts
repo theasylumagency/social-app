@@ -98,8 +98,11 @@ export async function proposeStrategy(pool: Pool, ownerId: string, input: { id: 
       while(first>0 && turns[first-1]?.decision==="clarify" && turns[first-1]?.revision===parent.revision) first--
       const notes=turns.length ? turns.slice(first).map(t=>({source:"owner" as const,receivedAt:t.askedAt,statement:t.question})) :
         [{source:"owner" as const,receivedAt:new Date().toISOString(),statement:payload.comment}]
+      // The request belongs to this leased revision only. Never inherit it with the owner's notes.
+      const consultation=dialogue?.response.brandConsultation
       payload.council.clarification={
         ...(dialogue ? {directorBrief:dialogue.response.brief} : {}),
+        ...(consultation==="rebrand" || consultation==="repositioning" ? {brandConsultation:consultation} : {}),
         parentRevision:parent.revision,
         ...(previous?.decision?{previousDecision:{spend:previous.decision.spend,reviewWhen:previous.decision.reviewWhen}}:{}),
         notes:[...(previous?.clarification?.notes ?? []), ...notes],

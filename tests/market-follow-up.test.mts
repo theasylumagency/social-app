@@ -40,7 +40,7 @@ async function run(options:Options={}) {
   const reason: BrandReasoner=async <T,>(call:BrandModelCall) => {
     assert.equal(call.step,"social_strategy")
     calls.push(call)
-    const closing=call.version==="strategic-director-inquiry-v1"
+    const closing=call.version==="strategic-director-inquiry-v2"
     const output=closing?revised:{...opening,inquiry:req}
     if(closing) {
       assert.ok(validateSchema({...output,inquiry},call.schema).length)
@@ -123,7 +123,7 @@ test("a restart after dispatch never rebuys the search, only a saved answer is r
   assert.deepEqual(pending.calls,[])
   assert.equal(pending.proposal.weeklyBrief?.goal,opening.weeklyGoal)
   const received=await run({council:saves[1]!})
-  assert.deepEqual(received.calls.map(c=>c.version),["strategic-director-inquiry-v1"])
+  assert.deepEqual(received.calls.map(c=>c.version),["strategic-director-inquiry-v2"])
   assert.equal(received.proposal.weeklyBrief?.goal,revised.weeklyGoal)
 })
 

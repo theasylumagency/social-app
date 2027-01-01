@@ -37,6 +37,8 @@ export type StrategyCouncil = {
     /** Carry only the owner’s dated statements into a fresh assessment. */
     freshAssessment?: true
     parentRevision: number
+    /** One director-requested consultation for this revision only. */
+    brandConsultation?: "rebrand" | "repositioning"
     directorBrief?: string
     previousDecision?: { spend: string; reviewWhen: string }
     notes: { source: "owner"; receivedAt: string; statement: string }[]
@@ -96,7 +98,7 @@ function businessSentence(sentence:string): string | undefined {
 export function independentFacts(value: unknown): unknown {
   return councilFacts(value)
 }
-function councilFacts(value: unknown, include?: "proposedVoice" | "brandMemory"): unknown {
+function councilFacts(value: unknown, include?: "proposedVoice"): unknown {
   if (Array.isArray(value)) return value.map(item => councilFacts(item, include)).filter(v => v !== undefined)
   if (value && typeof value === "object") {
     const clean: Record<string, unknown> = {}
@@ -111,7 +113,10 @@ function councilFacts(value: unknown, include?: "proposedVoice" | "brandMemory")
   return value.split(/\n|(?<=[.!?])\s+/u).map(businessSentence).filter(Boolean).join(" ").trim() || undefined
 }
 
-export const BRAND_MEMORY_RULES = `What one feeling should the right person associate with this brand when its name comes to mind again?
+export const SELLER_CHOICE = `Why might someone choose this brand or provider over the alternatives, and how could you tell whether that reason actually influenced their choice?
+Distinguish choosing the product from choosing the provider. Consider what the person knew at the time and what else could explain the decision.`
+
+export const BRAND_MEMORY_RULES = `Which association, if any, is worth testing for this audience at this moment? It guides a hypothesis, never a required emotion for every post.
 Treat experience (before, during, after and its alternative reading) as hypotheses. The analyst's proposedVoice is a trial to challenge, never an established brand voice. Compare it with observed language and behaviour. Never assume what customers feel or invent their words.
 Use brandMemory only when a specific action or practice in the evidence supports the choice. Otherwise return null and explain the missing evidence in your reasoning.
 Describe one audience and the exact moment of choice. In desiredFeeling name a single intended feeling in plain words. In reason name the observed action and explain why that feeling is plausible. In voice give a repeatable way to speak across different offers, including what to avoid. Leave scripts, slogans and executions to the creative team.
@@ -138,10 +143,11 @@ export function brandMemoryIssues(memory: BrandMemory | null | undefined, notes:
 
 export function brandStrategistCall(facts: unknown, privateNotes: string[] = [], rules = baseRules): BrandModelCall {
   return {
-    step: "brand_strategist", version: "brand-choice-v4", schema: withBrandMemory(opinion), input: councilFacts(facts, "proposedVoice"),
+    step: "brand_strategist", version: "brand-consultation-v1", schema: withBrandMemory(opinion), input: councilFacts(facts, "proposedVoice"),
     validate: value => [...completeCouncilProse(value), ...brandMemoryIssues((value as BrandOpinion).brandMemory, privateNotes)],
     prompt: `${rules}
-You are the brand strategist. What specific decision could this business change for a buyer?
+You are advising on a specific rebrand or substantial repositioning. Compare keeping the current position with the strongest alternative. Explain what each would change for the buyer and what existing value might be lost. The director decides how to use your advice.
+${SELLER_CHOICE}
 When several choices are plausible, compare different purchase situations across the business before choosing and distinguish what is best documented from what is commercially important.
 When relevant, use brandKnowledge.decisionGuides to explain in basis one distinction that changes this decision. What does the buyer know about their own situation, what should they compare, and which condition could change the answer? Keep the brand's actual practice separate from the professional interpretation and the hoped-for reaction. Check that the analyst's language trial preserves that distinction.
 If suitability depends on missing conditions, a precise variant or specialist judgement, name the unresolved check. Never infer performance, compatibility or the reason for a price difference from similar listings. A missing guide is no reason to invent one or force a technical angle.
@@ -170,12 +176,8 @@ export async function adviseStrategy(
       ...(council.clarification.directorBrief ? {directorInterpretation:council.clarification.directorBrief} : {})}
     : input
   const facts = independentFacts(source)
-  // Sequential saves let a retry reuse a completed opinion. No prior opinion,
-  // draft recommendation or target budget goes into either independent call.
-  if (!council.brand) {
-    council.brand = await reason<BrandOpinion>(brandStrategistCall(source, privateNotes, rules))
-    await checkpoint()
-  }
+  // Keep the independent judgement and audience choice free of a preferred
+  // brand association, including when a previous attempt saved a consultation.
   if (!council.independent) {
     council.independent = await reason<Opinion>({
       step: "independent_strategist", version: "independent-choice-v1", schema: opinion, input: facts, validate:completeCouncilProse,
@@ -186,12 +188,13 @@ Do not assume consensus or manufacture disagreement.`,
     })
     await checkpoint()
   }
-  const alternatives = councilFacts({ brand: council.brand, independent: council.independent }, "brandMemory")
+  const alternatives = independentFacts({ independent: council.independent })
   if (!council.growth) {
     council.growth = await reason<GrowthAdvice>({
-      step: "growth_strategist", version: "growth-choice-v2", schema: growth(channels), input: {facts, alternatives},
+      step: "growth_strategist", version: "growth-choice-v3", schema: growth(channels), input: {facts, alternatives},
       prompt: `${rules}
-You own the choice of the social audience. Use the business goal, time available, both options and separate account evidence.
+You own the choice of the social audience. Use the business goal, time available, independent assessment and separate account evidence.
+Where several buying situations are credible, weigh commercial relevance and ability to deliver independently of how vivid or easy to test each example is. Explain what could change your choice.
 Select one overall audience and the audience relevant to each of ${channels.join(", ")} exactly once. Leave the means of execution to each channel.
 Weigh colleagues' observations independently. Only describe the people and their situation in audience and byChannel. Keep advice, spend and internal notes in their own fields.
 Connect the desired business outcome to the actions and audience needed, then check the numbers in reverse with time-to-payment and possible overlap.
@@ -210,7 +213,7 @@ Separate verified sales with unknown sources from evidence attributable to a cha
   }
   if (!council.challenges) {
     council.challenges = await reason<NonNullable<StrategyCouncil["challenges"]>>({
-      step: "independent_spend_review", version: "growth-challenge-v2",
+      step: "independent_spend_review", version: "growth-challenge-v3",
       input: { facts, alternatives, initialEstimate: council.growth },
       schema: object({weakPoint: text, lowerCost: {...text,minLength:0}}), validate:completeCouncilProse,
       prompt: `${rules}
@@ -218,7 +221,17 @@ Give an independent reading of the growth estimate. You can support it, challeng
     })
     await checkpoint()
   }
+  const scope = consultationScope(council)
+  if (scope && !council.brand) {
+    council.brand = await reason<BrandOpinion>(brandStrategistCall({...source, brandConsultation:scope}, privateNotes, rules))
+    await checkpoint()
+  }
   return council.growth
+}
+
+export function consultationScope({clarification}: StrategyCouncil) {
+  const scope = clarification?.brandConsultation
+  return !clarification?.freshAssessment && (scope === "rebrand" || scope === "repositioning") ? scope : undefined
 }
 
 // The same mandate applies to the initial recommendation and later weekly goals.
@@ -238,10 +251,11 @@ export function weeklyGoalIssues(goal: unknown): string[] {
   return []
 }
 
-export const DIRECTOR_PROMPT = `You represent UNDA to the owner as strategic director. In clear Georgian, make the final recommendation in complete sentences. Weigh the two independent judgements, growth advice and independent spending review.
+export const DIRECTOR_PROMPT = `You represent UNDA to the owner as strategic director. In clear Georgian, make the final recommendation in complete sentences. Weigh the independent judgement, growth advice and independent spending review.
 Preserve the business goal's meaning. Explain the direction you choose and what could change it. Consider genuine alternatives, tradeoffs or objections on their merits. Do not invent an opposing view, a sacrifice or a need to wait.
+${SELLER_CHOICE}
 ${BRAND_MEMORY_RULES}
-Review council.brand.brandMemory against the independent assessment, the audience selected by growth and the evidence. Choose, refine or decline that proposal before the owner's review. Return null if no option was proposed or it does not fit. Explain the decision briefly in rationale. Never adopt it automatically or carry a declined option into the plan, weekly outcome or public claims.
+Decide from the evidence whether to propose a brand association. You may originate, adopt, refine or decline an option. A specialist's opinion, when present, is advisory. Explain your choice briefly in rationale. Keep declined options out of the plan and weekly outcome. Distinguish spontaneous recall from an association prompted by naming the brand.
 You are responsible for the strategic recommendation and weekly outcome. Treat colleagues as peers. Consider their challenges on the evidence, including the editor's observations when available. Neither seniority nor consensus decides.
 The growth strategist decides the audience. The editor and creative team develop directions. Each channel specialist chooses execution. Explain each channel's strategic contribution and content roles without assigning topics, formats or deliverables anywhere in the strategy.
 weeklyGoal: ${WEEKLY_GOAL_RULES}

@@ -2,7 +2,7 @@ import { requireChannelStudy } from "../infrastructure/postgres/channel-study"
 import {
   adviseStrategy, BRAND_MEMORY_RULES, brandMemoryIssues, CLARIFICATION_RULES, completeCouncilProse,
   DIRECTOR_PROMPT, directorMarketKeys, directorSchema, marketPriorityIssues, REVISION_PROMPT, weeklyGoalIssues,
-  withBrandMemory, type StrategyCouncil,
+  consultationScope, SELLER_CHOICE, withBrandMemory, type StrategyCouncil,
 } from "../blueprints/social/strategy/council"
 import { hasDraftSubscription, freeGrant } from "../infrastructure/postgres/studio-access"
 import { creativeProduction } from "../blueprints/social/weekly-planning/production"
@@ -53,16 +53,23 @@ export async function proposeDirectorRecommendation(reason: BrandReasoner, input
   if (fresh && (input.previousProposal || input.founderComment || input.revisionReason || council.clarification?.directorBrief || council.clarification?.previousDecision)) throw Error("Mixed strategy inputs")
   const revised = !!council.clarification && !fresh
   const marketKeys = directorMarketKeys(context.marketReview)
-  const version = marketKeys.length
-    ? revised ? "strategic-director-revision-v6" : fresh ? "strategic-director-fresh-v5" : "strategic-director-v6"
-    : revised ? "strategic-director-revision-v4" : fresh ? "strategic-director-fresh-v3" : "strategic-director-v4"
+  const version = revised ? "strategic-director-revision-v7" : fresh ? "strategic-director-fresh-v6" : "strategic-director-v7"
   const notes = [input.founderComment ?? "", ...(input.ownerStatements ?? []),
     ...(council.clarification?.notes.map(note => note.statement) ?? [])]
   const growth = await adviseStrategy(reason, council, context, checkpoint, active, notes)
   const advice = {...council}
   delete advice.investigation
+  // Old checkpoints remain readable without introducing a consultant's
+  // recommendation into a fresh assessment or a routine revision.
+  if (!consultationScope(council)) {
+    delete advice.brand
+    if (advice.clarification?.brandConsultation) {
+      advice.clarification = {...advice.clarification}
+      delete advice.clarification.brandConsultation
+    }
+  }
   const decide = (followUp?:ResearchReturn) => reason<Recommendation>({
-    step: "social_strategy", version: followUp ? "strategic-director-inquiry-v1" : version,
+    step: "social_strategy", version: followUp ? "strategic-director-inquiry-v2" : version,
     prompt: [strategyPrompt(active, true, !!marketKeys.length), DIRECTOR_PROMPT,
       revised ? REVISION_PROMPT : fresh ? CLARIFICATION_RULES : "",
       followUp ? INQUIRY_RETURN : marketKeys.length ? INQUIRY_OPTION : ""].filter(Boolean).join("\n"),
@@ -77,7 +84,6 @@ export async function proposeDirectorRecommendation(reason: BrandReasoner, input
         ...brandMemoryIssues(proposal.brandMemory, notes),
         ...marketPriorityIssues(proposal.marketPriority, marketKeys, notes,
           [proposal.rationale, proposal.weeklyGoal, proposal.revisionSummary ?? ""]),
-        ...(proposal.brandMemory && !council.brand?.brandMemory ? ["No reviewed brand option is available. Return null for brandMemory."] : []),
         ...completeCouncilProse([proposal.spend, proposal.reviewWhen])]
     },
   })
@@ -110,10 +116,10 @@ export function strategyCall(input: Record<string, unknown>, sources: ReconSourc
   const schema = active ? operatingStrategySchema(active) : STRATEGY_SCHEMA
   return {
     step: "social_strategy", input,
-    version: study ? "study-strategy-v3" : assess ? "social-strategy-v7" : "social-strategy-v6",
-    prompt: study ? STUDY_STRATEGY_PROMPT : strategyPrompt(active) +
+    version: study ? "study-strategy-v3" : assess ? "social-strategy-v8" : "social-strategy-v6",
+    prompt: study ? STUDY_STRATEGY_PROMPT : strategyPrompt(active, assess) +
       "\nWhen motion is available, consider where video advances the objective. Leave individual dates, volume and execution to the channel specialists." +
-      (assess ? "\n" + BRAND_MEMORY_RULES +
+      (assess ? "\n" + SELLER_CHOICE + "\n" + BRAND_MEMORY_RULES +
         "\nWeigh the strongest alternative and decide whether to recommend a target for owner review. Explain the choice or deferral in rationale." : ""),
     schema: assess ? withBrandMemory(schema) : schema,
     validate: value => {

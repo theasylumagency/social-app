@@ -2,9 +2,8 @@ import type { MemberId } from "./directory"
 
 // A step may also run joint or anonymous prompts. Only these versions have
 // one identified author. Rechecks use the version sent by team-recheck.ts.
-// v6 keeps its original author for historical attribution. Only active
-// MemberId values may open a profile or update the directory.
-type AuthorId = MemberId | "business"
+// Historical authors and invited specialists have no permanent team card.
+type AuthorId = MemberId | "business" | "brand"
 const assignments: readonly [step: string, member: AuthorId, ...versions: string[]][] = [
   ["shared_assistant", "assistant", "shared-assistant-v1"],
   ["material_review", "materials", "material-review-v2"],
@@ -14,17 +13,19 @@ const assignments: readonly [step: string, member: AuthorId, ...versions: string
   ["market_review", "market", "paid-markets-v1", "paid-markets-v2", "paid-markets-v3", "paid-markets-v4", "paid-markets-v5"],
   ["study_market", "market", "study-market-v6", "study-market-v7"],
   ["buyer_decision", "buyer", "buyer-decision-v1", "buyer-decision-v2", "buyer-decision-v3", "buyer-coverage-v3", "buyer-coverage-v4", "buyer-coverage-v5"],
-  ["brand_strategist", "brand", "brand-choice-v1", "brand-choice-v2", "brand-choice-v3", "brand-choice-v4"],
+  ["brand_strategist", "brand", "brand-choice-v1", "brand-choice-v2", "brand-choice-v3", "brand-choice-v4", "brand-consultation-v1"],
   ["idea_shortlist", "brand", "idea-shortlist-v2", "idea-shortlist-f1-v1"],
+  ["idea_shortlist", "strategy", "idea-shortlist-v3", "idea-shortlist-f1-v2"],
   ["independent_strategist", "independent", "independent-choice-v1"],
-  ["growth_strategist", "growth", "growth-choice-v2"],
+  ["growth_strategist", "growth", "growth-choice-v2", "growth-choice-v3"],
   ["presentation", "strategy", "director-presentation-v2", "director-presentation-v3", "director-presentation-v4"],
-  ["social_strategy", "strategy", "strategic-director-inquiry-v1",
+  ["social_strategy", "strategy", "social-strategy-v8", "strategic-director-inquiry-v1", "strategic-director-inquiry-v2",
+    "strategic-director-v7", "strategic-director-revision-v7", "strategic-director-fresh-v6",
     "strategic-director-v2", "strategic-director-v3", "strategic-director-v4", "strategic-director-v5", "strategic-director-v6",
     "strategic-director-revision-v2", "strategic-director-revision-v3", "strategic-director-revision-v4", "strategic-director-revision-v5", "strategic-director-revision-v6",
     "strategic-director-fresh-v1", "strategic-director-fresh-v2", "strategic-director-fresh-v3", "strategic-director-fresh-v4", "strategic-director-fresh-v5",
   ],
-  ["strategic_director_dialogue", "strategy", "strategic-director-dialogue-v2"],
+  ["strategic_director_dialogue", "strategy", "strategic-director-dialogue-v2", "strategic-director-dialogue-v3"],
   ["weekly_strategy", "strategy", "legacy-director-v11", "director-week-rollover-v1", "director-week-replan-v1"],
   ["weekly_editor_brief", "editor", "editor-brief-v5"],
   ["weekly_editor_coordinate", "editor", "coordination-v5"],

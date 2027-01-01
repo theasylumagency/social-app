@@ -27,6 +27,7 @@ const memory: BrandMemory = {
 }
 const trial = {manner:"სასინჯი ტონი", sample:"სასინჯი ფრაზა", transfer:"სხვა სიტუაცია"}
 const opinion = {decision:"private opinion", basis:"context", tradeoff:"cost", reversibleTest:"test"}
+const adviceSteps = ["independent_strategist", "growth_strategist", "independent_spend_review"]
 
 function fixture(goal = weeklyGoal, revised = false, ownerStatements: readonly string[] = [],
   suggested: BrandMemory | null = null, selected: BrandMemory | null = null) {
@@ -56,14 +57,20 @@ function fixture(goal = weeklyGoal, revised = false, ownerStatements: readonly s
 test("one director decision preserves the growth audience and exposes only the weekly handoff", async () => {
   const f = fixture()
   const proposal = await f.run()
-  assert.equal(f.saves(),4)
-  assert.equal(f.calls.length,5)
+  assert.equal(f.saves(),3)
+  assert.equal(f.calls.length,4)
+  assert.deepEqual(f.runs.map(run => run.step),[...adviceSteps,"social_strategy"])
+  assert.equal(f.runs.at(-1)?.promptVersion,"strategic-director-v7")
+  assert.equal(f.council.brand,undefined)
+  assert.equal(proposal.brandMemory,null)
   for (const call of f.calls) assert.doesNotMatch(call.input,/private production instructions/)
-  assert.doesNotMatch(f.calls[1]!.input,/private opinion/)
-  assert.match(f.calls[2]!.instructions,/own the choice of the social audience/)
+  assert.doesNotMatch(f.calls[0]!.input,/private opinion/)
+  assert.match(f.calls[1]!.instructions,/own the choice of the social audience/)
   const director = f.calls.at(-1)!
   assert.equal(JSON.parse(director.input).week,week)
+  assert.equal(JSON.parse(director.input).council.brand,undefined)
   assert.ok(director.instructions.includes(WEEKLY_GOAL_RULES))
+  assert.match(director.instructions,/Why might someone choose/)
   assert.match(director.instructions,/Treat colleagues as peers/)
   assert.doesNotMatch(director.instructions,/consider where video|Prefer a relevant partner/)
   assert.deepEqual(f.council.decision,{spend,reviewWhen})
@@ -76,7 +83,8 @@ test("one director decision preserves the growth audience and exposes only the w
 test("revision reassesses the outcome and retains the private synthesis separately", async () => {
   const f = fixture(weeklyGoal,true)
   const proposal = await f.run()
-  assert.equal(f.runs.at(-1)?.promptVersion,"strategic-director-revision-v4")
+  assert.deepEqual(f.runs.map(run => run.step),[...adviceSteps,"social_strategy"])
+  assert.equal(f.runs.at(-1)?.promptVersion,"strategic-director-revision-v7")
   assert.match(f.calls.at(-1)!.instructions,/recover its underlying purpose/)
   assert.equal(f.council.decision?.revisionSummary,"შეიცვალა ვადა.")
   assert.equal(proposal.weeklyBrief?.goal,weeklyGoal)
@@ -96,18 +104,20 @@ test("an invalid handoff never becomes a council decision", async () => {
 test("private quote checks do not introduce a previous proposal or an extra director instruction", async () => {
   const f = fixture(statement,false,[statement])
   await assert.rejects(f.run,/MODEL_CONTRACT/)
-  assert.equal(f.runs.at(-1)?.promptVersion,"strategic-director-v4")
+  assert.equal(f.runs.at(-1)?.promptVersion,"strategic-director-v7")
   for (const call of f.calls) assert.ok(!call.input.includes(statement))
   assert.equal(f.council.decision,undefined)
 })
 
 test("a fresh assessment preserves dated owner facts without suggesting a previous solution",async()=>{
   const f=fixture()
-  f.council.clarification={parentRevision:1,freshAssessment:true,notes:[
+  f.council.clarification={parentRevision:1,freshAssessment:true,brandConsultation:"rebrand",notes:[
     {source:"owner",receivedAt:"2026-09-07T09:00:00Z",statement:"15 იანვარს ვიხსნებით."}
   ]}
   await f.run()
-  assert.equal(f.runs.at(-1)?.promptVersion,"strategic-director-fresh-v3")
+  assert.equal(f.runs.at(-1)?.promptVersion,"strategic-director-fresh-v6")
+  assert.deepEqual(f.runs.map(run => run.step),[...adviceSteps,"social_strategy"])
+  for (const call of f.calls) assert.doesNotMatch(call.input,/brandConsultation|rebrand|private opinion/)
   assert.match(f.calls[0]!.input,/15 იანვარს/)
   assert.match(f.calls.at(-1)!.input,/15 იანვარს/)
   assert.doesNotMatch(f.calls.at(-1)!.instructions,/Review the previous proposal/)
@@ -118,17 +128,34 @@ test("a fresh assessment preserves dated owner facts without suggesting a previo
   assert.equal(mixed.calls.length,0)
 })
 
-test("the independent strategist remains blind while the director can refine or decline a trial", async () => {
+test("the director can originate an association without a consultant", async () => {
+  const f = fixture(weeklyGoal,false,[],null,memory)
+  const proposal = await f.run()
+  assert.deepEqual(f.runs.map(run => run.step),[...adviceSteps,"social_strategy"])
+  assert.equal(f.council.brand,undefined)
+  assert.deepEqual(proposal.brandMemory,memory)
+  assert.deepEqual(JSON.parse(f.calls.at(-1)!.input).brand.proposedVoice,trial)
+  assert.doesNotMatch(JSON.stringify(proposal.weeklyBrief),/brandMemory|desiredFeeling/)
+  assert.deepEqual(independentFacts({basis:{brandMemory:memory,proposedVoice:trial}}),{basis:{}})
+})
+
+test("only an explicit revision consults a specialist after audience and spend review", async () => {
   const refined = {...memory, voice:"ჯერ ავხსნათ, რას ვხედავთ, შემდეგ დავაზუსტოთ, რა რჩება გასარკვევი."}
-  for (const choice of [refined, null]) {
-    const f = fixture(weeklyGoal, false, [], memory, choice)
+  for (const [reason,choice] of [["rebrand",refined],["repositioning",null]] as const) {
+    const f = fixture(weeklyGoal, true, [], memory, choice)
+    f.council.clarification!.brandConsultation = reason
     const proposal = await f.run()
-    assert.equal(f.runs[0]?.promptVersion,"brand-choice-v4")
-    assert.deepEqual(JSON.parse(f.calls[0]!.input).brand.proposedVoice,trial)
-    assert.match(f.calls[0]!.instructions,/proposedVoice is a trial/)
-    assert.match(f.calls[0]!.instructions,/Likes and reach do not establish emotion/)
-    assert.doesNotMatch(f.calls[1]!.input,/proposedVoice|brandMemory|სასინჯი ფრაზა/)
-    assert.deepEqual(independentFacts({basis:{brandMemory:memory,proposedVoice:trial}}),{basis:{}})
+    assert.deepEqual(f.runs.map(run => run.step),[...adviceSteps,"brand_strategist","social_strategy"])
+    assert.equal(f.saves(),4)
+    assert.equal(f.runs[3]?.promptVersion,"brand-consultation-v1")
+    for (const call of f.calls.slice(0,3)) {
+      assert.doesNotMatch(call.input,/proposedVoice|brandMemory|სასინჯი ფრაზა|private opinion/)
+    }
+    const consultation = f.calls[3]!
+    assert.deepEqual(JSON.parse(consultation.input).brand.proposedVoice,trial)
+    assert.match(consultation.instructions,/proposedVoice is a trial/)
+    assert.match(consultation.instructions,/Likes and reach do not establish emotion/)
+    assert.doesNotMatch(consultation.input,/alternate opinion|private trial|private full|private metric/)
     assert.deepEqual(JSON.parse(f.calls.at(-1)!.input).council.brand.brandMemory,memory)
     assert.deepEqual(f.council.brand?.brandMemory,memory)
     assert.deepEqual(proposal.brandMemory,choice)
@@ -137,15 +164,39 @@ test("the independent strategist remains blind while the director can refine or 
   }
 })
 
-test("no invented target, private note, or duplicate counter-signal gets accepted", async () => {
+test("retry reuses the consultation checkpoint after a rejected director response", async () => {
+  const failed = fixture(statement,true,[],memory)
+  failed.council.clarification!.brandConsultation = "rebrand"
+  await assert.rejects(failed.run,/MODEL_CONTRACT/)
+  assert.equal(failed.saves(),4)
+  assert.equal(failed.council.decision,undefined)
+  const retry = fixture(weeklyGoal,true,[],null,memory)
+  Object.assign(retry.council,structuredClone(failed.council))
+  const proposal = await retry.run()
+  assert.deepEqual(retry.runs.map(run => run.step),["social_strategy"])
+  assert.equal(retry.saves(),0)
+  assert.deepEqual(JSON.parse(retry.calls[0]!.input).council.brand.brandMemory,memory)
+  assert.deepEqual(proposal.brandMemory,memory)
+})
+
+test("private notes and duplicate counter-signals are rejected even without a consultant", async () => {
   const leaked = {...memory,voice:statement}
-  for (const [suggested,selected] of [[null,memory],[leaked,null],[memory,leaked],
-    [memory,{...memory,reconsiderIf:memory.test}]] as const) {
-    const f = fixture(weeklyGoal, false, ["სხვა შენიშვნა. " + statement], suggested, selected)
+  for (const selected of [leaked,{...memory,reconsiderIf:memory.test}]) {
+    const f = fixture(weeklyGoal, false, ["სხვა შენიშვნა. " + statement], null, selected)
     await assert.rejects(f.run,/MODEL_CONTRACT/)
     assert.equal(f.council.decision,undefined)
     assert.ok(!JSON.stringify(f.runs).includes(statement))
-    if (suggested === leaked) assert.equal(f.saves(),0)
+  }
+  for (const [suggested,selected] of [[leaked,null],[memory,leaked]] as const) {
+    const f = fixture(weeklyGoal,true,[],suggested,selected)
+    f.council.clarification!.brandConsultation = "repositioning"
+    await assert.rejects(f.run,/MODEL_CONTRACT/)
+    assert.equal(f.council.decision,undefined)
+    assert.ok(!JSON.stringify(f.runs).includes(statement))
+    if (suggested === leaked) {
+      assert.equal(f.saves(),3)
+      assert.equal(f.council.brand,undefined)
+    }
   }
 })
 
@@ -182,6 +233,7 @@ test("retry accepts a legacy brand checkpoint without inventing consent or a new
   f.council.brand = opinion
   const proposal = await f.run()
   assert.equal(f.calls.length,4)
+  for (const call of f.calls.slice(0,3)) assert.doesNotMatch(call.input,/private opinion/)
   assert.equal(proposal.brandMemory,null)
   assert.deepEqual(f.council.brand,opinion)
 })
@@ -195,9 +247,12 @@ test("a paid single call handles experience while old dossiers and the short stu
     alternative:null,sourceKey:"s",exactExcerpt:"შეფასება ფოტოს მიხედვით."}]
   const study = strategyCall({},[],undefined,true,payload,"")
   const paid = strategyCall({},[],undefined,false,payload,"")
+  assert.match(paid.prompt,/strategic director/)
+  assert.match(paid.prompt,/Why might someone choose/)
+  assert.doesNotMatch(paid.prompt,/council\.brand|Prefer a relevant partner/)
   assert.match(paid.prompt,/decisionGuides/)
   assert.match(paid.prompt,/missing checks in proofNeeds/)
-  assert.deepEqual([old.version,study.version,paid.version],["social-strategy-v6","study-strategy-v3","social-strategy-v7"])
+  assert.deepEqual([old.version,study.version,paid.version],["social-strategy-v6","study-strategy-v3","social-strategy-v8"])
   const proposal = strategyProposal()
   for (const call of [old,study]) {
     assert.deepEqual(validateSchema(proposal,call.schema),[])

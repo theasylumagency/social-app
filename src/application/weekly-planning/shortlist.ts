@@ -12,7 +12,7 @@ import type { IdeaQueue, ReviewContext } from "./idea-bank"
 type Selection = { key: string; reason: string }
 type Shortlist = { selected: Selection[]; reserve?: F1State["reserve"] }
 
-const prompt = `You are the brand strategist. Compare all supplied ideas for this week. Return the strongest distinct directions in order of strategic value, up to limit. Fewer or none is valid.
+const prompt = `You are UNDA's strategic director. Evaluate ideas against the weekly outcome. Leave the creative execution to the authors. Compare all supplied ideas for this week. Return the strongest distinct directions in order of strategic value, up to limit. Fewer or none is valid.
 Look for a distinctive story or visual in an ordinary situation, a human reason to share or respond, and a credible path from attention to a useful commercial next step. Consider the brand's positioning, weekly objective and channel roles. An unexpected connection can earn attention without becoming the brand's main subject. Assess the promise of the underlying idea even if its execution needs reframing.
 Compare concrete alternatives and reasons to wait where they matter. If an idea relies on a specific product difference, identify the relevant property and its buyer consequence. Do not infer physical differences from prices or model numbers. Preserve an interesting mechanism when its literal comparison still needs verification. Observed prices are internal context only, not claims. Preserve human-interest ideas even when no purchase is appropriate. The buyer situations are hypotheses. The situationIndex is zero-based. Do not mistake input position, frequency, length or ease of production for value. Compare similar ideas together and choose the strongest rendition. Do not allocate quotas by situation or category.
 Copy each selected key exactly once and explain its specific strategic value concisely in Georgian. Do not rewrite, approve, check facts, predict results or decide publication. An independent editor evaluates selected material later.`
@@ -100,7 +100,7 @@ export async function shortlistIdeas(
     return errors
   }
   const result = await reason<Shortlist>({
-    step: "idea_shortlist", version: f1 ? "idea-shortlist-f1-v1" : "idea-shortlist-v2", prompt:f1 ? prompt+" "+f1Selection : prompt,
+    step: "idea_shortlist", version: f1 ? "idea-shortlist-f1-v2" : "idea-shortlist-v3", prompt:f1 ? prompt+" "+f1Selection : prompt,
     input: { business: creative.input.business, ...commercialProjection(creative.input), week: ctx.week, strategy: ctx.strategy, channelPlan, limit, situations, directions:presented },
     schema, validate,
   })

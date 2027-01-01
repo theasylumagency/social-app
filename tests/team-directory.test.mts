@@ -52,9 +52,11 @@ function mock(outputs: unknown[][], store: Partial<TeamStore> = {}) {
 }
 
 test("all roles start without assigned names and have valid skills",()=>{
-  assert.equal(members.length,24)
+  assert.equal(members.length,23)
   assert.equal(Object.hasOwn(directory,"review"),false)
   assert.equal(Object.hasOwn(directory,"business"),false)
+  assert.equal(Object.hasOwn(directory,"brand"),false)
+  assert.match(directory.strategy.skills,/ბრენდის პოზიციონირება/)
   assert.equal(directory.editor.role,"პასუხისმგებელი რედაქტორი")
   for(const member of members){
     const entry=initialProfile(member)
@@ -73,6 +75,15 @@ test("a historical business analysis cannot access a retired or a successor's pr
   assert.deepEqual(seen,[])
   assert.deepEqual(events,[])
 })
+test("historical opinions and invited specialists have no active team card",async()=>{
+  for (const [step,version] of [["brand_strategist","brand-choice-v4"],["brand_strategist","brand-consultation-v1"],["idea_shortlist","idea-shortlist-v2"]] as const) {
+    const {reason,requests,events}=mock([[task]],{read:async()=>assert.fail("unexpected profile read")})
+    await reason({...call,step,version,input:{member:"strategy"}})
+    assert.equal(requests[0]?.tools,undefined)
+    assert.deepEqual(events,[])
+  }
+})
+
 test("no assignment, extra reply or extra request for an ordinary task",async()=>{
   const {reason,requests,events,ledger} = mock([[task]])
   assert.deepEqual(await reason(call),{result:"მზადაა"})
@@ -154,9 +165,9 @@ test("assistant, analyst and strategist can only edit their own card regardless 
     {step:"understanding",version:"business-understanding-v7",member:"materials"},
     {step:"understanding",version:"business-understanding-v8",member:"materials"},
     {step:"understanding",version:"business-understanding-v9",member:"materials"},
-    {step:"brand_strategist",version:"brand-choice-v2",member:"brand"},
-    {step:"brand_strategist",version:"brand-choice-v3",member:"brand"},
-    {step:"brand_strategist",version:"brand-choice-v4",member:"brand"},
+    {step:"social_strategy",version:"strategic-director-v7",member:"strategy"},
+    {step:"idea_shortlist",version:"idea-shortlist-v3",member:"strategy"},
+    {step:"idea_shortlist",version:"idea-shortlist-f1-v2",member:"strategy"},
     {step:"buyer_decision",version:"buyer-coverage-v4",member:"buyer"},
     {step:"buyer_decision",version:"buyer-coverage-v5",member:"buyer"},
     {step:"buyer_decision",version:"buyer-decision-v3",member:"buyer"},
