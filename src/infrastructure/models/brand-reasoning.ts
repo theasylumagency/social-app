@@ -77,7 +77,8 @@ export function createBrandReasoner(record: (run: BrandModelRun) => Promise<void
     const freeExploration = call.step === "creative_exploration" && call.openText === true
     // The strategy UI is Georgian. Initial and repaired post copy must instead
     // respect the content language confirmed in the brand dossier.
-    const outputLanguage = /^(?:post_writer|video_script)_p[0-9]+$/.test(call.step) &&
+    const outputLanguage = (/^(?:post_writer|video_script)_p[0-9]+$/.test(call.step) ||
+      (call.version==="author-week-v1" && /_(page|revision)$/.test(call.step))) &&
       (call.input as { contentLanguage?: unknown } | null)?.contentLanguage === "en" ? "English" : "Georgian"
     const drafting = /^(?:post_writer|video_script|post_review|weekly_editor|channel_|post_channel_plan|weekly_strategy)/u.test(call.step)
     const contextRule = drafting
@@ -109,8 +110,9 @@ export function createBrandReasoner(record: (run: BrandModelRun) => Promise<void
     const digest = createHash("sha256").update(inputText).update(call.materialJpeg ?? "")
     const originalHash=digest.copy().digest("hex")
     let inputHash=shared ? digest.update(JSON.stringify(shared.input)).digest("hex") : originalHash
-    let ticket = await openProfile(options.team, call)
-    let assistant = call.search || call.materialJpeg || call.step==="material_review" ||
+    const blindReader=call.step==="author_week_read"
+    let ticket = await openProfile(blindReader ? undefined : options.team, call)
+    let assistant = blindReader || call.search || call.materialJpeg || call.step==="material_review" ||
       call.step==="shared_assistant" || options.singleAttempt ? undefined : options.assistant
     let result: unknown
     let reference: unknown

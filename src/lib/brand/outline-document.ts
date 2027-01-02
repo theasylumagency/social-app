@@ -1,4 +1,5 @@
 import type { PostsBatch } from "../../blueprints/social/weekly-planning/posts"
+import { authorScenes } from "../../blueprints/social/weekly-planning/author-scenes"
 import type { PlanningRun, PreparationItem } from "../../blueprints/social/weekly-planning/model"
 import { SOCIAL_CHANNEL_NAMES } from "../../core/domain/operating-policy"
 
@@ -13,7 +14,7 @@ export type OutlineDocument = {
   ideas?: number
   channels: {channel:string; reason:string; count:number}[]
   editor?: {result:string; comparison:string; unresolved?:string}
-  items: {postKey?:string;channel:string; date:string; title:string; format:string; why:string; visual?:string; signal?:string; sharedWith?:string[]; needs?:string[]}[]
+  items: {postKey?:string;channel:string; date:string; title:string; format:string; why:string; visual?:string; scenes?:string[]; signal?:string; sharedWith?:string[]; needs?:string[]}[]
   review?: string[]
 }
 
@@ -33,6 +34,19 @@ export function workProgress(batch:PostsBatch):WorkProgress {
     "განრიგი შენახულია. რედაქტორი წყაროებს ადარებს მონახაზებს და აზუსტებს, რა უნდა გკითხოთ.")
   if (!work && !p.channelPlan) return stage("რედაქტორი ამზადებს დავალებას","გუნდი შეთანხმებულ მიზანს და თითოეული არხის აუდიტორიას ეყრდნობა.")
   if (work && !work.confirmation) {
+    const writing=work.authorWeek
+    if (writing) {
+      if (!writing.strategies) return stage("გუნდი აზუსტებს თითოეული გვერდის სტრატეგიას","ვის შეიძლება დააინტერესოს გვერდმა და რატომ?")
+      const channel=work.active.find(c=>!writing.pages[c])
+      if(channel) {
+        const name=SOCIAL_CHANNEL_NAMES[channel]
+        if(writing.previous.length && !writing.reflections[channel])return stage(name+" · ავტორი წინა კვირას კითხულობს","გუნდი უბრუნდება წინა კვირის ტექსტებსა და კადრებს.")
+        return writing.sketches[channel]
+          ? stage(name+" · ავტორი ამზადებს პოსტებს","ავტორი ამუშავებს შერჩეულ ამბებს, ტექსტებსა და კადრებს.")
+          : stage(name+" · ავტორი ამზადებს მონახაზებს","თითოეული ქსელის ავტორი დამოუკიდებლად მუშაობს.")
+      }
+      if(!work.opinion)return stage("გუნდი კითხულობს კვირის ფიდებს","ავტორებმა პოსტების პირველი ვერსიები დაასრულეს.")
+    }
     if (!work.ideas) return stage("კრეატიული დირექტორი არჩევს იდეებს","რედაქტორმა არხების დავალებები მოამზადა.")
     const ready=work.active.filter(c=>work.first[c]).map(c=>SOCIAL_CHANNEL_NAMES[c])
     if (ready.length<work.active.length) return stage("არხების სპეციალისტები არჩევენ თემებსა და ფორმატებს",
@@ -72,10 +86,12 @@ export function presentOutline(run:PlanningRun,batch:PostsBatch,tasks:Preparatio
       ...(relevant.some(t=>t.id.endsWith("-original"))?["ამ იდეისთვის საჭიროა ორიგინალი მასალა და მისი გამოყენების უფლების დადასტურება."]:[]),
     ])
     const visual=post.format==="text"?"":prose(selected?.visualPreview)
+    const scenes=authorScenes(p,post,run.brandId)
     const signal=prose(post.consideration?.boost.signal ?? selected?.signal, 280)
     return post.channels.map(({channel})=>({
       postKey:"p"+(i+1),channel,date,format:post.format,title:post.title,why:post.why,
       ...(needs.length?{needs}:{}), ...(visual?{visual}:{}), ...(signal?{signal}:{}),
+      ...(scenes?{scenes}:{}),
       ...((selected?.sourceId && selected.share) ? {group:selected.sourceId}:{}),
     }))
   })
@@ -91,6 +107,6 @@ export function presentOutline(run:PlanningRun,batch:PostsBatch,tasks:Preparatio
   const editor=work ? {result:lead===work.result?"":prose(work.result),comparison:prose(work.comparison),
     ...(work.unresolved?{unresolved:work.unresolved}:{})} : undefined
   const presentation:OutlineDocument={version:1,week:run.week,brand:run.payload.basis.payload.understanding?.name || "ბრენდი",
-    goal,lead,items,channels,...(editor?{editor}:{}),...(desk?.ideas?{ideas:desk.ideas.length}:{})}
+    goal,lead,items,channels,...(editor?{editor}:{}),...(desk?.ideas && !desk.authorWeek?{ideas:desk.ideas.length}:{})}
   return {presentation}
 }

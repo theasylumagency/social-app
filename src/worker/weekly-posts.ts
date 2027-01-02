@@ -1,3 +1,4 @@
+import { readAuthorWeekHistory } from "../infrastructure/postgres/author-week-history"
 import { researchDesk } from "../infrastructure/postgres/audience-research"
 import { metaPostChoices, postInquiry } from "../blueprints/social/strategy/growth"
 import { privateBrandText } from "../blueprints/social/shared-reference"
@@ -94,8 +95,13 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
           if (payload.editorial && (grant || !creativeTeamEnabled())) throw Error("Editorial protocol paused")
           if (!grant && creativeTeamEnabled() && !payload.creative && !payload.team && !payload.f1 && !payload.situationWork &&
               available.length && Date.parse(run.payload.plannedOn) <= Date.parse(run.week) + 6 * 86400000) {
-            await advanceEditorial(run, payload, role => forRole(role==="author" ? {model:postStageModel("writing"),reasoningEffort:"low"} : teamModel(role==="director"?"director":"brief")),
-              ()=>priorEditorialIdeas(pool,ownerId,run.brandId,id))
+            const start=process.env.UNDA_REGULAR_FEED_MODEL==="author-week" && process.env.UNDA_AUTHOR_WEEK_BRAND_ID===run.brandId
+            await advanceEditorial(run, payload, role => forRole(role==="author" ? {model:postStageModel("writing"),
+              reasoningEffort:payload.editorial?.authorWeek?"medium":"low"} : teamModel(role==="director"?"director":"brief")),
+              ()=>priorEditorialIdeas(pool,ownerId,run.brandId,id),
+              // A clean replan deliberately has no priorWeeks. Never bypass that boundary.
+              {start,readPrevious:async()=>run.payload.priorWeeks.some(row=>Date.parse(run.week)-Date.parse(row.week)===7*86400000)
+                ? readAuthorWeekHistory(pool,ownerId,run.brandId,run.week) : []})
           } else payload.channelPlan = await createChannelPlan(run, reason, payload)
           if (!await saveWeeklyPosts(pool, id, claim.token, payload, "outline")) throw Error("MODEL_LOST_LEASE")
           continue

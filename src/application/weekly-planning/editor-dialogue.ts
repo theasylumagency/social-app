@@ -1,3 +1,4 @@
+import { authorScenes } from "../../blueprints/social/weekly-planning/author-scenes"
 import { RESPONSIBLE_EDITOR } from "../../blueprints/social/weekly-planning/responsible-editor"
 import { videoTeam, editInstructions, editTimeline, timelineIssues } from "../../blueprints/social/weekly-planning/video-team"
 import type { Screenplay } from "../../blueprints/social/weekly-planning/movie-timing"
@@ -134,14 +135,14 @@ function available(post:PostOutline,variant?:PostVariant):Field[] {
   return fields
 }
 
-function patchSchema(fields:Field[],post:PostOutline,retime:boolean) {
+function patchSchema(fields:Field[],post:PostOutline,retime:boolean,wordless=false) {
   const count=post.visual.frames.length
   const options:Record<Field,JsonSchema>={
     title:str(130),
     purpose:obj({why:str(500),job:str(400),takeaway:str(400),points:list(str(400),5)}),
     visual:obj({preview:str(420),description:str(900),frames:list(str(400),count,count)}),
     caption:str(post.channels[0]?.channel==="instagram"?2200:3000),
-    frames:list(obj({heading:str(160,0),body:str(500)}),count,count),
+    frames:list(obj({heading:str(160,0),body:str(500,wordless?0:1)}),count,count),
     script:str(1800,0),onScreenText:list(str(180),6),
   }
   return obj({...Object.fromEntries(fields.map(k=>[k,options[k]])),
@@ -228,7 +229,7 @@ export async function consultWeeklyEditor(run:PlanningRun,batch:PostsBatch|null,
       date:new Date(Date.parse(run.week+"T00:00:00Z")+post.dayOffset*86400000).toISOString().slice(0,10),
       concept:selection?.concept??null,visualPreview:selection?.visualPreview??null,
       brief:{goal:post.brief.job,takeaway:post.brief.takeaway,points:post.brief.points},
-      production:{description:post.visual.description,frames:post.visual.frames,source:post.visual.source},
+      production:{description:post.visual.description,frames:authorScenes(batch!.payload,post,run.brandId) ?? post.visual.frames,source:post.visual.source},
       copy:copy?.variants,allowed}
   })
   // Re-match a targeted reply against the current owner projection. Discard
@@ -386,14 +387,17 @@ export async function consultWeeklyEditor(run:PlanningRun,batch:PostsBatch|null,
       shared:!!batch.payload.editorial?.selections?.[original.creativeDirectionKey??""]?.share,
       issues:batch.payload.review?.issues.filter(x=>x.postKey===key).map(x=>x.message),
       assignment:item.brief, fields:item.fields}
+    const wordless=original.format==="carousel" && !!batch.payload.editorial?.selections?.[original.creativeDirectionKey??""]?.original && !item.fields.includes("visual")
     const patch=await ask<Patch>(reason,{
       step:"post_writer_"+key,version:retime?"editor-channel-cut-v1":diagram?"editor-channel-illustration-v1":"editor-channel-revision-v1",
       prompt:author+(diagram?educationalAuthor:"")+(puzzle?drawPuzzle:"")+(retime?"\n"+videoTeam+"\n"+editInstructions+
         "\nReturn the complete revised timeline in edit, matching the final dialogue and titles including all unchanged lines. Retain unaffected timing.":""),
-      input:context,schema:patchSchema(item.fields,original,retime),
+      input:context,schema:patchSchema(item.fields,original,retime,wordless),
       validate:v=>{
         const change=v as Patch,post=editedPost(original,change,diagram)
         const errors=[...validatePlanningProse(change,internalKeys),...privateNoteIssues(change,instructionNotes)]
+        if(wordless && change.frames?.some(f=>!f.body.trim() && (f.heading || f.body)))
+          errors.push("For an intentionally wordless card both fields must be empty.")
         if(puzzle && !illustratedPuzzle(post)) {
           errors.push("The proposed drawing does not qualify as a self-contained puzzle. Describe a fictional illustrated puzzle explicitly. State its visible clues. Omit technical, photographic or product references, even in negative instructions. If actual evidence is essential, do not substitute an illustration.")
         } else if(change.visual && (diagram || original.visual.source)) {
@@ -438,6 +442,14 @@ export async function consultWeeklyEditor(run:PlanningRun,batch:PostsBatch|null,
   for(const {post,variant,patch,text,title,index,key,changed} of revisions) {
     if(!changed || !text.trim()) return emptyDecision("ეს ვერსია უკვე შეესაბამება აღწერილ ცვლილებას. კონკრეტულად რომელი ნაწილი შევცვალო?")
     const selected=payload.editorial?.selections?.[post.creativeDirectionKey??""]
+    // The approved change supersedes the original handoff, not its audit copy.
+    if(selected?.original) {
+      if(patch.visual)delete selected.original
+      else selected.original={...selected.original,title:post.title,...(variant ? {
+        caption:variant.caption,slides:structuredClone(variant.frames),
+        ...(patch.edit || patch.script!==undefined || patch.onScreenText ? {sound:null} : {}),
+      } : {})}
+    }
     if(patch.visual && selected) {
       if(posts.some((p,i)=>i!==index && p.creativeDirectionKey===post.creativeDirectionKey))
         return emptyDecision("ეს ჩანაფიქრი რამდენიმე პოსტს აერთიანებს. რომელ არხებზე გინდა ვიზუალის შეცვლა?")

@@ -14,7 +14,27 @@ export const visualTeamPrompt:Record<VisualTeam,string>={
   illustrator:"იმუშავე როგორც ილუსტრატორმა. შეარჩიე იდეისთვის შესაფერისი სახვითი ხერხი და კომპოზიცია. გამოგონილი ვიზუალი ნამდვილ მტკიცებულებად არ წარმოაჩინო.",
   both:"ფოტოგრაფმა და ილუსტრატორმა ერთად ააწყვეთ კადრი. გამოსახულების გასაგებად საჭირო დეტალები შეინარჩუნეთ. გამოგონილი სცენა დადასტურებულ ფაქტად არ წარმოაჩინოთ.",
 }
+// The signed-off story is separate from the short planning projection.
+// A later correction may detach the selection without erasing its first draft.
+export type AuthorOriginal = {
+  title:string
+  caption:string
+  frames:string[]
+  sound:string|null
+  needs:string
+  slides:{heading:string;body:string}[]
+}
+export type AuthoredPost = AuthorOriginal & {date:string;format:PostFormat}
+export type AuthorWeek = {
+  version:1
+  previous:unknown[]
+  strategies?:ByChannel<{audience:string;attention:string;experience:string;uncertainty:string}>
+  reflections:ByChannel<string>
+  sketches:ByChannel<string[]>
+  pages:ByChannel<AuthoredPost[]>
+}
 export type Placement = Omit<Commission,"channel"> & {
+  original?:AuthorOriginal
   concept:string
   format:PostFormat
   producer:VisualTeam
@@ -30,6 +50,7 @@ export type ChannelDecision = { role:string; reason:string; posts:Placement[] }
 export type EditorialIdea = { title:string; concept:string; condition:string|null }
 export type SourceOffer = {id:string; description:string; channels:PostChannel[]; motion:boolean}
 export type EditorialWeek = {
+  authorWeek?:AuthorWeek
   sourceOffers?:SourceOffer[]
   active:PostChannel[]
   videoPaused:boolean
@@ -56,7 +77,7 @@ export function editorialSummary(payload:PostsPayload): string[] {
   const work = payload.editorial
   if (!work) return []
   const rows:string[] = []
-  if (work.ideas) rows.push("კრეატიული დირექტორის მიერ შემოთავაზებული იდეები · " + work.ideas.length)
+  if (work.ideas && !work.authorWeek) rows.push("კრეატიული დირექტორის მიერ შემოთავაზებული იდეები · " + work.ideas.length)
   for (const channel of work.active) {
     const first = work.first[channel], chosen = work.replies[channel] ?? first
     if (!first || !chosen) continue

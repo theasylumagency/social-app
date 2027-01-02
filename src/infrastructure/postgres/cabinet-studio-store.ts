@@ -237,6 +237,7 @@ function present(state: State): StudioSnapshot {
         postKey:"p"+(index+1),format:post.format,caption:v.caption,frames:v.frames,script:v.script,
         onScreenText:v.onScreenText,copy:v.caption,visual:"",
         ...(soundPlan?.length && cut?.script===v.script ? {soundPlan}:{}),
+        ...(planning.scenes?.["p"+(index+1)]?{scenes:planning.scenes["p"+(index+1)]!}:{}),
         ...(planning.visuals?.["p"+(index+1)]?{visualPreview:planning.visuals["p"+(index+1)]!}:{})
       } : {copy:[v.caption, ...v.frames.map(f => f.heading+"\n"+f.body),
         v.script, ...v.onScreenText].filter(Boolean).join("\n\n"), visual:post.visual.description}),

@@ -5,6 +5,7 @@ import { orderRevision, type ProductionOrder } from "./order-record"
 import { requireChannelStudy, validWeeklyChannels, validChannelLease } from "./channel-study"
 import { presentOutline, type OutlineView } from "../../lib/brand/outline-document"
 import { editorialSummary } from "../../blueprints/social/weekly-planning/editorial"
+import { authorScenes } from "../../blueprints/social/weekly-planning/author-scenes"
 import { approveWeeklyVideos, videoOverview } from "./weekly-video-store"
 import { cadenceTotal } from "../../blueprints/social/weekly-planning/posts"
 import { planningEvidenceSnapshot } from "../../blueprints/social/weekly-planning/account-evidence"
@@ -88,7 +89,7 @@ export function planningClientRun(run: PlanningRun | null) {
   return { ...run, payload }
 }
 
-export async function readPlanningView(pool: Pool, ownerId: string, brandId: string, week: string): Promise<PlanningView & {studio?:OutlineView;desk?:ReturnType<typeof editorPreparation>;visuals?:Record<string,string>}> {
+export async function readPlanningView(pool: Pool, ownerId: string, brandId: string, week: string): Promise<PlanningView & {studio?:OutlineView;desk?:ReturnType<typeof editorPreparation>;visuals?:Record<string,string>;scenes?:Record<string,string[]>}> {
   const [r, approved, history, foundation, strategy] = await Promise.all([
     pool.query<Row>(`SELECT ${fields} FROM weekly_planning_runs r WHERE ${owned} AND r.brand_id=$2 AND r.week_start=$3::date AND r.status NOT IN ('superseded','changesRequested') ORDER BY r.version DESC LIMIT 1`, [ownerId, brandId, week]),
     pool.query<Row>(`SELECT ${fields} FROM weekly_planning_runs r WHERE ${owned} AND r.brand_id=$2 AND r.week_start=$3::date AND r.status='approved' LIMIT 1`, [ownerId, brandId, week]),
@@ -105,11 +106,16 @@ export async function readPlanningView(pool: Pool, ownerId: string, brandId: str
   const studio=run && posts && studioBrand()===brandId && !freeGrant() ? presentOutline(run,posts,[]) : null
   const desk=run && studioBrand()===brandId && !freeGrant() ? editorPreparation(preparation,posts,run) : null
   const visuals:Record<string,string>={}
+  const scenes:Record<string,string[]>={}
   if(studio && posts?.payload.editorial){
     const selected=posts.payload.editorial.selections
     posts.payload.outline?.posts.forEach((p,i)=>{
       const text=selected?.[p.creativeDirectionKey??""]?.visualPreview
       if(text)visuals["p"+(i+1)]=text
+      if (posts.status==="ready" && posts.runId===run?.id && posts.payload.studioReview && !posts.payload.studioPause) {
+        const frames=authorScenes(posts.payload,p,brandId)
+        if (frames) scenes["p"+(i+1)]=frames
+      }
     })
   }
   // A partly planned or reviewed week is not a client-facing result.
@@ -125,7 +131,7 @@ export async function readPlanningView(pool: Pool, ownerId: string, brandId: str
     delete batch.payload.reviewProgress
   }
   const motion = run && await videoOverview(pool,ownerId,brandId,week)
-  return { ...(desk?{desk,visuals}:{}), ...(studio ? {studio} : {}), ...(motion ? {motion} : {}), run:planningClientRun(run), posts, assets, preparation, approvedPosts, approvedAssets, approved: approved.rows[0] ? planningClientRun(fromRow(approved.rows[0])) : null, history: history.rows.map((r) => ({ id: r.id, version: r.version, status: r.status, updatedAt: r.updated_at.toISOString(), objective: r.objective })), basis: foundation && publicBrandDossier(foundation), stale: !!run && (run.payload.socialStrategy?.id !== strategy.active?.id || !run.payload.socialStrategy || run.payload.basis.sessionId !== foundation?.sessionId || run.payload.basis.revision !== foundation.revision) }
+  return { ...(desk?{desk,visuals,scenes}:{}), ...(studio ? {studio} : {}), ...(motion ? {motion} : {}), run:planningClientRun(run), posts, assets, preparation, approvedPosts, approvedAssets, approved: approved.rows[0] ? planningClientRun(fromRow(approved.rows[0])) : null, history: history.rows.map((r) => ({ id: r.id, version: r.version, status: r.status, updatedAt: r.updated_at.toISOString(), objective: r.objective })), basis: foundation && publicBrandDossier(foundation), stale: !!run && (run.payload.socialStrategy?.id !== strategy.active?.id || !run.payload.socialStrategy || run.payload.basis.sessionId !== foundation?.sessionId || run.payload.basis.revision !== foundation.revision) }
 }
 
 export type BeginPlanningInput = { id: string; brandId: string; week: string } & (

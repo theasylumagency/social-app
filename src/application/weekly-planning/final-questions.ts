@@ -1,3 +1,4 @@
+import { authorScenes } from "../../blueprints/social/weekly-planning/author-scenes"
 import { RESPONSIBLE_EDITOR } from "../../blueprints/social/weekly-planning/responsible-editor"
 import { validateSchema } from "../../blueprints/social/brand-discovery/validation"
 import type { PlanningRun } from "../../blueprints/social/weekly-planning/model"
@@ -27,8 +28,10 @@ export async function reviewFinalQuestions(run:PlanningRun,payload:PostsPayload,
     const claim=finalQuestionClaim(payload,task)
     if (!claim) return []
     const placements=task.postKeys.map(key=>{
-      const {format,visual}=posts[Number(key.slice(1))-1]!
-      return {format,visual,variants:payload.copies[key]!.variants,screenplay:payload.editorial?.scripts?.[key] ?? null}
+      const post=posts[Number(key.slice(1))-1]!
+      const frames=authorScenes(payload,post,run.brandId)
+      const visual=frames ? {...post.visual,frames} : post.visual
+      return {format:post.format,visual,variants:payload.copies[key]!.variants,screenplay:payload.editorial?.scripts?.[key] ?? null}
     })
     return [{task,revision:finalQuestionRevision(payload,task,task.revision),statement:claim.text,placements}]
   })

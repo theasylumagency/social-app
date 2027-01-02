@@ -305,6 +305,9 @@ export function finishTeam(work:TeamWork,payload:PostsPayload, isolate = false) 
     }
     if (!review || blocked(review) || review.raw!==concept || review.id!==work.id+"/"+key || directions.some(d=>d.key===key))
       throw Error("Concept needs a specific editorial resolution")
+    // Never revive a superseded draft after a factual or safety correction.
+    const selection=payload.editorial?.selections?.[key]
+    if (selection?.original && selection.concept!==concept) delete selection.original
     directions.push({key,commission,coreThought:concept,platforms:[channel],...(index===undefined?{}:{situationIndex:index})})
     bank.push(review)
   }

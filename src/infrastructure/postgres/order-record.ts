@@ -55,7 +55,10 @@ export function fingerprint(data:unknown) {
 export function orderRevision(payload:PostsPayload,assets:PostAsset[]) {
   const scripts=payload.editorial?.scripts
   const timed=scripts && Object.values(scripts).some(s=>s?.segments!==undefined)
-  return fingerprint([payload.outline,payload.copies,assets,...(timed?[scripts]:[])])
+  // Two different scenes can have identical compact schedule previews.
+  // Keep orders bound to the complete visual without hashing private notes.
+  const scenes=payload.outline?.posts.map(post=>payload.editorial?.selections?.[post.creativeDirectionKey ?? ""]?.original?.frames)
+  return fingerprint([payload.outline,payload.copies,assets,...(timed?[scripts]:[]),...(scenes?.some(s=>s?.length)?[scenes]:[])])
 }
 
 export function allocate(work:OrderPlan["work"],funds:readonly {fund:string;available:number;allowance_start:Date|null}[]) {

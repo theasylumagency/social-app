@@ -43,6 +43,7 @@ const assignments: readonly [step: string, member: AuthorId, ...versions: string
 ]
 
 const writers = new Set([
+  "author-repair-v1", "author-repair-v1-recheck-v1",
   "directed-writer-v5", "directed-writer-v5-recheck-v1",
   "founder-post-writer-v11", "founder-post-writer-v11-recheck-v1",
   "editor-channel-revision-v1", "editor-channel-illustration-v1",
@@ -66,7 +67,11 @@ export function individualMember({ step, version, input }: { step: string; versi
     if (version === "channel-research-v2") return step === `channel_research_${id}` ? id : undefined
     return step === `channel_${id}_first` || step === `channel_${id}_reply` ? id : undefined
   }
-  if (step === "post_schedule" && version === "directed-schedule-v6")
+  if (version === "author-week-v1") {
+    const id = channel(field(input,"channel"))
+    return id && ["read","sketches","page","describe","revision"].some(task=>step==="author_week_"+id+"_"+task) ? id : undefined
+  }
+  if (step === "post_schedule" && (version === "directed-schedule-v6" || version === "author-schedule-v1"))
     return channel(field(field(input, "channelContext"), "channel"))
   if (step === "channel_repair" && version === "channel-repair-v1")
     return channel(field(field(input, "commission"), "channel"))

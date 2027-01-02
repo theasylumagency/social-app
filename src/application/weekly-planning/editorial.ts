@@ -1,3 +1,4 @@
+import { advanceAuthorWeek, originalFields, originalIssues, originalInstructions, titleIssues } from "./author-week"
 import { regularFeedPilot, regularFeedBrief, regularFeedPrinciples, regularFeedReview } from "../../blueprints/social/regular-feed"
 import { draftingRecall } from "../../blueprints/social/shared-reference"
 import { videoTeam, editInstructions, screenplayForFrames, referenceInstructions, timelineIssues } from "../../blueprints/social/weekly-planning/video-team"
@@ -133,7 +134,11 @@ function channelSchema(run:PlanningRun, work:EditorialWeek, channel:PostChannel,
   const formats=editorialFormats(channel,work.videoPaused,!!run.payload.production?.instagramVideoStory)
   const ideaKeys=(work.ideas ?? []).map((_,i)=>ideaKeyAt(i))
   const offered=choices(work,channel)
-  return obj({role:str(),reason:str(2400),posts:{type:"array",minItems:0,items:obj({
+  const stored=work.authorWeek?.pages[channel]
+  const revision=!!work.assignment
+  return obj({role:str(),reason:str(2400),posts:{type:"array",minItems:0,
+    ...(stored && !revision ? {minItems:stored.length,maxItems:stored.length} : {}),items:obj({
+    ...(stored && revision ? {original:obj(originalFields(channel))} : {}),
     ...(studio?{visualPreview:optional(420)}:{}),concept:str(1600,12),format:choice(formats),date:choice(days(run).map(d=>d.date)),
     directionKey:choice(run.payload.directions.map((_,i)=>"d"+(i+1))),purpose:choice(regularFeedPilot && !work.briefs.orderedSales?.[channel] ? PURPOSES.filter(p=>p!=="sale") : PURPOSES),
     reaction:str(280,4),signal:str(280,4),producer:choice(["none","photographer","illustrator","both","video"]),
@@ -203,7 +208,7 @@ export type DeskRole = "editor" | "director" | "author"
 /** Advance at most one model call per lease. Persist first proposals before any
  * cross-channel dialogue. Reopening a failed stage never recreates its siblings. */
 export async function advanceEditorial(run:PlanningRun,payload:PostsPayload,model:(role:DeskRole)=>BrandReasoner,
-  readBank:()=>Promise<unknown[]>) {
+  readBank:()=>Promise<unknown[]>, authorMode?:{start:boolean;readPrevious:()=>Promise<unknown[]>}) {
   const p=run.payload, work=payload.editorial, active=work?.active ?? permittedPostChannels(run).filter(c=>!p.cadence || !!p.cadence[c])
   if (!active.length || !days(run).length) throw Error("No eligible editorial channel or date")
   const source=compileCreativeInput(p.basis,active,{week:run.week},undefined,p.production)
@@ -232,9 +237,9 @@ export async function advanceEditorial(run:PlanningRun,payload:PostsPayload,mode
     active.map(channel=>({channel}))).map(({kind,effect,parameter,directive,scope})=>({kind,effect,parameter,directive,scope}))
   const editor={...common,active,requested,clientNotes,operatingRules}
   const protect=(v:unknown)=>privateNoteIssues(v,clientNotes)
+  const results=modelWeeks(p.evidence ?? []).filter(e=>e.availability==="available" && e.week<run.week)
   if (!work) {
     const hasRequests=regularFeedPilot && clientNotes.length>0
-    const results=modelWeeks(p.evidence ?? []).filter(e=>e.availability==="available" && e.week<run.week)
     // The goal and assigned audiences already arrive intact. With no findings or
     // obligations there is nothing for the editor to add before first proposals.
     const briefs=clientNotes.length || operatingRules.length || priorPlans.length || results.length
@@ -244,8 +249,22 @@ export async function advanceEditorial(run:PlanningRun,payload:PostsPayload,mode
         schema:obj({creative:str(1200,0),channels:byChannel(active,str(1200,0)),
           ...(hasRequests ? {orderedSales:byChannel(active,{type:"boolean"})} : {})}),validate:protect})
       : {creative:"",channels:{}}
-    payload.editorial={active,videoPaused,briefs,first:{},replies:{}}
+    // Freeze protocol selection with the first checkpoint. A resumed batch
+    // cannot switch authors if the deployment setting changes mid-week.
+    const start=regularFeedPilot && authorMode?.start && !active.some(c=>briefs.orderedSales?.[c])
+    payload.editorial={active,videoPaused,briefs,first:{},replies:{},
+      ...(start ? {ideas:[],authorWeek:{version:1,previous:await authorMode.readPrevious(),reflections:{},sketches:{},pages:{}}} : {})}
     return
+  }
+  if (work.authorWeek) {
+    const research=Object.fromEntries(Object.entries(summary).filter(([key])=>
+      !["goal","directions","visualRoles"].includes(key)))
+    if(await advanceAuthorWeek({work,model,research,audiences,results,protect:v=>[...protect(v),...privateSourceKeys(v)],
+      dates:days(run).map(d=>d.date),language:p.basis.payload.input.language,
+      count:c=>requested[c] ?? null,formats:c=>editorialFormats(c,work.videoPaused,!!p.production?.instagramVideoStory),
+      archive:priorPlans.filter(row=>Date.parse(row.week)<Date.parse(run.week)-7*86400000)
+        .map(({week,title,job})=>({week,title,job})),
+    }))return
   }
   if (!work.ideas) {
     const result=await checked<{ideas:NonNullable<EditorialWeek["ideas"]>}>(model("director"),{
@@ -268,19 +287,31 @@ export async function advanceEditorial(run:PlanningRun,payload:PostsPayload,mode
     // strict API requires an object at the root. Never waive an actual mandate.
     const canKeep=!!reply && !work.assignment?.[channel]?.mandatory
     const planSchema=channelSchema(run,work,channel,studio)
+    const page=work.authorWeek?.pages[channel]
+    const authored=!!page
+    const protocol=first
+      ? "The author has completed this page. Describe each existing story for production in the exact supplied order, format and date. Give its real intent and audience signal AFTER reading it. The system attaches the original unchanged. Do not pitch alternatives, choose a new topic or revise it. Null ideaKey and share. Use the appropriate producer and existing direction reference."
+      : "The original page is complete. Revise only where necessary. Preserve unaffected posts including their exact originals. Keep private advice out of the public work. Use the exact offered id for a shared source only with your consent. Null ideaKey. "+originalInstructions
     const choice=await checked<ChannelDecision|{revision:ChannelDecision|null}>(model("author"),{
-      step:"channel_"+channel+(first?"_first":"_reply"),version:"channel-author-v6",prompt:creativeFeed+CHANNEL_DECISION+assessFeed+creativeContext+
+      step:authored ? "author_week_"+channel+(first?"_describe":"_revision") : "channel_"+channel+(first?"_first":"_reply"),
+      version:authored ? "author-week-v1" : "channel-author-v6",prompt:(authored ? protocol+"\n"+CALENDAR_INSTRUCTIONS : creativeFeed+CHANNEL_DECISION+assessFeed+creativeContext)+
         (regularFeedPilot && work.briefs.orderedSales?.[channel] ? "\nOnly the explicit sales assignment in your private brief may use purpose=sale. Respect its scope. It has no effect on the other posts." : "")+
         (canKeep?"\nYour first plan stands. Return {revision:null} to leave it exactly as it is, without explanation. For a change or an opt-in to a shared source, place the full revised decision in revision.":"")+
         (studio?"\nIn visualPreview give the client one short complete Georgian sentence describing exactly what the audience will see. Omit production instructions, names of production roles and approval procedures. Use null only for a text-only post.":""),
-      input:{...(first ? background : summary),...history,channel,audience:selectedAudience(run,channel),brief:work.briefs.channels[channel] || undefined,
+      input:{...(authored ? {contentLanguage:p.basis.payload.input.language,strategies:work.authorWeek!.strategies,
+          dates:days(run),directions:p.directions.length===1 ? ["d1"] : p.directions.map((d,i)=>({key:"d"+(i+1),...d})),...(first?{page}:{brand:summary.brandKnowledge})}
+        : {...(first ? background : summary),...history}),channel,audience:selectedAudience(run,channel),brief:work.briefs.channels[channel] || undefined,
         formats:editorialFormats(channel,videoPaused,!!p.production?.instagramVideoStory),requestedCount:ask,
         ideas:keyed(work.ideas,"author"),...(reply?{offeredSources:offered,original:work.first[channel],peer:work.opinion?.[channel],editor:work.assignment?.[channel]}:{})},
       schema:canKeep ? obj({revision:{...planSchema,type:["object","null"]}}) : planSchema,validate:v=>{
         const plan=canKeep ? (v as {revision:ChannelDecision|null}).revision : v as ChannelDecision
         if (plan===null) return []
         const issues=[...validateChannelDecision(plan,ask),...protect(plan),...privateSourceKeys([plan.reason,...plan.posts.map(p=>p.visualPreview)])]
-        for (const post of plan.posts) {
+        if(authored && reply) issues.push(...titleIssues(plan.posts.map(post=>post.original!.title)))
+        for (const [index,post] of plan.posts.entries()) {
+          if(authored && first && (page[index]?.date!==post.date || page[index]?.format!==post.format))
+            issues.push("Keep every submitted date and format in the author's order.")
+          if(post.original)issues.push(...originalIssues(post.original,post.format),...privateSourceKeys(post.original))
           if (post.share!==null && (post.format==="text" || !offered.some(s=>s.id===post.share && s.motion===isVideoFormat(post.format))))
             issues.push("Use null for independent production or the exact id of a compatible offeredSource. Only a video may use motion sources.")
           if (studio && ((post.format==="text")!==!post.visualPreview ||
@@ -290,11 +321,25 @@ export async function advanceEditorial(run:PlanningRun,payload:PostsPayload,mode
         return issues
       }})
     const decision="revision" in choice ? choice.revision ?? work.first[channel]! : choice
+    if (first && page) decision.posts.forEach((post,i)=>{
+      const {title,caption,frames,sound,slides,needs}=page[i]!
+      post.original={title,caption,frames,sound,slides,needs}
+    })
     if (first) work.first[channel]=decision
     else work.replies[channel]=decision
     return
   }
   if (!work.opinion) {
+    if(work.authorWeek) {
+      // Visible pages only. No author rationale, production notes or strategy.
+      const pages=Object.fromEntries(active.map(c=>[c,work.authorWeek!.pages[c]!.map(
+        ({date,format,caption,frames,sound,slides})=>({date,format,caption,frames,sound,slides}))]))
+      work.opinion=await checked(model("director"),{
+        step:"author_week_read",version:"author-week-v1",
+        prompt:regularFeedReview+"\nწაიკითხეთ თითოეული ფიდი, როგორც მკითხველმა. მიუთითეთ კონკრეტული მომენტი, სადაც იკარგება ინტერესი, მეორდება ხერხი ან კადრები ერთმანეთს ეწინააღმდეგება. შენიშვნა არჩევითია. თუ სათქმელი არ გაქვთ, დააბრუნეთ null. ნუ გადაწერთ ამბავს და ნუ მიანიჭებთ ქულებს.",
+        input:{pages},schema:byChannel(active,optional(850)),validate:protect})
+      return
+    }
     work.opinion=await checked(model("director"),{
       step:"director_discussion",version:"peer-v6",prompt:creativeFeed+DIRECTOR_DISCUSSION+assessFeed+creativeContext,
       input:{...common,...history,brief:work.briefs.creative || undefined,ideas:keyed(work.ideas,"peer"),firstPlans:work.first},
@@ -371,11 +416,12 @@ export async function advanceScreenplay(run:PlanningRun,payload:PostsPayload,rea
   const commissioned=await checked<NonNullable<EditorialWeek["scripts"]>[string]>(reason,{
     step:"video_script_"+key,version:"video-team-v4",
     prompt:[videoTeam+feedContext,editInstructions,referenceInstructions(post.visual.frames.length),
+      ...(task?.original?["Use the complete authorOriginal as the source of truth for the scene order, dialogue, exact reveals, sound and silence. Copy its intent into the executable timeline without introducing new copy, promotional beats or exposing internal notes. The shorter visual slots are references only."]:[]),
       "Return the finished script and exact overlays, both optional in content. No caption. In treatment give the concrete visual interpretation, including what makes the opening and ending work. Honor contentLanguage. If a shared cut already works, you may return that cut unchanged."].join("\n"),
     input:{aiVideoAvailable:run.payload.production?.aiVideo===true,contentLanguage:run.payload.basis.payload.input.language,
       brand:{name:brand?.name,positioning:brand?.positioning,voice:brand?.voice},channel:post.channels[0]?.channel,
       goal:run.payload.objective?.objective,assignedAudience:selectedAudience(run,post.channels[0]?.channel).assigned,channelIntent:post.why,brief:post.brief,format:post.format,
-      commissionedVisual:post.visual,sharedSource:task?.share ?? null,...(related.length?{existingCuts:related}:{})},
+      ...(task?.original?{authorOriginal:task.original}:{}),commissionedVisual:post.visual,sharedSource:task?.share ?? null,...(related.length?{existingCuts:related}:{})},
     schema:screenplayForFrames(post.visual.frames.length),
     validate:value=>timelineIssues(value as NonNullable<EditorialWeek["scripts"]>[string],post.visual.frames.length)})
   desk.scripts ??= {}

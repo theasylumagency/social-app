@@ -141,7 +141,7 @@ export const POST_COPY_SCHEMA = obj({ variants: list(obj({ channel: enumeration(
 
 /** Keep the broad saved-draft schema for reads. A new answer has exactly
  * the shape of the chosen placement, including zero copy frames on images. */
-export function postCopySchema(post: PostOutline): JsonSchema {
+export function postCopySchema(post: PostOutline, authored = false): JsonSchema {
   const channels = post.channels.map(c => c.channel)
   if (!channels.length || channels.length > 3 || new Set(channels).size !== channels.length)
     throw Error("Invalid copy channels")
@@ -152,7 +152,7 @@ export function postCopySchema(post: PostOutline): JsonSchema {
   return obj({ variants: list(obj({
     channel: enumeration(...channels),
     caption: story ? { ...enumeration(""), minLength: 0 } : str(length),
-    frames: list(obj({ heading: str(160, 0), body: str(500) }), frames, frames),
+    frames: list(obj({ heading: str(160, 0), body: str(500, authored && post.format === "carousel" ? 0 : 1) }), frames, frames),
     script: video ? str(1800, 0) : { ...enumeration(""), minLength: 0 },
     onScreenText: list(str(180), 0, video ? 6 : 0),
   }), channels.length, channels.length) })

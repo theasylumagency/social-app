@@ -7,6 +7,8 @@ import { ACCOUNT_RULES } from "../../blueprints/social/strategy/small-account"
 import { SCHEDULE_CONTRAST_RULE, validateProductContrasts } from "../../blueprints/social/weekly-planning/product-contrast"
 import { validateVisualSource } from "../../blueprints/social/weekly-planning/visual-source"
 import { compactCommercial, compileBrandKnowledge } from "../../blueprints/social/brand-discovery/knowledge"
+import { validateSchema } from "../../blueprints/social/brand-discovery/validation"
+import { activeOriginal, authorCopy, authoredOutline, ORIGINAL_REPAIR, ORIGINAL_REVIEW, ORIGINAL_SCHEDULE } from "./author-handoff"
 import { reviewedMeasurements, reviewSummary } from "../team/shared-assistant"
 import { calendarIssues, CALENDAR_INSTRUCTIONS, planningExploration, planningDays } from "./idea-bank"
 import { ideaFamily, planningCandidates, planningConditions, preparationTasks, validatePreparation } from "../../blueprints/social/ideas/preparation"
@@ -188,8 +190,10 @@ export async function advancePostSchedule(run: PlanningRun, reason: BrandReasone
     const row=selectedPlans[key]
     if (!row) throw Error("Missing approved channel decision")
     return [key,{format:row.format,producer:row.producer,share:row.share,
+      ...(row.original ? {original:row.original} : {}),
       dayOffset:Math.round((Date.parse(row.date)-Date.parse(run.week))/86400000)}]
   })) : null
+  const authored = !!decisions && Object.values(decisions).some(d => d.original)
   const raw=postsContext(run,kept)
   const scoped = author && decisions ? {
     ...planningSummary(raw), socialStrategy: {objective:raw.socialStrategy?.objective,mustNotClaim:raw.socialStrategy?.plan.mustNotClaim},
@@ -199,9 +203,9 @@ export async function advancePostSchedule(run: PlanningRun, reason: BrandReasone
     weeklyBrief:undefined, previousVersion:undefined,
   } : raw
   const result = await reason<PostSchedule>({
-    step: "post_schedule", version: directed ? "directed-schedule-v6" : f1 ? "founder-post-schedule-f1-v3" : "founder-post-schedule-v16",
+    step: "post_schedule", version: authored ? "author-schedule-v1" : directed ? "directed-schedule-v6" : f1 ? "founder-post-schedule-f1-v3" : "founder-post-schedule-v16",
     prompt: (author ? "You are the " + author.channel + " specialist completing your own accepted channel plan after editorial coordination. Preserve decisions by key, especially the exact date offset, format, and chosen production role. Give the photographer, illustrator or both a direct brief. For a video supply the idea to the director and screenwriter without dictating a technique. Where share is set, carry that mutually agreed source into the brief and describe your channel's use of it. Otherwise choose independently. Sharing a plan grants no usage rights or approval to cross-post. " : "") +
-      (directed ? DIRECTED_SCHEDULE_PROMPT : POST_SCHEDULE_PROMPT) + (run.payload.production || author ? PRODUCTION_GUIDANCE : "") + "\n" + ACCOUNT_RULES + "\n" + SCHEDULE_CONTRAST_RULE + "\n" + CALENDAR_INSTRUCTIONS + (!directed && candidates.length ? PROVISIONAL_SCHEDULE : "") + (f1 ? "\n" + F1_SCHEDULE_PROMPT : ""),
+      (directed ? DIRECTED_SCHEDULE_PROMPT : POST_SCHEDULE_PROMPT) + (run.payload.production || author ? PRODUCTION_GUIDANCE : "") + "\n" + ACCOUNT_RULES + "\n" + SCHEDULE_CONTRAST_RULE + "\n" + CALENDAR_INSTRUCTIONS + (!directed && candidates.length ? PROVISIONAL_SCHEDULE : "") + (f1 ? "\n" + F1_SCHEDULE_PROMPT : "") + (authored ? ORIGINAL_SCHEDULE : ""),
     input: { ...scoped, channelPlan, requestedCadence: cadence, retainedPosts,
       ...(batched ? { batchAdditions, alreadyPlanned: committed } : {}),
       ...(f1 && !regularFeedPilot ? { minimumNewPurchaseSteps: minimumPurchaseSteps(kept, batchSize) } : {}),
@@ -209,12 +213,21 @@ export async function advancePostSchedule(run: PlanningRun, reason: BrandReasone
     schema: independentPostScheduleSchema(available, hasConditions, !!f1, batchSize, run.payload.production ??
       (author ? {aiVideo:false,instagramVideoStory:false,availableCredits:null,renewalAt:null,renewalConfirmed:false} : undefined),!!author && !!directed),
     ground: value => {
-      const normalized=normalizeStorySlides(value as PostSchedule)
+      const plan=value as PostSchedule
+      const normalized=normalizeStorySlides(authored ? { ...plan, posts:plan.posts.map(post => {
+        const chosen = decisions?.[post.creativeDirectionKey ?? ""]
+        if (!chosen?.original) return post
+        const outline = authoredOutline(post, chosen.original)
+        outline.visual.producer = chosen.producer
+        return outline
+      }) } : plan)
       return author && directed && available ? attachSignal(normalized,available.directions) : normalized
     },
     validate: (v) => {
       const next = v as PostSchedule
       const value = combine(next)
+      const complete = authored ? next.posts.map(post =>
+        authoredOutline(post, decisions?.[post.creativeDirectionKey ?? ""]?.original, true)) : next.posts
       return [
         ...next.posts.flatMap(p=>{
           const chosen=decisions?.[p.creativeDirectionKey ?? ""]
@@ -225,13 +238,17 @@ export async function advancePostSchedule(run: PlanningRun, reason: BrandReasone
         }),
         ...validatePostSchedule(value, run.payload.directions.map((_, i) => `d${i + 1}`)),
         ...validateChannelExecutions(next.posts, value.posts, target),
-        ...validateProductContrasts(next.posts, run.payload.basis.payload, reviewedMeasurements(run.payload.basis.payload,run.payload.sourceRefresh)),
-        ...next.posts.flatMap((p, i) => validateVisualSource(p, run.payload.basis.payload.understanding)
-          .map(problem => "posts[" + i + "]: " + problem)),
+        ...validateProductContrasts(complete, run.payload.basis.payload, reviewedMeasurements(run.payload.basis.payload,run.payload.sourceRefresh)),
+        ...complete.flatMap((p, i) => {
+          const brand = run.payload.basis.payload.understanding
+          const errors = validateVisualSource(p, brand)
+          if (p !== next.posts[i] && !errors.length) errors.push(...validateVisualSource(next.posts[i]!, brand))
+          return errors.map(problem => "posts[" + i + "]: " + problem)
+        }),
         ...(available ? validateCreativeSelection(next.posts, available) : []),
         ...validatePreparation(value.posts, candidates, bank),
         ...(directed || f1 ? validatePostConsiderations(kept, next.posts, directed ? available! : undefined) : []),
-        ...validatePlanningProse(v, [...keys(run), ...(existing?.creative?.directions.map(d => d.key) ?? [])]),
+        ...validatePlanningProse(authored ? { ...next, posts: complete } : v, [...keys(run), ...(existing?.creative?.directions.map(d => d.key) ?? [])]),
       ]
     },
   })
@@ -275,11 +292,34 @@ export async function writePost(run: PlanningRun, payload: PostsPayload, key: st
   const conditions = draftPreparation(run, payload, key)
   const screenplay=payload.editorial?.scripts?.[key]
   const authorContext=compilePostGenerationContext(executionRun, post, directed)
+  const original = activeOriginal(payload, post, run.brandId)
+  const schema = postCopySchema(post, !!original)
+  const validate = (v: unknown) => [
+    ...validatePostCopy(v as PostCopy, post),
+    ...(screenplay && !payload.repairDrafts?.[key] ? (v as PostCopy).variants.flatMap(c=>
+      c.script===screenplay.script && JSON.stringify(c.onScreenText)===JSON.stringify(screenplay.onScreenText)
+        ? [] : ["Respect the approved video script and exact overlay text."]) : []),
+    ...(v as PostCopy).variants.flatMap(variant => validateVariantOperatingRules(variant, executionRun.payload.operatingRules ?? [])),
+    ...validatePlanningProse(v, [...keys(run), ...(payload.creative?.directions.map(d => d.key) ?? [])]),
+  ]
+  const previous = payload.repairDrafts?.[key]
+  let correction: { previousDraft: PostCopy; validationErrors: string[] } | undefined
+  if (original && !previous) {
+    const draft = payload.copies[key] ?? authorCopy(post, original, screenplay)
+    if (validateSchema(draft, schema).length) throw Error("Invalid author copy for this placement")
+    const validationErrors = validate(draft)
+    if (!validationErrors.length) return draft
+    // A deterministic violation can require a local correction before review.
+    // Never silently replace an existing client-edited draft.
+    if (payload.copies[key]) throw Error("Existing draft requires explicit repair")
+    correction = { previousDraft: draft, validationErrors }
+  }
   const { points, ...obligations } = authorContext.task.brief
   return reason<PostCopy>({
-    step: `post_writer_${key}`, version: directed ? "directed-writer-v5" : "founder-post-writer-v11",
-    prompt: (directed ? DIRECTED_WRITER_PROMPT : POST_WRITER_PROMPT) + "\n" + CALENDAR_INSTRUCTIONS + conditions.prompt,
+    step: `post_writer_${key}`, version: original ? "author-repair-v1" : directed ? "directed-writer-v5" : "founder-post-writer-v11",
+    prompt: (directed ? DIRECTED_WRITER_PROMPT : POST_WRITER_PROMPT) + "\n" + CALENDAR_INSTRUCTIONS + conditions.prompt + (original ? ORIGINAL_REPAIR : ""),
     input: {
+      ...(original ? { original } : {}),
       ...(screenplay?{screenplay}:{}),
       ...(payload.editorial ? {channelBrief:payload.editorial.briefs.channels[post.channels[0]!.channel],
         mandatory:payload.editorial.assignment?.[post.channels[0]!.channel]?.mandatory} : {}),
@@ -294,19 +334,12 @@ export async function writePost(run: PlanningRun, payload: PostsPayload, key: st
       siblingJobs: payload.outline!.posts.slice(Math.max(0, Number(key.slice(1)) - 19), Number(key.slice(1)) + 18)
         .filter(p => p !== post && p.channels.some(c => post.channels.some(selected => selected.channel === c.channel)))
         .map(p => ({ job: p.brief.job, takeaway: p.brief.takeaway })),
-      previousDraft: payload.repairDrafts?.[key] ?? null, reviewFeedback: payload.review?.issues.filter(i => i.postKey === key && (!directed || i.severity === "blocking")) ?? [],
+      previousDraft: previous ?? null, ...correction, reviewFeedback: payload.review?.issues.filter(i => i.postKey === key && (!directed || i.severity === "blocking")) ?? [],
       repairInstructions: payload.repairFeedback?.[key]?.instructions ?? [],
     },
-    schema: postCopySchema(post),
-    ...(directed && payload.editorial && !payload.repairDrafts?.[key] ? { cacheWriterPrefix: true } : {}),
-    validate: (v) => [
-      ...validatePostCopy(v as PostCopy, post),
-      ...(screenplay && !payload.repairDrafts?.[key] ? (v as PostCopy).variants.flatMap(c=>
-        c.script===screenplay.script && JSON.stringify(c.onScreenText)===JSON.stringify(screenplay.onScreenText)
-          ? [] : ["Respect the approved video script and exact overlay text."]) : []),
-      ...(v as PostCopy).variants.flatMap(variant => validateVariantOperatingRules(variant, executionRun.payload.operatingRules ?? [])),
-      ...validatePlanningProse(v, [...keys(run), ...(payload.creative?.directions.map(d => d.key) ?? [])]),
-    ],
+    schema,
+    ...(directed && payload.editorial && !original && !previous ? { cacheWriterPrefix: true } : {}),
+    validate,
   })
 }
 export function creativeReviewInput(run: PlanningRun, payload: PostsPayload, selected?: string[]): CreativeReviewInput[] {
@@ -379,7 +412,9 @@ export async function advancePostReview(run: PlanningRun, payload: PostsPayload,
     if (directed && !commission) throw Error("Missing creative commission")
     const context = postJob(executionRun, post)
     const cut = payload.editorial?.scripts?.[pending[i]!]
+    const original = activeOriginal(payload, post, run.brandId)
     const fields = { postKey: pending[i]!, ...context, ...postFacts(executionRun, payload, post),
+      ...(original ? { original } : {}),
       ...(cut?.segments ? { plannedEdit: {segments:cut.segments, titleTimes:cut.titleTimes, treatment:cut.treatment} } : {}) }
     if (!commission) return fields
     const { job, takeaway, mustNotSay } = post.brief
@@ -401,7 +436,8 @@ export async function advancePostReview(run: PlanningRun, payload: PostsPayload,
     } : outline,
     drafts: Object.fromEntries(pending.map(key => [key, payload.copies[key]])),
   }
-  const checks = "\n" + CALENDAR_INSTRUCTIONS + conditions.prompt +
+  const authored = postContexts.some(context => context.original)
+  const checks = "\n" + CALENDAR_INSTRUCTIONS + conditions.prompt + (authored ? ORIGINAL_REVIEW : "") +
     (conditions.prompt ? " Block drafts that treat outstanding conditions as confirmed." : "")
   const finish = (part: PostsReview): PostsReview | null => {
     const earlier = progress?.review
@@ -428,7 +464,10 @@ export async function advancePostReview(run: PlanningRun, payload: PostsPayload,
     // Compare new copy with every retained draft even when the DB returned copies out of order.
     const order = [...postKeys.filter(k => !requested.includes(k)), ...requested]
     const ordered = directed || correctionKey ? { ...payload, copies: Object.fromEntries(order.map(key => [key, payload.copies[key]!])) } : payload
-    const deterministic = [...calendarIssues(run.week, payload), ...duplicateCopyIssues(ordered, run.payload.priorCopy)]
+    const calendar = payload.editorial?.selections ? { ...payload, outline: { ...payload.outline!,
+      posts: payload.outline!.posts.map(post => authoredOutline(post, payload.editorial?.selections?.[post.creativeDirectionKey ?? ""]?.original, true)),
+    } } : payload
+    const deterministic = [...calendarIssues(run.week, calendar), ...duplicateCopyIssues(ordered, run.payload.priorCopy)]
     if (correctionKey) return { ...review, issues: [...review.issues, ...deterministic.filter(i => i.postKey === correctionKey)] }
     const additional = deterministic.filter(i => !preserved || !review.issues.some(
       prior => prior.postKey === i.postKey && prior.severity === i.severity && prior.message === i.message))
@@ -445,7 +484,7 @@ export async function advancePostReview(run: PlanningRun, payload: PostsPayload,
       postContexts: postContexts.map(({ voice: _voice, communication: _communication, ...specific }) => specific),
     } : input
     const review = await reason<DirectedPostReview>({
-      step: "post_review", version: "directed-review-v5",
+      step: "post_review", version: authored ? "author-review-v1" : "directed-review-v5",
       prompt: DIRECTED_POST_REVIEW_PROMPT + DIRECTED_REVIEW_LIMITS + checks,
       input: readerInput, schema: DIRECTED_POST_REVIEW_SCHEMA,
       validate: v => [...validateDirectedPostReview(v as DirectedPostReview, posts), ...validatePlanningProse(v, keys(run))],

@@ -18,6 +18,17 @@ const channelName = (channel:string) => isSocialChannel(channel) ? SOCIAL_CHANNE
 const formatName = (format:string) => Object.hasOwn(formats,format) ? formats[format as PostFormat] : format
 const unique = (rows:string[] = []) => [...new Set(rows.map(row=>row.trim()).filter(Boolean))]
 
+function SceneDetails({scenes}:{scenes:string[]|undefined}) {
+  if (!scenes?.length) return null
+  return <details className="op-copy-detail">
+    <summary>{scenes.length===1?"კადრის აღწერა":"კადრების თანმიმდევრობა · "+scenes.length}</summary>
+    <ol>{scenes.map((scene,i)=><li key={i}>
+      {scenes.length>1 && <span>კადრი {i+1}</span>}
+      <p>{scene}</p>
+    </li>)}</ol>
+  </details>
+}
+
 function Placement({item}: {item:Item}) {
   const other = unique(item.sharedWith).filter(c=>c!==item.channel).map(channelName)
   const needs = useContext(EditorContext) ? [] : unique(item.needs)
@@ -45,6 +56,7 @@ function Placement({item}: {item:Item}) {
         {item.signal && <div><dt>რას დავაკვირდებით</dt><dd>{item.signal}</dd></div>}
       </dl>
     </details>}
+    <SceneDetails scenes={item.scenes}/>
     {item.postKey && <RequestMarker postKey={item.postKey}/>}
     {item.postKey && <EditorDialogue postKey={item.postKey} title={item.title}/>}
   </article>
@@ -230,10 +242,10 @@ function WrittenPost({item}:{item:WrittenItem}) {
     {move && <small>შეთავაზებული თარიღი · {displayDate(move.to)}</small>}
     {item.postKey && <OrderMedia postKey={item.postKey} title={item.title}/>}
     {caption && <div className="op-caption"><span>პოსტის ტექსტი</span><p>{caption}</p></div>}
-    {slides.length>0 && <details className="op-copy-detail">
+    {slides.length>0 && (!item.scenes || slides.some(frame=>frame.heading || frame.body)) && <details className="op-copy-detail">
       <summary>ბარათების ტექსტები · {slides.length}</summary>
       <ol>{slides.map((frame,i)=><li key={i}>
-        <span>ბარათი {i+1}</span>
+        <span>ბარათი {i+1}{item.scenes && !frame.heading && !frame.body && " · წარწერის გარეშე"}</span>
         {frame.heading && <strong>{frame.heading}</strong>}
         {frame.body && <p>{frame.body}</p>}
       </li>)}</ol>
@@ -252,6 +264,7 @@ function WrittenPost({item}:{item:WrittenItem}) {
     {item.visualPreview && <details className="op-copy-detail">
       <summary>ვიზუალური ჩანაფიქრი</summary><p>{item.visualPreview}</p>
     </details>}
+    <SceneDetails scenes={item.scenes}/>
     <CopyChanges item={item}/>
     {item.postKey && <RequestMarker postKey={item.postKey}/>}
     {issue && <div className="op-need">

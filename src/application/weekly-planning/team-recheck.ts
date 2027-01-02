@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from "node:util"
 import { validateSchema } from "../../blueprints/social/brand-discovery/validation"
 import { duplicateCopyIssues } from "../../blueprints/social/weekly-planning/duplicate-hygiene"
 import type { PlanningRun } from "../../blueprints/social/weekly-planning/model"
-import { POST_COPY_SCHEMA, postRepairFeedback, validatePostCopy, type PostCopy, type PostsPayload, type PostsReview } from "../../blueprints/social/weekly-planning/posts"
+import { POST_COPY_SCHEMA, postCopySchema, postRepairFeedback, validatePostCopy, type PostCopy, type PostsPayload, type PostsReview } from "../../blueprints/social/weekly-planning/posts"
 import { isVideoFormat } from "../../blueprints/social/weekly-planning/production"
 import { privateNoteIssues, validatePlanningProse } from "../../blueprints/social/weekly-planning/validation"
 import type { BrandModelCall, BrandReasoner } from "../../infrastructure/models/brand-reasoning"
@@ -38,7 +38,8 @@ function previousFor(original: PostsPayload, key: string, previous: TeamFeedback
   if (!item) return
   const post = original.outline!.posts[Number(key.slice(1)) - 1]!
   const { copy, review } = item
-  if (validateSchema(copy, POST_COPY_SCHEMA).length || validatePostCopy(copy, post).length ||
+  const schema=original.editorial?.selections?.[post.creativeDirectionKey ?? ""]?.original ? postCopySchema(post,true) : POST_COPY_SCHEMA
+  if (validateSchema(copy, schema).length || validatePostCopy(copy, post).length ||
       !review.issues.some(i => i.severity === "blocking") || review.issues.some(i => i.postKey !== key) ||
       review.editorial?.posts.length !== 1 || review.editorial.posts[0]?.postKey !== key ||
       review.creative?.posts.some(i => i.postKey !== key)) throw Error("Invalid private recheck feedback")
