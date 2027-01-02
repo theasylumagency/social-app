@@ -34,7 +34,7 @@ const assignments: readonly [step: string, member: AuthorId, ...versions: string
   ["weekly_editor_followup", "editor", "owner-explanation-v3-recheck-v1"],
   ["weekly_editor_check", "editor", "weekly-editor-check-v1", "weekly-illustration-check-v1"],
   ["post_review", "editor", "directed-review-v5", "directed-review-v5-recheck-v1"],
-  ["outline_facts", "editor", "weekly-editor-facts-v3", "weekly-final-questions-v1"],
+  ["outline_facts", "editor", "weekly-editor-facts-v3", "weekly-final-questions-v1", "weekly-material-questions-v1"],
   ["creative_exploration", "creative", "creative-exploration-v4", "creative-situation-v1"],
   ["creative_director", "creative", "director-pool-v6", "team-pair-director-v1",
     ...["director", "finish", "repair"].flatMap(stage =>

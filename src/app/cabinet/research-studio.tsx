@@ -6,7 +6,7 @@ import { orderStep } from "./weekly-order"
 import { WeeklyPrevious } from "./weekly-previous"
 import { OriginalVideos } from "./original-videos"
 import { OutlinePresentation, CopyPresentation } from "./outline-presentation"
-import { EditorContext, EditorHead, type EditorCommand } from "./weekly-dialogue"
+import { EditorContext, EditorHead, TeamMaterials, type EditorCommand } from "./weekly-dialogue"
 import { Presentation } from "./presentation"
 import { Dictation } from "../dictation"
 import { BrandMaterials } from "./brand-materials"
@@ -142,7 +142,8 @@ function Material({ view, step }: { view: StudioSnapshot; step: Step }) {
     <List rows={plan.directions} />
     {!posts && <EditorHead/>}
   </>
-  return posts && (posts.presentation || posts.items.length || posts.tasks.length || posts.notes.length || posts.held || view.editor) ? <Drafts posts={posts} view={view}/> : null
+  return posts && (posts.presentation || posts.items.length || posts.tasks.length || posts.notes.length || posts.held || view.editor)
+    ? <><Drafts posts={posts} view={view}/><TeamMaterials/></> : null
 }
 
 const stageLabels:Record<string,string>={
@@ -197,7 +198,7 @@ function StepResults({ view, tab, ctx, disabled }: { view: StudioSnapshot; tab: 
         : view.editor.recheck?.state==="failed" || view.editor.recheck?.failed.length ? "გადამოწმება ვერ დასრულდა"
         : view.editor.recheck?.state==="available" || view.editor.recheck?.unresolved.length ? "ნაწილი დასაზუსტებელია"
         : view.editor.texts?.approved && view.editor.texts.approved===view.editor.texts.total ? "ტექსტები დამტკიცებულია"
-        : view.editor.requests.some(r=>!r.photo?.turnId) ? "რედაქტორის შეკითხვა" : "მონახაზები განსახილველად"
+        : view.editor.requests.some(r=>!r.teamMaterial && !r.photo?.turnId) ? "რედაქტორის შეკითხვა" : "მონახაზები განსახილველად"
       : step === "posts" && view.posts?.held
       ? view.posts.items.length ? "ნაწილობრივ მზადაა" : "გადადებულია"
       : states[item.status] ?? "გადასახედი"

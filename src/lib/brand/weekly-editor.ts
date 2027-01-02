@@ -8,7 +8,7 @@ export type EditorMaterial={
   sources?:{label:string;page:string}[]
   thumbnails?:string[]
 }
-export type EditorRequest={text:string;postKeys:string[];photo?:{id:string;website:boolean;illustration:boolean;turnId?:string}}
+export type EditorRequest={teamMaterial?:boolean;text:string;postKeys:string[];photo?:{id:string;website:boolean;illustration:boolean;turnId?:string}}
 export type TeamCheck={
   keys:string[]
   resolved:string[]

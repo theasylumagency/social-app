@@ -196,11 +196,11 @@ export function RequestMarker({postKey}:{postKey:string}){
   const editor=useContext(EditorContext)
   if(!editor)return null
   return <>{editor.desk.requests.map((request,index)=>{
-    if(!request.postKeys.includes(postKey))return null
+    if(request.teamMaterial || !request.postKeys.includes(postKey))return null
     const anchor=requestId(editor.prefix,index)
     const answer=request.photo?.turnId && editor.desk.turns.find(turn=>turn.id===request.photo?.turnId)
     const label=answer ? answer.status==="pending"?"ფოტოებზე პასუხი მზადდება":"ფოტოები და რედაქტორის პასუხი"
-      : request.photo?"ფოტოების არჩევა":"რედაქტორის შეკითხვა"
+      : request.photo && request.teamMaterial===undefined?"ფოტოების არჩევა":"რედაქტორის შეკითხვა"
     return <button key={anchor} type="button" className="we-marker" aria-controls={anchor} onClick={()=>visit(anchor)}>
       {request.photo && <SourcesIcon/>}
       {label}{request.postKeys.length>1?" · საერთო მასალა":""} ↑
@@ -279,10 +279,10 @@ function OwnerRequest({request,index,controls}:{request:Request;index:number;con
   const done=turn?.status==="done"
   const controlsOpen=desk.writable && !controls.approved && !desk.turns.some(t=>t.action==="apply")
   const title=request.text.split("\n")[0]
-  const heading=photo ? (request.postKeys.length>1?"საერთო ფოტოები პოსტებისთვის":"ფოტოები პოსტისთვის") : "რედაქტორის შეკითხვა"
+  const heading=photo && request.teamMaterial===undefined ? (request.postKeys.length>1?"საერთო ფოტოები პოსტებისთვის":"ფოტოები პოსტისთვის") : "რედაქტორის შეკითხვა"
   const choose=photo && controlsOpen && <PhotoChoices photo={photo} controls={controls} key={turn?.id ?? "initial"}/>
   return <section id={requestId(prefix,index)} className={"we-requests"+(done?" we-answered":"")} tabIndex={-1}>
-    <strong>{done?"რედაქტორის პასუხი":heading}</strong>
+    {(!request.teamMaterial || done) && <strong>{done?"რედაქტორის პასუხი":heading}</strong>}
     <p>{turn && title!==request.text?title:!done?request.text:turn.title}</p>
     {turn && turn.status!=="failed" && <small>შენი პასუხი · {turn.question}</small>}
     {turn?.status==="pending" && <p role="status">{turn.material?.mode==="website"?"რედაქტორი ვებგვერდს ამოწმებს…":"რედაქტორი პასუხს ამზადებს…"}</p>}
@@ -296,8 +296,25 @@ function OwnerRequest({request,index,controls}:{request:Request;index:number;con
     {controls.problem && photo && (controls.failedPhoto===photo.id || turn?.status==="pending") && <div role="alert">{controls.problem}
       <button type="button" className="cab-tool" onClick={controls.refresh}>მდგომარეობის გადამოწმება</button></div>}
     {turn?.status!=="pending" && (done && choose ? <details><summary>სხვა ვარიანტის არჩევა</summary>{choose}</details> : choose)}
-    {desk.writable && !photo && <EditorDialogue postKey={request.postKeys.length===1?request.postKeys[0]:undefined} answerIndex={index}/>}
+    {desk.writable && !photo && !request.teamMaterial && <EditorDialogue postKey={request.postKeys.length===1?request.postKeys[0]:undefined} answerIndex={index}/>}
   </section>
+}
+
+// Keep optional material choices together after the drafts. Keep the server's
+// original request indices, including when one choice covers several posts.
+export function TeamMaterials(){
+  const controls=useContext(EditorContext)
+  if(!controls)return null
+  const {desk}=controls
+  const optional=desk.requests.flatMap((request,index)=>request.teamMaterial?[{request,index}]:[])
+  if(!optional.length)return null
+  const active=optional.some(({request:{photo}})=>photo && (photo.turnId ||
+    controls.sendingPhoto===photo.id || controls.failedPhoto===photo.id ||
+    desk.turns.some(turn=>turn.material?.requestId===photo.id)))
+  return <details className="we-preview we-materials" open={active}>
+    <summary>ვიზუალის ვარიანტები</summary>
+    {optional.map(({request,index})=><OwnerRequest key={request.photo?.id ?? index} request={request} index={index} controls={controls}/>)}
+  </details>
 }
 
 export function EditorHead() {
@@ -307,7 +324,7 @@ export function EditorHead() {
   const pending=desk.turns.at(-1)?.status==="pending"
   const changes=desk.turns.some(t=>t.action==="apply")
   return <div className="we-head">
-    {desk.requests.map((request,i)=><OwnerRequest key={request.photo?.id ?? JSON.stringify([request.postKeys,request.text])} request={request} index={i} controls={controls}/>)}
+    {desk.requests.map((request,i)=>!request.teamMaterial && <OwnerRequest key={request.photo?.id ?? JSON.stringify([request.postKeys,request.text])} request={request} index={i} controls={controls}/>)}
     {pending ? !desk.turns.at(-1)?.material && !desk.turns.at(-1)?.team && <p role="status">პასუხისმგებელი რედაქტორი პასუხს ამზადებს…</p>
       : changes && <p role="status">რედაქტორის შემოთავაზება მიმოწერაშია. განიხილე ცვლილება, რომ გავაგრძელოთ.</p>}
     <EditorDialogue/>
@@ -321,7 +338,10 @@ export function EditorFooter(){
   const {texts,recheck,order}=desk
   const pending=desk.turns.at(-1)?.status==="pending"
   const review=desk.turns.some(t=>t.action==="apply")
-  const unanswered=desk.requests.findIndex(r=>!r.photo?.turnId)
+  const unanswered=desk.requests.findIndex(r=>!r.teamMaterial && !r.photo?.turnId)
+  const target=unanswered>=0 ? unanswered : desk.requests.findIndex(r=>!r.teamMaterial)
+  const teamMaterials=new Set(desk.requests.flatMap(r=>r.teamMaterial?r.postKeys:[]))
+  const waiting=Math.max(0,(texts?.waiting??0)-teamMaterials.size)
   const holds=Object.entries(texts?.holds??{}).filter(([key])=>!recheck?.keys.includes(key) && !desk.weekDecision?.keys.includes(key)).map(([,hold])=>hold)
   const team=holds.filter(code=>code!=="brand" && code!=="proposal").length
   const proposals=holds.filter(code=>code==="proposal").length
@@ -338,7 +358,7 @@ export function EditorFooter(){
         :recheck.unresolved.length?recheck.unresolved.length+" პოსტი ისევ დასაზუსტებელია."
         :"გადამოწმება დასრულდა."}</span>}
       {!!proposals && <span>{proposals} პოსტზე რედაქტორი შენს გადაწყვეტილებას ელოდება. შეგიძლია მიიღო ცვლილება ან დატოვო არსებული ვერსია.</span>}
-      {!!texts.waiting && !proposals && <span>{texts.waiting} პოსტისთვის ვიზუალური მასალა დასაზუსტებელია.</span>}
+      {!!waiting && !proposals && <span>{waiting} პოსტისთვის ვიზუალური მასალა დასაზუსტებელია.</span>}
     </p>}
     {controls.sendingTexts && <p role="status">ტექსტების დამტკიცება ინახება…</p>}
     {controls.failedTexts && <div role="alert">{controls.problem}
@@ -350,7 +370,7 @@ export function EditorFooter(){
       {recheck && <button type="button" className="cab-tool" aria-controls={prefix+"-recheck"} onClick={()=>visit(prefix+"-recheck")}>
         {recheck.unresolved.some(r=>r.question)?"რედაქტორის შეკითხვის ნახვა ↑":recheck.canStart?"გადასამოწმებელი პოსტების ნახვა ↑":"გუნდის შეფასების ნახვა ↑"}
       </button>}
-      {!!desk.requests.length && !proposals && <button type="button" className="cab-tool" onClick={()=>visit(requestId(prefix,Math.max(0,unanswered)))}>
+      {target>=0 && !proposals && <button type="button" className="cab-tool" onClick={()=>visit(requestId(prefix,target))}>
         {needsPhoto && <SourcesIcon/>}
         {unanswered<0?"ფოტოების შესახებ პასუხის ნახვა ↑":needsPhoto?"ფოტოების შესახებ პასუხის გაცემა ↑":"რედაქტორისთვის პასუხის მიწერა ↑"}
       </button>}

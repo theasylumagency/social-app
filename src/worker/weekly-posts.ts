@@ -12,6 +12,7 @@ import { priorEditorialIdeas } from "../infrastructure/postgres/weekly-posts-sto
 import { productionForWeek } from "../infrastructure/postgres/weekly-video-store"
 import { advanceTeam, finishTeam, pendingTeamTasks, startTeam } from "../application/weekly-planning/team"
 import { claimSources } from "../application/weekly-planning/claim-sources"
+import { reviewMaterialQuestions } from "../application/weekly-planning/material-questions"
 import { reviewFinalQuestions } from "../application/weekly-planning/final-questions"
 import { reviewOutlineFacts } from "../application/weekly-planning/outline-facts"
 import { confirmedBasis, hydrateOutlineRun } from "../infrastructure/postgres/outline-sources"
@@ -29,7 +30,7 @@ import { createTeamReasoner } from "../infrastructure/postgres/team-reasoner"
 import { readPlanningRun, recordPlanningModelRun } from "../infrastructure/postgres/weekly-planning-store"
 import { shortlistIdeas } from "../application/weekly-planning/shortlist"
 import { creativeSituations, type SituationWork } from "../blueprints/social/creative/model"
-import { saveTeamRecord, saveSituationIdeas, priorBank, claimWeeklyPosts, saveWeeklyPosts, savePostCopy, failWeeklyPosts, readWeeklyPosts } from "../infrastructure/postgres/weekly-posts-store"
+import { saveTeamRecord, saveSituationIdeas, priorBank, claimWeeklyPosts, saveWeeklyPosts, savePostCopy, failWeeklyPosts, readWeeklyPosts, listPostAssets } from "../infrastructure/postgres/weekly-posts-store"
 
 export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, budgetMs = OPERATOR_WORKER_BUDGET_MS) {
   const deadline = Date.now() + budgetMs
@@ -268,6 +269,15 @@ export async function runWeeklyPosts(pool: Pool, ownerId: string, id: string, bu
             try {
               await reviewFinalQuestions(run,payload,forRole({...teamModel("brief"),singleAttempt:true,requestTimeoutMs:45000}))
             } catch { console.warn("Final question review unavailable. Keeping original assignments.") }
+          }
+          if(!grant && payload.studioReview && payload.editorial?.authorWeek && !payload.editorial.authorWeek.materialQuestions){
+            try {
+              const assets=await listPostAssets(pool,ownerId,id)
+              // Only already-drafted reader content crosses this review boundary.
+              const editor=createTeamReasoner(pool,ownerId,r=>recordPlanningModelRun(pool,id,r),
+                {...teamModel("brief"),singleAttempt:true,requestTimeoutMs:30000})
+              await reviewMaterialQuestions(run,{...claim.batch,payload,status:"ready",step:"ready"},assets,editor)
+            } catch { console.warn("Material question review unavailable. Production checks retained.") }
           }
         }
       }

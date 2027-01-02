@@ -69,7 +69,7 @@ export function contextAudience(call:BrandModelCall):Network[] | undefined {
   const {step}=call
   const input=object(call.input)
   if(/^channel_research_(facebook|instagram|linkedin)$/.test(step))return []
-  if(call.version==="team-pair-director-v1" || call.version==="weekly-editor-material-v1")return
+  if(call.version==="team-pair-director-v1" || call.version==="weekly-editor-material-v1" || call.version==="weekly-material-questions-v1")return
   if(step==="weekly_editor_dialogue")return Array.isArray(input.placements)
     ? input.placements.flatMap(p=>{
       const assigned=object(p).channel

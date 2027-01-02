@@ -234,7 +234,7 @@ export async function consultWeeklyEditor(run:PlanningRun,batch:PostsBatch|null,
   })
   // Re-match a targeted reply against the current owner projection. Discard
   // unrelated questions and never pass a preparation task or raw finding.
-  const ownerQuestions=material?[]:(request.requests??[]).filter(r=>!r.photo && r.postKeys.length &&
+  const ownerQuestions=material?[]:(request.requests??[]).filter(r=>!r.teamMaterial && !r.photo && r.postKeys.length &&
     r.postKeys.every(key=>all.some(p=>p.postKey===key)) && (!postKey||r.postKeys.includes(postKey)) &&
     (!answerTo || (r.text===answerTo.text && r.postKeys.length===answerTo.postKeys.length &&
       r.postKeys.every((key,i)=>key===answerTo.postKeys[i]))))

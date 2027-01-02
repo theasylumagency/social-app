@@ -150,7 +150,9 @@ export function orderPlan(run:PlanningRun,payload:PostsPayload,assets:PostAsset[
     const original=needsClientOriginal(post,run.payload.basis.payload.understanding)
     const movie=isVideoFormat(post.format)
     if(original && (movie || attached.length!==frames.length || attached.some(markedGenerated)))
-      return block("საჭიროა ბრენდის ნამდვილი მასალა და მისი გამოყენების უფლება.")
+      return block(payload.editorial?.authorWeek
+        ? "ამ ვერსიის მომზადება ჯერ ვერ დაიწყება. მასალის წყარო დასაზუსტებელია."
+        : "საჭიროა ბრენდის ნამდვილი მასალა და მისი გამოყენების უფლება.")
     if(!frames.length || frames.length>6 || (!original && source!=="illustrative") ||
        (movie && (aspectRatio!=="9:16" || post.visual.kind!=="video" || attached.length)) ||
        !movie && (post.format==="carousel"?frames.length<2:frames.length!==1) ||

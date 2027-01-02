@@ -105,14 +105,34 @@ export function editorPreparation(tasks: readonly PreparationItem[], posts: Post
     // A separate editorial and factual review is required before any revision.
     const illustration=photo && !!basis && rows.every(p=>p.channels.length===1 && illustrationEligible(p,run,posts.payload))
     const revisions=postKeys.map(key=>open.find(t=>t.id===key+"-original")!.revision)
-    requests.set(id,{text:originalRequest(rows,group.missing,illustration,posts),postKeys,
-      ...(photo ? {photo:{id:revisions.join("."),website:!!basis?.input?.website,illustration}} : {})})
+    const revision=revisions.join(".")
+    const source=photo ? {photo:{id:revision,website:!!basis?.input?.website,illustration}} : {}
+    const pilot=editorial?.authorWeek
+    if(!pilot){
+      requests.set(id,{text:originalRequest(rows,group.missing,illustration,posts),postKeys,...source})
+      continue
+    }
+    // A production receipt and an owner's question have different lifetimes.
+    // Keep the former (and all ways of resolving it) even when the editor is silent.
+    const ready=posts.status==="ready" && posts.step==="ready" && !posts.approvedAt && posts.payload.studioReview &&
+      !posts.payload.studioPause && !posts.payload.reviewProgress && !posts.payload.retainedReview &&
+      posts.payload.review && !posts.payload.review.issues.some(i=>i.severity==="blocking" &&
+        (postKeys.includes(i.postKey) || !byKey.has(i.postKey)))
+    const matched=ready && photo && !illustration && Array.isArray(pilot.materialQuestions)
+      ? pilot.materialQuestions.filter(d=>d?.revision===revision) : []
+    const ask=matched.length===1 && matched[0]?.reason && matched[0]?.question ? matched[0] : undefined
+    const text=ask ? ask.reason+" "+ask.question
+      : illustration ? "ამ ჩანაფიქრისთვის ილუსტრაციის განხილვაც შეიძლება."
+      : rows.every(p=>isVideoFormat(p.format)) ? "ამ ვერსიისთვის ნამდვილი ვიდეოა საჭირო. სხვა გადაწყვეტის განხილვაც შეიძლება."
+      : !group.missing ? "მასალა შერჩეულია. გამოქვეყნებამდე მისი გამოყენების უფლება უნდა შემოწმდეს."
+      : "ამ ვერსიისთვის გამოსახულების წყარო ჯერ შერჩეული არ არის."
+    requests.set(id,{text,postKeys,teamMaterial:!ask,...source})
   }
-  const scoped = [...requests.values()].map(({text, postKeys, photo}) => {
+  const scoped = [...requests.values()].map(({text, postKeys, photo, teamMaterial}) => {
     const rows = postKeys.map(key => byKey.get(key)!)
     const titles = [...new Set(rows.map(row => row.title))].map(title => "„" + title + "“")
     const channels = [...new Set(rows.flatMap(row => row.channels.map(c => SOCIAL_CHANNEL_NAMES[c.channel])))]
-    return {text: channels.join(" / ") + " · " + titles.join(" და ") + "\n" + text, postKeys,...(photo?{photo}:{})}
+    return {text: channels.join(" / ") + " · " + titles.join(" და ") + "\n" + text, postKeys,...(photo?{photo}:{}),...(teamMaterial===undefined?{}:{teamMaterial})}
   })
   return {requests: scoped, internalCount}
 }

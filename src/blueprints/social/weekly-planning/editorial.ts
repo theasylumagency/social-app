@@ -27,6 +27,8 @@ export type AuthorOriginal = {
 export type AuthoredPost = AuthorOriginal & {date:string;format:PostFormat}
 export type AuthorWeek = {
   version:1
+  // Editorial advice concerns only the displayed version. Never a rights receipt.
+  materialQuestions?:{revision:string;reason:string;question:string}[]
   previous:unknown[]
   strategies?:ByChannel<{audience:string;attention:string;experience:string;uncertainty:string}>
   reflections:ByChannel<string>

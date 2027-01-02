@@ -1,0 +1,17 @@
+src/app/cabinet/research-studio.tsx
+src/app/cabinet/weekly-dialogue.tsx
+src/application/team/member.ts
+src/application/weekly-planning/author-handoff.ts
+src/application/weekly-planning/author-week.ts
+src/application/weekly-planning/editor-dialogue.ts
+src/application/weekly-planning/editorial.ts
+src/application/weekly-planning/material-questions.ts
+src/application/weekly-planning/order-plan.ts
+src/blueprints/social/weekly-planning/editorial.ts
+src/infrastructure/models/team-context.ts
+src/infrastructure/postgres/weekly-editor-store.ts
+src/lib/brand/editor-preparation.ts
+src/lib/brand/weekly-editor.ts
+src/worker/weekly-posts.ts
+tests/material-questions.test.mts
+tests/weekly-editor-ui.test.mts

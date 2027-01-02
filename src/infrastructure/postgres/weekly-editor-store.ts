@@ -242,7 +242,7 @@ export async function editWeek(pool:Pool,shown:Draft,desk:EditorDesk,action:stri
       const turnId=randomUUID()
       const material:EditorMaterial={mode,postKeys:request.postKeys,requestId,uploaded:photos.length}
       const question={unavailable:"ფოტოები არ გვაქვს.",website:"მოძებნეთ შესაფერისი ფოტოები ჩვენს ვებგვერდზე.",
-        illustration:"შემომთავაზეთ ილუსტრაციის ვარიანტი.",upload:"გიგზავნით ფოტოებს. ვადასტურებ, რომ ამ პოსტებისთვის მათი გამოყენების უფლება გვაქვს."}[mode]
+        illustration:"შემომთავაზეთ ილუსტრაციის ვარიანტი.",upload:"გიგზავნით ფოტოებს."}[mode]
       await savePhotos(c,run,turnId,material,photos)
       const turn:EditorTurn={id:turnId,stage:desk.stage,status:"pending",question,material,title:request.text.split("\n")[0]!}
       const record:EditorRecord={turn,planAt:run.updatedAt,batchAt:posts.updatedAt}
@@ -264,7 +264,7 @@ export async function editWeek(pool:Pool,shown:Draft,desk:EditorDesk,action:stri
         // question text, claims or evidence from a hidden form field.
         requireState(typeof index==="string" && /^(0|[1-9]\d*)$/.test(index) && form.getAll("answerIndex").length===1)
         const request=desk.requests[Number(index)]
-        requireState(request && !request.photo && request.postKeys.length &&
+        requireState(request && !request.teamMaterial && !request.photo && request.postKeys.length &&
           (request.postKeys.length===1 ? key===request.postKeys[0] : !key))
         record.answerTo={text:request.text,postKeys:request.postKeys}
       }

@@ -186,6 +186,48 @@ test("weekly dialogue follows the shown post after sorting, separates copy from 
   delete reel.soundPlan
   assert.match(doc.querySelector(".op-day:last-child")!.textContent,/ბარათი 1.*პირველი.*სახელოსნო.*სილუეტი/)
   assert.match(doc.querySelector(first)!.textContent,/გთხოვ შეცვალე/)
+  // A team task is accessible once after the posts. It never advertises a
+  // question, prevents accepting the words or approves a missing original.
+  const optional:EditorDesk["requests"][number]={teamMaterial:true,text:"ორი ჩანახატი\nვიზუალის არჩევა გუნდს შეუძლია.",
+    postKeys:["p1","p2"],photo:{id:"optional",website:true,illustration:true}}
+  editor.requests=[optional]
+  editor.texts={total:2,approved:0,available:2,waiting:2,approvedKeys:[],availableKeys:["p1","p2"]}
+  await refresh()
+  const postSummary='[data-phase="posts"] > summary'
+  assert.match(doc.querySelector(postSummary)!.textContent,/მონახაზები განსახილველად/)
+  assert.equal(doc.querySelector(".we-head .we-requests,.we-marker"),null)
+  assert.doesNotMatch(doc.querySelector(".we-next")!.textContent,/ვიზუალური მასალა დასაზუსტებელია|პასუხის გაცემა|პასუხის მიწერა/)
+  assert.equal(doc.querySelector(main)?.textContent,"ტექსტების დამტკიცება")
+  assert.equal(doc.querySelectorAll(".we-materials .we-requests").length,1)
+  assert.equal(doc.querySelector(".we-materials[open]"),null)
+  assert.doesNotMatch(doc.querySelector(".we-materials")!.textContent,/რედაქტორის შეკითხვა|გამოყენების უფლება/)
+  await click(".we-materials summary")
+  await click(".we-materials .we-choices button:nth-child(3)")
+  assert.equal(calls.at(-1)?.get("mode"),"illustration")
+  assert.equal(calls.at(-1)?.get("requestId"),"optional")
+  const failed:EditorTurn={id:"not-ready",stage:"copy",question:"ვარიანტი",status:"failed",
+    material:{requestId:"optional",postKeys:["p1","p2"],mode:"illustration",uploaded:0}}
+  editor.turns.push(failed)
+  await refresh()
+  assert.match(doc.querySelector(".we-materials[open] [role=alert]")!.textContent,/ისევ აირჩიო/)
+  editor.turns.pop()
+  // The first actual question still links to its original index, even if a
+  // collapsed internal task comes before it.
+  editor.requests=[{...optional,postKeys:["p1"]},{text:"სახელოსნო\nძველი აბრა შემოგრჩა?",postKeys:["p2"],teamMaterial:false,
+    photo:{id:"owner",website:false,illustration:false}}]
+  await refresh()
+  assert.match(doc.querySelector(postSummary)!.textContent,/რედაქტორის შეკითხვა/)
+  const real=doc.querySelector(".we-head .we-requests")!
+  assert.match(real.id,/-request-1$/)
+  assert.equal(real.querySelector("strong")?.textContent,"რედაქტორის შეკითხვა")
+  assert.match(real.textContent,/ძველი აბრა/)
+  assert.doesNotMatch(real.textContent,/გამოყენების უფლება/)
+  assert.equal(doc.querySelectorAll(".we-marker").length,1)
+  assert.match(doc.querySelector(".we-next")!.textContent,/1 პოსტისთვის/)
+  await click(".we-next button:first-child")
+  assert.equal(doc.activeElement,real)
+  await click(".we-marker")
+  assert.equal(doc.activeElement,real)
   // One choice for shared media, always reachable from either post.
   const photo={id:"req",website:true,illustration:true}
   editor.requests=[{text:"საერთო კადრი\nგვჭირდება ფოტო.",postKeys:["p1","p2"],photo}]
