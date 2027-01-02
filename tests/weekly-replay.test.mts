@@ -126,7 +126,7 @@ test("offline strategy through one film quote resumes after interruption without
     channel_facebook_first:()=>({role:"დაკვირვება",reason:"საჭიროა",posts:[{directionKey:"d1",concept:"ნივთის მოძრაობა ახლოდან.",format:"reel",
       purpose:"interest",signal:"კითხვა",reaction:"დააკვირდეს",date:"2026-09-10",producer:"video",ideaKey:null,share:null,visualPreview:"ჩანს ნივთი."}]}),
     director_discussion:()=>({facebook:null}),weekly_editor_coordinate:()=>({facebook:{mandatory:null,suggestion:null}}),
-    weekly_editor_confirm:()=>({result:"ერთი რილსი.",comparison:"ერთ არხზე.",unresolved:null,affectedChannels:[],lead:"ერთი ამბავი."}),
+    weekly_editor_confirm:()=>({result:"ერთი რილსი.",comparison:"ერთ არხზე.",unresolved:null,impact:null,affectedChannels:[],lead:"ერთი ამბავი."}),
     concept_check:()=>({checks:IDEA_CHECKS,claims:[],findings:[]}),
     post_schedule:()=>({...schedule,posts:[{...post,consideration:{...post.consideration,boost:null}}]}),video_script_p1:()=>clip,post_writer_p1:()=>copy,post_writer:()=>copy,
     post_review:()=>({summary:"შემოწმებულია.",posts:[{postKey:"p1",issues:[]}]}),

@@ -363,8 +363,15 @@ for(const scenario of ["standard","rollback","replan"])test(
   assert.ok(run)
   assert.equal(run.run.payload.priority, priority)
   assert.doesNotMatch(JSON.stringify(run.run.payload),/როგორ გავზომავთ შედეგს|გახსნამდე თუ მოვასწრებთ/)
-  const focus={primaryAudienceKey:"a1",secondaryAudienceKeys:[],rationale:"შეესაბამება მფლობელის მდგომარეობას."}
+  const focus={primaryAudienceKey:"a1",secondaryAudienceKeys:[],rationale:"ამ კვირაში მხოლოდ ძველი საათის განახლებაზე ვსაუბრობთ."}
   const plan = replan ? await advanceWeeklyPlanning(run.run,async<T,>()=>({focus} as T)) : await completePlanningFixture(run.run)
+  const datedNote="ამ კვირაში მხოლოდ პირველი შეხვედრისთვის მოვემზადოთ."
+  const singleUse="საწყისი ჩანაფიქრი ორივე გვერდზე ერთ დღეს განათავსეთ."
+  const standing="ყოველთვის გამოიყენეთ ქართული დასახელებები."
+  if(replan) {
+    plan.payload.revisionNote=datedNote
+    plan.payload.editorInstructions=[singleUse,standing]
+  }
   assert.equal(await finishPlanningStep(pool, run.run, run.token, plan.payload, "ready"), true)
   let planned = await read()
   assert.equal(planned.plan?.status, "ready")
@@ -592,6 +599,11 @@ for(const scenario of ["standard","rollback","replan"])test(
     const content=await sharp({create:{width:1024,height:1280,channels:3,background:"#f7aa30"}}).webp().toBuffer()
     const image=async()=>({content,width:1024,height:1280,metadata:{},providerRequestId:null,providerAssetId:null,providerCostUsd:null})
     for(let i=0;i<4;i++)await runReelTick(pool,"v",{image})
+    // Only active, approved standing preferences can cross editions.
+    for(const [instruction,permanent] of [[singleUse,false],[standing,true]] as const) {
+      await pool.query("INSERT INTO weekly_planning_events(run_id,kind,payload) VALUES($1,'weekly-editor',$2::jsonb)",
+        [runId,{instruction,turn:{id:randomUUID(),question:instruction,stage:"plan",status:"done",applied:true,permanent}}])
+    }
     const done=await read()
     assert.equal(done.editor?.order?.state,"done")
     assert.equal(done.editor.order.spent,3)
@@ -671,7 +683,14 @@ for(const scenario of ["standard","rollback","replan"])test(
     assert.equal(next.run.step,"objective")
     assert.equal(payload.socialStrategy?.id,activeId)
     assert.deepEqual(payload.socialStrategy?.payload.proposal?.weeklyBrief,{...brief,goal:""})
-    assert.equal(payload.priority,priority)
+    assert.equal(payload.priority,"")
+    assert.equal(payload.revisionNote,"")
+    assert.deepEqual(payload.editorInstructions,[standing])
+    assert.equal(payload.focus?.primaryAudienceKey,focus.primaryAudienceKey)
+    assert.deepEqual(payload.focus?.secondaryAudienceKeys,focus.secondaryAudienceKeys)
+    assert.ok(payload.focus?.rationale.trim())
+    const transient=[priority,datedNote,singleUse,focus.rationale]
+    for(const text of transient)assert.ok(!JSON.stringify(payload).includes(text))
     assert.equal(payload.previousVersion,null)
     assert.equal(payload.plan,null)
     assert.equal(payload.cadence,undefined)
@@ -682,13 +701,14 @@ for(const scenario of ["standard","rollback","replan"])test(
       const input=JSON.stringify(call.input)
       assert.deepEqual(JSON.parse(input).ownerClarifications,
         revised.strategy.payload.council?.clarification?.notes.map(({receivedAt,statement})=>({receivedAt,statement})))
-      for(const privateText of [brief.goal,"როგორ გავზომავთ შედეგს?",change.brief,copyFixture().variants[0]!.caption])
+      for(const privateText of [...transient,brief.goal,"როგორ გავზომავთ შედეგს?",change.brief,copyFixture().variants[0]!.caption])
         assert.ok(!input.includes(JSON.stringify(privateText)))
       assert.deepEqual(call.validate?.({weeklyGoal}),[])
       return {weeklyGoal} as T
     })
     assert.equal(result.step,"ready")
-    assert.deepEqual(result.payload.focus,focus)
+    assert.deepEqual(result.payload.focus,payload.focus)
+    for(const text of transient)assert.ok(!JSON.stringify(result.payload).includes(text))
     assert.deepEqual(result.payload.socialStrategy?.payload.proposal?.weeklyBrief,{...brief,goal:weeklyGoal})
     assert.ok(!JSON.stringify(result.payload).includes(comment))
     assert.ok(await finishPlanningStep(pool,next.run,next.token,result.payload,result.step))

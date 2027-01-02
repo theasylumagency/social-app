@@ -75,7 +75,7 @@ for(const both of [true,false]) test("shared production requires two independent
       }
       case "weekly_editor_confirm":
         assert.equal((call.input as {productionCoordination:{agreed:number}}).productionCoordination.agreed,both?2:0)
-        return {lead,result:"დაგეგმილია ოთხი განთავსება.",comparison:"თარიღები შენარჩუნდა.",unresolved:null,affectedChannels:[]}
+        return {lead,result:"დაგეგმილია ოთხი განთავსება.",comparison:"თარიღები შენარჩუნდა.",unresolved:null,impact:null,affectedChannels:[]}
       default: throw Error("Unexpected model call "+call.step)
     }
   }
@@ -115,7 +115,7 @@ test("one saved idea resumes at its author and a lone placement skips empty coor
       }
       case "director_discussion": return {facebook:null}
       case "weekly_editor_confirm":
-        return {lead:"ერთი ნივთის ორი მხარე.",result:"ერთი პოსტია დაგეგმილი.",comparison:"გეგმა უცვლელია.",unresolved:null,affectedChannels:[]}
+        return {lead:"ერთი ნივთის ორი მხარე.",result:"ერთი პოსტია დაგეგმილი.",comparison:"გეგმა უცვლელია.",unresolved:null,impact:null,affectedChannels:[]}
       default: throw Error("Unexpected model call "+call.step)
     }
   }
@@ -180,7 +180,7 @@ test("one goal reaches each peer directly, and an explicit same-page suggestion 
         assert.match(input.editor!.suggestion,/2026-09-10, 2026-09-11/)
         return {revision:null}
       case "weekly_editor_confirm":
-        return {lead:"ერთი ნივთი სხვადასხვა ხედით.",result:"სერია გრძელდება.",comparison:"ორივე თარიღი შენარჩუნდა.",unresolved:null,affectedChannels:[]}
+        return {lead:"ერთი ნივთი სხვადასხვა ხედით.",result:"სერია გრძელდება.",comparison:"ორივე თარიღი შენარჩუნდა.",unresolved:null,impact:null,affectedChannels:[]}
       default: throw Error("Unexpected model call "+call.step)
     }
   }
@@ -237,4 +237,33 @@ test("only a currently applicable binding rule can give the editor authority wit
   await advanceEditorial(run,payload,()=>reason,async()=>[])
   assert.equal(payload.editorial?.assignment?.facebook?.mandatory,null)
   assert.equal(payload.editorial?.assignment?.instagram?.mandatory,correction.instagram.mandatory)
+})
+
+test("confirmation binds held drafts to the exact final selections and distinguishes a missing addition",async()=>{
+  const run=await completePlanningFixture(await planningFixture())
+  run.payload.priority="დამატებითი მასალა გამოფენაზე"
+  run.payload.cadence={facebook:1,instagram:1}
+  const payload=emptyPosts()
+  payload.studioReview=true
+  payload.editorial={active:["facebook","instagram"],videoPaused:false,briefs:{creative:"",channels:{}},
+    first:{facebook:decision([graphic]),instagram:decision([graphic])},ideas:[],opinion:{},assignment:{},replies:{}}
+  const reason:BrandReasoner=async<T,>(call:BrandModelCall)=>{
+    assert.equal(call.version,"editor-confirm-v6")
+    assert.deepEqual((call.input as {placementIndex:unknown}).placementIndex,[
+      {channel:"facebook",position:1,key:"c1"},{channel:"instagram",position:1,key:"c2"}])
+    const base={lead:"ორი დეტალი.",result:"ორი ჩანაფიქრი.",comparison:"ორი ხედვა.",unresolved:"გამოფენის ჩანაწერი ჯერ დასამატებელია."}
+    const check=(scope:string,placements:string[],affectedChannels:string[])=>call.validate!({...base,impact:{scope,placements},affectedChannels})
+    assert.deepEqual(check("placements",["c2"],["instagram"]),[])
+    assert.ok(check("placements",["c2"],["facebook"]).length)
+    assert.ok(check("placements",["c2","c2"],["instagram"]).length)
+    assert.ok(check("placements",["c3"],["instagram"]).length)
+    assert.ok(check("placements",[],[]).length)
+    assert.ok(check("additional",["c1"],["facebook"]).length)
+    assert.ok(check("week",[],["facebook"]).length)
+    assert.deepEqual(check("week",[],[]),[])
+    assert.ok(call.validate!({...base,impact:null,affectedChannels:[]}).length)
+    return {...base,impact:{scope:"additional",placements:[]},affectedChannels:["facebook","instagram"]} as T
+  }
+  await advanceEditorial(run,payload,()=>reason,async()=>[])
+  assert.deepEqual(payload.editorial.confirmation?.impact,{scope:"additional",placements:[]})
 })

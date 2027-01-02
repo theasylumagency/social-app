@@ -13,7 +13,7 @@ export type OutlineDocument = {
   lead: string
   ideas?: number
   channels: {channel:string; reason:string; count:number}[]
-  editor?: {result:string; comparison:string; unresolved?:string}
+  editor?: {result:string; comparison:string; unresolved?:string; additional?:string}
   items: {postKey?:string;channel:string; date:string; title:string; format:string; why:string; visual?:string; scenes?:string[]; signal?:string; sharedWith?:string[]; needs?:string[]}[]
   review?: string[]
 }
@@ -105,7 +105,7 @@ export function presentOutline(run:PlanningRun,batch:PostsBatch,tasks:Preparatio
   })
   const lead=prose(work?.lead) || prose(work?.result) || goal
   const editor=work ? {result:lead===work.result?"":prose(work.result),comparison:prose(work.comparison),
-    ...(work.unresolved?{unresolved:work.unresolved}:{})} : undefined
+    ...(work.unresolved ? work.impact?.scope==="additional" ? {additional:work.unresolved} : {unresolved:work.unresolved} : {})} : undefined
   const presentation:OutlineDocument={version:1,week:run.week,brand:run.payload.basis.payload.understanding?.name || "ბრენდი",
     goal,lead,items,channels,...(editor?{editor}:{}),...(desk?.ideas && !desk.authorWeek?{ideas:desk.ideas.length}:{})}
   return {presentation}

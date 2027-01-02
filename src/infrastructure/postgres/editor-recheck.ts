@@ -18,7 +18,10 @@ export function recheckContext(posts:PostsBatch) {
   const visible=posts.status==="ready" && studioReview && !studioPause && !inReview && !posts.approvedAt
   const keys=message && visible ? [...new Set(review?.issues.filter(i=>
     i.severity==="blocking" && i.message===message).map(i=>i.postKey))] : []
-  return {inReview,week:message && keys.length ? {message,keys} : undefined}
+  const impact=editorial?.confirmation?.impact
+  const additional=visible && impact?.scope==="additional" && !impact.placements.length
+  return {inReview,week:message && (keys.length || additional) ?
+    {message,keys,...(additional?{additional:true}:{})} : undefined}
 }
 
 export function recheckKeys(posts:PostsBatch, texts:EditorDesk["texts"], context=recheckContext(posts)):string[] {

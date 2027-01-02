@@ -43,7 +43,7 @@ export type TextHold="proposal"|"brand"|"evidence"|"wording"|"visual"|"review"|"
 export type EditorDesk={
   order?:import("./production-order").OrderView
   stage:EditorStage
-  weekDecision?:{message:string;keys:string[]}
+  weekDecision?:{message:string;keys:string[];additional?:boolean}
   recheck?:TeamCheck & {state:"available"|"pending"|"done"|"failed";canStart:boolean}
   writable:boolean
   requests:EditorRequest[]

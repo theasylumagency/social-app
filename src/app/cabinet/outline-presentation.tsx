@@ -104,6 +104,11 @@ export function OutlinePresentation({document:doc}:{document:OutlineDocument}) {
         </div>
       </section>)}
     </div>}
+    {doc.editor?.additional && <div className="op-need">
+      <strong>დამატებითი დავალება</strong>
+      <p>{doc.editor.additional}</p>
+      <p>ამ დავალების შესრულებამდე სხვა პოსტების მომზადება შეიძლება.</p>
+    </div>}
     {review.length>0 && <div className="op-need">
       <strong>დასაზუსტებელია</strong>
       {review.map(text=><p key={text}>{text}</p>)}
@@ -301,9 +306,11 @@ export function CopyPresentation({posts,week,objective}:{posts:ReadyPosts;week:s
       <OrderLink/>
     </PresentationCover>
     {!started && desk?.weekDecision && <section className="we-recheck we-requests">
-      <strong>კვირის გეგმაში დასაზუსტებელია</strong>
+      <strong>{desk.weekDecision.additional?"დამატებითი დავალება":"კვირის გეგმაში დასაზუსტებელია"}</strong>
       <p>{desk.weekDecision.message}</p>
-      <p>ამ საკითხის განხილვა შეგიძლია რედაქტორთან. მანამდე შესაბამისი პოსტები მონახაზებად დარჩება.</p>
+      <p>{desk.weekDecision.additional
+        ? "ამ დავალების შესრულებამდე სხვა პოსტების განხილვა და დამტკიცება შეგიძლია."
+        : "რედაქტორთან შეგიძლია განიხილო, როგორ შესრულდეს ეს მოთხოვნა."}</p>
     </section>}
     {!started && <TeamReview items={posts.items}/>}
     <EditorHead/>

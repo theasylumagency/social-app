@@ -29,7 +29,7 @@ const assignments: readonly [step: string, member: AuthorId, ...versions: string
   ["weekly_strategy", "strategy", "legacy-director-v11", "director-week-rollover-v1", "director-week-replan-v1"],
   ["weekly_editor_brief", "editor", "editor-brief-v5"],
   ["weekly_editor_coordinate", "editor", "coordination-v5"],
-  ["weekly_editor_confirm", "editor", "editor-confirm-v5"],
+  ["weekly_editor_confirm", "editor", "editor-confirm-v5", "editor-confirm-v6"],
   ["weekly_editor_dialogue", "editor", "weekly-editor-dialogue-v1", "weekly-editor-material-v1", "weekly-editor-question-v1"],
   ["weekly_editor_followup", "editor", "owner-explanation-v3-recheck-v1"],
   ["weekly_editor_check", "editor", "weekly-editor-check-v1", "weekly-illustration-check-v1"],

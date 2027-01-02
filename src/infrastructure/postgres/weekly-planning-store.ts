@@ -221,7 +221,8 @@ export async function beginWeeklyPlanning(pool: Pool, ownerId: string, input: Be
           strategy.status !== "approved" || !brief?.audience.trim() || !brief.byChannel.length)
         throw new PlanningConflict("ამ კვირის ხელახლა დაგეგმვა მიუწვდომელია.")
       await requireCompletedWeek(c, ownerId, previous, strategy, foundation)
-      // Change only the dated goal on the detached snapshot, leaving the signed strategy intact.
+      // The director will set a new goal on this detached snapshot. The
+      // original strategy and the paid edition stay available for undo.
       socialStrategy.payload.proposal!.weeklyBrief = { ...brief, week: input.week, goal: "" }
       socialStrategy.payload.previousProposal = null
     }
@@ -235,14 +236,24 @@ export async function beginWeeklyPlanning(pool: Pool, ownerId: string, input: Be
       ...(!grant && previous && sameKnowledgeWeek(previous,ownerId,input.brandId,input.week,foundation)
         && previous.payload.sourceRefresh ? {sourceRefresh:previous.payload.sourceRefresh} : {}),
       socialStrategy, evidence, accountModes, basis: foundation, operatingRules, channelPolicies,
-      priority: input.replan ? previous!.payload.priority : input.priority.trim(),
+      priority: input.replan ? "" : input.priority.trim(),
       revisionNote: fresh ? "აქტიური არხების ახალი სტრატეგია" : input.revisionNote?.trim() ?? "",
       previousVersion: !input.replan && !fresh && previous?.payload.plan ? summarizePlan(previous.payload.plan) : null,
       priorCopy: prior.rows.flatMap((r) => r.posts_payload ? copyTexts(r.posts_payload).map((c) => c.text) : []),
       priorWeeks: prior.rows.flatMap((r) => r.payload.plan ? [summarizePlan(r.payload.plan, r.posts_payload ?? undefined, r.status as "ready" | "approved")] : []),
       plannedOn: new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Tbilisi" }),
-      objective: null, focus: input.replan ? previous!.payload.focus : null,
+      objective: null, focus: null,
       directions: [], adaptation: [], experiment: null, review: null, plan: null,
+    }
+    if (input.replan) {
+      // The signed audience mapping is stable within this strategy and
+      // dossier revision. Its old explanation may describe a one-off topic.
+      const assigned = previous!.payload.focus!
+      payload.focus = {
+        primaryAudienceKey: assigned.primaryAudienceKey,
+        secondaryAudienceKeys: [...assigned.secondaryAudienceKeys],
+        rationale: "აუდიტორია განსაზღვრულია დამტკიცებული სოციალური სტრატეგიით.",
+      }
     }
     const now = new Date().toISOString() as IsoDateTime
     // Reviewing no observations is an explicit unknown state, never fabricated progress.
@@ -282,6 +293,8 @@ export async function beginWeeklyPlanning(pool: Pool, ownerId: string, input: Be
       const old=await c.query("SELECT objective,updated_by,updated_at::text FROM weekly_briefs WHERE brand_id=$1 AND week_start=$2 FOR UPDATE",[input.brandId,input.week])
       await event(c, input.id, "studio-start", {
         previous: old.rows[0] ?? null,
+        // Only an optimistic guard for undo. Never use this historical
+        // weekly_briefs value as a new planning or creative instruction.
         priority: input.replan ? old.rows[0]?.objective ?? "" : payload.priority,
         ...(input.replan ? { replanFrom: { id: input.parentId, version: input.parentVersion } } : {}),
       })

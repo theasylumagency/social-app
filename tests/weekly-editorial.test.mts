@@ -6,7 +6,8 @@ import {advanceEditorial,advanceScreenplay,holdUnmetObligation,editorialFormats,
 import {advanceTeam,finishTeam,pendingTeamTasks} from "../src/application/weekly-planning/team"
 import {advancePostSchedule,writePost} from "../src/application/weekly-planning/posts"
 import {editorialSummary,type ChannelDecision,type Placement} from "../src/blueprints/social/weekly-planning/editorial"
-import {emptyPosts,type PostChannel} from "../src/blueprints/social/weekly-planning/posts"
+import {emptyPosts,type PostChannel,type PostsBatch} from "../src/blueprints/social/weekly-planning/posts"
+import {textReview} from "../src/infrastructure/postgres/editor-signoff"
 import {validateSchema} from "../src/blueprints/social/brand-discovery/validation"
 import {IDEA_CHECKS} from "../src/blueprints/social/ideas/review"
 import type {BrandModelCall,BrandReasoner} from "../src/infrastructure/models/brand-reasoning"
@@ -213,6 +214,73 @@ test("a genuine unresolved mandate holds only affected work or the week if unmap
     holdUnmetObligation(state)
     holdUnmetObligation(state)
     assert.deepEqual(state.review.issues.map(i=>i.postKey),[scoped?"p2":"week"])
+  }
+})
+
+function impactBatch():PostsBatch {
+  const payload=twinProposals()
+  payload.studioReview=payload.studioReviewed=true
+  payload.outline=scheduleFixture()
+  for(const [i,post] of payload.outline.posts.entries()){
+    // Creative IDs are stable through a schedule reorder. Two Facebook posts
+    // must not inherit each other's individual obligations.
+    post.creativeDirectionKey=["c3","c1","c2"][i]!
+    const channel=i===1?"instagram":"facebook"
+    post.channels=[{channel,reason:"ფორმატი"}]
+    payload.copies["p"+(i+1)]={variants:copyFixture().variants.filter(v=>v.channel===channel)}
+  }
+  payload.review={summary:"შემოწმდა",issues:[]}
+  payload.editorial!.confirmation={result:"მზადაა",comparison:"შედარება",unresolved:"დავალება დარჩა.",
+    affectedChannels:["facebook"],impact:{scope:"placements",placements:["c2"]}}
+  return {runId:"example",step:"ready",status:"ready",approvedAt:null,payload,leaseUntil:null,error:null,updatedAt:"2027-01-01T00:00:00Z"}
+}
+
+test("an additional assignment preserves real findings and lets unrelated drafts be signed",async()=>{
+  const run=await completePlanningFixture(await planningFixture())
+  const batch=impactBatch()
+  batch.runId=run.id
+  const {payload}=batch
+  payload.editorial!.confirmation!.impact={scope:"additional",placements:[]}
+  payload.review!.issues.push({postKey:"p1",severity:"blocking",message:"შეცდომა ტექსტში."},
+    {postKey:"p2",severity:"advisory",message:"დამატებითი რჩევა."})
+  const existing=structuredClone(payload.review!.issues)
+  holdUnmetObligation(payload)
+  holdUnmetObligation(payload)
+  assert.deepEqual(payload.review!.issues,existing)
+  const {receipts,summary}=textReview(run,batch,[],new Set())
+  assert.deepEqual(summary.availableKeys,["p2","p3"])
+  assert.deepEqual(summary.holds,{p1:"review"})
+  const accepted=new Set(receipts.map(r=>r.revision))
+  assert.deepEqual(textReview(run,batch,[],accepted).summary.approvedKeys,["p2","p3"])
+})
+
+test("placement obligations follow creative IDs in schedule order, leaving same-channel siblings independent",async()=>{
+  const run=await completePlanningFixture(await planningFixture())
+  const batch=impactBatch()
+  batch.runId=run.id
+  holdUnmetObligation(batch.payload)
+  assert.deepEqual(batch.payload.review!.issues.map(i=>i.postKey),["p3"])
+  assert.deepEqual(textReview(run,batch,[],new Set()).summary.availableKeys,["p1","p2"])
+  const second=impactBatch().payload
+  second.editorial!.confirmation!.impact={scope:"placements",placements:["c2","c3"]}
+  holdUnmetObligation(second)
+  holdUnmetObligation(second)
+  assert.deepEqual(second.review!.issues.map(i=>i.postKey),["p1","p3"])
+})
+
+test("a whole-week mandate or an unresolved placement mapping falls back to one global blocker",()=>{
+  for(const scenario of ["whole","missing","ambiguous","duplicate-id","wrong-channel","partial-coverage"]){
+    const state=impactBatch().payload
+    const confirmation=state.editorial!.confirmation!
+    if(scenario==="whole")confirmation.impact={scope:"week",placements:[]}
+    if(scenario==="missing")confirmation.impact={scope:"placements",placements:["c3","c9"]}
+    if(scenario==="ambiguous")state.outline!.posts[0]!.creativeDirectionKey="c2"
+    if(scenario==="duplicate-id")confirmation.impact={scope:"placements",placements:["c2","c2"]}
+    if(scenario==="wrong-channel")confirmation.impact={scope:"placements",placements:["c1"]}
+    if(scenario==="partial-coverage")confirmation.affectedChannels=["facebook","instagram"]
+    holdUnmetObligation(state)
+    holdUnmetObligation(state)
+    assert.deepEqual(state.review!.issues,[{postKey:"week",severity:"blocking",message:confirmation.unresolved}],scenario)
   }
 })
 

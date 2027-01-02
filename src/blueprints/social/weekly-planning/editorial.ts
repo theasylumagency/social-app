@@ -63,7 +63,11 @@ export type EditorialWeek = {
   opinion?:ByChannel<string|null>
   assignment?:ByChannel<{ mandatory:string|null; suggestion:string|null }>
   replies:ByChannel<ChannelDecision>
-  confirmation?:{ lead?:string; result:string; comparison:string; unresolved:string|null; affectedChannels?:PostChannel[] }
+  confirmation?:{ lead?:string; result:string; comparison:string; unresolved:string|null; affectedChannels?:PostChannel[]
+    // Older records were channel-only. New references are the stable cN
+    // selection keys, before the schedule interleaves and sorts the channels.
+    impact?:{scope:"additional"|"placements"|"week";placements:string[]}|null
+  }
   selections?:Record<string,Placement>
   reserve?:EditorialIdea[]
   scripts?:Record<string,import("./movie-timing").Screenplay>
@@ -88,7 +92,7 @@ export function editorialSummary(payload:PostsPayload): string[] {
     rows.push(SOCIAL_CHANNEL_NAMES[channel]+" · "+count+" · "+chosen.reason+(producers.length?" · "+producers.join(", "):""))
   }
   if (work.confirmation) rows.push("პასუხისმგებელი რედაქტორი · "+work.confirmation.result, work.confirmation.comparison)
-  if (work.confirmation?.unresolved) rows.push("დასაზუსტებელია · "+work.confirmation.unresolved)
+  if (work.confirmation?.unresolved) rows.push((work.confirmation.impact?.scope==="additional"?"დამატებითი დავალება":"დასაზუსტებელია")+" · "+work.confirmation.unresolved)
   return rows
 }
 

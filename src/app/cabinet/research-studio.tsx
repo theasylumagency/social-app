@@ -543,7 +543,7 @@ function Session(ctx: Props) {
     {tab==="week" && enabled && view?.canReplan && view.editor?.order?.state==="done" &&
       <details className="rs-check" key={view.token+"replan"} data-replan="">
         <summary>ამავე კვირის ახალი გეგმა</summary>
-        <p>სტრატეგიული დირექტორი დადასტურებულ კვლევას, სტრატეგიასა და შენს დაზუსტებებს დაეყრდნობა და კვირის მიზანს ხელახლა განსაზღვრავს.</p>
+        <p>სტრატეგიული დირექტორი კვირის მიზანს თავიდან განსაზღვრავს. კვლევა, დამტკიცებული სტრატეგია და მუდმივი მითითებები შენარჩუნდება. წინა გეგმის ერთჯერადი დავალებები ახალ გეგმაში არ გადავა.</p>
         <p>{view.editor.order.count} პოსტი და მათი მასალები წინა ვერსიაში დარჩება. უკვე დახარჯულია {view.editor.order.spent} კრედიტი.
           ახალი გეგმის მომზადება დამატებით კრედიტებს არ ჩამოგაჭრის. პოსტების შექმნას ცალკე დაადასტურებ.</p>
         <button className="cab-button" type="button" disabled={blocked || !!working} onClick={()=>{

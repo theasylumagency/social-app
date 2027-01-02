@@ -11,6 +11,31 @@ import type { PlanningRun } from "../src/blueprints/social/weekly-planning/model
 import { recheckContext, recheckKeys, teamStatus } from "../src/infrastructure/postgres/editor-recheck"
 
 const decisionMessage="გამოფენის თარიღი ჯერ დასადასტურებელია."
+const extraMessage="ცალკე დავგეგმავთ კიდევ ერთ ჩანახატს."
+
+test("an additional assignment crosses the private projection separately from real copy holds",async()=>{
+  const posts={
+    runId:"week",status:"ready",step:"ready",approvedAt:null,
+    payload:{
+      studioReview:true,studioReviewed:true,outline:{posts:[{},{}]},
+      editorial:{confirmation:{unresolved:extraMessage,affectedChannels:["facebook"],
+        impact:{scope:"additional",placements:[]}},briefs:{creative:"private brief"}},
+      review:{issues:[{postKey:"p1",severity:"blocking",message:"private copy correction"}]},
+    },
+  } as unknown as PostsBatch
+  const context=recheckContext(posts)
+  assert.deepEqual(context.week,{message:extraMessage,keys:[],additional:true})
+  const desk:EditorDesk={stage:"copy",turns:[],requests:[],internalCount:0,writable:true,
+    texts:{total:2,available:1,approved:0,waiting:0,availableKeys:["p2"],approvedKeys:[],holds:{p1:"wording"}}}
+  assert.deepEqual(recheckKeys(posts,desk.texts),["p1"])
+  delete posts.payload.editorial
+  const db={query:async()=>({rowCount:1})} as unknown as Parameters<typeof teamStatus>[0]
+  await teamStatus(db,{id:"week",status:"ready"} as PlanningRun,posts,desk,context)
+  assert.deepEqual(desk.weekDecision,context.week)
+  assert.deepEqual(desk.recheck?.keys,["p1"])
+  assert.equal(desk.recheck?.canStart,true)
+  assert.doesNotMatch(JSON.stringify(desk),/private/)
+})
 
 test("a projected week retains its decision and only invites authors to fix independent copy issues",async()=>{
   const posts={
@@ -360,6 +385,17 @@ test("weekly dialogue follows the shown post after sorting, separates copy from 
   assert.equal(doc.querySelector(".we-recheck > button.cab-button"),null)
   assert.doesNotMatch(doc.body.textContent!,/გუნდს გადავამოწმებინოთ/)
   assert.equal(doc.querySelector(main),null)
+  editor.blocked=false
+  editor.weekDecision={message:extraMessage,keys:[],additional:true}
+  editor.texts={total:2,available:2,approved:0,waiting:0,availableKeys:["p1","p2"],approvedKeys:[],holds:{}}
+  view.token="extra-assignment"
+  await refresh()
+  assert.equal(doc.body.textContent!.split(extraMessage).length-1,1)
+  assert.equal(doc.body.textContent!.split("დამატებითი დავალება").length-1,1)
+  assert.doesNotMatch(doc.body.textContent!,/კვირის გეგმა დასაზუსტებელია|კვირის გეგმაში დასაზუსტებელია|გუნდს გადავამოწმებინოთ/)
+  assert.equal(doc.querySelectorAll('.op-signoff[data-phase="ready"]').length,2)
+  assert.ok(doc.querySelector(main))
+  editor.blocked=true
   delete editor.weekDecision
   const ready=Array.from({length:7},(_,i)=>"p"+(i+3))
   view.posts.items.push(...ready.map(postKey=>({...view.posts!.items[0]!,postKey,date:"2027-01-07",title:"მზადაა "+postKey})))

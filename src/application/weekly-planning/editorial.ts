@@ -380,15 +380,37 @@ export async function advanceEditorial(run:PlanningRun,payload:PostsPayload,mode
   }
   if (work.confirmation) throw Error("Editorial decisions already confirmed")
   const shared=agreedSources(work)
+  // Match commission() ordering, not the later chronological order.
+  const slots=active.flatMap(channel=>(work.replies[channel] ?? work.first[channel])!.posts.map(
+    (_,index)=>({channel,position:index+1}))).map((row,i)=>({...row,key:"c"+(i+1)}))
+  const impact={...obj({scope:choice(["additional","placements","week"]),placements:{
+    type:"array",minItems:0,maxItems:slots.length,items:slots.length?choice(slots.map(s=>s.key)):str(20)}}),type:["object","null"]}
+  const routing=studio ? `
+A request is binding only when it actually comes from the owner or an applicable current rule. Never treat an example, a previous edition, an outcome, channel similarity or a colleague's suggestion as an obligation.
+Return impact=null, unresolved=null and affectedChannels=[] if nothing is outstanding. Otherwise state the remaining work in natural Georgian, without internal keys. Distinguish an omitted extra deliverable from defects in work already written:
+- additional: only an extra piece or coordination task is missing. Even if requested for multiple networks, no existing placement violates a requirement. Keep placements empty. Describe the missing work as an editorial task, without asking the owner to create it or holding other drafts.
+- placements: existing pieces violate a concrete instruction. List only their exact keys from placementIndex (one-based position in each finalPlans channel). Match affectedChannels exactly. Never hold a whole network because one item is missing or another is faulty.
+- week: only an explicit prerequisite that prevents the whole edition from proceeding. Both arrays empty. Never use this for an unmet count, a missing extra idea or a missing channel version alone.
+For mixed cases preserve real restrictions. Do not classify actual violations, rights, safety, factual, approval or operating restrictions as additional.` : ""
   work.confirmation=await checked(model("editor"),{
-    step:"weekly_editor_confirm",version:"editor-confirm-v5",prompt:EDITOR_CONFIRM+feedContext+assessFeed+"\n"+CALENDAR_INSTRUCTIONS,
-    input:{...editor,...history,firstPlans:work.first,assignments:work.assignment,finalPlans:current(work),
+    step:"weekly_editor_confirm",version:studio?"editor-confirm-v6":"editor-confirm-v5",prompt:EDITOR_CONFIRM+feedContext+assessFeed+"\n"+CALENDAR_INSTRUCTIONS+routing,
+    input:{...editor,...history,firstPlans:work.first,assignments:work.assignment,finalPlans:current(work),...(studio?{placementIndex:slots}:{}),
       productionCoordination:{proposed:work.sourceOffers?.length ?? 0,agreed:shared.length,shared}},
-    schema:obj({...(studio?{lead:str(700),affectedChannels:{type:"array",items:choice(active),minItems:0,maxItems:active.length}}:{}),result:str(1900),comparison:str(1900),unresolved:optional(1600)}),
+    schema:obj({...(studio?{lead:str(700),impact,affectedChannels:{type:"array",items:choice(active),minItems:0,maxItems:active.length}}:{}),result:str(1900),comparison:str(1900),unresolved:optional(1600)}),
     validate:v=>{
-      const {lead,result,comparison,unresolved,affectedChannels}=v as NonNullable<EditorialWeek["confirmation"]>
+      const {lead,result,comparison,unresolved,affectedChannels,impact:effect}=v as NonNullable<EditorialWeek["confirmation"]>
       if (affectedChannels && ((!unresolved && affectedChannels.length) || new Set(affectedChannels).size!==affectedChannels.length))
         return ["List only the distinct channels affected by a pending obligation."]
+      if(studio && !!unresolved!==!!effect)return ["Set impact only for an actual pending obligation."]
+      if(effect){
+        const ids=effect.placements
+        if(effect.scope==="placements"){
+          const targets=new Set(slots.filter(slot=>ids.includes(slot.key)).map(slot=>slot.channel))
+          if(!ids.length || ids.length!==new Set(ids).size || targets.size!==affectedChannels?.length ||
+            affectedChannels.some(c=>!targets.has(c)))return ["List exact affected placements once and only their channels."]
+        }else if(ids.length || effect.scope==="week" && affectedChannels?.length)
+          return ["Use no placement keys for a missing addition or a week-wide rule. Leave week-wide channels empty."]
+      }
       if (unresolved && !clientNotes.length && !operatingRules.some(r=>r.effect!=="allow") &&
           !work.active.some(ch=>work.assignment?.[ch]?.mandatory))
         return ["No owner or operating obligation is pending. Leave unresolved null."]
@@ -439,8 +461,33 @@ export function holdUnmetObligation(payload:PostsPayload) {
   const channels=pending.affectedChannels ?? []
   const scoped=channels.length && channels.every(channel=>editorial!.active.includes(channel) &&
     outline.posts.some(post=>post.channels.some(item=>item.channel===channel)))
-  const keys=scoped ? outline.posts.flatMap((post,index)=>
-    post.channels.some(c=>channels.includes(c.channel))?["p"+(index+1)]:[]) : ["week"]
+  let keys:string[]
+  const scope=pending.impact
+  if(scope){
+    // A missing deliverable has no existing copy to repair. Keep its note in
+    // the studio. Independent review, consent and safety checks stay intact.
+    if(scope.scope==="additional" && !scope.placements.length)return
+    keys=["week"]
+    if(scope.scope==="placements" && scoped && scope.placements.length){
+      const wanted=new Set(scope.placements)
+      const found=new Set<string>()
+      const matched:string[]=[]
+      const covered=new Set<PostChannel>()
+      for(const [i,post] of outline.posts.entries()){
+        const key=post.creativeDirectionKey
+        if(!key || !wanted.has(key))continue
+        found.add(key)
+        matched.push("p"+(i+1))
+        for(const c of post.channels)covered.add(c.channel)
+      }
+      if(wanted.size===scope.placements.length && found.size===wanted.size && matched.length===wanted.size &&
+        covered.size===channels.length && channels.every(c=>covered.has(c)))keys=matched
+    }
+  }else{
+    // Legacy confirmations cannot identify an individual selection.
+    keys=scoped ? outline.posts.flatMap((post,index)=>
+      post.channels.some(c=>channels.includes(c.channel))?["p"+(index+1)]:[]) : ["week"]
+  }
   for (const postKey of keys) if (!review.issues.some(i=>i.postKey===postKey && i.severity==="blocking" && i.message===pending.unresolved))
     review.issues.push({postKey,severity:"blocking",message:pending.unresolved})
 }
