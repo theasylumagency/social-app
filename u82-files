@@ -1,0 +1,6 @@
+src/application/weekly-planning/editor-dialogue.ts
+src/blueprints/social/weekly-planning/prompts/posts.ts
+src/blueprints/social/weekly-planning/visual-source.ts
+src/lib/brand/editor-preparation.ts
+tests/editor-dialogue.test.mts
+tests/visual-autonomy.test.mts

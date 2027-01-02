@@ -1,7 +1,8 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import sharp from "sharp"
-import { needsClientOriginal, validateVisualSource } from "../src/blueprints/social/weekly-planning/visual-source"
+import { regularFeedPilot } from "../src/blueprints/social/regular-feed"
+import { illustratedPuzzle, needsClientOriginal, validateVisualSource } from "../src/blueprints/social/weekly-planning/visual-source"
 import { screenplayForFrames, timelineIssues } from "../src/blueprints/social/weekly-planning/video-team"
 import { validateSchema } from "../src/blueprints/social/brand-discovery/validation"
 import { applyCard } from "../src/application/weekly-planning/order-card"
@@ -105,4 +106,39 @@ test("the card quote conveys per-frame author intent without hardwiring a crop",
   assert.deepEqual(quote.blocked,[])
   assert.deepEqual(quote.work.map(w=>w.type==="image" && w.overlay?.placement),["top","bottom","auto"])
   for(const item of quote.work) if(item.type==="image")assert.doesNotMatch(item.prompt,/40%|60%/)
+})
+
+test("an invented illustrated puzzle can use its own drawing while real originals remain locked",()=>{
+  const p=scheduleFixture().posts[0]!
+  p.title="იპოვე სურათზე დამალული ნივთი"
+  p.brief={job:"იპოვე სურათზე ქუდი",takeaway:"ვინ გაიარა?",points:[],mustNotSay:[]}
+  p.visual.frames=["ხის ქვეშ წითელი ქუდი"]
+  for(const description of ["გამოგონილი ქუჩის ილუსტრაცია", "A newly drawn fictional scene", "ილუსტრირებულ რუკაზე დამალული ქუდი"]){
+    p.visual.description=description
+    p.visual.source="illustrative"
+    assert.equal(illustratedPuzzle(p),regularFeedPilot)
+    assert.equal(needsClientOriginal(p),!regularFeedPilot)
+    p.visual.source="client_original"
+    assert.equal(illustratedPuzzle(p),regularFeedPilot)
+    assert.equal(needsClientOriginal(p),true)
+  }
+  delete p.visual.source
+  assert.equal(illustratedPuzzle(p),false)
+  assert.equal(needsClientOriginal(p),true)
+  p.visual.source="illustrative"
+  for(const desc of ["a clue","a drawn scene","Fictional illustration of our product","გამოგონილი სცენის ილუსტრაცია, მხატვრის ხელმოწერა",
+    "Fictional illustration with a real photograph", "გამოგონილი ილუსტრაცია ტექნიკური ზომებით"]){
+    p.visual.description=desc
+    assert.equal(illustratedPuzzle(p),false)
+    assert.ok(validateVisualSource(p).length)
+  }
+  p.visual.description="Fictional illustration with a hidden clue"
+  p.visual.kind="photo"
+  assert.equal(illustratedPuzzle(p),false)
+  p.visual.kind="slides"
+  p.format="carousel"
+  p.visual.frames.push("პასუხი")
+  assert.equal(illustratedPuzzle(p),regularFeedPilot)
+  p.contrast={property:"dimensions",leftKey:"a",rightKey:"b",buyerRelevance:"ზომის შედარება"}
+  assert.equal(illustratedPuzzle(p),false)
 })

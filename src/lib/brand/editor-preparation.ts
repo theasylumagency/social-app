@@ -4,17 +4,22 @@ import { reviewedAssignment } from "../../blueprints/social/ideas/preparation"
 import { SOCIAL_CHANNEL_NAMES } from "../../core/domain/operating-policy"
 import { isVideoFormat } from "../../blueprints/social/weekly-planning/production"
 
-import { illustrationEligible } from "../../application/weekly-planning/editor-dialogue"
+import { illustrationEligible, puzzleProposal } from "../../application/weekly-planning/editor-dialogue"
 import type { EditorRequest as Request } from "./weekly-editor"
 type Preparation = { requests: Request[]; internalCount: number }
 
 // Use a closed vocabulary. Production notes can contain internal instructions,
 // source paths, third-party information, or private client correspondence.
-function originalRequest(posts: PostOutline[], missing: boolean) {
+function originalRequest(posts: PostOutline[], missing: boolean, illustration: boolean, batch: PostsBatch) {
   const rights = "შეგიძლია დაგვიდასტურო, რომ ამ მასალის გამოყენების უფლება გვაქვს?"
   if (posts.every(p => isVideoFormat(p.format)))
     return "ამ ჩანაფიქრისთვის ორიგინალი ვიდეო გვჭირდება. თუ უკვე გაქვს, გაგვიზიარე. " + rights
   if (!missing) return "გთხოვ, გადახედე შერჩეულ მასალას. " + rights
+  if (posts.some(post=>puzzleProposal(post,batch.payload))) {
+    if (illustration && posts.every(post=>puzzleProposal(post,batch.payload)))
+      return "თავსატეხისთვის ილუსტრაცია გვჭირდება. ახალი ნახატის ვარიანტი შემოგთავაზოთ? თუ უკვე გაქვს ნახატი, ატვირთე და დაგვიდასტურე მისი გამოყენების უფლება."
+    return "ამ ჩანაფიქრისთვის ორიგინალი მასალა გვჭირდება. თუ გაქვს, ატვირთე და დაგვიდასტურე მისი გამოყენების უფლება."
+  }
   const brief = posts.flatMap(p => [p.visual.description, ...p.visual.frames]).join(" ")
   const details = [
     /საერთო (?:ხედ|ფოტ)|მთლიან(?:ი|ად)|full view|wide shot/iu.test(brief) && "საერთო ხედი",
@@ -100,7 +105,7 @@ export function editorPreparation(tasks: readonly PreparationItem[], posts: Post
     // A separate editorial and factual review is required before any revision.
     const illustration=photo && !!basis && rows.every(p=>p.channels.length===1 && illustrationEligible(p,run,posts.payload))
     const revisions=postKeys.map(key=>open.find(t=>t.id===key+"-original")!.revision)
-    requests.set(id,{text:originalRequest(rows,group.missing),postKeys,
+    requests.set(id,{text:originalRequest(rows,group.missing,illustration,posts),postKeys,
       ...(photo ? {photo:{id:revisions.join("."),website:!!basis?.input?.website,illustration}} : {})})
   }
   const scoped = [...requests.values()].map(({text, postKeys, photo}) => {

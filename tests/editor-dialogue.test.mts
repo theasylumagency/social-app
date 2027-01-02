@@ -1,4 +1,7 @@
+import { regularFeedPilot } from "../src/blueprints/social/regular-feed"
 import { test } from "node:test"
+import { editorPreparation } from "../src/lib/brand/editor-preparation"
+import { preparationView } from "../src/application/weekly-planning/preparation"
 import assert from "node:assert/strict"
 import type { BrandModelCall, BrandReasoner } from "../src/infrastructure/models/brand-reasoning"
 import { consultWeeklyEditor } from "../src/application/weekly-planning/editor-dialogue"
@@ -346,4 +349,44 @@ test("a revised video line comes with a reviewed edit timeline while the approve
   assert.match(proposed.preview![0]!.text,/6 წმ/u)
   assert.equal(batch.payload.editorial!.scripts!.p2!.segments![0]!.seconds,9)
   await assert.rejects(consultWeeklyEditor(run,batch,request,model([task,{...patch,script:"სხვა სიტყვები."},pass])))
+})
+
+test("a shared drawn puzzle offers a separate, fully reviewed proposal and preserves the original",async()=>{
+  const {run,batch,req,change,assessment}=await photoFixture()
+  for(const post of batch.payload.outline!.posts.slice(0,2)) {
+    post.brief={job:"ნახატზე იპოვე მოკლე ბილიკი",takeaway:"რომელი გზა მიდის სახლთან?",points:[],mustNotSay:[]}
+    post.visual={...post.visual,kind:"graphic",producer:"illustrator",description:"გამოგონილი ეზოს ნახატი ზემოდან, თავსატეხი ბილიკებით",frames:["მთლიანი ეზო და ორი ბილიკი"]}
+  }
+  const original=structuredClone(batch)
+  const request=editorPreparation(preparationView(run,batch.payload,[]),batch,run).requests[0]!
+  assert.equal(request.photo?.illustration,regularFeedPilot)
+  if(!regularFeedPilot) return
+  assert.match(request.text,/თავსატეხისთვის ილუსტრაცია/)
+  assert.doesNotMatch(request.text,/მოწყობილობ|საერთო ხედი/)
+  const drawing={visual:{preview:"ორი ბილიკი მიდის სახლამდე.",description:"დახატული გამოგონილი ეზო ზემოდან, თავსატეხი ორი ბილიკით.",frames:["ერთი ბილიკი პირდაპირ სახლამდე მიდის, მეორე ღობეს უვლის."]}}
+  const proposal={...req,question:"შემომთავაზეთ ილუსტრაცია.",material:{...req.material,mode:"illustration" as const}}
+  const result=await consultWeeklyEditor(run,batch,proposal,model([change,drawing,drawing,assessment]))
+  assert.equal(result.preview?.length,2)
+  assert.equal(result.payload?.outline?.posts[0]?.visual.source,"illustrative")
+  assert.deepEqual(batch,original)
+  const unsafe={...assessment,assessments:assessment.assessments.map(a=>a.postKey==="p1"?{...a,claims:"requiresProof"}:a)}
+  assert.equal((await consultWeeklyEditor(run,batch,proposal,model([change,drawing,drawing,unsafe]))).payload,undefined)
+  assert.deepEqual(batch,original)
+})
+
+test("a separate puzzle preview cannot itself unlock existing originals or a mixed group",async()=>{
+  const {run,batch}=await photoFixture()
+  const posts=batch.payload.outline!.posts.slice(0,2)
+  for(const post of posts){
+    const selection=batch.payload.editorial!.selections![post.creativeDirectionKey!]!
+    selection.producer="illustrator"
+    selection.visualPreview="ზემოდან დახატული ბაღი, რუკაზე დამალული მინიშნებით."
+    post.brief={job:"იპოვე სურათზე მეორე გზა",takeaway:"ორი გასასვლელი",points:[],mustNotSay:[]}
+    post.visual={...post.visual,kind:"graphic",producer:"illustrator",description:"საერთო ხედი. ფოტო არ დაურთო.",frames:["ორი გასასვლელი"]}
+  }
+  const requests=()=>editorPreparation(preparationView(run,batch.payload,[]),batch,run).requests
+  assert.equal(requests()[0]?.photo?.illustration,regularFeedPilot)
+  assert.ok(posts.every(p=>p.visual.source==="client_original"))
+  posts[1]!.visual.description="რეალური პროდუქტის ფოტო"
+  assert.equal(requests()[0]?.photo?.illustration,false)
 })

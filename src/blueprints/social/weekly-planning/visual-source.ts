@@ -1,3 +1,4 @@
+import { regularFeedPilot } from "../regular-feed"
 import type { BrandUnderstanding } from "../brand-discovery/model"
 import type { PostAsset, PostOutline } from "./posts"
 
@@ -29,9 +30,41 @@ const visibleGame = (p: PostOutline) => [p.title, p.brief?.job, p.brief?.takeawa
 // A picture presented as its own cake, work or result still requires evidence.
 const specificDepiction = /(?:ჩვენ[ის]?\s+(?:ნამუშევ|კოლექცი|ნახატ|კერძ|ტორტ|პროდუქტ)|(?:ნამდვილი|რეალური|ორიგინალი|ზუსტი)\s+(?:ფოტო|პროდუქტ|ნამუშევ|მოდელ|დემონსტრაცი|შედეგ|კადრ)|პორტფოლიო|მანამდე და შემდეგ|\b(?:our|actual|authentic|real|original|exact)\s+(?:cake|product|work|artwork|painting|dish|photograph|photo|result|demonstration|model|footage)|\bportfolio\b|\bbefore\s*(?:and|\/)\s*after\b)/iu
 
+// Reader activity alone cannot identify an invented drawing. Require affirmative
+// evidence about both the scene and how the clue will be made in this visual.
+const drawn = /(?:ილუსტრაცი|ილუსტრირებ|დახატ|ნახატ|დახაზ|ჩახატ|\b(?:drawn|draw|drawing|illustrat(?:e|ed|ion|ive)|cartoon|sketch)\b)/iu
+const imagined = /(?:გამოგონილ|წარმოსახვით|მოგონილ|პირობით|ფანტაზიურ|ზღაპრულ|შეთხზულ|\b(?:fictional|imaginary|invented|imagined|make-believe|made-up)\b)/iu
+// A proposal can also describe the puzzle by construction: a drawn map or
+// overhead scene with the trail or clue embedded directly in the drawing.
+const drawnLayout = /(?:რუკა|რუკის|ზემოდან|ზედხედი|ლაბირინთ|\b(?:map|overhead|top-down|maze)\b)/iu
+const embeddedClue = /(?:მინიშნებ|დამალულ|დამალეთ|ნაკვალევ|ნაფეხურ|კვალს|\b(?:hidden|clue|trail|footprints?|tracks?)\b)/iu
+const puzzle = /(?:თავსატეხ|გამოცან|გამოიცან|ამოიცან|იპოვ|მოძებნ|მონახ|დათვალ|ამოარჩი|აღმოაჩ|დააკვირდ|მივყვ|მიჰყვ|ლაბირინთ|\b(?:puzzle|riddle|maze|spot|find|guess|locate|count)\b)/iu
+const realSubject = /(?:ფოტო|მხატვრ|ხელმოწერ|ნამუშევ|ნამდვილ|რეალურ|არსებულ|დოკუმენტ|მტკიცებულ|პროდუქტ|მოდელ|ლოგო|ზომებ|გაზომ|ტექნიკურ|სერიულ|დემონსტრაცი|\b(?:photo\w*|artworks?|paintings?|artist|signature|actual|real|existing|evidence|products?|models?|logos?|dimensions?|measurements?|technical|serial|demonstrations?)\b|\p{L}[- ]?\d{2,}\b|\d+\s*(?:სმ|მმ|კგ|cm\b|mm\b|kg\b))/iu
+const originalTask = /(?:ფოტოზე|ფოტოში|ხელმოწერ|ნამუშევ|მტკიცებულ|\b(?:photographs?|photos?|artworks?|paintings?|signature|evidence)\b)/iu
+
+/** Eligibility for a new composition is separate from permission to replace
+ * media in a saved post. A client_original decision always remains locked. */
+export function illustratedPuzzle(post: PostOutline): boolean {
+  const v = post.visual
+  if (!regularFeedPilot || post.contrast || !v?.frames?.length ||
+      (v.source !== "illustrative" && v.source !== "client_original") ||
+      (v.producer && v.producer !== "illustrator")) return false
+  if (!(post.format === "image" && v.kind === "graphic" ||
+        (post.format === "carousel" || post.format === "story") && v.kind === "slides")) return false
+  const scene = [v.description, ...v.frames].join("\n").normalize("NFKC")
+  const subject = [post.title, post.brief?.job, post.brief?.takeaway, ...(post.brief?.points ?? []), scene].join("\n")
+  const plannedClue = drawnLayout.test(scene) && embeddedClue.test(scene)
+  return drawn.test(scene) && (imagined.test(scene) && puzzle.test(subject) || plannedClue)
+    && !specificDepiction.test(subject) && !originalTask.test(subject) && !realSubject.test(scene)
+}
+
 export function needsClientOriginal(post: PostOutline, brand?: VisualBrand): boolean {
   if (post.format === "text") return false
-  if (post.visual.source === "client_original" || visibleGame(post)) return true
+  if (post.visual.source === "client_original" || (visibleGame(post) && !illustratedPuzzle(post))) return true
+  return requiresSpecificDepiction(post, brand)
+}
+
+export function requiresSpecificDepiction(post: PostOutline, brand?: VisualBrand): boolean {
   const task = [post.title, post.brief?.job, post.brief?.takeaway]
   if (post.visual.source !== "illustrative" && (visualProductBrand(brand) ||
       task.some(t => !!t && visualSector.test(t)))) return true

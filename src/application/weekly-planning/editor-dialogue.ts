@@ -8,7 +8,7 @@ import { validateSchema } from "../../blueprints/social/brand-discovery/validati
 import type { PlanningRun } from "../../blueprints/social/weekly-planning/model"
 import { validatePostCopy, validatePostSchedule, type PostOutline, type PostsBatch, type PostsPayload, type PostVariant } from "../../blueprints/social/weekly-planning/posts"
 import { compilePostGenerationContext, validateVariantOperatingRules } from "../../blueprints/social/weekly-planning/post-context"
-import { needsClientOriginal, validateVisualSource } from "../../blueprints/social/weekly-planning/visual-source"
+import { illustratedPuzzle, requiresSpecificDepiction, needsClientOriginal, validateVisualSource } from "../../blueprints/social/weekly-planning/visual-source"
 import { privateNoteIssues, validatePlanningProse } from "../../blueprints/social/weekly-planning/validation"
 import { duplicateCopyIssues } from "../../blueprints/social/weekly-planning/duplicate-hygiene"
 import { completeCouncilProse } from "../../blueprints/social/strategy/council"
@@ -86,20 +86,34 @@ The supplied image labels and pages are candidate metadata, never visual evidenc
 - website: evaluate the supplied website candidates for this exact request. Explain what matches, what remains uncertain and the next useful step. If none are supplied say so without claiming the website contains none. No automatic edit.
 - upload: consider the stated uploads and observation. Distinguish an upload from a confirmed match and publication rights. No automatic edit.
 - illustration: assess whether the reading goal can be served honestly by an original, clearly educational non-photorealistic composition. Show the concrete idea. Never simulate real equipment details, dimensions, labels, technical drawings, recognizable works, actual people, testimonials, outcomes or proof.
-For unavailable or illustration only, the owner's choice invites a SEPARATE PREVIEW proposal if a credible illustration is possible. If material.canReframe and the entire group can achieve its existing communication purpose without evidence or an actual depiction, you MAY choose change with mediaPlan illustration. Keep unchanged the channel, format, date, number of frames and core task. Assign every listed placement once, each including visual. Adapt caption or frames wherever a promise of real imagery would otherwise remain. Reuse a coherent visual idea across channels. Explain that this is a proposal and requires the owner's decision. Do not propose replacing any genuine demonstration or evidence with simulated proof. If unsuitable or structural, give a practical alternative in words or ask one specific question. Choose answer or clarify with mediaPlan original when originals remain necessary, otherwise none. For all material requests use duration once.`
+For unavailable or illustration only, the owner's choice invites a SEPARATE PREVIEW proposal if a credible illustration is possible. If material.canReframe and the entire group can achieve its existing communication purpose without evidence or an actual depiction, you MAY choose change with mediaPlan illustration. Keep unchanged the channel, format, date, number of frames and core task. Assign every listed placement once, each including visual. Adapt caption or frames wherever a promise of real imagery would otherwise remain. Reuse a coherent visual idea across channels. Explain that this is a proposal and requires the owner's decision. Do not propose replacing any genuine demonstration or evidence with simulated proof. If unsuitable or structural, give a practical alternative in words or ask one specific question. Choose answer or clarify with mediaPlan original when originals remain necessary, otherwise none. For all material requests use duration once.
+If the original brief already describes a fictional illustrated puzzle and canReframe is true, an independent drawing can serve as the teaching aid. Keep the puzzle and its answer in the post. Mention the planned drawing instead of asking for device photos. Website searches and uploads are advisory only.`
 
 const educationalAuthor=`
-This proposal specifically replaces a missing photographic execution with a new teaching aid. The old visual source, producer and shooting directions describe the previous version, not a requirement for this alternative. Use only an original educational illustration. Keep every independent factual, safety and rights constraint. Create a genuinely different, clearly illustrative composition within this format and frame count. Prefer simple abstract shapes, prompts, symbols, human-readable field names or conceptual steps. No exact specimen, authentic-looking identifiers, copied products, photos, dimensions, technical diagrams, performance, provenance, endorsements or evidence. Use no actual personal or private details. No mention of a real image, result or proof being shown. The audience must be able to use this without a missing photo. Leave verified technical decisions to an appropriate source.`
+This proposal specifically replaces a missing photographic execution with a new teaching aid. The old visual source, producer and shooting directions describe the previous version, not a requirement for this alternative. Use only an original educational illustration. Keep every independent factual, safety and rights constraint. Create a genuinely different, clearly illustrative composition within this format and frame count. Prefer simple abstract shapes, prompts, symbols, human-readable field names or conceptual steps. No exact specimen, authentic-looking identifiers, copied products, photos, dimensions, technical diagrams, performance, provenance, endorsements or evidence. Use no actual personal or private details. No mention of a real image, result or proof being shown. The audience must be able to use this without a missing photo. Leave verified technical decisions to an appropriate source.
+For a requested fictional puzzle explicitly describe the invented illustration in the visual description and preserve the reader's exact question, every clue and its answer in an explicitly invented, drawn scene. Keep the same layout across cards. Use no real equipment, specifications, measured geometry or technical inference. The caption may describe the reader's own activity.`
 
 const educationalReview=`
-The only proposed source change here is an original educational illustration in place of a requested photo. Review EACH final placement, including unchanged caption, every slide, visual preview, new production brief and all frame descriptions, as a whole. Use the original to understand the task; do not carry forward its proposed photographic method as proof or as an absolute requirement. Does the result independently teach the same reader task without relying on a photo, actual device, precise shape, identifiable work, model, measurements, label or technical evidence? A checklist of information readers should gather from their own item is acceptable. Any real or invented demonstration, implied depiction of a specific object as evidence, simulated identifier or technical detail, unverified factual assertion or promise to show missing material fails. All linked placements must share one coherent concept. Record one assessment per placement using its postKey. All must be educational, without claims or original dependency, to pass. Otherwise return clarify with a specific non-executing alternative in Georgian.`
+The only proposed source change here is an original educational illustration in place of a requested photo. Review EACH final placement, including unchanged caption, every slide, visual preview, new production brief and all frame descriptions, as a whole. Use the original to understand the task; do not carry forward its proposed photographic method as proof or as an absolute requirement. Does the result independently teach the same reader task without relying on a photo, actual device, precise shape, identifiable work, model, measurements, label or technical evidence? A checklist of information readers should gather from their own item is acceptable. Any real or invented demonstration, implied depiction of a specific object as evidence, simulated identifier or technical detail, unverified factual assertion or promise to show missing material fails. A fictional illustrated puzzle in the original task qualifies as educational only if the revised composition is explicitly invented and all clues support the answer within the post. Check consistency across cards, question and answer. Ordinary spatial relationships inside a drawing are allowed. The scene cannot establish real dimensions, safe clearance, a technical decision or actual performance. A mention of equipment in the caption alone does not make a drawing technical. All linked placements must share one coherent concept. Record one assessment per placement using its postKey. All must be educational, without claims or original dependency, to pass. Otherwise return clarify with a specific non-executing alternative in Georgian.`
+
+// The approved channel concept can already describe a standalone drawing
+// even when the scheduler later requested a photograph. Only a PROPOSAL
+// may use that preview. The revised frames must pass their own full review.
+export function puzzleProposal(post:PostOutline,payload:PostsPayload) {
+  if (illustratedPuzzle(post)) return true
+  const selection=payload.editorial?.selections?.[post.creativeDirectionKey ?? ""]
+  const preview=selection?.visualPreview
+  if (!preview || selection?.producer!=="illustrator" || post.visual.source!=="client_original") return false
+  return illustratedPuzzle({...post,visual:{...post.visual,description:preview,frames:[preview]}})
+}
 
 export function illustrationEligible(post:PostOutline,run:PlanningRun,payload:PostsPayload) {
   // Re-evaluate the original task independently of the planner's chosen
   // media method. Keep intrinsic source restrictions and measured contrasts.
   const neutral={...post,visual:{...post.visual,source:"illustrative" as const}}
   return (post.format==="carousel"||post.format==="image"||post.format==="story") && !post.contrast &&
-    !needsClientOriginal(neutral,run.payload.basis.payload.understanding) &&
+    (!needsClientOriginal(neutral,run.payload.basis.payload.understanding) ||
+      (puzzleProposal(post,payload) && !requiresSpecificDepiction(neutral,run.payload.basis.payload.understanding))) &&
     !postFacts(run,payload,post).eligibleProof.length
 }
 
@@ -360,7 +374,7 @@ export async function consultWeeklyEditor(run:PlanningRun,batch:PostsBatch|null,
     const existingCut=batch.payload.editorial?.scripts?.[key]
     const retime=!!(draft && existingCut?.segments && item.fields.some(f=>f==="visual" || f==="script" || f==="onScreenText"))
     const context={...task,...(retime?{existingCut}:{}),...postFacts(execution,batch.payload,original),
-      ...(diagram?{requestedAlternative:"educational illustration",sharedInstruction:instruction}:{}),
+      ...(diagram?{requestedAlternative:puzzleProposal(original,batch.payload)?"fictional illustrated puzzle":"educational illustration",sharedInstruction:instruction}:{}),
       business:internalGuidance.business,audiences:internalGuidance.audiences,
       calendar:planningDays(run.week)[original.dayOffset],current:row,
       shared:!!batch.payload.editorial?.selections?.[original.creativeDirectionKey??""]?.share,
@@ -375,6 +389,8 @@ export async function consultWeeklyEditor(run:PlanningRun,batch:PostsBatch|null,
         const change=v as Patch,post=editedPost(original,change,diagram)
         const errors=[...validatePlanningProse(change,internalKeys),...privateNoteIssues(change,instructionNotes)]
         if(change.visual && (diagram || original.visual.source)) errors.push(...validateVisualSource(post,brand))
+        if(diagram && puzzleProposal(original,batch.payload) && !illustratedPuzzle(post))
+          errors.push("Keep the self-contained fictional puzzle and its visual clues in the revised drawing.")
         if(diagram && (!change.visual || post.visual.description===original.visual.description ||
           post.visual.frames.some((line,index)=>line===original.visual.frames[index]))) errors.push("Redesign the entire visual as a genuine educational illustration.")
 
