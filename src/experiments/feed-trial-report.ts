@@ -19,5 +19,5 @@ export function feedTrialResponse(params:URLSearchParams, owner:string|undefined
     const raw=await read(id)
     if(JSON.parse(raw)?.site!==trialSites[id])throw Error("TRIAL_SCOPE")
     return raw
-  })
+  },id==="agro"?[trialSites.agro,"new.agro-trade.ge"]:id?[trialSites[id]]:undefined)
 }

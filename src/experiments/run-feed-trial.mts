@@ -72,7 +72,7 @@ async function perform(id:TrialId,checkOnly:boolean) {
     })()
     const {name,ownerId,brandId,runId,sourceWeek,channels}=scope
     if(checkOnly) {
-      await atomic(root+"-check.json",{stage:"eligible",channels:channels.length})
+      await atomic(root+"-check.json",{stage:"eligible",channels:channels.length,basis:scope.dossier?"dossier":"week"})
       return true
     }
     const key=hash(["feed-v1",week,scope,models])
@@ -104,7 +104,7 @@ async function perform(id:TrialId,checkOnly:boolean) {
       return value
     },work.a)
     const report:FeedReport={name,week,pages,elapsedMs:previousMs+Date.now()-started,...trialMeter(work.usage)}
-    await atomic(root+"-report.json",{site,ownerId,brandId,runId,week:sourceWeek,until:Date.now()+14*86400000,html:feedTrialHtml(report)})
+    await atomic(root+"-report.json",{site,ownerId,brandId,runId,week:sourceWeek,dossier:scope.dossier,until:Date.now()+14*86400000,html:feedTrialHtml(report)})
     stage="done"
     work.done=true
     await save()
@@ -114,7 +114,7 @@ async function perform(id:TrialId,checkOnly:boolean) {
   } catch(error) {
     const msg=error instanceof Error?error.message:""
     const failure=modelFailure(error)
-    const code=/^TRIAL_[A-Z0-9_]+$/.test(msg)?msg:[failure.kind,failure.httpStatus,failure.networkCode].filter(Boolean).join("_")
+    const code=msg.startsWith("MODEL_CONTRACT")?"TRIAL_CONTRACT":/^TRIAL_[A-Z0-9_]+$/.test(msg)?msg:[failure.kind,failure.httpStatus,failure.networkCode].filter(Boolean).join("_")
     await saveChain.catch(()=>{})
     await atomic(checkOnly?root+"-check.json":statusPath,{stage,code,calls:state?.usage.length??0})
     return false
@@ -124,5 +124,12 @@ try {
   const mode=process.argv[2]
   const sites:TrialId[]=mode==="rodo"?["rodo"]:mode==="others"?["agro","unda"]:mode==="check"?["rodo","agro","unda"]:[]
   if(!sites.length)throw Error("TRIAL_ARGUMENT")
-  for(const site of sites) if(!await perform(site,mode==="check"))process.exitCode=1
+  // Re-check all three scopes without sending anything to a model. Start
+  // only RODO on this pass, leaving the other briefs for independent review.
+  if(mode==="rodo"){
+    const ready=await perform("rodo",true)
+    await perform("agro",true)
+    await perform("unda",true)
+    if(!ready || !await perform("rodo",false))process.exitCode=1
+  } else for(const site of sites) if(!await perform(site,mode==="check"))process.exitCode=1
 }finally{await pool.end()}

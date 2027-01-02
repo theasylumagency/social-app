@@ -12,6 +12,7 @@ import { freshBrand } from "../infrastructure/postgres/studio-fresh"
 import { studioProfile } from "../infrastructure/postgres/studio-access"
 
 type TrialSource = {
+  dossier?: Pick<BrandDossier,"sessionId" | "revision">
   ownerId: string; brandId: string; runId: string; sourceWeek: string; name: string
   channels: PostChannel[]; research: unknown; context: Partial<Record<PostChannel,unknown>>; videoPaused: boolean
 }
@@ -34,6 +35,7 @@ async function checked<T>(stage: string, query: Promise<T>) {
 const host = (column: string) => `regexp_replace(split_part(regexp_replace(lower(trim(${column})),'^https?://',''),'/',1),'^www[.]','')`
 const profiles = `FROM brand_profiles p JOIN brands b ON b.id=p.brand_id
   JOIN workspaces w ON w.id=b.workspace_id WHERE NOT p.archived`
+const domains = (site: string) => site === "agro-trade.ge" ? [site,"new.agro-trade.ge"] : [site]
 async function scope(client: PoolClient, site: string) {
   const anchor = await client.query<{ownerId:string; brandId:string}>(`
     SELECT w.owner_user_id AS "ownerId",b.id AS "brandId" ${profiles}
@@ -41,14 +43,22 @@ async function scope(client: PoolClient, site: string) {
   if (anchor.rows.length !== 1) throw new SourceError("TRIAL_OWNER")
   const { ownerId, brandId: rodo } = anchor.rows[0]!
   const targets = await client.query<{brandId:string}>(`
-    SELECT b.id AS "brandId" ${profiles} AND w.owner_user_id=$1 AND ${host("p.website")}=$2 LIMIT 2`, [ownerId,site])
-  const brandId = targets.rows[0]?.brandId
-  if (targets.rows.length !== 1 || !brandId || (site === "rodo.ge" && brandId !== rodo))
-    throw new SourceError("TRIAL_PROFILE")
-  const profile = await studioProfile(client,ownerId,brandId)
-  if (!profile) throw new SourceError("TRIAL_ACCESS")
-  return {ownerId,brandId,profile}
+    SELECT b.id AS "brandId" ${profiles} AND w.owner_user_id=$1 AND ${host("p.website")}=ANY($2::text[])
+      AND ($3::text IS NULL OR b.id=$3)`, [ownerId,domains(site),site === "rodo.ge" ? freshBrand : null])
+  if (!targets.rows.length) throw new SourceError("TRIAL_MISSING_PROFILE")
+  if (targets.rows.length > 1 && site !== "agro-trade.ge") throw new SourceError("TRIAL_AMBIGUOUS_PROFILE")
+  if (site === "rodo.ge" && (rodo !== freshBrand || targets.rows[0]?.brandId !== freshBrand))
+    throw new SourceError("TRIAL_OWNER")
+  return {ownerId,targets:targets.rows}
 }
+
+const projection = `jsonb_build_object(
+  'input',p.data->'input','sources',p.data->'sources','evidence',p.data->'evidence',
+  'understanding',p.data->'understanding','feedback',p.data->'feedback',
+  'hypotheses',p.data->'hypotheses','ownerResponses',p.data->'ownerResponses')`
+const researched = `jsonb_typeof(p.data->'understanding')='object' AND jsonb_typeof(p.data->'sources')='array'
+  AND jsonb_typeof(p.data->'evidence')='array' AND p.data->'evidence'<>'[]'::jsonb
+  AND ${host("p.data#>>'{input,website}'")}=ANY($3::text[])`
 
 // Read only a confirmed basis attached to this owner's approved strategy.
 // Notes stay here as a denylist for copied lines. No objective, previous
@@ -59,10 +69,7 @@ async function snapshot(client: PoolClient, owner: string, brand: string, site: 
       r.payload#>>'{production,videoPaused}'='true' AS "videoPaused",
       s.payload->'channelStudy' AS study,
       jsonb_build_object('sessionId',d.session_id,'revision',d.revision,
-        'confirmedAt',r.payload#>>'{basis,confirmedAt}','payload',jsonb_build_object(
-          'input',p.data->'input','sources',p.data->'sources','evidence',p.data->'evidence',
-          'understanding',p.data->'understanding','feedback',p.data->'feedback',
-          'hypotheses',p.data->'hypotheses','ownerResponses',p.data->'ownerResponses')) AS basis
+        'confirmedAt',r.payload#>>'{basis,confirmedAt}','payload',${projection}) AS basis
     FROM weekly_planning_runs r
     JOIN social_strategies s ON s.id::text=r.payload#>>'{socialStrategy,id}'
       AND s.brand_id=r.brand_id AND s.owner_user_id=r.owner_user_id AND s.status='approved'
@@ -71,13 +78,36 @@ async function snapshot(client: PoolClient, owner: string, brand: string, site: 
       AND d.session_id::text=s.payload#>>'{basis,sessionId}' AND d.revision::text=s.payload#>>'{basis,revision}'
     CROSS JOIN LATERAL (SELECT r.payload#>'{basis,payload}' AS data) p
     WHERE r.owner_user_id=$1 AND r.brand_id=$2 AND r.status IN ('ready','approved') AND r.step='ready'
-      AND jsonb_typeof(p.data->'understanding')='object' AND jsonb_typeof(p.data->'sources')='array'
-      AND jsonb_typeof(p.data->'evidence')='array' AND p.data->'evidence'<>'[]'::jsonb
-      AND ${host("p.data#>>'{input,website}'")}=$3
-    ORDER BY r.week_start DESC,r.version DESC LIMIT 1`, [owner,brand,site])
+      AND ${researched}
+    ORDER BY r.week_start DESC,r.version DESC LIMIT 1`, [owner,brand,domains(site)])
   const row = rows[0]
-  if (!row?.runId || !isWeek(row.sourceWeek)) throw new SourceError("TRIAL_MISSING_STUDY")
+  if (row && (!row.runId || !isWeek(row.sourceWeek))) throw new SourceError("TRIAL_MISSING_STUDY")
   return row
+}
+
+// No usable week. Never reach past a newer dossier or treat a draft session
+// as approved. Raw same-site evidence is used only by compileBrandKnowledge.
+async function confirmed(client: PoolClient, owner: string, brand: string, site: string): Promise<Snapshot> {
+  const { rows } = await client.query<{basis:BrandDossier;study:ChannelStudy|null}>(`
+    SELECT jsonb_build_object('sessionId',d.session_id,'revision',d.revision,
+      'confirmedAt',d.confirmed_at,'payload',${projection}) AS basis,
+      s.payload->'channelStudy' AS study
+    FROM brand_dossiers d JOIN brand_discovery_sessions x
+      ON x.id=d.session_id AND x.brand_id=d.brand_id AND x.owner_user_id=d.confirmed_by
+      AND x.status='confirmed' AND x.revision=d.revision
+    LEFT JOIN social_strategies s ON s.brand_id=d.brand_id AND s.owner_user_id=d.confirmed_by
+      AND s.status='approved' AND s.payload#>>'{basis,sessionId}'=d.session_id::text
+      AND s.payload#>>'{basis,revision}'=d.revision::text
+    CROSS JOIN LATERAL (SELECT d.payload AS data) p
+    WHERE d.confirmed_by=$1 AND d.brand_id=$2
+      AND d.id=(SELECT max(n.id) FROM brand_dossiers n WHERE n.brand_id=d.brand_id)
+      AND ${researched}`, [owner,brand,domains(site)])
+  const row = rows[0]
+  if (rows.length !== 1 || !row?.basis?.sessionId || !Number.isSafeInteger(row.basis.revision) || row.basis.revision < 1)
+    throw new SourceError("TRIAL_MISSING_STUDY")
+  // Match the ISO timestamps used by the studio's approved channel fingerprint.
+  const basis = {...row.basis,confirmedAt:new Date(row.basis.confirmedAt).toISOString()}
+  return {runId:"",sourceWeek:"",videoPaused:false,basis,study:row.study}
 }
 
 // Earlier titles are a repetition check only, never proof of publication.
@@ -134,12 +164,15 @@ async function measured(client: PoolClient, owner: string, brand: string, channe
   })
 }
 
-async function read(client: PoolClient, site: string): Promise<TrialSource> {
-  const {ownerId,brandId,profile} = await checked("SCOPE",scope(client,site))
+async function candidate(client: PoolClient, site: string, ownerId: string, brandId: string) {
+  const profile = await checked("ACCESS",studioProfile(client,ownerId,brandId))
+  if (!profile) throw new SourceError("TRIAL_ACCESS")
   const accounts = await checked("CHANNELS",channelAccounts(client,ownerId,brandId))
   const channels = SOCIAL_CHANNELS.filter(c => accounts.some(a => a.channel === c))
   if (!channels.length) throw new SourceError("TRIAL_NO_CHANNELS")
-  const {runId,sourceWeek,basis,study,videoPaused} = await checked("SOURCE",snapshot(client,ownerId,brandId,site))
+  const snapshotData = await checked("SOURCE",snapshot(client,ownerId,brandId,site))
+    ?? await checked("DOSSIER",confirmed(client,ownerId,brandId,site))
+  const {basis} = snapshotData
   const knowledge = compileBrandKnowledge(basis.payload)
   if (!knowledge) throw new SourceError("TRIAL_MISSING_RESEARCH")
   const notes = [profile.notes,...privateBrandText(basis.payload)]
@@ -159,7 +192,28 @@ async function read(client: PoolClient, site: string): Promise<TrialSource> {
       clean(person) && clean(situation) ? [{person,situation,before:clean(before),during:clean(during),
         after:clean(after),alternative:clean(alternative)}] : []),
   }
-  const past = await checked("HISTORY",history(client,ownerId,brandId,runId))
+  return {brandId,accounts,channels,snapshotData,name,research,clean}
+}
+
+async function read(client: PoolClient, site: string): Promise<TrialSource> {
+  const {ownerId,targets} = await checked("SCOPE",scope(client,site))
+  // The former and current Agro hosts can coexist. Only a unique, currently
+  // connected profile with authorized, verified research may be selected.
+  let match: Awaited<ReturnType<typeof candidate>> | undefined
+  for (const {brandId} of targets) {
+    try {
+      const next = await candidate(client,site,ownerId,brandId)
+      if (match) throw new SourceError("TRIAL_AMBIGUOUS_PROFILE")
+      match = next
+    } catch (error) {
+      if (targets.length === 1 || !(error instanceof SourceError) ||
+          !["TRIAL_NO_CHANNELS","TRIAL_ACCESS","TRIAL_MISSING_RESEARCH","TRIAL_MISSING_STUDY"].includes(error.message)) throw error
+    }
+  }
+  if (!match) throw new SourceError("TRIAL_NO_ELIGIBLE_PROFILE")
+  const {brandId,accounts,channels,snapshotData,name,research,clean} = match
+  const {runId,sourceWeek,basis,study,videoPaused} = snapshotData
+  const past = runId ? await checked("HISTORY",history(client,ownerId,brandId,runId)) : []
   // A rotated grant invalidates the prior account interpretation, even when
   // the new destination has the same network name. Keep current channels.
   const current = study?.status === "ready" && study.key === channelKey(basis,accounts)
@@ -174,7 +228,8 @@ async function read(client: PoolClient, site: string): Promise<TrialSource> {
       measuredPosts:await checked("METRICS",measured(client,ownerId,brandId,channel,accounts)),
     }
   }
-  return {ownerId,brandId,runId,sourceWeek,name,channels,research,context,videoPaused:videoPaused === true}
+  return {ownerId,brandId,runId,sourceWeek,name,channels,research,context,videoPaused:videoPaused === true,
+    ...(!runId ? {dossier:{sessionId:basis.sessionId,revision:basis.revision}} : {})}
 }
 
 /** Dedicated service connection. Finish the entire snapshot before any model call. */

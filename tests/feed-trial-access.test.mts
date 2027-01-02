@@ -108,3 +108,28 @@ test("a missing, invalid or unpriced receipt makes the total unknown without dis
     assert.equal(total.calls, 2)
   }
 })
+
+test("report without planning history is pinned to the owner's current confirmed dossier and site",async t=>{
+  const original=process.env.BILLING_MODE
+  process.env.BILLING_MODE="flitt-sandbox"
+  t.after(()=>{if(original===undefined)delete process.env.BILLING_MODE
+    else process.env.BILLING_MODE=original})
+  const report={...item,site:"unda.pro",week:"",runId:"",dossier:{sessionId:"confirmed",revision:2}}
+  let website="https://www.unda.pro/", current=true
+  const db=()=>({query:async(sql:string,args:unknown[])=>{
+    if(sql.includes("billing_access"))return {rows:[{website}]}
+    assert.match(sql,/x.status='confirmed'.*x.revision=d.revision/)
+    assert.match(sql,/d.id=\(SELECT max/)
+    assert.deepEqual(args,[item.ownerId,item.brandId,["unda.pro"],"confirmed",2])
+    return {rowCount:current?1:0}
+  }}) as unknown as Pool
+  const view=(r:unknown=report)=>feedTrialResponse(params("feedTrial=unda"),item.ownerId,db,async()=>JSON.stringify(r))
+  assert.equal(await (await view()).text(),item.html)
+  await absent(await view({...report,dossier:undefined}))
+  await absent(await view({...report,runId:"other-run"}))
+  current=false
+  await absent(await view())
+  current=true
+  website="https://other.unda.pro/"
+  await absent(await view())
+})

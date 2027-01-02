@@ -1,0 +1,6 @@
+src/experiments/feed-trial-report.ts
+src/experiments/feed-trial-source.ts
+src/experiments/replay-view.ts
+src/experiments/run-feed-trial.mts
+tests/feed-trial-access.test.mts
+tests/feed-trial-source.test.mts
