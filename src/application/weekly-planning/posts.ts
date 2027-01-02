@@ -1,3 +1,4 @@
+import { regularFeedPilot } from "../../blueprints/social/regular-feed"
 import { planningSummary } from "./desk-context"
 import { PRODUCTION_GUIDANCE } from "./production"
 import { creativeJob } from "../../blueprints/social/creative/team"
@@ -50,7 +51,8 @@ Both approved and conditional directions can serve the plan. Pick by strategic a
 const PREPARATION = `
 Preparation tasks and contingencies are private, outstanding and confer no evidence or permission. The channel author owns the creative choice. Choose how to meet the actual requirements yourself. Use supplied brand knowledge within scope. Keep the idea alive while colleagues research an open issue. Do not present an unresolved promise as fact in words or visuals, even by implication. Never expose internal notes, invent confirmation or restore unsupported claims during a repair. A pending production check alone does not invalidate a draft.`
 
-/** Model projections resolve a single buyer. No unresolved index or sibling ideas leave the batch. */
+/** Preserve the legacy situation key for saved drafts. This is reader context,
+ * never a requirement to turn a story into a purchase decision. */
 function withBuyer(direction: CreativeDirection, input?: CreativeInput) {
   const { situationIndex, ...publicFields } = direction
   if (situationIndex === undefined) return publicFields
@@ -174,7 +176,7 @@ export async function advancePostSchedule(run: PlanningRun, reason: BrandReasone
   // Match scores only to the reviewed pitch. Adaptations must stand on their own.
   // Never expose the jury, omissions, rejected alternatives or unrelated pitches.
   const scores = new Map(f1?.scores?.map(({ key, human, commercial, anchor, strength, series }) =>
-    [key, { human, commercial, anchor, strength, series }] as const))
+    [key, { human, ...(regularFeedPilot ? {} : { commercial }), anchor, strength, series }] as const))
   const strategicReasons = candidates.filter(r => !directed || selected.has(r.key)).map(row => ({
     ...(scores.has(row.key) ? { assessment: scores.get(row.key) } : {}),
     key: row.key, ...row.strategy, shortlistRationale: existing?.ideaShortlist?.find(s => s.key === row.key)?.reason,
@@ -202,7 +204,7 @@ export async function advancePostSchedule(run: PlanningRun, reason: BrandReasone
       (directed ? DIRECTED_SCHEDULE_PROMPT : POST_SCHEDULE_PROMPT) + (run.payload.production || author ? PRODUCTION_GUIDANCE : "") + "\n" + ACCOUNT_RULES + "\n" + SCHEDULE_CONTRAST_RULE + "\n" + CALENDAR_INSTRUCTIONS + (!directed && candidates.length ? PROVISIONAL_SCHEDULE : "") + (f1 ? "\n" + F1_SCHEDULE_PROMPT : ""),
     input: { ...scoped, channelPlan, requestedCadence: cadence, retainedPosts,
       ...(batched ? { batchAdditions, alreadyPlanned: committed } : {}),
-      ...(f1 ? { minimumNewPurchaseSteps: minimumPurchaseSteps(kept, batchSize) } : {}),
+      ...(f1 && !regularFeedPilot ? { minimumNewPurchaseSteps: minimumPurchaseSteps(kept, batchSize) } : {}),
       ...(available ? { creativeDirections: available.directions.map(d => withBuyer(d, available.input)), strategicReasons } : {}) },
     schema: independentPostScheduleSchema(available, hasConditions, !!f1, batchSize, run.payload.production ??
       (author ? {aiVideo:false,instagramVideoStory:false,availableCredits:null,renewalAt:null,renewalConfirmed:false} : undefined),!!author && !!directed),

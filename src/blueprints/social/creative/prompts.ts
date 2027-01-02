@@ -1,4 +1,8 @@
-export const CREATIVE_EXPLORATION_PROMPT = `You are the creative director. Explore freely. The supplied material is background. Return your ideas in your own words.`
+import { regularFeedBrief, regularFeedPilot } from "../regular-feed"
+
+export const CREATIVE_EXPLORATION_PROMPT = regularFeedPilot
+  ? regularFeedBrief + "\nწარმოიდგინე, როგორია ეს გვერდი ერთი თვის თავზე. საკუთარი სიტყვებით შემოგვთავაზე იდეები. რა დააინტერესებს ადამიანს ამ გვერდზე კიდევ ერთხელ შემოსასვლელად?"
+  : `You are the creative director. Explore freely. The supplied material is background. Return your ideas in your own words.`
 
 export const CREATIVE_CRITIC_PROMPT = `You are an independent Creative Critic. You see a selected idea, its audience, platform, finished draft and planned visual. Judge whether the idea survived execution, not whether it is safe, factual or on-brand; other reviewers own those questions.
 For every supplied post/channel, assess strong, acceptable, diluted or lost. Is there a recognizable mechanism? Could this execution have been written without the concept? Does it give these people a concrete reason to notice it, beyond generic category advice? Different wording is fine; preserving the underlying thought matters. Restraint can be creative. Do not reward louder claims, provocation or complexity for their own sake, and do not fill a defect quota.

@@ -1,5 +1,6 @@
 import { growthMandate, inquirySchema, requestMandate, type Inquiry, type ResearchDesk } from "./growth"
 import { POSITION_RULE } from "../brand-discovery/market-position"
+import { regularFeedPilot, regularFeedPrinciples, regularFeedQuestion } from "../regular-feed"
 import type { BrandModelCall, BrandReasoner } from "../../../infrastructure/models/brand-reasoning"
 import type { JsonSchema } from "../brand-discovery/schemas"
 import { validateSchema } from "../brand-discovery/validation"
@@ -186,7 +187,10 @@ export async function adviseStrategy(
     council.independent = await reason<Opinion>({
       step: "independent_strategist", version: "independent-choice-v1", schema: opinion, input: facts, validate:completeCouncilProse,
       prompt: `${rules}
-Make an independent strategic assessment. Identify the actual business decision, the strongest different routes and the bottleneck.
+Make an independent strategic assessment. Identify the actual business decision, the strongest different routes and the bottleneck.${regularFeedPilot ? `
+Think independently about the regular feed as well. Use this thought experiment privately:
+${regularFeedQuestion}
+Explain in decision why someone would want to follow this particular brand, even when they have nothing to buy. Keep the owner's real business goal intact.` : ""}
 Prioritize one route. Explain what you give up, what this brand can actually deliver and which reversible observation could change the decision.
 Do not assume consensus or manufacture disagreement.`,
     })
@@ -202,7 +206,8 @@ Do not assume consensus or manufacture disagreement.`,
 ${growthMandate}
 ${ask ? requestMandate : ""}
 You own the choice of the social audience. Use the business goal, time available, independent assessment and separate account evidence.
-Where several buying situations are credible, weigh commercial relevance and ability to deliver independently of how vivid or easy to test each example is. Explain what could change your choice.
+${regularFeedPilot ? `Consider readers in their own circumstances, including people around prospective buyers who may never buy. In pathway explain what else competes for their attention and why they might return here. Separate this from the choice of a seller. Never assume an observed audience overlap.
+In measurement distinguish evidence of voluntary interest or return from exposure, inquiries and sales. For commercial estimates weigh the business's ability to deliver separately.` : "Where several buying situations are credible, weigh commercial relevance and ability to deliver independently of how vivid or easy to test each example is. Explain what could change your choice."}
 Select one overall audience and the audience relevant to each of ${channels.join(", ")} exactly once. Leave the means of execution to each channel.
 Weigh colleagues' observations independently. Only describe the people and their situation in audience and byChannel. Keep advice, spend and internal notes in their own fields.
 Connect the desired business outcome to the actions and audience needed, then check the numbers in reverse with time-to-payment and possible overlap.
@@ -247,7 +252,8 @@ export function consultationScope({clarification}: StrategyCouncil) {
 
 // The same mandate applies to the initial recommendation and later weekly goals.
 export const WEEKLY_GOAL_RULES = `Give one self-contained outcome for this week in one concise Georgian sentence. What should change for the audience chosen by the growth strategist by week's end, and why does that matter for this brand now?
-Choose a meaningful step toward the business goal, grounded in current evidence. A generic aspiration, a topic to teach or a checklist of tasks cannot serve as the outcome.
+${regularFeedPilot ? `${regularFeedPrinciples}
+Preserve the business goal. For the regular feed, choose a specific change in the reader's interest, trust or perception grounded in this brand's actual work. Include the human context of the assigned audience beyond purchase. A prior sales objective or commercialBridge does not require a buying step, inquiry or promotion this week.` : "Choose a meaningful step toward the business goal, grounded in current evidence."} A generic aspiration, a topic to teach or a checklist of tasks cannot serve as the outcome.
 Leave room for genuinely different ways to achieve it. Keep topics, creative directions, tactics, formats, channel assignments, schedules, budgets and private deliberations out of the goal.`
 
 const goalLimit = 480

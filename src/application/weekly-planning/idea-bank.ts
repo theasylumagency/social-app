@@ -1,3 +1,4 @@
+import { regularFeedPilot, regularFeedBrief, regularFeedPrinciples } from "../../blueprints/social/regular-feed"
 import { commercialProjection } from "../../blueprints/social/brand-discovery/commercial"
 import type { BrandReasoner } from "../../infrastructure/models/brand-reasoning"
 import { creativeSituations, type CreativeExploration } from "../../blueprints/social/creative/model"
@@ -57,7 +58,7 @@ export async function advanceIdeaQueue(queue: IdeaQueue, creative: CreativeExplo
   if (queue.pending.length) {
     const chunk = queue.pending.slice(0, 6)
     const keys = chunk.map(d => d.key)
-    const {reviews} = await reason<IdeaReviews>({step:"idea_review", version:"idea-review-v4", prompt:IDEA_REVIEW_PROMPT + "\n" + CALENDAR_INSTRUCTIONS,
+    const {reviews} = await reason<IdeaReviews>({step:"idea_review", version:"idea-review-v4", prompt:IDEA_REVIEW_PROMPT + (regularFeedPilot ? "\n" + regularFeedPrinciples : "") + "\n" + CALENDAR_INSTRUCTIONS,
       input:{...context, directions:chunk.map(({key,coreThought,prior})=>({
         key, coreThought, ...hypothesis(prior?.id ?? creative.id + "/" + key),
       }))}, schema:IDEA_REVIEW_SCHEMA,
@@ -70,7 +71,7 @@ export async function advanceIdeaQueue(queue: IdeaQueue, creative: CreativeExplo
     if (candidates.length) {
       const result = await reason<{versions:{key:string;idea:string|null}[]}>({
         step:"idea_adaptation",version:"idea-adaptation-v2",
-        prompt:"As an editor, try to preserve each idea's most valuable part. Resolve the documented issues without making new promises. Change connected parts together if needed. Return each key once, with a revised idea or null if there is no worthwhile change. Each version will be independently reassessed. " + CALENDAR_INSTRUCTIONS,
+        prompt:(regularFeedPilot ? regularFeedBrief + "\n" : "") + "As an editor, try to preserve each idea's most valuable part. Resolve the documented issues without making new promises. Change connected parts together if needed. Return each key once, with a revised idea or null if there is no worthwhile change. Each version will be independently reassessed. " + CALENDAR_INSTRUCTIONS,
         input:{...context,candidates:candidates.map(r=>({key:r.key,idea:r.raw,issues:r.verdict.findings,salvage:r.verdict.salvage,...hypothesis(r.id)}))},
         schema:ADAPT_SCHEMA,validate:value=>{
           const rows = (value as {versions:{key:string}[]}).versions

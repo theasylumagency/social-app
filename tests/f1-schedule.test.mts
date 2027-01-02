@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
+import { regularFeedPilot } from "../src/blueprints/social/regular-feed"
 import { createPostSchedule, writePost } from "../src/application/weekly-planning/posts"
 import { validateSchema } from "../src/blueprints/social/brand-discovery/validation"
 import {
@@ -29,10 +30,19 @@ const reasoner = (respond: (request: BrandModelCall) => unknown): BrandReasoner 
   return result as T
 }
 
-test("F1 separates attention from two purchase paths without changing cadence or immutable posts", () => {
+test("F1 keeps prior posts immutable while applying the current purchase-step policy only to additions", () => {
   const a = job("Ask about price"), b = job("Ask about lead time", 1), c = job(null, 2)
   const repeat = job(" ask   ABOUT price! ")
   assert.equal(minimumPurchaseSteps([], 0), 0)
+  if (regularFeedPilot) {
+    for (const n of [1, 2, 7]) assert.equal(minimumPurchaseSteps([], n), 0)
+    assert.equal(minimumPurchaseSteps([a, repeat], 2), 0)
+    assert.deepEqual(validatePostConsiderations([], [c]), [])
+    assert.deepEqual(validatePostConsiderations([a, repeat], [c]), [])
+    assert.ok(validatePostConsiderations([a], [b]).length)
+    assert.ok(validatePostConsiderations([], scheduleFixture().posts).length)
+    return
+  }
   assert.equal(minimumPurchaseSteps([], 1), 1)
   assert.equal(minimumPurchaseSteps([], 7), 2)
   assert.equal(minimumPurchaseSteps([a, b], 4), 0)
@@ -51,7 +61,7 @@ test("F1 separates attention from two purchase paths without changing cadence or
 
 test("F1 schema requires bounded advice and a series decision, never campaign authority", () => {
   const schema = independentPostScheduleSchema(null, false, true)
-  const a = job("მოითხოვოს დათვალიერება")
+  const a = job(regularFeedPilot ? null : "მოითხოვოს დათვალიერება")
   const outline = { ...scheduleFixture(), posts: [a] }
   const guidance = a.consideration!
   guidance.boost.decision = "test"
@@ -84,18 +94,25 @@ test("F1 passes only eligible pitch evaluations to planning and keeps guidance o
     strategyAudit: [], jury: "SEALED",
   }
   payload.f1 = saved as unknown as NonNullable<PostsPayload["f1"]>
-  const post = job("PRIVATE_PATH")
+  const post = job(regularFeedPilot ? null : "PRIVATE_PATH")
   post.creativeDirectionKey = "c1"
   post.preparationFallback = "დავტოვოთ მხოლოდ ზოგადი ამოცანა."
   post.consideration!.boost = { decision: "test", signal: "PRIVATE_SIGNAL", reason: "PRIVATE_REASON", study }
   const output = { ...scheduleFixture(), posts: [post] }
   payload.outline = await createPostSchedule(run, reasoner(request => {
     const input = request.input as { minimumNewPurchaseSteps: number; strategicReasons: { assessment: unknown }[] }
-    assert.equal(input.minimumNewPurchaseSteps, 1)
-    assert.deepEqual(input.strategicReasons[0]?.assessment, assessment)
+    if (regularFeedPilot) {
+      assert.equal("minimumNewPurchaseSteps" in input, false)
+      assert.doesNotMatch(request.prompt,/minimumNewPurchaseSteps/)
+      const {human, anchor, strength, series} = assessment
+      assert.deepEqual(input.strategicReasons[0]?.assessment, {human, anchor, strength, series})
+    } else {
+      assert.equal(input.minimumNewPurchaseSteps, 1)
+      assert.deepEqual(input.strategicReasons[0]?.assessment, assessment)
+    }
     assert.doesNotMatch(JSON.stringify(input), /INELIGIBLE|SEALED/)
     assert.match(request.prompt, /Do not require an organic threshold/)
-    assert.ok(request.validate!({ ...output, posts: [{ ...post, consideration: { ...post.consideration, purchaseStep: null } }] }).length)
+    assert.ok(request.validate!({ ...output, posts: [{ ...post, consideration: { ...post.consideration, purchaseStep: regularFeedPilot ? "PRIVATE_PATH" : null } }] }).length)
     return output
   }), payload)
   await writePost(run, payload, "p1", reasoner(request => {
@@ -105,8 +122,8 @@ test("F1 passes only eligible pitch evaluations to planning and keeps guidance o
   const previous = { ...payload }
   run.payload.cadence = { facebook: 2, instagram: 0 }
   const revised = await createPostSchedule(run, reasoner(request => {
-    assert.equal((request.input as { minimumNewPurchaseSteps: number }).minimumNewPurchaseSteps, 1)
-    return { ...output, posts: [{ ...job("ახალი ნივთის დათვალიერება", 1), creativeDirectionKey: null, preparationFallback: null }] }
+    assert.equal((request.input as { minimumNewPurchaseSteps?: number }).minimumNewPurchaseSteps, regularFeedPilot ? undefined : 1)
+    return { ...output, posts: [{ ...job(regularFeedPilot ? null : "ახალი ნივთის დათვალიერება", 1), creativeDirectionKey: null, preparationFallback: null }] }
   }), previous)
   assert.deepEqual(revised.posts[0]!.consideration, post.consideration)
 })

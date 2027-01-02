@@ -303,7 +303,7 @@ test("weekly planning is owner-scoped, durable, revisioned, foundation-bound and
         return reply({decisions:input.unplaced.map(({key}:Row)=>({key,preferred:input.fixedChoice[0].key,reason:"ავირჩიეთ სხვა მომენტი",action:"defer",revisit:"მასალის მიღება"}))})
       }
       schedule.posts.forEach((p,i)=>{p.consideration={
-        readerInterest:"კერვის სირთულე",purchaseStep:["იკითხოს ფასი","იკითხოს ვადა"][i] ?? null,
+        readerInterest:"კერვის სირთულე",purchaseStep:process.env.UNDA_REGULAR_FEED_MODEL==="legacy" ? ["იკითხოს ფასი","იკითხოს ვადა"][i] ?? null : null,
         boost:{decision:"observe",signal:"ფასის კითხვები",reason:"ვნახოთ რეაქცია",study:null},series:null,
       }})
     }

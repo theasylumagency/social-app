@@ -1,3 +1,4 @@
+import { regularFeedPilot } from "../regular-feed"
 import { isVideoFormat, type ProductionCapabilities } from "./production"
 import { imageActivity } from "./visual-source"
 import { PRODUCT_CONTRAST_SCHEMA, type ProductContrast } from "./product-contrast"
@@ -187,7 +188,7 @@ function distinctSteps(posts: readonly PostOutline[]) {
 
 // A revision cannot require an immutable legacy post to acquire new metadata.
 export function minimumPurchaseSteps(kept: readonly PostOutline[], additions: number) {
-  return Math.min(additions, Math.max(0, 2 - distinctSteps(kept)))
+  return regularFeedPilot ? 0 : Math.min(additions, Math.max(0, 2 - distinctSteps(kept)))
 }
 
 export function validatePostConsiderations(kept: readonly PostOutline[], additions: readonly PostOutline[], directed?: CreativeExploration) {
@@ -197,7 +198,11 @@ export function validatePostConsiderations(kept: readonly PostOutline[], additio
     if (!consideration?.boost) errors.push("posts[" + i + "]: specify private planning guidance")
     else if ((consideration.boost.decision === "test") !== !!consideration.boost.study)
       errors.push("posts[" + i + "]: give a bounded study only for a paid test recommendation")
-    if (!pending) return
+    if (!pending) {
+      if (regularFeedPilot && consideration?.purchaseStep != null)
+        errors.push("Leave purchaseStep null for regular feed posts.")
+      return
+    }
     const post = additions[i]!
     const key = post.creativeDirectionKey
     const job = key && pending.get(key)
@@ -216,6 +221,7 @@ export function validatePostConsiderations(kept: readonly PostOutline[], additio
     if (pending.size) errors.push("Include every outstanding commission once")
     return errors
   }
+  if (regularFeedPilot) return errors
   const needed = minimumPurchaseSteps(kept, additions.length)
   if (distinctSteps([...kept, ...additions]) - distinctSteps(kept) < needed)
     errors.push("Add " + needed + " distinct purchase steps, different from retained paths. Do not rewrite retained posts.")
@@ -234,6 +240,10 @@ export function independentPostScheduleSchema(creative?: CreativeExploration | n
         study:{...obj({ audience:note,question:note,stopRule:note }),type:["object","null"]},
       }),type:["object","null"] },
     }) : structuredClone(considerationSchema)
+    if (regularFeedPilot && !creative?.directions.some(d=>d.commission?.purpose==="sale")) {
+      const fields = post.properties.consideration.properties as Record<string, JsonSchema>
+      fields.purchaseStep = {type:"null",enum:[null]}
+    }
     post.required.push("consideration")
   }
   if (hasConditions) {

@@ -1,3 +1,4 @@
+import { regularFeedBrief, regularFeedPilot } from "../src/blueprints/social/regular-feed"
 import assert from "node:assert/strict"
 import test from "node:test"
 import { compileCreativeInput } from "../src/blueprints/social/creative/context"
@@ -98,7 +99,8 @@ test("fresh research sees observations and catalog categories only, then enriche
   assert.equal(input.audienceHypotheses?.length, 2)
   const extra = input.audienceHypotheses!.map(s => ({ ...s, priority: "priority-sentinel" }))
   const exploration = await exploreCreativeDirections({ ...input, audienceHypotheses: extra }, mockReasoner(call => {
-    assert.equal(call.prompt, "You are the creative director. Explore freely. The supplied material is background. Return your ideas in your own words.")
+    if (regularFeedPilot) assert.ok(call.prompt.startsWith(regularFeedBrief))
+    else assert.equal(call.prompt, "You are the creative director. Explore freely. The supplied material is background. Return your ideas in your own words.")
     assert.equal(call.openText, true)
     const context = call.input as typeof input
     assert.deepEqual(context.audienceHypotheses, input.audienceHypotheses)

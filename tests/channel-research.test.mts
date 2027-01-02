@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import type { Pool } from "pg"
+import { regularFeedPilot } from "../src/blueprints/social/regular-feed"
 import { emptyDiscovery, publicDiscoveryPayload, type DiscoverySession } from "../src/blueprints/social/brand-discovery/model"
 import type { BrandModelCall, BrandReasoner } from "../src/infrastructure/models/brand-reasoning"
 import { createFacebook } from "../src/infrastructure/meta/facebook"
@@ -150,10 +151,13 @@ test("Facebook-only research includes independent Instagram and LinkedIn advice 
       const input=JSON.stringify(call.input)
       assert.doesNotMatch(input,/private|23456|შეფასება/)
       if(call.step==="channel_research_facebook"){
+        assert.equal(call.prompt.includes("competitors for attention"),regularFeedPilot)
+        if (regularFeedPilot) assert.match(call.prompt,/Never assert audience overlap/)
         assert.match(input,/"reach":37/)
         assert.match(input,/1970-01-01/)
         assert.match(input,/"comments":0/)
       }else{
+        assert.doesNotMatch(call.prompt,/competitors for attention/)
         assert.doesNotMatch(input,/"reach"/)
         assert.match(call.prompt,/how critical/)
         assert.match(call.prompt,/Do not infer that the brand lacks an account/)

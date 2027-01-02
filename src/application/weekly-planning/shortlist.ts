@@ -1,3 +1,4 @@
+import { regularFeedPilot, regularFeedPrinciples, regularFeedReview } from "../../blueprints/social/regular-feed"
 import { cadenceTotal } from "../../blueprints/social/weekly-planning/posts"
 import { blindOrder } from "./f1"
 import type { F1State } from "../../blueprints/social/creative/f1"
@@ -13,11 +14,11 @@ type Selection = { key: string; reason: string }
 type Shortlist = { selected: Selection[]; reserve?: F1State["reserve"] }
 
 const prompt = `You are UNDA's strategic director. Evaluate ideas against the weekly outcome. Leave the creative execution to the authors. Compare all supplied ideas for this week. Return the strongest distinct directions in order of strategic value, up to limit. Fewer or none is valid.
-Look for a distinctive story or visual in an ordinary situation, a human reason to share or respond, and a credible path from attention to a useful commercial next step. Consider the brand's positioning, weekly objective and channel roles. An unexpected connection can earn attention without becoming the brand's main subject. Assess the promise of the underlying idea even if its execution needs reframing.
+Look for a distinctive story or visual in an ordinary situation, a human reason to share or respond, and ${regularFeedPilot ? "a reason for the same reader to return voluntarily." : "a credible path from attention to a useful commercial next step."} Consider the brand's positioning, weekly objective and channel roles. An unexpected connection can earn attention without becoming the brand's main subject. Assess the promise of the underlying idea even if its execution needs reframing.
 Compare concrete alternatives and reasons to wait where they matter. If an idea relies on a specific product difference, identify the relevant property and its buyer consequence. Do not infer physical differences from prices or model numbers. Preserve an interesting mechanism when its literal comparison still needs verification. Observed prices are internal context only, not claims. Preserve human-interest ideas even when no purchase is appropriate. The buyer situations are hypotheses. The situationIndex is zero-based. Do not mistake input position, frequency, length or ease of production for value. Compare similar ideas together and choose the strongest rendition. Do not allocate quotas by situation or category.
 Copy each selected key exactly once and explain its specific strategic value concisely in Georgian. Do not rewrite, approve, check facts, predict results or decide publication. An independent editor evaluates selected material later.`
 
-const f1Selection = "Human and commercial are independent advisory axes 1–5. Strength is the dependence on the visible anchor, 0 absent, 1 decorative, 2 essential. No averages or thresholds. Preserve options for two different buyer decisions where appropriate and keep the most surprising human story. Save up to two distinct ideas outside the selection in reserve with a reason and specific trigger to revisit. Do not see a missing score on a recalled idea as a penalty."
+const f1Selection = (regularFeedPilot ? "Human interest is advisory." : "Human and commercial are independent advisory axes 1–5.") + " Strength is the dependence on the visible anchor, 0 absent, 1 decorative, 2 essential. No averages or thresholds. " + (regularFeedPilot ? "Keep the most surprising human story." : "Preserve options for two different buyer decisions where appropriate and keep the most surprising human story.") + " Save up to two distinct ideas outside the selection in reserve with a reason and specific trigger to revisit. Do not see a missing score on a recalled idea as a penalty."
 function shortlistSchema(limit: number, f1: boolean) {
   return {
     type: "object", additionalProperties: false, required: f1 ? ["selected","reserve"] : ["selected"],
@@ -83,7 +84,8 @@ export async function shortlistIdeas(
   const aliases = new Map(ordered.map(({row,label})=>[label,row.key]))
   const presented = ordered.map(({row,label})=>{
     const score = f1?.scores.find(s => s.key === row.key)
-    return { ...row, ...(score ?? {}), key:label }
+    const assessment = regularFeedPilot && score ? {human:score.human, anchor:score.anchor, strength:score.strength, series:score.series} : score
+    return { ...row, ...(assessment ?? {}), key:label }
   })
   const schema = shortlistSchema(limit, !!f1)
   const validate = (value: unknown) => {
@@ -100,7 +102,8 @@ export async function shortlistIdeas(
     return errors
   }
   const result = await reason<Shortlist>({
-    step: "idea_shortlist", version: f1 ? "idea-shortlist-f1-v2" : "idea-shortlist-v3", prompt:f1 ? prompt+" "+f1Selection : prompt,
+    step: "idea_shortlist", version: f1 ? "idea-shortlist-f1-v2" : "idea-shortlist-v3", prompt:prompt + (f1 ? " "+f1Selection : "") +
+      (regularFeedPilot ? "\n"+regularFeedPrinciples+"\n"+regularFeedReview : ""),
     input: { business: creative.input.business, ...commercialProjection(creative.input), week: ctx.week, strategy: ctx.strategy, channelPlan, limit, situations, directions:presented },
     schema, validate,
   })

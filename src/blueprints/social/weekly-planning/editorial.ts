@@ -33,7 +33,7 @@ export type EditorialWeek = {
   sourceOffers?:SourceOffer[]
   active:PostChannel[]
   videoPaused:boolean
-  briefs:{ creative:string; channels:ByChannel<string> }
+  briefs:{ creative:string; channels:ByChannel<string>; orderedSales?:ByChannel<boolean> }
   // Older saved weeks predate the optional, author-only aside.
   ideas?:(EditorialIdea & {directorNote?:string|null})[]
   first:ByChannel<ChannelDecision>

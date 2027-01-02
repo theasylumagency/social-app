@@ -1,3 +1,4 @@
+import { regularFeedPilot, regularFeedBrief } from "../../blueprints/social/regular-feed"
 import { createHash } from "node:crypto"
 import type { JsonSchema } from "../../blueprints/social/brand-discovery/schemas"
 import { normalizeExcerpt, validateSchema } from "../../blueprints/social/brand-discovery/validation"
@@ -47,14 +48,15 @@ export async function exploreF1(work: SituationWork, index: number, reason: Bran
   if (!reflection) {
     const result = await checked<{ observation: string }>(reason, {
       ...common, version: "situation-observer-v1",
-      prompt: "You are an independent philosophical observer of everyday life. What do you notice about people in the final situation? Give a short observation in Georgian, not a campaign or a story idea.",
+      prompt: (regularFeedPilot ? regularFeedBrief + "\n" : "") + "You are an independent philosophical observer of everyday life. What do you notice about people in the final situation? Give a short observation in Georgian, not a campaign or a story idea.",
       input: { ...shared, situation }, schema: object({ observation: text(500) }),
     })
     return result.observation
   }
   const result = await checked<{ ideas: Pitch[] }>(reason, {
     ...common, version: "situation-story-v1",
-    prompt: "You are a free storyteller. Explore this world in your own way. Take the final situation as a starting point. The reflection is optional. Give three distinct, concise ideas in Georgian. First name the concrete detail in or connected to the product or service that each story turns on. Where a story can continue, suggest one distinct next scene in series, otherwise null.",
+    prompt: regularFeedPilot ? regularFeedBrief + "\nTake the situation as a starting point. The reflection is optional. Give three distinct concise ideas in Georgian, each with a concrete anchor such as a detail, moment or observation. If a story can continue in a surprising new direction, give a next scene in series, otherwise null." :
+      "You are a free storyteller. Explore this world in your own way. Take the final situation as a starting point. The reflection is optional. Give three distinct, concise ideas in Georgian. First name the concrete detail in or connected to the product or service that each story turns on. Where a story can continue, suggest one distinct next scene in series, otherwise null.",
     input: { ...shared, optionalReflection: reflection, situation },
     schema: object({ ideas: exact(3, object({ anchor: text(160), idea: text(540), series: optional(180) })) }),
   }, ({ideas}) => new Set(ideas.map(p => normalizeExcerpt(p.idea))).size === ideas.length ? [] : ["Give three distinct ideas"])
@@ -80,7 +82,7 @@ const scoreSchema = (keys: string[]) => {
 
 const roles = {
   reader: "Read as a curious visitor with no purchase planned. Choose the story you would share, remember or respond to.",
-  owner: "Read as the owner. Choose the most promising story for a meaningful buyer decision and lasting value, not the most blatant sales copy.",
+  owner: regularFeedPilot ? "Read as the owner. Choose the idea that most distinctly belongs to this brand and makes you curious to see more, even when the story is complete." : "Read as the owner. Choose the most promising story for a meaningful buyer decision and lasting value, not the most blatant sales copy.",
 }
 
 // One bounded, blind call per durable checkpoint. The editor and strategist

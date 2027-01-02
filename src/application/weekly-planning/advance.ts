@@ -1,3 +1,4 @@
+import { regularFeedPilot, regularFeedPrinciples } from "../../blueprints/social/regular-feed"
 import { draftingRecall } from "../../blueprints/social/shared-reference"
 import { reviewedMeasurements, reviewSummary } from "../team/shared-assistant"
 import { receiveBrief, type DirectorClarifications } from "./weekly-handoff"
@@ -105,7 +106,7 @@ export async function advanceWeeklyPlanning(run: PlanningRun & { directorClarifi
     // Resume pre-handoff snapshots and first studies without changing saved references.
     const s = await runModel<CompactStrategy>({ step: "weekly_strategy", version: "legacy-director-v11",
       prompt: "As strategic director establish the weekly outcome for a legacy plan. Keep recommendations optional and execution decisions with each specialist. Never quote owner notes. " +
-        COMPACT_STRATEGY_PROMPT + (p.production ? PRODUCTION_GUIDANCE : "") + "\n" + ACCOUNT_RULES + "\n" + CONTRAST_RULE + "\n" + CALENDAR_INSTRUCTIONS,
+        COMPACT_STRATEGY_PROMPT + (regularFeedPilot ? "\n" + regularFeedPrinciples : "") + (p.production ? PRODUCTION_GUIDANCE : "") + "\n" + ACCOUNT_RULES + "\n" + CONTRAST_RULE + "\n" + CALENDAR_INSTRUCTIONS,
       input: context, schema: COMPACT_STRATEGY_SCHEMA, validate: (v) => validateCompactStrategy(v as CompactStrategy, audienceKeys) })
     p.objective = s.weeklyObjective; p.focus = s.focus; p.directions = s.directions; p.adaptation = s.audienceDirections; p.experiment = s.experimentDecision
   }

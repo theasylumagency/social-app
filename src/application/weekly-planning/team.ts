@@ -1,3 +1,4 @@
+import { regularFeedPilot } from "../../blueprints/social/regular-feed"
 import { creativeProduction } from "../../blueprints/social/weekly-planning/production"
 import { createHash, randomUUID } from "node:crypto"
 import type { JsonSchema } from "../../blueprints/social/brand-discovery/schemas"
@@ -173,7 +174,7 @@ export async function performTeamTask(work:TeamWork, task:TeamTask, ctx:TeamCont
     const directions=Object.fromEntries(ctx.directions.map((d,i)=>["d"+(i+1),d]))
     if (!ctx.directions.length) throw Error("Missing weekly direction")
     const job=object({subject:one(Object.keys(situations).length?Object.keys(situations):["brand"]),
-      directionKey:one(Object.keys(directions)),purpose:one(PURPOSES),reaction:text(280,4),signal:text(280,4)})
+      directionKey:one(Object.keys(directions)),purpose:one(regularFeedPilot ? PURPOSES.filter(p=>p!=="sale") : PURPOSES),reaction:text(280,4),signal:text(280,4)})
     return checked<Record<string,Assignment>>(reason,{step:"creative_brief",version:"team-strategist-v1",prompt:strategistPrompt,
       input:{business:input.business,...creativeProduction(input.production),objective:ctx.objective,directions,situations,slots,retained:[...retained.slice(-36), ...earlier]},
       schema:object(Object.fromEntries(slots.map(slot=>[slot.key,job])))})

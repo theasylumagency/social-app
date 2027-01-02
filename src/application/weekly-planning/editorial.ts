@@ -1,3 +1,4 @@
+import { regularFeedPilot, regularFeedBrief, regularFeedPrinciples, regularFeedReview } from "../../blueprints/social/regular-feed"
 import { draftingRecall } from "../../blueprints/social/shared-reference"
 import { videoTeam, editInstructions, screenplayForFrames, referenceInstructions, timelineIssues } from "../../blueprints/social/weekly-planning/video-team"
 import { reviewSummary } from "../team/shared-assistant"
@@ -117,6 +118,15 @@ function privateSourceKeys(value:unknown) {
   return /\b(?:facebook|instagram|linkedin)-\d+\b/i.test(JSON.stringify(value)) ?
     ["Use a plain-language description instead of internal source IDs in client-facing prose."] : []
 }
+// The editor already interprets private owner instructions. Only a scoped, explicit
+// commission can introduce a sales placement. Neither a business target nor
+// a permission to mention prices grants such a commission.
+const feedContext = regularFeedPilot ? "\n" + regularFeedPrinciples : ""
+const creativeFeed = regularFeedPilot ? regularFeedBrief +
+  "\nRead recentWork as previous intentions, not proof of publication. Look for a fresh observation within this page’s recognisable point of view.\n" : ""
+const assessFeed = regularFeedPilot ? "\n" + regularFeedReview : ""
+const salesScope = `
+Set orderedSales to true only for the channel(s) where clientNotes explicitly commission a sales post this week. Leave it false for business objectives, catalogue details, permissions, past offers, examples, or a request for separate advertising. Describe the specific task and its limits in the corresponding private channel brief, keeping every other placement editorial. This never authorizes publication or spending.`
 const mediaPrompt=(paused:boolean)=>paused?"This week video is unavailable.":VISUAL_OPTIONS
 
 function channelSchema(run:PlanningRun, work:EditorialWeek, channel:PostChannel, studio:boolean) {
@@ -125,7 +135,7 @@ function channelSchema(run:PlanningRun, work:EditorialWeek, channel:PostChannel,
   const offered=choices(work,channel)
   return obj({role:str(),reason:str(2400),posts:{type:"array",minItems:0,items:obj({
     ...(studio?{visualPreview:optional(420)}:{}),concept:str(1600,12),format:choice(formats),date:choice(days(run).map(d=>d.date)),
-    directionKey:choice(run.payload.directions.map((_,i)=>"d"+(i+1))),purpose:choice(PURPOSES),
+    directionKey:choice(run.payload.directions.map((_,i)=>"d"+(i+1))),purpose:choice(regularFeedPilot && !work.briefs.orderedSales?.[channel] ? PURPOSES.filter(p=>p!=="sale") : PURPOSES),
     reaction:str(280,4),signal:str(280,4),producer:choice(["none","photographer","illustrator","both","video"]),
     ideaKey:{type:["string","null"],enum:[...ideaKeys,null]},share:offered.length?{type:["string","null"],enum:[...offered.map(o=>o.id),null]}:optional(120),
   })}})
@@ -198,6 +208,8 @@ export async function advanceEditorial(run:PlanningRun,payload:PostsPayload,mode
   if (!active.length || !days(run).length) throw Error("No eligible editorial channel or date")
   const source=compileCreativeInput(p.basis,active,{week:run.week},undefined,p.production)
   const videoPaused=work?.videoPaused ?? p.production?.videoPaused===true
+  const priorPlans=recentEditorialWork(p,run.week)
+  const history=regularFeedPilot && priorPlans.length ? {recentWork:priorPlans.map(({week,title,job,takeaway})=>({week,title,job,takeaway}))} : {}
   const background={...planningSummary(creativeBackground(source)),...(videoPaused?{motion:{brief:"ამ კვირაში ვიდეოს არ ვაკეთებთ."}}:{}),
     ...draftingRecall(run),brandKnowledge:compileBrandKnowledge(p.basis.payload),siteReview:reviewSummary(p.basis.payload,p.sourceRefresh),
     goal:p.objective?.objective,dates:days(run),
@@ -221,23 +233,24 @@ export async function advanceEditorial(run:PlanningRun,payload:PostsPayload,mode
   const editor={...common,active,requested,clientNotes,operatingRules}
   const protect=(v:unknown)=>privateNoteIssues(v,clientNotes)
   if (!work) {
-    const priorPlans=recentEditorialWork(p,run.week)
+    const hasRequests=regularFeedPilot && clientNotes.length>0
     const results=modelWeeks(p.evidence ?? []).filter(e=>e.availability==="available" && e.week<run.week)
     // The goal and assigned audiences already arrive intact. With no findings or
     // obligations there is nothing for the editor to add before first proposals.
     const briefs=clientNotes.length || operatingRules.length || priorPlans.length || results.length
       ? await checked<EditorialWeek["briefs"]>(model("editor"),{
-        step:"weekly_editor_brief",version:"editor-brief-v5",prompt:EDITOR_BRIEF+"\n"+CALENDAR_INSTRUCTIONS,
+        step:"weekly_editor_brief",version:"editor-brief-v5",prompt:EDITOR_BRIEF+feedContext+(hasRequests?salesScope:"")+"\n"+CALENDAR_INSTRUCTIONS,
         input:{...editor,priorPlans,results},
-        schema:obj({creative:str(1200,0),channels:byChannel(active,str(1200,0))}),validate:protect})
+        schema:obj({creative:str(1200,0),channels:byChannel(active,str(1200,0)),
+          ...(hasRequests ? {orderedSales:byChannel(active,{type:"boolean"})} : {})}),validate:protect})
       : {creative:"",channels:{}}
     payload.editorial={active,videoPaused,briefs,first:{},replies:{}}
     return
   }
   if (!work.ideas) {
     const result=await checked<{ideas:NonNullable<EditorialWeek["ideas"]>}>(model("director"),{
-      step:"creative_director",version:"director-pool-v6",prompt:DIRECTOR_IDEAS+creativeContext,
-      input:{...background,...audiences,active,brief:work.briefs.creative || undefined,unusedIdeas:await readBank()},
+      step:"creative_director",version:"director-pool-v6",prompt:creativeFeed+DIRECTOR_IDEAS+creativeContext,
+      input:{...background,...history,...audiences,active,brief:work.briefs.creative || undefined,unusedIdeas:await readBank()},
       schema:obj({ideas:{type:"array",minItems:0,items:obj({
         title:str(180),concept:str(1400),condition:optional(),directorNote:optional(420),
       })}}),validate:protect})
@@ -256,10 +269,11 @@ export async function advanceEditorial(run:PlanningRun,payload:PostsPayload,mode
     const canKeep=!!reply && !work.assignment?.[channel]?.mandatory
     const planSchema=channelSchema(run,work,channel,studio)
     const choice=await checked<ChannelDecision|{revision:ChannelDecision|null}>(model("author"),{
-      step:"channel_"+channel+(first?"_first":"_reply"),version:"channel-author-v6",prompt:CHANNEL_DECISION+creativeContext+
+      step:"channel_"+channel+(first?"_first":"_reply"),version:"channel-author-v6",prompt:creativeFeed+CHANNEL_DECISION+assessFeed+creativeContext+
+        (regularFeedPilot && work.briefs.orderedSales?.[channel] ? "\nOnly the explicit sales assignment in your private brief may use purpose=sale. Respect its scope. It has no effect on the other posts." : "")+
         (canKeep?"\nYour first plan stands. Return {revision:null} to leave it exactly as it is, without explanation. For a change or an opt-in to a shared source, place the full revised decision in revision.":"")+
         (studio?"\nIn visualPreview give the client one short complete Georgian sentence describing exactly what the audience will see. Omit production instructions, names of production roles and approval procedures. Use null only for a text-only post.":""),
-      input:{...(first ? background : summary),channel,audience:selectedAudience(run,channel),brief:work.briefs.channels[channel] || undefined,
+      input:{...(first ? background : summary),...history,channel,audience:selectedAudience(run,channel),brief:work.briefs.channels[channel] || undefined,
         formats:editorialFormats(channel,videoPaused,!!p.production?.instagramVideoStory),requestedCount:ask,
         ideas:keyed(work.ideas,"author"),...(reply?{offeredSources:offered,original:work.first[channel],peer:work.opinion?.[channel],editor:work.assignment?.[channel]}:{})},
       schema:canKeep ? obj({revision:{...planSchema,type:["object","null"]}}) : planSchema,validate:v=>{
@@ -282,13 +296,12 @@ export async function advanceEditorial(run:PlanningRun,payload:PostsPayload,mode
   }
   if (!work.opinion) {
     work.opinion=await checked(model("director"),{
-      step:"director_discussion",version:"peer-v6",prompt:DIRECTOR_DISCUSSION+creativeContext,
-      input:{...common,brief:work.briefs.creative || undefined,ideas:keyed(work.ideas,"peer"),firstPlans:work.first},
+      step:"director_discussion",version:"peer-v6",prompt:creativeFeed+DIRECTOR_DISCUSSION+assessFeed+creativeContext,
+      input:{...common,...history,brief:work.briefs.creative || undefined,ideas:keyed(work.ideas,"peer"),firstPlans:work.first},
       schema:byChannel(active,optional(850)),validate:protect})
     return
   }
   if (!work.assignment) {
-    const priorPlans=recentEditorialWork(p,run.week)
     // One page with at most one placement has no coordination decision to
     // make unless there is history or an actual obligation to reconcile.
     const only=active.length===1 ? active[0] : undefined
@@ -304,7 +317,7 @@ export async function advanceEditorial(run:PlanningRun,payload:PostsPayload,mode
       id:sourceIds.length ? choice(sourceIds) : str(80),description:str(520),
     })}}),type:["object","null"]}
     const decision=await checked<Coordination>(model("editor"),{
-      step:"weekly_editor_coordinate",version:"coordination-v5",prompt:EDITOR_COORDINATE+"\n"+CALENDAR_INSTRUCTIONS,
+      step:"weekly_editor_coordinate",version:"coordination-v5",prompt:EDITOR_COORDINATE+feedContext+"\n"+CALENDAR_INSTRUCTIONS,
       input:{...editor,briefs:work.briefs,firstPlans:work.first,availableSources,priorPlans},
       schema:obj(Object.fromEntries(active.map(channel=>{
         const binding=clientNotes.length || applicablePostOperatingRules(operatingRules,[{channel}]).some(r=>r.effect!=="allow")
@@ -323,8 +336,8 @@ export async function advanceEditorial(run:PlanningRun,payload:PostsPayload,mode
   if (work.confirmation) throw Error("Editorial decisions already confirmed")
   const shared=agreedSources(work)
   work.confirmation=await checked(model("editor"),{
-    step:"weekly_editor_confirm",version:"editor-confirm-v5",prompt:EDITOR_CONFIRM+"\n"+CALENDAR_INSTRUCTIONS,
-    input:{...editor,firstPlans:work.first,assignments:work.assignment,finalPlans:current(work),
+    step:"weekly_editor_confirm",version:"editor-confirm-v5",prompt:EDITOR_CONFIRM+feedContext+assessFeed+"\n"+CALENDAR_INSTRUCTIONS,
+    input:{...editor,...history,firstPlans:work.first,assignments:work.assignment,finalPlans:current(work),
       productionCoordination:{proposed:work.sourceOffers?.length ?? 0,agreed:shared.length,shared}},
     schema:obj({...(studio?{lead:str(700),affectedChannels:{type:"array",items:choice(active),minItems:0,maxItems:active.length}}:{}),result:str(1900),comparison:str(1900),unresolved:optional(1600)}),
     validate:v=>{
@@ -357,7 +370,7 @@ export async function advanceScreenplay(run:PlanningRun,payload:PostsPayload,rea
   const brand=run.payload.basis.payload.understanding
   const commissioned=await checked<NonNullable<EditorialWeek["scripts"]>[string]>(reason,{
     step:"video_script_"+key,version:"video-team-v4",
-    prompt:[videoTeam,editInstructions,referenceInstructions(post.visual.frames.length),
+    prompt:[videoTeam+feedContext,editInstructions,referenceInstructions(post.visual.frames.length),
       "Return the finished script and exact overlays, both optional in content. No caption. In treatment give the concrete visual interpretation, including what makes the opening and ending work. Honor contentLanguage. If a shared cut already works, you may return that cut unchanged."].join("\n"),
     input:{aiVideoAvailable:run.payload.production?.aiVideo===true,contentLanguage:run.payload.basis.payload.input.language,
       brand:{name:brand?.name,positioning:brand?.positioning,voice:brand?.voice},channel:post.channels[0]?.channel,

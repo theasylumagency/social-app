@@ -1,5 +1,6 @@
 import {compilePostGenerationContext,compilePostEditorialContext} from "../src/blueprints/social/weekly-planning/post-context"
 import test from "node:test"
+import { regularFeedPilot, regularFeedBrief, regularFeedReview } from "../src/blueprints/social/regular-feed"
 import assert from "node:assert/strict"
 import {advanceEditorial,advanceScreenplay,holdUnmetObligation,editorialFormats,validateChannelDecision,type DeskRole} from "../src/application/weekly-planning/editorial"
 import {advanceTeam,finishTeam,pendingTeamTasks} from "../src/application/weekly-planning/team"
@@ -49,6 +50,10 @@ test("the editor alone sees client feedback. Only authors see director notes, re
   const model=(role:DeskRole)=>reason(call=>{
     const text=JSON.stringify(call.input)
     assert.equal(text.includes(privateNote),role==="editor")
+    if(regularFeedPilot && (role==="author" || role==="director")) {
+      assert.equal(call.prompt.split(regularFeedBrief).length,2,call.step)
+      if (call.step!=="creative_director") assert.ok(call.prompt.includes(regularFeedReview),call.step)
+    }
     if(role==="author") {
       assert.match(call.prompt,/directorNote/)
       assert.deepEqual((call.input as {ideas:unknown}).ideas,ideas.map((idea,i)=>({ideaKey:"i"+(i+1),...idea})),call.step)
@@ -59,7 +64,8 @@ test("the editor alone sees client feedback. Only authors see director notes, re
     switch(call.step) {
       case "weekly_editor_brief":
         assert.notEqual(call.validate?.({creative:privateNote,channels:{facebook:"fb",instagram:"ig",linkedin:"li"}}).length,0)
-        return {creative:"კადრის ფიქრი",channels:{facebook:"fb",instagram:"ig",linkedin:"li"}}
+        return {creative:"კადრის ფიქრი",channels:{facebook:"fb",instagram:"ig",linkedin:"li"},
+          ...(regularFeedPilot ? {orderedSales:{facebook:false,instagram:false,linkedin:false}} : {})}
       case "creative_director":
         assert.match(text,/from-bank/)
         assert.match(call.prompt,/directorNote/)
@@ -68,6 +74,7 @@ test("the editor alone sees client feedback. Only authors see director notes, re
         assert.ok(call.validate?.({ideas:[{...photo,directorNote:privateNote}]}).length)
         return {ideas}
       case "channel_facebook_first":
+        if (regularFeedPilot) assert.ok(call.validate!(answer([{...base,purpose:"sale"}],"არაა დაკვეთილი")).length)
         return answer([base],"first-facebook-plan")
       case "channel_instagram_first":
         assert.doesNotMatch(text,/first-facebook-plan/); assert.match(text,/ხელოსნები/)
@@ -221,4 +228,35 @@ test("writer and reviewer receive the correct assigned audience and no other cha
       if(channel==="facebook")assert.ok(!JSON.stringify(context).includes("კონკრეტული ჯგუფი"))
     }
   }
+})
+
+test("an explicit commercial commission applies only to its intended channel while earlier work informs both", async () => {
+  const run=await completePlanningFixture(await planningFixture())
+  run.payload.editorInstructions=["მხოლოდ Facebook-ზე მოამზადეთ შეთავაზება."]
+  run.payload.priorWeeks=[{week:"2026-08-31",objective:"მიზანი",directions:["წინა კვირის ამბავი"],experiment:null}]
+  const payload=emptyPosts()
+  const request=reason(call=>{
+    const sale=answer([{...base,ideaKey:null,purpose:"sale"}],"კონკრეტული შეთავაზება.")
+    switch(call.step){
+      case "weekly_editor_brief":
+        return {creative:"",channels:{facebook:"შეთავაზება",instagram:""},
+          ...(regularFeedPilot ? {orderedSales:{facebook:true,instagram:false}} : {})}
+      case "creative_director":
+        if (regularFeedPilot) assert.match(JSON.stringify(call.input),/წინა კვირის ამბავი/)
+        return {ideas:[]}
+      case "channel_facebook_first":
+        assert.deepEqual(call.validate!(sale),[])
+        return sale
+      case "channel_instagram_first":
+        if (regularFeedPilot) {
+          assert.ok(call.validate!(sale).length)
+          assert.match(JSON.stringify(call.input),/წინა კვირის ამბავი/)
+        }
+        return answer([{...base,ideaKey:null}],"საკუთარი ამბავი.")
+      default: throw Error(call.step)
+    }
+  })
+  for(let i=0;i<4;i++) await advanceEditorial(run,payload,()=>request,async()=>[])
+  assert.equal(payload.editorial!.first.facebook!.posts[0]!.purpose,"sale")
+  assert.equal(payload.editorial!.first.instagram!.posts[0]!.purpose,"interest")
 })

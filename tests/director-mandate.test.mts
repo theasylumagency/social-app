@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { brandStrategistCall, independentFacts, WEEKLY_GOAL_RULES, weeklyGoalIssues, type StrategyCouncil } from "../src/blueprints/social/strategy/council"
+import { regularFeedPilot, regularFeedQuestion } from "../src/blueprints/social/regular-feed"
 import type { BrandMemory } from "../src/blueprints/social/strategy/model"
 import { emptyDiscovery } from "../src/blueprints/social/brand-discovery/model"
 import { validateSchema } from "../src/blueprints/social/brand-discovery/validation"
@@ -78,6 +79,19 @@ test("one director decision preserves the growth audience and exposes only the w
   assert.doesNotMatch(JSON.stringify(proposal),/private|weeklyGoal|reviewWhen/)
   f.council.growth!.byChannel[0]!.audience = "changed after recommendation"
   assert.deepEqual(proposal.weeklyBrief!.byChannel,byChannel)
+})
+
+test("the regular feed separates voluntary readership from the owner's commercial pathway", async () => {
+  const f = fixture()
+  const proposal = await f.run()
+  const [independent, growth, , director] = f.calls
+  assert.equal(independent!.instructions.includes(regularFeedQuestion), regularFeedPilot)
+  assert.equal(director!.instructions.includes(regularFeedQuestion), regularFeedPilot)
+  assert.equal(growth!.instructions.includes("people around prospective buyers"), regularFeedPilot)
+  assert.equal(WEEKLY_GOAL_RULES.includes("does not require a buying step"), regularFeedPilot)
+  assert.match(director!.instructions, /Why might someone choose/)
+  assert.deepEqual(proposal.weeklyBrief, {week,goal:weeklyGoal,audience,byChannel})
+  assert.equal(f.calls.length, 4)
 })
 
 test("revision reassesses the outcome and retains the private synthesis separately", async () => {

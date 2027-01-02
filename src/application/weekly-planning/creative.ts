@@ -1,3 +1,4 @@
+import { regularFeedPilot } from "../../blueprints/social/regular-feed"
 import { creativeProduction } from "../../blueprints/social/weekly-planning/production"
 import { commercialProjection } from "../../blueprints/social/brand-discovery/commercial"
 import { randomUUID } from "node:crypto"
@@ -64,7 +65,7 @@ export async function exploreSituation(input: CreativeInput, index: number, reas
   if (!situation) throw Error("Unknown buyer situation")
   const result = await reason<CreativeIdeas>({
     step: "creative_exploration", version: "creative-situation-v1",
-    prompt: CREATIVE_EXPLORATION_PROMPT + " Give two or three distinct ideas for the one buyer situation at the end.",
+    prompt: CREATIVE_EXPLORATION_PROMPT + (regularFeedPilot ? " Give two or three distinct ideas inspired by the audience's life in the situation at the end." : " Give two or three distinct ideas for the one buyer situation at the end."),
     input: { ...creativeBackground(input), situation },
     cacheSituationPrefix: true, openText: true,
     schema: { ...CREATIVE_EXPLORATION_SCHEMA, properties: {
