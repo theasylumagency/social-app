@@ -167,7 +167,7 @@ async function load(pool: Pool, owner: string, brand: string, week: string, pilo
     ...(run.payload.review?.concerns.some(c=>c.severity==="blocking") ||
         posts?.payload.review?.issues.some(i=>i.severity==="blocking") ? {blocked:true} : {}),
   }:undefined
-  if(run && editor)await completeDesk(pool,run,posts,planning.preparation??[],editor)
+  if(run && editor)await completeDesk(pool,run,posts,planning.preparation??[],editor,planning.reviewContext)
   if(run && posts && editor){
     const order=await orderView(pool,run,posts,editor)
     if(order){

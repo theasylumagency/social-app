@@ -9,14 +9,26 @@ import type { TeamRecheck } from "../../application/weekly-planning/team-recheck
 // The responsible editor owns an open issue until the affected author returns a
 // checked draft, a precise owner question, or an explicit unsuccessful result.
 // Derive the scope on the server. A client cannot pick a replacement target.
-export function recheckKeys(posts:PostsBatch, texts:EditorDesk["texts"]):string[] {
+// Preserve only the owner-facing decision and affected keys across the
+// planning projection. Never send private editorial work or review progress.
+export function recheckContext(posts:PostsBatch) {
+  const {editorial,review,reviewProgress,retainedReview,studioReview,studioPause}=posts.payload
+  const inReview=!!(reviewProgress || retainedReview)
+  const message=editorial?.confirmation?.unresolved
+  const visible=posts.status==="ready" && studioReview && !studioPause && !inReview && !posts.approvedAt
+  const keys=message && visible ? [...new Set(review?.issues.filter(i=>
+    i.severity==="blocking" && i.message===message).map(i=>i.postKey))] : []
+  return {inReview,week:message && keys.length ? {message,keys} : undefined}
+}
+
+export function recheckKeys(posts:PostsBatch, texts:EditorDesk["texts"], context=recheckContext(posts)):string[] {
   const {review,outline,editorial,reviewProgress,retainedReview}=posts.payload
-  if(!texts || !review || !outline || posts.approvedAt || reviewProgress || retainedReview)return []
+  if(!texts || !review || !outline || posts.approvedAt || reviewProgress || retainedReview || context.inReview)return []
   const blocked=review.issues.filter(i=>i.severity==="blocking")
   if(blocked.some(i=>!outline.posts[weeklyPostIndex(i.postKey)]))return []
   return Object.entries(texts.holds??{}).flatMap(([key,hold])=>
     ["review","wording","visual","evidence"].includes(hold) && blocked.some(i=>i.postKey===key) &&
-    !blocked.some(i=>i.postKey===key && i.message===editorial?.confirmation?.unresolved) ? [key] : [])
+    !context.week?.keys.includes(key) && !blocked.some(i=>i.postKey===key && i.message===editorial?.confirmation?.unresolved) ? [key] : [])
 }
 
 export const editingAllowed=`NOT EXISTS(SELECT 1 FROM weekly_planning_events x WHERE x.run_id=r.id AND x.kind='studio-order')
@@ -27,8 +39,9 @@ export const editingAllowed=`NOT EXISTS(SELECT 1 FROM weekly_planning_events x W
       AND NOT EXISTS(SELECT 1 FROM cabinet_week_versions v WHERE v.brand_id=r.brand_id AND v.week_start=r.week_start
         AND v.created_at>r.created_at)`
 
-export async function teamStatus(db:Pool|PoolClient,run:PlanningRun,posts:PostsBatch,desk:EditorDesk){
-  const keys=recheckKeys(posts,desk.texts)
+export async function teamStatus(db:Pool|PoolClient,run:PlanningRun,posts:PostsBatch,desk:EditorDesk,context=recheckContext(posts)){
+  if(context.week)desk.weekDecision=context.week
+  const keys=recheckKeys(posts,desk.texts,context)
   const last=desk.turns.findLast(t=>t.team && t.teamCheck && !t.restored)
   const check=last?.teamCheck
   if(!keys.length&&!check)return

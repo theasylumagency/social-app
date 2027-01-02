@@ -1,4 +1,4 @@
-import { teamStatus } from "./editor-recheck"
+import { teamStatus, type recheckContext } from "./editor-recheck"
 import { createHash } from "node:crypto"
 import type { Pool, PoolClient } from "pg"
 import type { PlanningRun, PreparationItem } from "../../blueprints/social/weekly-planning/model"
@@ -57,7 +57,7 @@ export async function reviewTexts(db:Pool|PoolClient,run:PlanningRun,posts:Posts
     turns.flatMap(t=>t.action==="apply" && t.material ? t.material.postKeys : []))
 }
 
-export async function completeDesk(db:Pool|PoolClient,run:PlanningRun,posts:PostsBatch|null,tasks:readonly PreparationItem[],desk:EditorDesk){
+export async function completeDesk(db:Pool|PoolClient,run:PlanningRun,posts:PostsBatch|null,tasks:readonly PreparationItem[],desk:EditorDesk,context?:ReturnType<typeof recheckContext>){
   for(const request of desk.requests){
     if(!request.photo)continue
     const answer=[...desk.turns].reverse().find(t=>t.material?.requestId===request.photo!.id && t.stage===desk.stage)
@@ -65,7 +65,7 @@ export async function completeDesk(db:Pool|PoolClient,run:PlanningRun,posts:Post
   }
   if(posts && desk.stage==="copy"){
     desk.texts=(await reviewTexts(db,run,posts,tasks,desk.turns)).summary
-    await teamStatus(db,run,posts,desk)
+    await teamStatus(db,run,posts,desk,context)
   }
   return desk
 }

@@ -322,7 +322,7 @@ export function EditorFooter(){
   const pending=desk.turns.at(-1)?.status==="pending"
   const review=desk.turns.some(t=>t.action==="apply")
   const unanswered=desk.requests.findIndex(r=>!r.photo?.turnId)
-  const holds=Object.entries(texts?.holds??{}).filter(([key])=>!recheck?.keys.includes(key)).map(([,hold])=>hold)
+  const holds=Object.entries(texts?.holds??{}).filter(([key])=>!recheck?.keys.includes(key) && !desk.weekDecision?.keys.includes(key)).map(([,hold])=>hold)
   const team=holds.filter(code=>code!=="brand" && code!=="proposal").length
   const proposals=holds.filter(code=>code==="proposal").length
   const needsPhoto=unanswered>=0 && !!desk.requests[unanswered]?.photo
@@ -345,7 +345,7 @@ export function EditorFooter(){
       <button type="button" className="cab-tool" onClick={controls.refresh}>მდგომარეობის გადამოწმება</button></div>}
     {pending ? !desk.turns.at(-1)?.team && <p role="status">რედაქტორი პასუხს ამზადებს…</p>
       : review ? !proposals && <p>ცვლილების შესახებ გადაწყვეტილებას რედაქტორი შენგან ელოდება.</p>
-      : !team && !recheck && !!(desk.blocked || desk.internalCount) && !texts?.available && <p>გამოქვეყნებამდე გუნდს დარჩენილი საკითხების გადამოწმება სჭირდება.</p>}
+      : !team && !recheck && !desk.weekDecision && !!(desk.blocked || desk.internalCount) && !texts?.available && <p>გამოქვეყნებამდე გუნდს დარჩენილი საკითხების გადამოწმება სჭირდება.</p>}
     <div className="we-choices">
       {recheck && <button type="button" className="cab-tool" aria-controls={prefix+"-recheck"} onClick={()=>visit(prefix+"-recheck")}>
         {recheck.unresolved.some(r=>r.question)?"რედაქტორის შეკითხვის ნახვა ↑":recheck.canStart?"გადასამოწმებელი პოსტების ნახვა ↑":"გუნდის შეფასების ნახვა ↑"}

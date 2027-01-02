@@ -5,7 +5,63 @@ import { createRoot } from "react-dom/client"
 import { JSDOM } from "jsdom"
 import { ResearchStudio } from "../src/app/cabinet/research-studio"
 import type { StudioSnapshot } from "../src/lib/brand/studio-model"
-import type { EditorTurn } from "../src/lib/brand/weekly-editor"
+import type { EditorDesk, EditorTurn } from "../src/lib/brand/weekly-editor"
+import type { PostsBatch } from "../src/blueprints/social/weekly-planning/posts"
+import type { PlanningRun } from "../src/blueprints/social/weekly-planning/model"
+import { recheckContext, recheckKeys, teamStatus } from "../src/infrastructure/postgres/editor-recheck"
+
+const decisionMessage="გამოფენის თარიღი ჯერ დასადასტურებელია."
+
+test("a projected week retains its decision and only invites authors to fix independent copy issues",async()=>{
+  const posts={
+    runId:"week",status:"ready",step:"ready",approvedAt:null,
+    payload:{
+      studioReview:true,studioReviewed:true,outline:{posts:[{},{},{},{}]},
+      editorial:{confirmation:{unresolved:decisionMessage},briefs:{creative:"private brief"}},
+      review:{issues:[
+        {postKey:"p1",severity:"blocking",message:decisionMessage},
+        {postKey:"p2",severity:"blocking",message:decisionMessage},
+        {postKey:"p2",severity:"blocking",message:"private second issue"},
+        {postKey:"p3",severity:"blocking",message:"private copy issue"},
+      ]},
+    },
+  } as unknown as PostsBatch
+  const desk:EditorDesk={stage:"copy",turns:[],requests:[],internalCount:0,writable:true,
+    texts:{total:4,available:1,approved:0,waiting:0,availableKeys:["p4"],approvedKeys:[],
+      holds:{p1:"review",p2:"evidence",p3:"wording"}}}
+  const original=structuredClone(desk.texts)
+  const context=recheckContext(posts)
+  assert.deepEqual(context.week,{message:decisionMessage,keys:["p1","p2"]})
+  assert.deepEqual(recheckKeys(posts,desk.texts),["p3"])
+  const projected=structuredClone(posts)
+  delete projected.payload.editorial
+  assert.deepEqual(recheckKeys(projected,desk.texts,context),["p3"])
+  const db={query:async()=>({rowCount:1})} as unknown as Parameters<typeof teamStatus>[0]
+  await teamStatus(db,{id:"week",status:"ready"} as PlanningRun,projected,desk,context)
+  assert.deepEqual(desk.weekDecision,context.week)
+  assert.deepEqual(desk.recheck?.keys,["p3"])
+  assert.equal(desk.recheck?.canStart,true)
+  assert.deepEqual(desk.texts,original)
+  assert.doesNotMatch(JSON.stringify(desk),/private/)
+  const onlyWeek=structuredClone(posts)
+  onlyWeek.payload.review!.issues=onlyWeek.payload.review!.issues.filter(i=>i.postKey!=="p3")
+  const pending=recheckContext(onlyWeek)
+  delete onlyWeek.payload.editorial
+  const heldDesk:EditorDesk={stage:"copy",turns:[],requests:[],internalCount:0,writable:true,
+    texts:{total:4,available:2,approved:0,waiting:0,availableKeys:["p3","p4"],holds:{p1:"review",p2:"evidence"}}}
+  await teamStatus(db,{id:"week",status:"ready"} as PlanningRun,onlyWeek,heldDesk,pending)
+  assert.deepEqual(heldDesk.weekDecision,context.week)
+  assert.equal(heldDesk.recheck,undefined)
+  const approved={...posts,approvedAt:"2027-01-02T14:00:00.000Z"}
+  assert.equal(recheckContext(approved).week,undefined)
+  assert.deepEqual(recheckKeys(approved,desk.texts),[])
+  const reviewing=structuredClone(posts)
+  reviewing.payload.reviewProgress={completed:1,review:posts.payload.review!}
+  const inReview=recheckContext(reviewing)
+  delete reviewing.payload.reviewProgress
+  delete reviewing.payload.editorial
+  assert.deepEqual(recheckKeys(reviewing,desk.texts,inReview),[])
+})
 
 test("weekly dialogue follows the shown post after sorting, separates copy from production and gates mutations",async t=>{
   const dom=new JSDOM("<div id='root'></div>",{url:"https://app.unda.pro/cabinet?tab=week"})
@@ -254,6 +310,15 @@ test("weekly dialogue follows the shown post after sorting, separates copy from 
   view.posts.approved=false
   editor.blocked=true
   editor.turns=[]
+  editor.texts={total:2,available:0,approved:0,waiting:0,availableKeys:[],approvedKeys:[],holds:{p1:"review",p2:"review"}}
+  editor.weekDecision={message:decisionMessage,keys:["p1","p2"]}
+  view.token="weekly-decision"
+  await refresh()
+  assert.equal(doc.body.textContent!.split(decisionMessage).length-1,1)
+  assert.equal(doc.querySelector(".we-recheck > button.cab-button"),null)
+  assert.doesNotMatch(doc.body.textContent!,/გუნდს გადავამოწმებინოთ/)
+  assert.equal(doc.querySelector(main),null)
+  delete editor.weekDecision
   const ready=Array.from({length:7},(_,i)=>"p"+(i+3))
   view.posts.items.push(...ready.map(postKey=>({...view.posts!.items[0]!,postKey,date:"2027-01-07",title:"მზადაა "+postKey})))
   editor.texts={total:9,available:7,approved:0,waiting:0,availableKeys:ready,approvedKeys:[],holds:{p1:"review",p2:"evidence"}}

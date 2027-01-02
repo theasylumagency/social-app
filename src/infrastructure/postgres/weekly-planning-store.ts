@@ -1,5 +1,6 @@
 import { editorPreparation } from "../../lib/brand/editor-preparation"
 import { editorRules, assertEditorSettled } from "./editor-threads"
+import { recheckContext } from "./editor-recheck"
 import { reviewTexts } from "./editor-signoff"
 import { orderRevision, type ProductionOrder } from "./order-record"
 import { requireChannelStudy, validWeeklyChannels, validChannelLease } from "./channel-study"
@@ -89,7 +90,7 @@ export function planningClientRun(run: PlanningRun | null) {
   return { ...run, payload }
 }
 
-export async function readPlanningView(pool: Pool, ownerId: string, brandId: string, week: string): Promise<PlanningView & {studio?:OutlineView;desk?:ReturnType<typeof editorPreparation>;visuals?:Record<string,string>;scenes?:Record<string,string[]>}> {
+export async function readPlanningView(pool: Pool, ownerId: string, brandId: string, week: string): Promise<PlanningView & {reviewContext?:ReturnType<typeof recheckContext>;studio?:OutlineView;desk?:ReturnType<typeof editorPreparation>;visuals?:Record<string,string>;scenes?:Record<string,string[]>}> {
   const [r, approved, history, foundation, strategy] = await Promise.all([
     pool.query<Row>(`SELECT ${fields} FROM weekly_planning_runs r WHERE ${owned} AND r.brand_id=$2 AND r.week_start=$3::date AND r.status NOT IN ('superseded','changesRequested') ORDER BY r.version DESC LIMIT 1`, [ownerId, brandId, week]),
     pool.query<Row>(`SELECT ${fields} FROM weekly_planning_runs r WHERE ${owned} AND r.brand_id=$2 AND r.week_start=$3::date AND r.status='approved' LIMIT 1`, [ownerId, brandId, week]),
@@ -118,6 +119,7 @@ export async function readPlanningView(pool: Pool, ownerId: string, brandId: str
       }
     })
   }
+  const reviewContext=desk && posts ? recheckContext(posts) : undefined
   // A partly planned or reviewed week is not a client-facing result.
   for (const batch of [posts, approvedPosts]) {
     if (!batch) continue
@@ -131,7 +133,7 @@ export async function readPlanningView(pool: Pool, ownerId: string, brandId: str
     delete batch.payload.reviewProgress
   }
   const motion = run && await videoOverview(pool,ownerId,brandId,week)
-  return { ...(desk?{desk,visuals,scenes}:{}), ...(studio ? {studio} : {}), ...(motion ? {motion} : {}), run:planningClientRun(run), posts, assets, preparation, approvedPosts, approvedAssets, approved: approved.rows[0] ? planningClientRun(fromRow(approved.rows[0])) : null, history: history.rows.map((r) => ({ id: r.id, version: r.version, status: r.status, updatedAt: r.updated_at.toISOString(), objective: r.objective })), basis: foundation && publicBrandDossier(foundation), stale: !!run && (run.payload.socialStrategy?.id !== strategy.active?.id || !run.payload.socialStrategy || run.payload.basis.sessionId !== foundation?.sessionId || run.payload.basis.revision !== foundation.revision) }
+  return { ...(desk?{desk,visuals,scenes}:{}), ...(reviewContext?{reviewContext}:{}), ...(studio ? {studio} : {}), ...(motion ? {motion} : {}), run:planningClientRun(run), posts, assets, preparation, approvedPosts, approvedAssets, approved: approved.rows[0] ? planningClientRun(fromRow(approved.rows[0])) : null, history: history.rows.map((r) => ({ id: r.id, version: r.version, status: r.status, updatedAt: r.updated_at.toISOString(), objective: r.objective })), basis: foundation && publicBrandDossier(foundation), stale: !!run && (run.payload.socialStrategy?.id !== strategy.active?.id || !run.payload.socialStrategy || run.payload.basis.sessionId !== foundation?.sessionId || run.payload.basis.revision !== foundation.revision) }
 }
 
 export type BeginPlanningInput = { id: string; brandId: string; week: string } & (

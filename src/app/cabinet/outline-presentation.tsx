@@ -210,7 +210,8 @@ function WrittenPost({item}:{item:WrittenItem}) {
   const move=order?.state==="quote" && order.moves.find(row=>row.postKey===item.postKey)
   const check=item.postKey && controls?.desk.recheck?.keys.includes(item.postKey) ? controls.desk.recheck : undefined
   const issue=check?.unresolved.find(row=>row.key===item.postKey)
-  const phase=issue?.question?"რედაქტორი შენს პასუხს ელოდება":issue?"დასაზუსტებელია"
+  const weekHold=item.postKey && controls?.desk.weekDecision?.keys.includes(item.postKey)
+  const phase=weekHold?"კვირის გეგმა დასაზუსტებელია":issue?.question?"რედაქტორი შენს პასუხს ელოდება":issue?"დასაზუსტებელია"
     :check?.state==="pending"?"გუნდი ამოწმებს"
     :check?.state==="failed" || check?.failed.includes(item.postKey!)?"გადამოწმება ვერ დასრულდა":undefined
   const accepted=item.postKey && texts?.approvedKeys?.includes(item.postKey)
@@ -299,6 +300,11 @@ export function CopyPresentation({posts,week,objective}:{posts:ReadyPosts;week:s
       </span>)}</div>
       <OrderLink/>
     </PresentationCover>
+    {!started && desk?.weekDecision && <section className="we-recheck we-requests">
+      <strong>კვირის გეგმაში დასაზუსტებელია</strong>
+      <p>{desk.weekDecision.message}</p>
+      <p>ამ საკითხის განხილვა შეგიძლია რედაქტორთან. მანამდე შესაბამისი პოსტები მონახაზებად დარჩება.</p>
+    </section>}
     {!started && <TeamReview items={posts.items}/>}
     <EditorHead/>
     <div className="op-calendar">
