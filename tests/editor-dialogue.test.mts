@@ -365,7 +365,14 @@ test("a shared drawn puzzle offers a separate, fully reviewed proposal and prese
   assert.doesNotMatch(request.text,/მოწყობილობ|საერთო ხედი/)
   const drawing={visual:{preview:"ორი ბილიკი მიდის სახლამდე.",description:"დახატული გამოგონილი ეზო ზემოდან, თავსატეხი ორი ბილიკით.",frames:["ერთი ბილიკი პირდაპირ სახლამდე მიდის, მეორე ღობეს უვლის."]}}
   const proposal={...req,question:"შემომთავაზეთ ილუსტრაცია.",material:{...req.material,mode:"illustration" as const}}
-  const result=await consultWeeklyEditor(run,batch,proposal,model([change,drawing,drawing,assessment]))
+  const calls:BrandModelCall[]=[]
+  const result=await consultWeeklyEditor(run,batch,proposal,model([change,drawing,drawing,assessment],calls))
+  for (const call of calls.slice(1,3)) {
+    assert.match(call.prompt,/Describe the composition positively/)
+    const refusal=call.validate!({visual:{...drawing.visual,frames:["An actual model in a photo"]}})
+    assert.ok(refusal.some(e=>e.includes("self-contained puzzle")))
+    assert.ok(!refusal.some(e=>e.includes("Use client_original")))
+  }
   assert.equal(result.preview?.length,2)
   assert.equal(result.payload?.outline?.posts[0]?.visual.source,"illustrative")
   assert.deepEqual(batch,original)

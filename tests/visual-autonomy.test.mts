@@ -133,6 +133,13 @@ test("an invented illustrated puzzle can use its own drawing while real original
     assert.ok(validateVisualSource(p).length)
   }
   p.visual.description="Fictional illustration with a hidden clue"
+  p.visual.frames=["ბილიკზე 12 ნაფეხურია"]
+  assert.equal(illustratedPuzzle(p),regularFeedPilot)
+  for(const frame of ["მოცემულია 12 სმ", "ZX-125", "ZX125", "MK 125GS"]){
+    p.visual.frames=[frame]
+    assert.equal(illustratedPuzzle(p),false)
+  }
+  p.visual.frames=["A path with 12 footprints"]
   p.visual.kind="photo"
   assert.equal(illustratedPuzzle(p),false)
   p.visual.kind="slides"

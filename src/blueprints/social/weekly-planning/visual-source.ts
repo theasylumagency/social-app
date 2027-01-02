@@ -39,7 +39,9 @@ const imagined = /(?:გამოგონილ|წარმოსახვი�
 const drawnLayout = /(?:რუკა|რუკის|ზემოდან|ზედხედი|ლაბირინთ|\b(?:map|overhead|top-down|maze)\b)/iu
 const embeddedClue = /(?:მინიშნებ|დამალულ|დამალეთ|ნაკვალევ|ნაფეხურ|კვალს|\b(?:hidden|clue|trail|footprints?|tracks?)\b)/iu
 const puzzle = /(?:თავსატეხ|გამოცან|გამოიცან|ამოიცან|იპოვ|მოძებნ|მონახ|დათვალ|ამოარჩი|აღმოაჩ|დააკვირდ|მივყვ|მიჰყვ|ლაბირინთ|\b(?:puzzle|riddle|maze|spot|find|guess|locate|count)\b)/iu
-const realSubject = /(?:ფოტო|მხატვრ|ხელმოწერ|ნამუშევ|ნამდვილ|რეალურ|არსებულ|დოკუმენტ|მტკიცებულ|პროდუქტ|მოდელ|ლოგო|ზომებ|გაზომ|ტექნიკურ|სერიულ|დემონსტრაცი|\b(?:photo\w*|artworks?|paintings?|artist|signature|actual|real|existing|evidence|products?|models?|logos?|dimensions?|measurements?|technical|serial|demonstrations?)\b|\p{L}[- ]?\d{2,}\b|\d+\s*(?:სმ|მმ|კგ|cm\b|mm\b|kg\b))/iu
+// A count of objects is not a model number. Match attached identifiers or
+// labelled measurements, not the last letter of a word before a number.
+const realSubject = /(?:ფოტო|მხატვრ|ხელმოწერ|ნამუშევ|ნამდვილ|რეალურ|არსებულ|დოკუმენტ|მტკიცებულ|პროდუქტ|მოდელ|ლოგო|ზომებ|გაზომ|ტექნიკურ|სერიულ|დემონსტრაცი|\b(?:photo\w*|artworks?|paintings?|artist|signature|actual|real|existing|evidence|products?|models?|logos?|dimensions?|measurements?|technical|serial|demonstrations?)\b|\p{L}-?\d{2,}\b|(?:^|[^\p{L}])[a-z]{1,5}\s+\d{2,}[A-Z]+\b|\d+\s*(?:სმ|მმ|კგ|cm\b|mm\b|kg\b))/iu
 const originalTask = /(?:ფოტოზე|ფოტოში|ხელმოწერ|ნამუშევ|მტკიცებულ|\b(?:photographs?|photos?|artworks?|paintings?|signature|evidence)\b)/iu
 
 /** Eligibility for a new composition is separate from permission to replace

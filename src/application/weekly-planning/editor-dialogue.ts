@@ -93,6 +93,11 @@ const educationalAuthor=`
 This proposal specifically replaces a missing photographic execution with a new teaching aid. The old visual source, producer and shooting directions describe the previous version, not a requirement for this alternative. Use only an original educational illustration. Keep every independent factual, safety and rights constraint. Create a genuinely different, clearly illustrative composition within this format and frame count. Prefer simple abstract shapes, prompts, symbols, human-readable field names or conceptual steps. No exact specimen, authentic-looking identifiers, copied products, photos, dimensions, technical diagrams, performance, provenance, endorsements or evidence. Use no actual personal or private details. No mention of a real image, result or proof being shown. The audience must be able to use this without a missing photo. Leave verified technical decisions to an appropriate source.
 For a requested fictional puzzle explicitly describe the invented illustration in the visual description and preserve the reader's exact question, every clue and its answer in an explicitly invented, drawn scene. Keep the same layout across cards. Use no real equipment, specifications, measured geometry or technical inference. The caption may describe the reader's own activity.`
 
+// A retry should fix the drawing, not ask an illustration-only author to
+// switch the commission back to photography.
+const drawPuzzle = `
+The requested alternative is a new fictional drawing. In visual.description identify the illustration explicitly as an invented puzzle in the requested language. Describe ONLY the things the reader can see in the new drawing, including the exact clue and its location. In visual.frames show the same invented scene with the agreed framing for each card. Describe the composition positively. Leave instructions about prohibited subjects, excluded materials and technical checks outside the drawing description and frame text. The separate reviewer checks those constraints. Never turn an actual object or claim into invented evidence.`
+
 const educationalReview=`
 The only proposed source change here is an original educational illustration in place of a requested photo. Review EACH final placement, including unchanged caption, every slide, visual preview, new production brief and all frame descriptions, as a whole. Use the original to understand the task; do not carry forward its proposed photographic method as proof or as an absolute requirement. Does the result independently teach the same reader task without relying on a photo, actual device, precise shape, identifiable work, model, measurements, label or technical evidence? A checklist of information readers should gather from their own item is acceptable. Any real or invented demonstration, implied depiction of a specific object as evidence, simulated identifier or technical detail, unverified factual assertion or promise to show missing material fails. A fictional illustrated puzzle in the original task qualifies as educational only if the revised composition is explicitly invented and all clues support the answer within the post. Check consistency across cards, question and answer. Ordinary spatial relationships inside a drawing are allowed. The scene cannot establish real dimensions, safe clearance, a technical decision or actual performance. A mention of equipment in the caption alone does not make a drawing technical. All linked placements must share one coherent concept. Record one assessment per placement using its postKey. All must be educational, without claims or original dependency, to pass. Otherwise return clarify with a specific non-executing alternative in Georgian.`
 
@@ -373,8 +378,9 @@ export async function consultWeeklyEditor(run:PlanningRun,batch:PostsBatch|null,
     const {internalGuidance, ...task}=compilePostGenerationContext(execution,original)
     const existingCut=batch.payload.editorial?.scripts?.[key]
     const retime=!!(draft && existingCut?.segments && item.fields.some(f=>f==="visual" || f==="script" || f==="onScreenText"))
+    const puzzle = diagram && puzzleProposal(original,batch.payload)
     const context={...task,...(retime?{existingCut}:{}),...postFacts(execution,batch.payload,original),
-      ...(diagram?{requestedAlternative:puzzleProposal(original,batch.payload)?"fictional illustrated puzzle":"educational illustration",sharedInstruction:instruction}:{}),
+      ...(diagram?{requestedAlternative:puzzle?"fictional illustrated puzzle":"educational illustration",sharedInstruction:instruction}:{}),
       business:internalGuidance.business,audiences:internalGuidance.audiences,
       calendar:planningDays(run.week)[original.dayOffset],current:row,
       shared:!!batch.payload.editorial?.selections?.[original.creativeDirectionKey??""]?.share,
@@ -382,15 +388,17 @@ export async function consultWeeklyEditor(run:PlanningRun,batch:PostsBatch|null,
       assignment:item.brief, fields:item.fields}
     const patch=await ask<Patch>(reason,{
       step:"post_writer_"+key,version:retime?"editor-channel-cut-v1":diagram?"editor-channel-illustration-v1":"editor-channel-revision-v1",
-      prompt:author+(diagram?educationalAuthor:"")+(retime?"\n"+videoTeam+"\n"+editInstructions+
+      prompt:author+(diagram?educationalAuthor:"")+(puzzle?drawPuzzle:"")+(retime?"\n"+videoTeam+"\n"+editInstructions+
         "\nReturn the complete revised timeline in edit, matching the final dialogue and titles including all unchanged lines. Retain unaffected timing.":""),
       input:context,schema:patchSchema(item.fields,original,retime),
       validate:v=>{
         const change=v as Patch,post=editedPost(original,change,diagram)
         const errors=[...validatePlanningProse(change,internalKeys),...privateNoteIssues(change,instructionNotes)]
-        if(change.visual && (diagram || original.visual.source)) errors.push(...validateVisualSource(post,brand))
-        if(diagram && puzzleProposal(original,batch.payload) && !illustratedPuzzle(post))
-          errors.push("Keep the self-contained fictional puzzle and its visual clues in the revised drawing.")
+        if(puzzle && !illustratedPuzzle(post)) {
+          errors.push("The proposed drawing does not qualify as a self-contained puzzle. Describe a fictional illustrated puzzle explicitly. State its visible clues. Omit technical, photographic or product references, even in negative instructions. If actual evidence is essential, do not substitute an illustration.")
+        } else if(change.visual && (diagram || original.visual.source)) {
+          errors.push(...validateVisualSource(post,brand))
+        }
         if(diagram && (!change.visual || post.visual.description===original.visual.description ||
           post.visual.frames.some((line,index)=>line===original.visual.frames[index]))) errors.push("Redesign the entire visual as a genuine educational illustration.")
 
