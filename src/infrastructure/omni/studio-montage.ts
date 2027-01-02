@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { promisify } from "node:util"
 import sharp from "sharp"
 import { isClipSeconds } from "../../blueprints/social/reels/duration"
-import { studioFilmSeconds, validTitleTimes, type TitleTime } from "../../blueprints/social/weekly-planning/movie-timing"
+import { studioFilmSeconds, validTitleTimes, type MovieClip, type TitleTime } from "../../blueprints/social/weekly-planning/movie-timing"
 import { inspectNormalizedVideo, inspectOmniVideo } from "./mp4"
 
 // Keep approved lettering out of the generative model. Rasterize escaped text
@@ -24,7 +24,7 @@ async function titleCard(label:string) {
 const command=promisify(execFile)
 type TitleTimes=readonly TitleTime[]
 type Source={seconds:number;audio:boolean}
-type Cut={append:(video:Buffer,seconds:number,speech:boolean)=>Promise<void>}
+type Cut={append:(video:Buffer,segment:MovieClip)=>Promise<void>}
 
 // Spool each validated shot privately. Memory stays bounded even when the
 // edit consists of many clips. Only the final master is published to storage.
@@ -36,13 +36,16 @@ export async function assembleMovie(titles:string[], produce:(cut:Cut)=>Promise<
     for (const [i,label] of titles.entries()) await save("title"+i+".png",await titleCard(label))
     const clips:Source[]=[]
     let total=0
-    await produce({async append(video,seconds,speech) {
+    await produce({async append(video,{seconds,speech,soundCue}) {
       if (!isClipSeconds(seconds) || total+seconds>studioFilmSeconds || video.length>48*1024*1024)
         throw Error("MOVIE_CLIP_INVALID")
       const info=inspectOmniVideo(video,seconds)
-      if (speech && !info.audio) throw Error("MOVIE_ORDER_AUDIO")
+      // The track is necessary for a cue or line. Its contents and timing still need a listen.
+      if ((speech || soundCue) && !info.audio) throw Error("MOVIE_ORDER_AUDIO")
       await save("clip"+clips.length+".mp4",video)
-      clips.push({seconds,audio:info.audio})
+      // Discard unsolicited audio only when the approved edit explicitly calls for silence.
+      const silent=!speech && soundCue===""
+      clips.push({seconds,audio:info.audio && !silent})
       total+=seconds
     }})
     if (!clips.length) throw Error("MOVIE_CLIP_MISSING")

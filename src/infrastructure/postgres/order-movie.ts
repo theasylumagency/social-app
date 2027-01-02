@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto"
 import type { Pool, PoolClient } from "pg"
 import { movieCredits } from "../../application/weekly-planning/movie-credits"
-import { movieTiming, validTitleTimes, type TitleTime } from "../../blueprints/social/weekly-planning/movie-timing"
+import { movieTiming, validTitleTimes, type MovieClip, type TitleTime } from "../../blueprints/social/weekly-planning/movie-timing"
 import { visualUuid } from "../../application/visuals/input"
 import { omniPrompt, reelDirectionCall, validateReelDirection, type ReelDirection, type ReelMemory } from "../../blueprints/social/reels"
 import { createBrandReasoner, type BrandReasoner } from "../models/brand-reasoning"
@@ -23,7 +23,7 @@ function approvedCopy(concept:string) {
         b.onScreenText.some((v:unknown)=>typeof v!=="string" || v.length>180 || !v.trim())) return
     const timing=movieTiming(b.segments,b.script)
     if (!timing || !validTitleTimes(b.titleTimes,b.onScreenText.length,timing.seconds)) return
-    const segments=timing.segments.length ? timing.segments : [{seconds:timing.seconds,speech:b.script as string}]
+    const segments:MovieClip[]=timing.segments.length ? timing.segments : [{seconds:timing.seconds,speech:b.script}]
     return {segments, credits:movieCredits(timing.seconds), overlays:b.onScreenText as string[],
       titleTimes:b.titleTimes as TitleTime[]|undefined}
   } catch { return }
@@ -96,15 +96,26 @@ async function logRender(db:Pool|PoolClient,key:string[],index:number,meter:Omni
     ["reel-video-"+key[2]+(index?"-"+(index+1):""),key[0],key[1],omniModel,outcome,costUsd!==null||typeof usage.total_input_tokens==="number",JSON.stringify(usage),costUsd])
 }
 
+// Preserve the editor's timing across cuts. Repeating the cue in every shot
+// would replay the reveal. The stored direction and the render use the same plan.
+function approvedSound(direction:ReelDirection,cue:string|undefined):ReelDirection {
+  if (cue===undefined) return direction
+  const plan=cue ? "ხმის გეგმა მთელი სეგმენტისთვის — "+cue : "სიჩუმე."
+  return {...direction,shots:direction.shots.map((shot,i)=>({...shot,
+    sound:i && cue ? "მიჰყევი სეგმენტის ხმის გეგმას." : plan,
+  }))}
+}
+
 // One directing pass sees the complete story. Validate all cuts and all
 // approved lines before dispatching even the first video generation.
 async function direct(call:ReturnType<typeof reelDirectionCall>,
-    segments:{seconds:number;speech:string}[], reason:BrandReasoner) {
+    segments:MovieClip[], reason:BrandReasoner) {
   const prompt=call.prompt+
+    "\nAn empty script or speech means no dialogue. Time the action to the approved nonverbal sound and pauses. When a segment has soundCue, that field supplies its complete nonverbal soundtrack from local time zero. Empty soundCue means no effects or ambience. Include the key sound or deliberate silence in the listening check in review."+
     "\nKeep the approved treatment. Titles will be added separately in postproduction. Do not write them into the shots. Keep key gestures clear of the lower third."
   if (segments.length===1) {
     const direction=await reason<ReelDirection>({...call,prompt:prompt+
-      "\nThe approved JSON concept contains the final script. Copy its script verbatim to speech. Empty script means silence."})
+      "\nThe approved JSON concept contains the final script. Copy its script verbatim to speech."})
     if (call.validate(direction).length || direction.speech!==segments[0]!.speech) throw Error("MOVIE_ORDER_DIRECTION")
     return [direction]
   }
@@ -154,7 +165,7 @@ export async function runOrderMovie(pool:Pool,owner:string,brand:string,jobId:st
       "SELECT add_model_usage($1,now(),$2,$3,NULL,'ideas','reel_direction',$4,$5::jsonb,$6::jsonb)",
       ["reel-script-"+jobId,owner,brand,run.model,JSON.stringify(run.usage),JSON.stringify(run.validationErrors)]).then(()=>{}),
       {...teamModel("director"),singleAttempt:true,maxOutputTokens:Math.min(10000,4800+1600*(copy.segments.length-1))})
-    const directions=await direct(call,copy.segments,reason)
+    const directions=(await direct(call,copy.segments,reason)).map((direction,i)=>approvedSound(direction,copy.segments[i]!.soundCue))
     const prompts=directions.map((direction,i)=>omniPrompt(direction,photos.length,copy.segments[i]!.seconds))
     const {content,info}=await assembleMovie(copy.overlays,async cut=>{
       for (const [i,prompt] of prompts.entries()) {
@@ -171,11 +182,11 @@ export async function runOrderMovie(pool:Pool,owner:string,brand:string,jobId:st
                 WHERE owner_id=$1 AND brand_id=$2 AND id=$3 AND profile->>'orderClaim'=$4 AND state='rendering'`,key)
           if (transition.rowCount!==1) throw Error("MOVIE_ORDER_CHANGED")
         })
-        const {seconds,speech}=copy.segments[i]!
+        const segment=copy.segments[i]!
         attempted=true
-        const clip=await (deps.render??renderOmni)({prompt,photos,seconds})
+        const clip=await (deps.render??renderOmni)({prompt,photos,seconds:segment.seconds})
         pending={costUsd:clip.costUsd,usage:clip.usage}
-        await cut.append(clip.video,seconds,!!speech)
+        await cut.append(clip.video,segment)
         // Keep actual per-call usage even if a later segment fails. Credit
         // settlement remains atomic and depends on one saved final master.
         await logRender(pool,key,index,pending,"ok")

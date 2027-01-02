@@ -23,6 +23,7 @@ import { editWorkspace } from "../../../lib/billing/workspace"
 
 // These are authenticated cabinet operations and share the existing brand route's
 // size limits, rate limits, session checks and origin policy.
+import {feedTrialResponse} from "../../../experiments/feed-trial-report"
 import {GET as weeklyExperiment} from "../experiment/route"
 import {GET as visualList} from "../../api/visuals/route"
 import {GET as visualAsset} from "../../api/visuals/assets/route"
@@ -30,6 +31,10 @@ import {POST as generate} from "../../api/visuals/generate/route"
 import {POST as attach} from "../../api/visuals/attach/route"
 export async function GET(request:Request){
   const params=new URL(request.url).searchParams
+  if(params.has("feedTrial")) {
+    const session=await currentSession()
+    return feedTrialResponse(params,session?.user.emailVerified?session.user.id:undefined,getDatabasePool)
+  }
   if(params.get("weeklyExperiment")==="1" && params.size===1)return weeklyExperiment()
   if(params.has("orderMovie") || params.has("orderAsset")){
     const session=await currentSession()

@@ -12,7 +12,7 @@ import { scheduleFixture } from "./weekly-posts-fixture"
 import { creativeFixture } from "./creative-fixture"
 
 const revised = { script: "რომელი დეტალი დაგამახსოვრდა?", onScreenText: ["ნაკერი ახლოდან"], treatment: "ქსოვილის ახლო ხედი.",
-  segments: [{ seconds: 8, action: "ნაკერი ჩანს.", speech: "რომელი დეტალი დაგამახსოვრდა?" }], titleTimes: [{start: 2, end: 5}] }
+  segments: [{ seconds: 8, action: "ნაკერი ჩანს.", speech: "რომელი დეტალი დაგამახსოვრდა?", soundCue: "" }], titleTimes: [{start: 2, end: 5}] }
 const target = ["p4", "p8"]
 const defect = (observedText: string) => ({ kind: "fact" as const, observedText, basis: "private finding", repairInstruction: "გადაამოწმე მტკიცება." })
 async function week() {

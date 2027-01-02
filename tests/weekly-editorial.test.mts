@@ -135,7 +135,7 @@ test("the editor alone sees client feedback. Only authors see director notes, re
   assert.deepEqual(state.outline!.posts.map(p=>p.dayOffset),[1,3,5])
   assert.ok(state.outline!.posts.every(p=>p.consideration!.boost.signal===base.signal && p.consideration!.boost.study===null))
   assert.deepEqual(state.outline!.posts.map(p=>p.visual.producer),["illustrator","video","photographer"])
-  const screenplay={script:"სიტყვა",onScreenText:[],treatment:"რეალური კადრი",segments:[{action:"ერთი მოძრაობა",seconds:7,speech:"სიტყვა"}],titleTimes:[]}
+  const screenplay={script:"სიტყვა",onScreenText:[],treatment:"რეალური კადრი",segments:[{action:"ერთი მოძრაობა",seconds:7,speech:"სიტყვა",soundCue:""}],titleTimes:[]}
   assert.ok(await advanceScreenplay(run,state,reason(call=>{assert.equal(call.step,"video_script_p2")
     assert.match(call.prompt,/three equal coauthors/)
     assert.match(call.prompt,/film editor joins at conception/)

@@ -121,6 +121,13 @@ test("weekly dialogue follows the shown post after sorting, separates copy from 
   assert.match(doc.querySelector(".we-requests")!.textContent,/შეგიძლია ფოტო მოგვაწოდო/)
   assert.equal(doc.querySelector(".op-caption p")?.textContent,"ცალკე")
   assert.match(doc.querySelector(".op-copy-detail")!.textContent,/სცენა.*ეკრანზე გამოსატანი ტექსტი.*წარწერა/)
+  const reel=view.posts.items[1]!
+  Object.assign(reel,{script:"",onScreenText:[],soundPlan:["0–3 წმ · სიჩუმე","3–6 წმ · ვაშლის ჩაკბეჩის ხმა."]})
+  await refresh()
+  assert.match(doc.querySelector(".op-copy-detail")!.textContent,/დაგეგმილი ხმა.*0–3 წმ · სიჩუმე.*3–6 წმ · ვაშლის ჩაკბეჩის ხმა/)
+  assert.equal(doc.querySelector(".op-caption p")?.textContent,"ცალკე")
+  Object.assign(reel,{script:"სცენა",onScreenText:["წარწერა"]})
+  delete reel.soundPlan
   assert.match(doc.querySelector(".op-day:last-child")!.textContent,/ბარათი 1.*პირველი.*სახელოსნო.*სილუეტი/)
   assert.match(doc.querySelector(first)!.textContent,/გთხოვ შეცვალე/)
   // One choice for shared media, always reachable from either post.

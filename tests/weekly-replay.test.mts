@@ -103,7 +103,7 @@ test("offline strategy through one film quote resumes after interruption without
   proposal.channels[0]!.action="continue"
   const goal="მფლობელს ესმოდეს, რა სარგებლობა მოაქვს ნივთის შეფასებას."
   const clip={treatment:"ერთი კადრი",script:"სიტყვა",onScreenText:[],titleTimes:[],
-    segments:[{action:"ამოძრავდა",seconds:15,speech:"სიტყვა"},{action:"გაჩერდა",seconds:8,speech:""}]}
+    segments:[{action:"ამოძრავდა",seconds:15,speech:"სიტყვა",soundCue:""},{action:"გაჩერდა",seconds:8,speech:"",soundCue:"ხრაშუნი"}]}
   const copy=copyFixture()
   copy.variants.length=1
   copy.variants[0]!.script=clip.script
@@ -141,6 +141,7 @@ test("offline strategy through one film quote resumes after interruption without
   assert.equal(seq.filter(s=>s==="social_strategy").length,1)
   assert.equal(seq.at(-1),"post_review")
   assert.equal(result.stage,"done")
+  assert.match(replayHtml(result),/ხმა · ხრაშუნი/)
   assert.equal(result.weekly?.objective?.objective,goal)
   assert.equal(result.posts.copies.p1?.variants[0]?.script,"სიტყვა")
   assert.equal(result.usage.length,calls.length)

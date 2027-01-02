@@ -51,7 +51,7 @@ test("the film team selects distinct proposed scenes. The quote includes each st
   assert.equal(legacy.total,47)
   const revision=orderRevision(payload,[])
   for(const referenceFrames of [[2],[2,1],[3,1,4]]){
-    const selected={...cut,referenceFrames}
+    const selected={...cut,referenceFrames,segments:cut.segments.map((s,i)=>({...s,soundCue:i?"მდინარის ხმა.":""}))}
     assert.deepEqual(validateSchema(selected,screenplayForFrames(4)),[])
     assert.deepEqual(timelineIssues(selected,4),[])
     payload.editorial!.scripts!.p1=selected
@@ -62,6 +62,7 @@ test("the film team selects distinct proposed scenes. The quote includes each st
     assert.equal(plan.total,plan.work.reduce((sum,item)=>sum+cost(item),0))
     const images=plan.work.filter(w=>w.type==="image")
     const film=plan.work.find(w=>w.type==="movie")!
+    assert.deepEqual(JSON.parse(film.concept).segments,selected.segments)
     assert.deepEqual(film.references,images.map(w=>w.id))
     assert.deepEqual(images.map(w=>JSON.parse(w.prompt.split("\n").at(-1)!).frame),referenceFrames.map(n=>post.visual.frames[n-1]))
   }

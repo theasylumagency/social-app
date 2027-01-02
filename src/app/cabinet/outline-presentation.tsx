@@ -245,6 +245,10 @@ function WrittenPost({item}:{item:WrittenItem}) {
         <ol>{screen.map((line,i)=><li key={i}>{line}</li>)}</ol>
       </div>}
     </details>}
+    {!!item.soundPlan?.length && <details className="op-copy-detail">
+      <summary>დაგეგმილი ხმა</summary>
+      <ol>{item.soundPlan.map((cue,i)=><li key={i}>{cue}</li>)}</ol>
+    </details>}
     {item.visualPreview && <details className="op-copy-detail">
       <summary>ვიზუალური ჩანაფიქრი</summary><p>{item.visualPreview}</p>
     </details>}

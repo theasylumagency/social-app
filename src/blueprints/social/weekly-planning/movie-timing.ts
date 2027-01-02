@@ -1,6 +1,13 @@
 import { isClipSeconds, legacyClipSeconds } from "../reels/duration"
+import { sensitive } from "../brand-discovery/validation"
 
-export type MovieSegment = { seconds: number; action: string; speech: string }
+export const maxSoundCue = 240
+export type MovieClip = {
+  seconds: number; speech: string
+  /** Empty means no effects or ambience. Older orders left sound to the director. */
+  soundCue?: string
+}
+export type MovieSegment = MovieClip & { action: string }
 export type TitleTime = { start: number; end: number }
 export type Screenplay = {
   script: string
@@ -32,10 +39,15 @@ export function movieTiming(value: unknown, script: string): { segments: MovieSe
   if (!Array.isArray(value) || !value.length || value.length > 20) return null
   let seconds = 0
   for (const segment of value) {
-    if (!segment || typeof segment !== "object" || Array.isArray(segment) ||
-        Object.keys(segment).length !== 3 || !isClipSeconds(segment.seconds) ||
+    if (!segment || typeof segment !== "object" || Array.isArray(segment)) return null
+    const hasCue = "soundCue" in segment
+    if (Object.keys(segment).length !== (hasCue ? 4 : 3) ||
+        !["seconds", "action", "speech"].every(key => Object.hasOwn(segment, key)) || !isClipSeconds(segment.seconds) ||
         typeof segment.action !== "string" || !segment.action.trim() || segment.action.length > 400 ||
         typeof segment.speech !== "string" || segment.speech.length > 240 || segment.speech !== segment.speech.trim()) return null
+    if (hasCue && (!Object.hasOwn(segment, "soundCue") || typeof segment.soundCue !== "string" ||
+        segment.soundCue.length > maxSoundCue || segment.soundCue !== segment.soundCue.trim() ||
+        sensitive.test(segment.soundCue.normalize("NFKC")))) return null
     seconds += segment.seconds
   }
   const speech = value.map((s: MovieSegment) => s.speech).filter(Boolean).join(" ")

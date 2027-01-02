@@ -262,7 +262,8 @@ export function replayHtml(state:ReplayState):string {
     const shots=script?.segments?.map(s=>{
       const start=end
       end+=s.seconds
-      return start+"–"+end+" წმ · "+s.action+(s.speech?"\n„"+s.speech+"“":"")
+      return start+"–"+end+" წმ · "+s.action+(s.speech?"\n„"+s.speech+"“":"")+
+        (s.soundCue===undefined?"":"\nხმა · "+(s.soundCue || (s.speech?"მხოლოდ საუბარი":"სიჩუმე")))
     })??[]
     const captions=script?.onScreenText.map((t,i)=>{
       const time=script.titleTimes?.[i]

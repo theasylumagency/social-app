@@ -17,6 +17,8 @@ import { compileBrandKnowledge } from "../../blueprints/social/brand-discovery/k
 import type { BrandMemory } from "../../blueprints/social/strategy/model"
 import { publicSourceUrl } from "../../blueprints/social/brand-discovery/public-source-url"
 import { NETWORKS, type ChannelStudy, type Network } from "../../blueprints/social/strategy/channel-study"
+import { movieTiming } from "../../blueprints/social/weekly-planning/movie-timing"
+import { isVideoFormat } from "../../blueprints/social/weekly-planning/production"
 import { creativeExplorationEnabled } from "../models/runtime-policy"
 import { heldDrafts, type StudioSnapshot, type StudioPreview } from "../../lib/brand/studio-model"
 import { runBrandDiscovery } from "../../worker/brand-discovery"
@@ -223,10 +225,18 @@ function present(state: State): StudioSnapshot {
     }
     const date = (state.editor?.order && state.editor.order.state!=="quote" ?
       state.editor.order.moves.find(m=>m.postKey==="p"+(index+1))?.to:undefined) ?? new Date(Date.parse(week + "T00:00:00Z") + post.dayOffset * 86400000).toISOString().slice(0,10)
+    const cut = state.editor && isVideoFormat(post.format) ? posts?.payload.editorial?.scripts?.["p"+(index+1)] : undefined
+    let end=0
+    const soundPlan = cut && movieTiming(cut.segments,cut.script)?.segments.flatMap(({seconds,speech,soundCue})=>{
+      const start=end
+      end+=seconds
+      return soundCue===undefined ? [] : [start+"–"+end+" წმ · "+(soundCue || (speech?"მხოლოდ საუბარი":"სიჩუმე"))]
+    })
     return (posts?.payload.copies["p"+(index+1)]?.variants ?? []).map(v => ({
       channel:v.channel, date, title:post.title, ...(state.editor ? {
         postKey:"p"+(index+1),format:post.format,caption:v.caption,frames:v.frames,script:v.script,
         onScreenText:v.onScreenText,copy:v.caption,visual:"",
+        ...(soundPlan?.length && cut?.script===v.script ? {soundPlan}:{}),
         ...(planning.visuals?.["p"+(index+1)]?{visualPreview:planning.visuals["p"+(index+1)]!}:{})
       } : {copy:[v.caption, ...v.frames.map(f => f.heading+"\n"+f.body),
         v.script, ...v.onScreenText].filter(Boolean).join("\n\n"), visual:post.visual.description}),

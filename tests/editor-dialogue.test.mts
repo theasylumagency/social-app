@@ -343,9 +343,10 @@ test("a revised video line comes with a reviewed edit timeline while the approve
   batch.payload.editorial!.scripts={p2:cut}
   const task={...edit,assignments:[{...target,fields:["script"]}]}
   const line="საით წავიდეთ?"
-  const patch={script:line,edit:{segments:[{seconds:6,action:"კარი იღება.",speech:line}],titleTimes:[],treatment:cut.treatment}}
+  const patch={script:line,edit:{segments:[{seconds:6,action:"კარი იღება.",speech:line,soundCue:"კარის ჭრიალი."}],titleTimes:[],treatment:cut.treatment}}
   const proposed=await consultWeeklyEditor(run,batch,request,model([task,patch,pass]))
   assert.equal(proposed.payload?.editorial?.scripts?.p2?.segments?.[0]?.speech,line)
+  assert.equal(proposed.payload?.editorial?.scripts?.p2?.segments?.[0]?.soundCue,"კარის ჭრიალი.")
   assert.match(proposed.preview![0]!.text,/6 წმ/u)
   assert.equal(batch.payload.editorial!.scripts!.p2!.segments![0]!.seconds,9)
   await assert.rejects(consultWeeklyEditor(run,batch,request,model([task,{...patch,script:"სხვა სიტყვები."},pass])))
